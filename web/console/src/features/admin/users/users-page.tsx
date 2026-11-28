@@ -106,10 +106,6 @@ export function UsersPage() {
   });
 
   useEffect(() => {
-    resetCursor();
-  }, [trimmedSearch, pageSize, resetCursor]);
-
-  useEffect(() => {
     const items = users.data?.items;
     if (!items?.length) return;
     setSelectedMap((current) => {
@@ -163,6 +159,7 @@ export function UsersPage() {
   };
 
   const handleSearchChange = (value: string) => {
+    resetCursor();
     setSearch(value);
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -172,6 +169,7 @@ export function UsersPage() {
   };
 
   const handlePageSizeChange = (nextSize: number) => {
+    resetCursor();
     setParams((current) => {
       const next = new URLSearchParams(current);
       if (nextSize === 20) next.delete("pageSize"); else next.set("pageSize", String(nextSize));
@@ -298,6 +296,7 @@ export function UsersPage() {
         />
             <AsyncResource
               isLoading={users.isLoading || groups.isLoading || policies.isLoading}
+              isPlaceholderData={users.isPlaceholderData}
               error={users.error ?? groups.error ?? policies.error}
               isEmpty={allUsers.length === 0 && !trimmedSearch}
               emptyTitle={t("No records")}

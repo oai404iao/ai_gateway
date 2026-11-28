@@ -76,4 +76,42 @@ describe("SpendLeaderboardPage", () => {
     expect(await screen.findByRole("button", { name: "Current ranking period" })).toHaveAttribute("aria-disabled", "true");
     expect(await screen.findByText("Jul 20, 2026 – Jul 26, 2026")).toBeInTheDocument();
   });
+
+  it("keeps previous leaderboard data visible while switching periods", async () => {
+    seedUserSession();
+    let resolveNext!: (value: Response) => void;
+    const nextPending = new Promise<Response>((resolve) => {
+      resolveNext = resolve;
+    });
+    server.use(
+      http.get("/console/v1/statistics/spend-leaderboard", () =>
+        HttpResponse.json(SPEND_LEADERBOARD_REPORT),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp();
+
+    const list = await screen.findByRole("list", { name: "User rankings" });
+    expect(within(list).getByText("Ada Lovelace")).toBeVisible();
+
+    server.use(
+      http.get("/console/v1/statistics/spend-leaderboard", () => nextPending),
+    );
+    await user.click(screen.getByRole("button", { name: "Weekly ranking" }));
+    expect(within(list).getByText("Ada Lovelace")).toBeVisible();
+
+    resolveNext(
+      HttpResponse.json({
+        ...SPEND_LEADERBOARD_REPORT,
+        period: "week",
+        entries: [
+          {
+            ...SPEND_LEADERBOARD_REPORT.entries[0],
+            display_name: "Grace Hopper",
+          },
+        ],
+      }),
+    );
+    expect(await within(list).findByText("Grace Hopper")).toBeVisible();
+  });
 });

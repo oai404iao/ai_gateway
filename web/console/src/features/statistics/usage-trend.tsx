@@ -66,12 +66,30 @@ export function UsageTrend({
     return series;
   }, [report.models, t]);
   const daily = groupByDay || report.granularity === "day";
+  const detailedFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: "UTC",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }),
+    [locale],
+  );
+  const axisFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: "UTC",
+        ...(daily
+          ? { month: "2-digit", day: "2-digit" }
+          : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+      }),
+    [locale, daily],
+  );
   const stamp = (date: string | number, detailed = false) =>
-    new Intl.DateTimeFormat(locale, {
-      timeZone: "UTC",
-      ...(daily || detailed ? { month: "2-digit", day: "2-digit" } : {}),
-      ...(!daily || detailed ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}),
-    }).format(new Date(date));
+    (detailed ? detailedFormatter : axisFormatter).format(new Date(date));
   const unit = metric === "cost_amount" ? "USD" : t(metric === "total_tokens" ? "Tokens" : "requests");
   const unpriced = report.summary.request_count > 0 && !report.summary.priced_request_count;
 

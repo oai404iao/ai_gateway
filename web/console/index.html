@@ -7,6 +7,19 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem("console-theme") || "system";
+          var isDark =
+            theme === "dark" ||
+            (theme === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", Boolean(isDark));
+        } catch (e) {}
+      })();
+    </script>
     <title>AI Gateway Console</title>
   </head>
   <body>

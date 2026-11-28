@@ -151,7 +151,7 @@ export function SpendLeaderboardPage() {
   const { t, locale } = useI18n();
   const rankingsHeading = useId();
   const periodStatus = useRef<HTMLSpanElement>(null);
-  const { data, error, isLoading, isFetching, refetch } = useSpendLeaderboard({
+  const { data, error, isLoading, isFetching, isPlaceholderData, refetch } = useSpendLeaderboard({
     period, period_start: periodStart, limit: LEADERBOARD_LIMIT,
   });
   const periodLabel = data ? formatPeriod(data, locale) : t(isLoading ? "Loading…" : "Period unavailable");
@@ -226,7 +226,7 @@ export function SpendLeaderboardPage() {
       )}
 
       {data && (
-        <Card variant="section" className="@container gap-0 pt-0">
+        <Card variant="section" className={`@container gap-0 pt-0 transition-opacity${isPlaceholderData ? " opacity-70" : ""}`}>
           {hasSnapshot && (
             <CardHeader className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b py-4">
               <div className="flex min-w-0 flex-col gap-1">

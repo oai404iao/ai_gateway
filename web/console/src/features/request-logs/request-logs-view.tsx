@@ -585,6 +585,7 @@ export function RequestLogsView({
         <section aria-label={t("Requests")} className="min-w-0 [&_tr:has([aria-current=true])]:bg-accent/60">
           <AsyncResource
             isLoading={query.isLoading}
+            isPlaceholderData={query.isPlaceholderData}
             error={query.error}
             isEmpty={matchingRows.length === 0}
             emptyTitle={t("No requests match these filters")}

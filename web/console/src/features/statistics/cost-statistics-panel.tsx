@@ -11,6 +11,7 @@ import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Card,
@@ -104,7 +105,7 @@ export function CostStatisticsPanel({
       ? null
       : "today",
   );
-  const { data, isLoading, isFetching, error, refetch } = useCostStatistics(
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useCostStatistics(
     scope,
     filters,
   );
@@ -548,7 +549,21 @@ export function CostStatisticsPanel({
         <div className="px-4 pb-4">{filterFields}</div>
       </details>}
 
-      <AsyncResource isLoading={isLoading} error={error}>
+      <AsyncResource
+        isLoading={isLoading}
+        isPlaceholderData={isPlaceholderData}
+        error={error}
+        fallback={
+          <div className="flex flex-col gap-6">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              {[0, 1, 2, 3, 4].map((item) => (
+                <Skeleton key={item} className="h-24 w-full rounded-xl" />
+              ))}
+            </div>
+            <Skeleton className="h-80 w-full rounded-xl" />
+          </div>
+        }
+      >
         {data ? (
           <>
             {isSystemView ? <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">

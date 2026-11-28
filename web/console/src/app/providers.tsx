@@ -9,7 +9,7 @@ import { sessionScope } from "@/api/session-store";
 import { refreshAccessToken } from "@/api/client";
 import { useSession } from "@/lib/use-session";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
-import { Spinner } from "@/components/ui/spinner";
+import { Skeleton } from "@/components/ui/skeleton";
 
 function createSessionCache(scope: string) {
   const client = new QueryClient({
@@ -44,8 +44,23 @@ function SessionGate({ children }: { children: React.ReactNode }) {
 
   if (status === "loading") {
     return (
-      <div className="flex min-h-svh items-center justify-center">
-        <Spinner className="size-6" />
+      <div
+        role="status"
+        aria-label="Loading session"
+        className="mx-auto flex min-h-svh w-full max-w-6xl flex-col gap-6 p-6 md:grid md:grid-cols-[14rem_minmax(0,1fr)]"
+      >
+        <div className="hidden flex-col gap-3 border-r pr-4 md:flex" aria-hidden="true">
+          <Skeleton className="h-7 w-28" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-6 w-3/4" />
+          <Skeleton className="h-6 w-2/3" />
+          <Skeleton className="h-6 w-4/5" />
+        </div>
+        <div className="flex flex-col gap-4" aria-hidden="true">
+          <Skeleton className="h-8 w-56" />
+          <Skeleton className="h-44 w-full" />
+          <Skeleton className="h-44 w-full" />
+        </div>
       </div>
     );
   }

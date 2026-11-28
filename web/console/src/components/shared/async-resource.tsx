@@ -7,30 +7,38 @@ import { translate, useI18n } from "@/app/i18n";
 
 interface AsyncResourceProps {
   isLoading: boolean;
+  isPlaceholderData?: boolean;
   error: unknown;
   isEmpty?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
+  fallback?: React.ReactNode;
   /** Rendered when data is ready and non-empty. */
   children: React.ReactNode;
 }
 
 export function AsyncResource({
   isLoading,
+  isPlaceholderData,
   error,
   isEmpty,
   emptyTitle,
   emptyDescription,
+  fallback,
   children,
 }: AsyncResourceProps) {
   const { t } = useI18n();
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-9 w-full" />
-        <Skeleton className="h-9 w-full" />
-        <Skeleton className="h-9 w-full" />
-      </div>
+      <>
+        {fallback ?? (
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+        )}
+      </>
     );
   }
   if (error) {
@@ -43,6 +51,13 @@ export function AsyncResource({
         description={emptyDescription && t(emptyDescription)}
         className="py-12"
       />
+    );
+  }
+  if (isPlaceholderData !== undefined) {
+    return (
+      <div className={isPlaceholderData ? "opacity-70 transition-opacity" : "transition-opacity"}>
+        {children}
+      </div>
     );
   }
   return <>{children}</>;

@@ -52,7 +52,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   const { reset, formState: { isDirty, isSubmitting } } = form;
   const reloadRequired = conflict || Boolean(baseline && settings.error);
   const fieldsLocked = isSubmitting || reloadingLatest;
-  const writeBlocked = reloadRequired || settings.isFetching || updateSettings.isPending || reloadingLatest;
+  const writeBlocked = reloadRequired || settings.isPending || updateSettings.isPending || reloadingLatest;
   const draft = useConfigurationDraft(fieldsLocked, isDirty);
 
   const loadVersion = useCallback((version: SystemSettingsVersion) => {
@@ -182,7 +182,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
                   type="button"
                   variant="outline"
                   className="justify-self-start"
-                  disabled={fieldsLocked || settings.isFetching}
+                  disabled={fieldsLocked}
                   onClick={() => isDirty ? setDiscardOpen(true) : void reloadLatest()}
                 >
                   {reloadingLatest ? <Spinner data-icon="inline-start" /> : null}

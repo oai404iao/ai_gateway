@@ -76,7 +76,8 @@ function makeList<T>(basePath: string, key: readonly string[]) {
   return (enabled = true) =>
     useQuery({
       queryKey: key,
-      queryFn: () => apiGet<T[]>(basePath),
+      queryFn: ({ signal }) => apiGet<T[]>(basePath, signal),
+      placeholderData: keepPreviousData,
       enabled,
     }) as ListResult<T>;
 }
@@ -718,7 +719,7 @@ const SESSION_AFFINITY_CACHE_KEY = [
 export function useSystemSettings() {
   return useQuery({
     queryKey: SYSTEM_SETTINGS_KEY,
-    queryFn: () => apiGetDetail<SystemSettings>("/system/settings"),
+    queryFn: ({ signal }) => apiGetDetail<SystemSettings>("/system/settings", signal),
     staleTime: 0,
     refetchOnWindowFocus: true,
   });

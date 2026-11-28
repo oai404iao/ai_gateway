@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Brand } from "@/components/shared/brand";
+import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { RouteFallback } from "@/components/shared/route-fallback";
 import { logout } from "@/api/session";
@@ -164,6 +165,9 @@ function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; p
   const { t } = useI18n();
   const activeGroup = navPages(items).find(({ item }) => pageMatches(item, pathname))?.parents[0];
   const [expanded, setExpanded] = useState(activeGroup);
+  useEffect(() => {
+    if (activeGroup) setExpanded(activeGroup);
+  }, [activeGroup]);
   return items.map((entry) =>
     "items" in entry ? (
       <Collapsible
@@ -188,11 +192,9 @@ function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; p
 function ManagementNavigation({ pathname, mobile }: { pathname: string; mobile: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [prevPathname, setPrevPathname] = useState(pathname);
-  if (prevPathname !== pathname) {
-    setPrevPathname(pathname);
-    if (open) setOpen(false);
-  }
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
   const current = navPages(managementGroups).find(({ item }) => pageMatches(item, pathname));
   const links = <ManagementLinks items={managementGroups} pathname={pathname} />;
   return (
@@ -388,9 +390,11 @@ export function ConsoleLayout() {
           tabIndex={-1}
           className="flex min-w-0 flex-col gap-6 outline-none"
         >
-          <Suspense fallback={<RouteFallback />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary resetKey={pathname}>
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
           {admin && pathname === "/" && <ManagementShortcuts />}
         </main>
       </div>

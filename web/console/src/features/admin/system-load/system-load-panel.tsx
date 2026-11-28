@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -216,6 +216,16 @@ export function SystemLoadPanel() {
       ]
     : [];
 
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await query.refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <Card>
@@ -228,10 +238,10 @@ export function SystemLoadPanel() {
             <Button
               variant="outline"
               size="sm"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
+              disabled={query.isPending || refreshing}
+              onClick={() => void handleRefresh()}
             >
-              <RefreshCw data-icon="inline-start" />
+              <RefreshCw data-icon="inline-start" className={refreshing ? "animate-spin" : undefined} />
               {t("Refresh")}
             </Button>
           </CardAction>

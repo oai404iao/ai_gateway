@@ -13,7 +13,6 @@ import { NavigationLink } from "@/components/shared/navigation-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useI18n } from "@/app/i18n";
 import { useSession } from "@/lib/use-session";
-import { sessionScope } from "@/api/session-store";
 import { ConsoleLayout } from "@/app/layouts/console-layout";
 import { AuthLayout } from "@/app/layouts/auth-layout";
 import { ModelWorkspaceLayout } from "@/features/admin/models/model-workspace-layout";
@@ -241,7 +240,7 @@ function RequireAuth() {
     const from = `${location.pathname}${location.search}${location.hash}`;
     return <Navigate to="/login" replace state={{ from }} />;
   }
-  return <Outlet key={sessionScope(user)} />;
+  return <Outlet key={user?.id ?? "signed-out"} />;
 }
 
 function RequirePasswordChange() {

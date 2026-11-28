@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { currentLocale, STORAGE_KEY, translate, useI18n } from "@/app/i18n";
 import { I18nProvider } from "@/app/i18n-provider";
 import { ThemeProvider, useTheme } from "@/app/theme";
@@ -62,5 +64,41 @@ describe("provider-scoped preference stores", () => {
     expect(translate("Language")).toBe("Language");
     expect(document.documentElement.lang).toBe("en-US");
     expect(localStorage.getItem(STORAGE_KEY)).toBe("en-US");
+  });
+
+  it("applies persisted or system dark theme in index.html before mount and tracks system changes", () => {
+    const html = readFileSync(resolve(import.meta.dirname, "../../index.html"), "utf8");
+    const match = html.match(/<script>([\s\S]*?)<\/script>/);
+    expect(match).not.toBeNull();
+
+    let prefersDark = true;
+    const listeners = new Set<() => void>();
+    const originalMatchMedia = window.matchMedia;
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-color-scheme: dark)" ? prefersDark : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_: string, cb: () => void) => listeners.add(cb),
+      removeEventListener: (_: string, cb: () => void) => listeners.delete(cb),
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+
+    try {
+      new Function(match![1])();
+      expect(document.documentElement).toHaveClass("dark");
+
+      renderHook(useTheme, { wrapper: ThemeProvider });
+      expect(document.documentElement).toHaveClass("dark");
+
+      prefersDark = false;
+      act(() => {
+        for (const listener of listeners) listener();
+      });
+      expect(document.documentElement).not.toHaveClass("dark");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

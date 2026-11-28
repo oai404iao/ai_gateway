@@ -111,11 +111,7 @@ export function ApiKeysPage() {
   const cursorPagination = useCursorPagination();
   const resetCursor = cursorPagination.reset;
 
-  useEffect(() => {
-    resetCursor();
-  }, [trimmedSearch, activeStatus, pageSize, resetCursor]);
-
-  const { data: keyPage, isLoading, isFetching, error } = useOwnApiKeys({
+  const { data: keyPage, isLoading, isFetching, isPlaceholderData, error } = useOwnApiKeys({
     limit: pageSize,
     cursor: cursorPagination.cursor,
     q: trimmedSearch || undefined,
@@ -132,11 +128,13 @@ export function ApiKeysPage() {
     setParams(next, { replace: true, preventScrollReset: true });
   };
   const selectStatus = (status: string) => {
+    resetCursor();
     const next = new URLSearchParams(params);
     if (status) next.set("status", status); else next.delete("status");
     setParams(next, { replace: true, preventScrollReset: true });
   };
   const handlePageSizeChange = (nextSize: number) => {
+    resetCursor();
     setParams((current) => {
       const next = new URLSearchParams(current);
       if (nextSize === 20) next.delete("pageSize"); else next.set("pageSize", String(nextSize));
@@ -306,9 +304,9 @@ export function ApiKeysPage() {
           {value === activeStatus && keyPage?.total != null && <> <span className="font-mono text-[10px] text-muted-foreground">{keyPage.total}</span></>}
         </button>)}
       </div>
-      <label className="flex max-w-72 items-center gap-1 text-muted-foreground"><Search className="size-4 shrink-0" /><Input type="search" value={search} aria-label={t("Filter key names")} placeholder={t("Filter key names")} className="h-8 border-0 px-1 shadow-none" onChange={e => setSearch(e.target.value)} /></label>
+      <label className="flex max-w-72 items-center gap-1 text-muted-foreground"><Search className="size-4 shrink-0" /><Input type="search" value={search} aria-label={t("Filter key names")} placeholder={t("Filter key names")} className="h-8 border-0 px-1 shadow-none" onChange={e => { resetCursor(); setSearch(e.target.value); }} /></label>
       <section aria-label={t("Keys")} className="min-w-0">
-        <AsyncResource isLoading={isLoading} error={error} isEmpty={keys.length === 0}
+        <AsyncResource isLoading={isLoading} isPlaceholderData={isPlaceholderData} error={error} isEmpty={keys.length === 0}
           emptyTitle={t(activeStatus || trimmedSearch ? "No matching API keys" : "No API keys")}
           emptyDescription={t(activeStatus || trimmedSearch ? "Try another key name or status." : "Create an API key to send requests.")}>
           <ResourceTable columns={isMobile ? columns.filter(col => ["name", "status", "actions"].includes(col.key)) : columns} rows={keys} rowKey={key => key.id}

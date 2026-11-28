@@ -92,4 +92,31 @@ describe("UsersPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("2 users selected")
     expect(screen.getByRole("button", { name: "Batch edit (2)" })).toBeEnabled()
   })
+
+  it("resets cursor synchronously when changing page size without issuing a stale-cursor request", async () => {
+    seedAuthenticatedSession()
+    const requests: { limit: string | null; cursor: string | null }[] = []
+    server.use(
+      http.get("/console/v1/users", ({ request }) => {
+        const params = new URL(request.url).searchParams
+        const cursor = params.get("cursor")
+        requests.push({ limit: params.get("limit"), cursor })
+        if (cursor === "page-2") {
+          return HttpResponse.json({ items: [CONTROL_PLANE_USER], next_cursor: null, total: 2 })
+        }
+        return HttpResponse.json({ items: [CONTROL_PLANE_USER], next_cursor: "page-2", total: 2 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderAppAt("/admin/users")
+
+    await screen.findByText(CONTROL_PLANE_USER.display_name)
+    await user.click(screen.getByRole("button", { name: "Go to next page" }))
+    await waitFor(() => expect(requests.at(-1)).toEqual({ limit: "20", cursor: "page-2" }))
+
+    await user.click(screen.getByRole("combobox", { name: "Rows per page" }))
+    await user.click(await screen.findByRole("option", { name: "50" }))
+    await waitFor(() => expect(requests.at(-1)).toEqual({ limit: "50", cursor: null }))
+    expect(requests.some((r) => r.limit === "50" && r.cursor === "page-2")).toBe(false)
+  })
 })
