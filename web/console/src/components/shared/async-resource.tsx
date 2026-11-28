@@ -1,5 +1,6 @@
 import { AlertCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/api/errors";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -9,6 +10,7 @@ interface AsyncResourceProps {
   isLoading: boolean;
   isPlaceholderData?: boolean;
   error: unknown;
+  onRetry?: () => void;
   isEmpty?: boolean;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -21,6 +23,7 @@ export function AsyncResource({
   isLoading,
   isPlaceholderData,
   error,
+  onRetry,
   isEmpty,
   emptyTitle,
   emptyDescription,
@@ -42,7 +45,7 @@ export function AsyncResource({
     );
   }
   if (error) {
-    return <ErrorAlert error={error} />;
+    return <ErrorAlert error={error} onRetry={onRetry} />;
   }
   if (isEmpty) {
     return (
@@ -63,15 +66,24 @@ export function AsyncResource({
   return <>{children}</>;
 }
 
-export function ErrorAlert({ error }: { error: unknown }) {
+export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const { t } = useI18n();
   const message = errorMessage(error);
-  return (
+  const alert = (
     <Alert variant="destructive">
       <AlertCircle data-icon="inline-start" />
       <AlertTitle>{t("Request failed")}</AlertTitle>
       <AlertDescription>{message}</AlertDescription>
     </Alert>
+  );
+  if (!onRetry) return alert;
+  return (
+    <div className="flex flex-col gap-2">
+      {alert}
+      <Button variant="outline" className="self-start" onClick={onRetry}>
+        {t("Retry")}
+      </Button>
+    </div>
   );
 }
 

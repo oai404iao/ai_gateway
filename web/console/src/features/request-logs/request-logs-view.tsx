@@ -279,7 +279,7 @@ export function RequestLogsView({
 
   return (
     <Collapsible
-      className="@container flex min-w-0 flex-col gap-3"
+      className="@container flex min-w-0 flex-col gap-6"
       open={filtersOpen}
       onOpenChange={setFiltersOpen}
     >

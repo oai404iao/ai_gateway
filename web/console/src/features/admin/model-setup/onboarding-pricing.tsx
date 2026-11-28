@@ -6,7 +6,7 @@ import { ErrorAlert } from "@/components/shared/async-resource";
 import { JsonViewer } from "@/components/shared/json-viewer";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useModelSyncPreview } from "@/features/admin/api";
@@ -95,7 +95,7 @@ export function OnboardingPricing({ models, onReview, onEdit, catalogRevision }:
           onSelect={(row) => { setCatalog(row && { row, revision: catalogRevision }); onEdit(); }} />}
       </>}
       {quote && <PriceSummary quote={quote} />}
-      {submitted && !complete && <p role="alert" className="text-sm text-destructive">{t("Enter a model ID and confirm its pricing first.")}</p>}
+      {submitted && !complete && <FieldError>{t("Enter a model ID and confirm its pricing first.")}</FieldError>}
       <Button type="submit" className="self-start">{t("Review routing candidates")}</Button>
     </form>
   </CardContent></Card>;

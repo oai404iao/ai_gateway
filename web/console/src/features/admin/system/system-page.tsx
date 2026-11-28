@@ -148,7 +148,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-6">
       {draft.navigationGuard}
       <PageHeader
         title={label}

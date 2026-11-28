@@ -203,7 +203,7 @@ export function PersonalUsagePanel() {
                   </div>
                   <div className="flex gap-2">
                     <div
-                      className="grid w-7 grid-rows-7 gap-1 text-[10px] leading-3 text-muted-foreground"
+                      className="grid w-7 grid-rows-7 gap-1 text-xs leading-3 text-muted-foreground"
                       aria-hidden
                     >
                       <span />
@@ -255,7 +255,7 @@ export function PersonalUsagePanel() {
                                       tabIndex={day.request_count > 0 ? 0 : -1}
                                       aria-label={label}
                                       className={cn(
-                                        "size-3 rounded-[2px] ring-1 ring-inset ring-border/40 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                        "size-3 rounded-xs ring-1 ring-inset ring-border/40 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                         INTENSITY_CLASSES[level],
                                       )}
                                     />
@@ -278,7 +278,7 @@ export function PersonalUsagePanel() {
                   <span
                     key={className}
                     className={cn(
-                      "size-3 rounded-[2px] ring-1 ring-inset ring-border/40",
+                      "size-3 rounded-xs ring-1 ring-inset ring-border/40",
                       className,
                     )}
                     aria-label={t("Activity level {level}", { level: index })}

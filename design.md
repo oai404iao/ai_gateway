@@ -34,10 +34,11 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 ### 字体与间距
 
 - [MUST] 使用 `src/index.css` 的 Geist 字体入口和 Nova 控件，不为单个页面引入另一套字体。
-- [SHOULD] 页面标题复用 `PageHeader`；嵌入式标题使用 `embedded` 变体。概览可放大主标题与指标值，单位和比较基准仍用次级字号。
+- [SHOULD] 页面标题复用 `PageHeader`；嵌入式标题使用 `embedded` 变体。页面内一级区块 `<h2>` 统一 `text-lg font-semibold tracking-tight`，卡片或紧凑子区块 `<h3>` 使用 `text-sm font-semibold`。概览可放大主标题与指标值，单位和比较基准仍用次级字号。
 - [SHOULD] 正文、辅助说明和紧凑元数据分别复用组件的 `text-sm`、
-  `text-sm text-muted-foreground`、`text-xs`，不缩小主要信息以适应列宽。
-- [SHOULD] 表单与操作组使用既有 `gap-*` 和换行布局；不同页面不另设一套间距比例。
+  `text-sm text-muted-foreground`、`text-xs`，不使用 `text-[10px]` / `text-[11px]` 等任意字号，不缩小主要信息以适应列宽。
+- [SHOULD] 页面根容器默认垂直间距统一为 `gap-6`（工具栏与表格可局部 `gap-3` 分组）；表单与操作组使用既有 `gap-*` 和换行布局，不同页面不另设间距比例。
+- [SHOULD] 容器与圆角边界：`Frame` / `FramePanel` 用于同组 KPI、图表与认证面板；`Card`（`default` 变体）用于独立功能模块与表单卡片；`Card variant="section"` 用于页签内部、嵌入式编辑器或单页多区块平铺分隔，不包裹裸表格或无意义嵌套卡片。圆角统一复用 `--radius-*` 标准 token（如 `rounded-xs`、`rounded-md`、`rounded-xl`），不使用任意像素圆角。
 
 ### 颜色与表面
 
@@ -85,12 +86,14 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 | 语义颜色与圆角 | `--background`、`--foreground`、`--radius` 等 | `src/index.css` |
 | 页面与内嵌区标题 | `PageHeader`、`embedded` 变体 | `src/components/shared/page-header.tsx` |
 | 页面容器与断点 | `ConsoleLayout`、`AuthLayout`、`useIsMobile` | `src/app/layouts/`、`src/hooks/use-mobile.ts` |
-| 操作与状态 | `Button`、`Badge`、`Alert` | `src/components/ui/` |
-| 同组面板 | coss ui `Frame`、`FramePanel` | `src/components/ui/frame.tsx` |
-| 加载反馈 | `Spinner`、`Skeleton` | `src/components/ui/` |
-| 数据展示 | `Table`、`ChartContainer`、`JsonViewer` | `src/components/ui/`、`src/components/shared/` |
+| 操作与状态 | `Button`、`Badge`、`StatusBadge`、`Alert` | `src/components/ui/`、`src/components/shared/status-badge.tsx` |
+| 同组面板与卡片 | `Card`（`default` / `section`）、coss ui `Frame`、`FramePanel` | `src/components/ui/card.tsx`、`src/components/ui/frame.tsx` |
+| 加载、空态与异步 | `Spinner`、`Skeleton`、`EmptyState`、`AsyncResource`（含 `onRetry`） | `src/components/ui/`、`src/components/shared/` |
+| 表单与搜索输入 | `Field`、`FieldError`、`InputGroup`、`InputGroupInput` | `src/components/ui/` |
+| 确认弹窗 | `ConfirmDialog` | `src/components/shared/confirm-dialog.tsx` |
+| 数据展示 | `ResourceTable`、`Table`、`ChartContainer`、`JsonViewer` | `src/components/ui/`、`src/components/shared/` |
 
-- [MUST] 页面复用上表和 `components/ui/` 已导出的组件，不凭名称猜测不存在的原语。
+- [MUST] 页面复用上表和 `components/ui/` 已导出的组件，不凭名称猜测不存在的原语，不绕过 `StatusBadge`、`EmptyState`、`FieldError`、`ConfirmDialog`、`InputGroup`、`Spinner` 手写等价 DOM。
 - [SHOULD] 页面组合可使用 Tailwind 工具类，无额外 CSS 类名前缀限制；
   仅调整布局和间距，不通过覆盖内部选择器改变原语语义。
 

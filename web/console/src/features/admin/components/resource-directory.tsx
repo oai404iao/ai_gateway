@@ -3,8 +3,9 @@ import { useSearchParams } from "react-router";
 import { ArrowUpRight, ChevronLeft, ChevronRight, PanelRightOpen, Search, X } from "lucide-react";
 import { useI18n } from "@/app/i18n";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { CursorPagination } from "@/components/shared/cursor-pagination";
+import { EmptyState } from "@/components/shared/empty-state";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { useListPagination } from "@/lib/use-list-pagination";
@@ -89,9 +90,19 @@ export function ResourceDirectory<T>({ rows, columns, rowKey, rowName, rowHref, 
   };
   return <section className="@container min-w-0 border-y">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b py-1.5">
-      <label className="relative min-w-0"><Search aria-hidden className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input ref={searchInput} type="search" value={search} aria-label={t("Search records")} placeholder={t("Search records")} className="h-8 w-52 max-w-full pl-7" onChange={(event) => changeSearch(event.target.value)} />
-      </label>
+      <InputGroup className="w-52 max-w-full">
+        <InputGroupInput
+          ref={searchInput}
+          type="search"
+          value={search}
+          aria-label={t("Search records")}
+          placeholder={t("Search records")}
+          onChange={(event) => changeSearch(event.target.value)}
+        />
+        <InputGroupAddon>
+          <Search aria-hidden />
+        </InputGroupAddon>
+      </InputGroup>
       <span className="text-xs text-muted-foreground">
         {server
           ? (server.total != null
@@ -109,7 +120,7 @@ export function ResourceDirectory<T>({ rows, columns, rowKey, rowName, rowHref, 
               <PanelRightOpen data-icon="inline-start" />
             </Button>
           ) }]} onRowClick={inspect}
-          empty={<p className="py-8 text-center text-sm text-muted-foreground">{t("No matching records")}</p>} />
+          empty={<EmptyState title={t("No matching records")} className="py-8" />} />
         {server ? (
           <CursorPagination
             page={server.page}

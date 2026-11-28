@@ -140,7 +140,7 @@ export function UsageTrend({
       <FramePanel className="min-w-0 bg-card p-0">
         <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3 pt-4 pb-2 sm:px-5 sm:pt-5">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 className="text-base font-semibold tracking-tight">{t("Model trends")}</h2>
+            <h2 className="text-lg font-semibold tracking-tight">{t("Model trends")}</h2>
             <span className="text-xs text-muted-foreground tabular-nums">
               {unit} / {t(report.granularity === "hour" ? "hour" : "day")} · UTC
             </span>

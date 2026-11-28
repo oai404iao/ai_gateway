@@ -99,7 +99,7 @@ function StatusHistory({
         {buckets.map(({ startedAt, bucket }) => (
           <span
             key={startedAt.toISOString()}
-            className={cn("h-5 rounded-[2px]", statusClass(bucket))}
+            className={cn("h-5 rounded-xs", statusClass(bucket))}
             title={statusLabel(bucket, startedAt)}
             aria-hidden="true"
           />

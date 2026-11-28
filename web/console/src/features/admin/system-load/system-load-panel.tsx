@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { useSystemLoad } from "@/features/admin/system-load/api";
 import type { SystemDatabasePoolLoad, SystemQueueLoad } from "@/api/types";
@@ -241,7 +242,7 @@ export function SystemLoadPanel() {
               disabled={query.isPending || refreshing}
               onClick={() => void handleRefresh()}
             >
-              <RefreshCw data-icon="inline-start" className={refreshing ? "animate-spin" : undefined} />
+              {refreshing ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
               {t("Refresh")}
             </Button>
           </CardAction>

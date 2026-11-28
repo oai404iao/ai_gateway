@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import type { CostStatisticsReport } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
+import { EmptyState } from "@/components/shared/empty-state";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -32,7 +33,7 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
   const rows = useMemo(() => [...report.models].sort(byRequestVolume), [report.models]);
   if (!rows.length)
     return (
-      <p className="py-6 text-sm text-muted-foreground">{t("No requests matched the selected filter.")}</p>
+      <EmptyState title={t("No requests matched the selected filter.")} className="py-6" />
     );
   return (
     <Table className="tabular-nums">
@@ -195,7 +196,7 @@ export function GatewayOverviewPage() {
   const range = rangeFormatter.formatRange(new Date(bounds.started_after), new Date(end));
   const reportUrl = `/statistics?${new URLSearchParams({ ...bounds, granularity: "hour" })}`;
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Gateway overview"
         actions={

@@ -273,7 +273,7 @@ function ApiKeyDetail({ id }: { id: string }) {
   });
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-6">
       {navigationGuard}
       <PageHeader
         title={key && !missing ? key.name : t("API key")}
@@ -284,7 +284,7 @@ function ApiKeyDetail({ id }: { id: string }) {
         {key && <>
             <section className="grid min-w-0 gap-4 border-y py-5 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
               <header>
-                <h2 className="text-sm font-semibold">{t("Details")}</h2>
+                <h2 className="text-lg font-semibold tracking-tight">{t("Details")}</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t("Channel authorization covers all capabilities. Permissions are fixed at creation.")}
                 </p>

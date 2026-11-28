@@ -4,6 +4,7 @@ import type { ControlPlaneModel } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { FieldError } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useModels } from "@/features/admin/api";
@@ -64,11 +65,11 @@ export function ModelPriceComparison({ model, draft }: { model: ControlPlaneMode
         {buckets.map(([, label], i) => <label key={label} className="grid min-w-0 gap-1 text-xs text-muted-foreground">{t("{bucket} tokens", { bucket: t(label) })}
           <Input type="number" min={0} step={1} value={workload[i]} aria-invalid={!validCount(workload[i])} onChange={(e) => setWorkload(workload.map((n, j) => j === i ? e.target.value : n))} />
         </label>)}
-        {!workload.every(validCount) && <p className="col-span-2 text-xs text-destructive">{t("Enter whole, non-negative token counts.")}</p>}
+        {!workload.every(validCount) && <FieldError className="col-span-2 text-xs">{t("Enter whole, non-negative token counts.")}</FieldError>}
       </fieldset>
     </div>
     <p className="border-t py-2 text-xs text-muted-foreground">{t("Estimated USD at base rates, before context tiers, request multipliers, or time windows.")}</p>
-    {models.error && <p role="status" className="pb-2 text-xs text-destructive">{t("Comparison models could not be loaded.")}</p>}
+    {models.error && <FieldError className="pb-2 text-xs">{t("Comparison models could not be loaded.")}</FieldError>}
     </div>
   </section>;
 }

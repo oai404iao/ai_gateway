@@ -23,13 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty";
+import { EmptyState } from "@/components/shared/empty-state";
 import {
   Field,
   FieldContent,
@@ -275,20 +269,16 @@ export function SessionAffinityCard({
               </div>
 
               {value.rules.length === 0 ? (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>{t("No affinity rules")}</EmptyTitle>
-                    <EmptyDescription>
-                      {t("Add a rule or start from the Codex Responses template.")}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                  <Button type="button" variant="outline" onClick={openNew}>
+                <EmptyState
+                  title={t("No affinity rules")}
+                  description={t("Add a rule or start from the Codex Responses template.")}
+                  actions={
+                    <Button type="button" variant="outline" onClick={openNew}>
                       <PlusIcon data-icon="inline-start" />
                       {t("Add rule")}
                     </Button>
-                  </EmptyContent>
-                </Empty>
+                  }
+                />
               ) : (
                 <Table className="min-w-max">
                   <TableHeader>

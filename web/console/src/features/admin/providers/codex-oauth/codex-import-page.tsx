@@ -29,6 +29,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
@@ -609,12 +610,12 @@ export default function CodexImportPage() {
                           </div>
                           <CodexAccountIdentity accountId={credential.account_id} userId={credential.user_id} />
                           {errors.map((error) => (
-                            <p
-                              className="mt-1 text-xs text-destructive"
+                            <FieldError
+                              className="mt-1 text-xs"
                               key={error}
                             >
                               {t(error)}
-                            </p>
+                            </FieldError>
                           ))}
                           {warnings.map((warning) => (
                             <p

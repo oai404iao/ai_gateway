@@ -44,7 +44,7 @@ export default function UsageTrendPlot({
   const ticks = dateTicks.filter((_, i) => i % Math.ceil(dateTicks.length / 7) === 0);
 
   return (
-    <ChartContainer config={config} className="aspect-auto h-44 w-full px-2 text-[11px] tabular-nums sm:h-56 sm:px-4">
+    <ChartContainer config={config} className="aspect-auto h-44 w-full px-2 text-xs tabular-nums sm:h-56 sm:px-4">
       <LineChart
         data={points}
         accessibilityLayer
