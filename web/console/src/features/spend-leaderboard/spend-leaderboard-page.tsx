@@ -150,7 +150,7 @@ export function SpendLeaderboardPage() {
   const { t, locale } = useI18n();
   const rankingsHeading = useId();
   const periodStatus = useRef<HTMLSpanElement>(null);
-  const { data, error, isLoading, isPlaceholderData, refetch } = useSpendLeaderboard({
+  const { data, error, isLoading, refetch } = useSpendLeaderboard({
     period, period_start: periodStart, limit: LEADERBOARD_LIMIT,
   });
   const periodLabel = data ? formatPeriod(data, locale) : t(isLoading ? "Loading…" : "Period unavailable");
@@ -207,7 +207,6 @@ export function SpendLeaderboardPage() {
 
       <AsyncResource
         isLoading={isLoading}
-        isPlaceholderData={isPlaceholderData}
         error={error}
         onRetry={() => {
           periodStatus.current?.focus();

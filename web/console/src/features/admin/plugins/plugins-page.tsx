@@ -109,7 +109,7 @@ export function PluginsPage() {
           <CardContent aria-live="polite">
             <AsyncResource isLoading={job.isPending} error={job.error} onRetry={() => void job.refetch()}>
               {job.data ? <div className="flex flex-col gap-2">
-                <StatusBadge value={job.data.status} className="self-start" />
+                <StatusBadge value={job.data.status} label={t(job.data.status)} className="self-start" />
                 {job.data.error_code ? <p>{t("Plugin operation failed ({code}).", { code: job.data.error_code })}</p> : null}
                 {job.data.plugin_id ? <Link to={`/admin/plugins/${encodeURIComponent(job.data.plugin_id)}`} className="font-medium underline-offset-4 hover:underline">{job.data.plugin_id}</Link> : null}
               </div> : null}

@@ -12,9 +12,16 @@ import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { Brand } from "@/components/shared/brand";
 import { RouteFallback } from "@/components/shared/route-fallback";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useDelayedLoading } from "@/lib/loading-delay";
 import styles from "@/app/layouts/console-layout.module.css";
+
+const AUTH_PATHS = new Set(["/login", "/register", "/activate", "/reset-password"]);
+
+function isAuthPathname(): boolean {
+  return typeof window !== "undefined" && AUTH_PATHS.has(window.location.pathname);
+}
 
 function createSessionCache(scope: string) {
   const client = new QueryClient({
@@ -98,6 +105,13 @@ function SessionGate({ children }: { children: React.ReactNode }) {
   }, []);
 
   if (status === "loading") {
+    if (isAuthPathname()) {
+      return (
+        <div className="flex min-h-svh items-center justify-center">
+          <Spinner className="size-6" />
+        </div>
+      );
+    }
     return <SessionGateShellSkeleton />;
   }
   return <QueryClientProvider client={cache.client}>{children}</QueryClientProvider>;

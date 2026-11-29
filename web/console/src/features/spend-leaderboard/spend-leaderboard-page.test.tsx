@@ -77,7 +77,7 @@ describe("SpendLeaderboardPage", () => {
     expect(await screen.findByText("Jul 20, 2026 – Jul 26, 2026")).toBeInTheDocument();
   });
 
-  it("keeps previous leaderboard data visible while switching periods", async () => {
+  it("clears previous leaderboard snapshot while switching periods", async () => {
     seedUserSession();
     let resolveNext!: (value: Response) => void;
     const nextPending = new Promise<Response>((resolve) => {
@@ -98,7 +98,7 @@ describe("SpendLeaderboardPage", () => {
       http.get("/console/v1/statistics/spend-leaderboard", () => nextPending),
     );
     await user.click(screen.getByRole("button", { name: "Weekly ranking" }));
-    expect(within(list).getByText("Ada Lovelace")).toBeVisible();
+    expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
 
     resolveNext(
       HttpResponse.json({
@@ -112,6 +112,7 @@ describe("SpendLeaderboardPage", () => {
         ],
       }),
     );
-    expect(await within(list).findByText("Grace Hopper")).toBeVisible();
+    const nextList = await screen.findByRole("list", { name: "User rankings" });
+    expect(within(nextList).getByText("Grace Hopper")).toBeVisible();
   });
 });
