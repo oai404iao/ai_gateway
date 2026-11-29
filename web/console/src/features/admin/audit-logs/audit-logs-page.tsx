@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { useI18n } from "@/app/i18n";
 import { PageHeader } from "@/components/shared/page-header";
@@ -35,11 +35,7 @@ export function AuditLogsPage() {
   const cursorPagination = useCursorPagination();
   const resetCursor = cursorPagination.reset;
 
-  useEffect(() => {
-    resetCursor();
-  }, [trimmedSearch, limit, resetCursor]);
-
-  const { data, isLoading, isFetching, error } = useAuditLogs({
+  const { data, isLoading, isFetching, isPlaceholderData, error } = useAuditLogs({
     limit,
     cursor: cursorPagination.cursor,
     q: trimmedSearch || undefined,
@@ -47,6 +43,7 @@ export function AuditLogsPage() {
   const rows = data?.items ?? [];
 
   const handleSearchChange = (value: string) => {
+    resetCursor();
     setSearch(value);
     setParams((current) => {
       const next = new URLSearchParams(current);
@@ -56,6 +53,7 @@ export function AuditLogsPage() {
   };
 
   const handlePageSizeChange = (nextLimit: number) => {
+    resetCursor();
     setParams((current) => {
       const next = new URLSearchParams(current);
       if (nextLimit === 50) next.delete("limit"); else next.set("limit", String(nextLimit));
@@ -84,6 +82,7 @@ export function AuditLogsPage() {
       <PageHeader title="Audit Logs" />
           <AsyncResource
             isLoading={isLoading}
+            isPlaceholderData={isPlaceholderData}
             error={error}
             isEmpty={rows.length === 0 && !trimmedSearch}
             emptyTitle="No audit events"

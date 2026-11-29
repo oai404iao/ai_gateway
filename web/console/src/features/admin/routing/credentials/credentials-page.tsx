@@ -26,10 +26,16 @@ export function CredentialsPage() {
       next.delete("page");
       return next;
     })} className="min-w-0">
-      <TabsList aria-label={t("Connector")}>
-        {connectors.data?.map((item) => <TabsTrigger key={item.id} value={item.id}>
-          {item.id === "general" ? t("General") : item.id === "codex" ? "Codex" : item.id}
-        </TabsTrigger>)}
+      <TabsList aria-label={t("Connector")} className="min-h-9">
+        {connectors.data
+          ? connectors.data.map((item) => (
+              <TabsTrigger key={item.id} value={item.id}>
+                {item.id === "general" ? t("General") : item.id === "codex" ? "Codex" : item.id}
+              </TabsTrigger>
+            ))
+          : (
+              <TabsTrigger value="general">{t("General")}</TabsTrigger>
+            )}
       </TabsList>
       {connectors.data?.filter((item) => item.id !== "codex").map((item) =>
       <TabsContent key={item.id} value={item.id} className="min-w-0">

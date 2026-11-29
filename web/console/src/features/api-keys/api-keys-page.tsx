@@ -20,6 +20,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   RoutingTargetFields,
   type RoutingTargetChannel,
@@ -33,6 +34,7 @@ import { DecimalField, NullableNumberField } from "@/components/shared/decimal-f
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
+  API_KEY_PAGE_SIZES,
   useCreateOwnApiKey,
   useApiHosts,
   useOwnApiKeyOptions,
@@ -46,7 +48,7 @@ import {
   formatRelative,
   isFutureDateTimeLocal,
 } from "@/lib/dates";
-import { formatList } from "@/lib/formatters";
+import { formatInteger, formatList } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 import { API_KEY_STATUSES } from "@/lib/permissions";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -95,8 +97,6 @@ function createErrorMessage(error: unknown, t: (key: string) => string): string 
   return error instanceof Error ? error.message : t("Create failed");
 }
 
-const API_KEY_PAGE_SIZES = [10, 20, 50] as const;
-
 export function ApiKeysPage() {
   const navigate = useNavigate();
   const origin = usePageOrigin();
@@ -111,11 +111,7 @@ export function ApiKeysPage() {
   const cursorPagination = useCursorPagination();
   const resetCursor = cursorPagination.reset;
 
-  useEffect(() => {
-    resetCursor();
-  }, [trimmedSearch, activeStatus, pageSize, resetCursor]);
-
-  const { data: keyPage, isLoading, isFetching, error } = useOwnApiKeys({
+  const { data: keyPage, isLoading, isFetching, isPlaceholderData, error } = useOwnApiKeys({
     limit: pageSize,
     cursor: cursorPagination.cursor,
     q: trimmedSearch || undefined,
@@ -132,11 +128,13 @@ export function ApiKeysPage() {
     setParams(next, { replace: true, preventScrollReset: true });
   };
   const selectStatus = (status: string) => {
+    resetCursor();
     const next = new URLSearchParams(params);
     if (status) next.set("status", status); else next.delete("status");
     setParams(next, { replace: true, preventScrollReset: true });
   };
   const handlePageSizeChange = (nextSize: number) => {
+    resetCursor();
     setParams((current) => {
       const next = new URLSearchParams(current);
       if (nextSize === 20) next.delete("pageSize"); else next.set("pageSize", String(nextSize));
@@ -289,7 +287,7 @@ export function ApiKeysPage() {
   ];
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title={t("API Keys")}
         actions={
@@ -298,38 +296,68 @@ export function ApiKeysPage() {
           </Button>
         }
       />
-      <div role="group" aria-label={t("Status")} className="flex min-w-0 gap-2 overflow-x-auto border-b">
-        {(["", ...API_KEY_STATUSES] as const).map(value => <button key={value} type="button" aria-pressed={value === activeStatus}
-          className="inline-flex shrink-0 items-center gap-1.5 border-b-2 border-transparent px-2 py-2 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-pressed:border-primary aria-pressed:text-foreground"
-          onClick={() => selectStatus(value)}>
-          {value ? t(value === "active" ? "Active" : value === "disabled" ? "Disabled" : "Revoked") : t("All")}
-          {value === activeStatus && keyPage?.total != null && <> <span className="font-mono text-[10px] text-muted-foreground">{keyPage.total}</span></>}
-        </button>)}
-      </div>
-      <label className="flex max-w-72 items-center gap-1 text-muted-foreground"><Search className="size-4 shrink-0" /><Input type="search" value={search} aria-label={t("Filter key names")} placeholder={t("Filter key names")} className="h-8 border-0 px-1 shadow-none" onChange={e => setSearch(e.target.value)} /></label>
-      <section aria-label={t("Keys")} className="min-w-0">
-        <AsyncResource isLoading={isLoading} error={error} isEmpty={keys.length === 0}
-          emptyTitle={t(activeStatus || trimmedSearch ? "No matching API keys" : "No API keys")}
-          emptyDescription={t(activeStatus || trimmedSearch ? "Try another key name or status." : "Create an API key to send requests.")}>
-          <ResourceTable columns={isMobile ? columns.filter(col => ["name", "status", "actions"].includes(col.key)) : columns} rows={keys} rowKey={key => key.id}
-            rowHref={key => withReturnTo(`/api-keys/${key.id}`, origin)} onRowClick={key => navigate(withReturnTo(`/api-keys/${key.id}`, origin))} pagination={false} />
-          <CursorPagination
-            page={cursorPagination.page}
-            pageSize={pageSize}
-            pageSizeOptions={API_KEY_PAGE_SIZES}
-            onPageSizeChange={handlePageSizeChange}
-            hasPrevious={cursorPagination.hasPrevious}
-            hasNext={Boolean(keyPage?.next_cursor)}
-            onPrevious={cursorPagination.goPrevious}
-            onNext={() => cursorPagination.goNext(keyPage?.next_cursor)}
-            itemCount={keys.length}
-            total={keyPage?.total}
-            isFetching={isFetching}
+      <div className="flex min-w-0 flex-col gap-3">
+        <ToggleGroup
+          size="sm"
+          variant="outline"
+          spacing={0}
+          className="max-w-full flex-wrap"
+          aria-label={t("Status")}
+          value={[activeStatus || "all"]}
+          onValueChange={([value]) => {
+            if (value === undefined) return;
+            const next = value === "all" ? "" : API_KEY_STATUSES.find((status) => status === value);
+            if (next !== undefined) selectStatus(next);
+          }}
+        >
+          {(["", ...API_KEY_STATUSES] as const).map((value) => (
+            <ToggleGroupItem key={value || "all"} value={value || "all"}>
+              {value ? t(value === "active" ? "Active" : value === "disabled" ? "Disabled" : "Revoked") : t("All")}
+              {value === activeStatus && keyPage?.total != null && (
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">{formatInteger(keyPage.total)}</span>
+              )}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <InputGroup className="max-w-72">
+          <InputGroupInput
+            type="search"
+            value={search}
+            aria-label={t("Filter key names")}
+            placeholder={t("Filter key names")}
+            onChange={(e) => {
+              resetCursor();
+              setSearch(e.target.value);
+            }}
           />
-        </AsyncResource>
-      </section>
-      <section className="mt-3 grid min-w-0 gap-3 border-t py-4 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
-        <h2 className="text-sm font-semibold">{t("API hosts")}</h2>
+          <InputGroupAddon>
+            <Search aria-hidden />
+          </InputGroupAddon>
+        </InputGroup>
+        <section aria-label={t("Keys")} className="min-w-0">
+          <AsyncResource isLoading={isLoading} isPlaceholderData={isPlaceholderData} error={error} isEmpty={keys.length === 0}
+            emptyTitle={t(activeStatus || trimmedSearch ? "No matching API keys" : "No API keys")}
+            emptyDescription={t(activeStatus || trimmedSearch ? "Try another key name or status." : "Create an API key to send requests.")}>
+            <ResourceTable columns={isMobile ? columns.filter(col => ["name", "status", "actions"].includes(col.key)) : columns} rows={keys} rowKey={key => key.id}
+              rowHref={key => withReturnTo(`/api-keys/${key.id}`, origin)} onRowClick={key => navigate(withReturnTo(`/api-keys/${key.id}`, origin))} pagination={false} />
+            <CursorPagination
+              page={cursorPagination.page}
+              pageSize={pageSize}
+              pageSizeOptions={API_KEY_PAGE_SIZES}
+              onPageSizeChange={handlePageSizeChange}
+              hasPrevious={cursorPagination.hasPrevious}
+              hasNext={Boolean(keyPage?.next_cursor)}
+              onPrevious={cursorPagination.goPrevious}
+              onNext={() => cursorPagination.goNext(keyPage?.next_cursor)}
+              itemCount={keys.length}
+              total={keyPage?.total}
+              isFetching={isFetching}
+            />
+          </AsyncResource>
+        </section>
+      </div>
+      <section className="grid min-w-0 gap-3 border-t py-4 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
+        <h2 className="text-lg font-semibold tracking-tight">{t("API hosts")}</h2>
         <div>
           <AsyncResource
             isLoading={apiHosts.isLoading}

@@ -30,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Brand } from "@/components/shared/brand";
+import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { RouteFallback } from "@/components/shared/route-fallback";
 import { logout } from "@/api/session";
@@ -38,6 +39,7 @@ import { useTheme } from "@/app/theme";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { accountInitials } from "@/lib/account-initials";
 import { roleLabel } from "@/lib/permissions";
+import { useIntentPrefetch } from "@/lib/route-prefetch";
 import { useSession } from "@/lib/use-session";
 import {
   accountPages,
@@ -153,8 +155,14 @@ function PageLink({
   label?: string;
 }) {
   const { t } = useI18n();
+  const prefetch = useIntentPrefetch(item.path);
   return (
-    <Link to={item.path} className={styles.navLink} aria-current={current === true ? "page" : current || undefined}>
+    <Link
+      to={item.path}
+      className={styles.navLink}
+      aria-current={current === true ? "page" : current || undefined}
+      {...prefetch}
+    >
       <item.icon aria-hidden="true" /> <span>{t(label)}</span>
     </Link>
   );
@@ -164,6 +172,9 @@ function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; p
   const { t } = useI18n();
   const activeGroup = navPages(items).find(({ item }) => pageMatches(item, pathname))?.parents[0];
   const [expanded, setExpanded] = useState(activeGroup);
+  useEffect(() => {
+    if (activeGroup) setExpanded(activeGroup);
+  }, [activeGroup]);
   return items.map((entry) =>
     "items" in entry ? (
       <Collapsible
@@ -188,11 +199,9 @@ function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; p
 function ManagementNavigation({ pathname, mobile }: { pathname: string; mobile: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [prevPathname, setPrevPathname] = useState(pathname);
-  if (prevPathname !== pathname) {
-    setPrevPathname(pathname);
-    if (open) setOpen(false);
-  }
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
   const current = navPages(managementGroups).find(({ item }) => pageMatches(item, pathname));
   const links = <ManagementLinks items={managementGroups} pathname={pathname} />;
   return (
@@ -227,6 +236,32 @@ const managementShortcuts = [
   [audit, "bg-primary text-primary-foreground"],
 ] as const;
 
+function ShortcutCardLink({ item, tone }: { item: NavItem; tone: string }) {
+  const { t } = useI18n();
+  const prefetch = useIntentPrefetch(item.path);
+  return (
+    <ShortcutLink
+      to={item.path}
+      className={styles.shortcut}
+      initial={false}
+      animate="rest"
+      whileHover="point"
+      whileFocus="point"
+      {...prefetch}
+    >
+      <item.icon className={`${styles.shortcutIcon} ${tone}`} aria-hidden="true" />
+      <span className={styles.shortcutLabel}>{t(item.label)}</span>
+      <motion.span
+        className={styles.shortcutArrow}
+        aria-hidden="true"
+        variants={{ rest: { x: 0, y: 0 }, point: { x: 2, y: -2 } }}
+      >
+        <ArrowUpRight size={14} />
+      </motion.span>
+    </ShortcutLink>
+  );
+}
+
 function ManagementShortcuts() {
   const { t } = useI18n();
   return (
@@ -236,15 +271,7 @@ function ManagementShortcuts() {
         <div className="grid grid-cols-2 gap-1 @3xl:grid-cols-4">
           {managementShortcuts.map(([item, tone]) => (
             <FramePanel key={item.path} className="p-0">
-              <ShortcutLink to={item.path} className={styles.shortcut} initial={false}
-                animate="rest" whileHover="point" whileFocus="point">
-                <item.icon className={`${styles.shortcutIcon} ${tone}`} aria-hidden="true" />
-                <span className={styles.shortcutLabel}>{t(item.label)}</span>
-                <motion.span className={styles.shortcutArrow} aria-hidden="true"
-                  variants={{ rest: { x: 0, y: 0 }, point: { x: 2, y: -2 } }}>
-                  <ArrowUpRight size={14} />
-                </motion.span>
-              </ShortcutLink>
+              <ShortcutCardLink item={item} tone={tone} />
             </FramePanel>
           ))}
         </div>
@@ -388,9 +415,11 @@ export function ConsoleLayout() {
           tabIndex={-1}
           className="flex min-w-0 flex-col gap-6 outline-none"
         >
-          <Suspense fallback={<RouteFallback />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary resetKey={pathname}>
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
           {admin && pathname === "/" && <ManagementShortcuts />}
         </main>
       </div>

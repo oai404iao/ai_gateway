@@ -22,16 +22,6 @@ import { AsyncResource } from "@/components/shared/async-resource";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResourceTable } from "@/components/shared/resource-table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -588,36 +578,21 @@ export default function CodexOauthPage() {
         onClose={() => setHistoryTarget(null)}
       />
 
-      <AlertDialog
+      <ConfirmDialog
         open={exportIds !== null}
         onOpenChange={(open) => {
           if (!open) setExportIds(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("Export Codex credentials?")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(
-                "The downloaded JSON contains raw ID, access, refresh, and proxy credentials. Store it as a secret and delete it when no longer needed.",
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => void exportSelectedCredentials()}
-              disabled={exportCredentials.isPending}
-            >
-              {exportIds?.length
-                ? t("Export selected")
-                : t("Export all")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("Export Codex credentials?")}
+        description={t(
+          "The downloaded JSON contains raw ID, access, refresh, and proxy credentials. Store it as a secret and delete it when no longer needed.",
+        )}
+        confirmLabel={
+          exportIds?.length ? t("Export selected") : t("Export all")
+        }
+        confirmDisabled={exportCredentials.isPending}
+        onConfirm={() => void exportSelectedCredentials()}
+      />
 
       <ConfirmDialog
         open={resetTarget !== null}

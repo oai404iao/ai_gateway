@@ -32,6 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
+import { formatInteger, formatUsd } from "@/lib/formatters";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DecimalField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
@@ -46,7 +47,6 @@ import {
 import { ApiError } from "@/api/errors";
 import type { ModelInput } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
-import { formatUsd } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 import {
   adminPath,
@@ -388,11 +388,11 @@ function ModelEditor({ id }: { id: string }) {
                 <DetailField label={t("Provider")} value={data.data.provider_name ?? "—"} />
                 <DetailField
                   label={t("Input price")}
-                  value={formatUsd(data.data.input_unit_price)}
+                  value={<span className="tabular-nums">{formatUsd(data.data.input_unit_price)}</span>}
                 />
                 <DetailField
                   label={t("Output price")}
-                  value={formatUsd(data.data.output_unit_price)}
+                  value={<span className="tabular-nums">{formatUsd(data.data.output_unit_price)}</span>}
                 />
                 <DetailField
                   label={t("Effective")}
@@ -400,15 +400,15 @@ function ModelEditor({ id }: { id: string }) {
                 />
                 <DetailField
                   label={t("Long-context tiers")}
-                  value={data.data.advanced_billing.long_context_tiers.length}
+                  value={<span className="tabular-nums">{formatInteger(data.data.advanced_billing.long_context_tiers.length)}</span>}
                 />
                 <DetailField
                   label={t("Request multipliers")}
-                  value={data.data.advanced_billing.request_multipliers.length}
+                  value={<span className="tabular-nums">{formatInteger(data.data.advanced_billing.request_multipliers.length)}</span>}
                 />
                 <DetailField
                   label={t("UTC price windows")}
-                  value={data.data.advanced_billing.time_multipliers?.length ?? 0}
+                  value={<span className="tabular-nums">{formatInteger(data.data.advanced_billing.time_multipliers?.length ?? 0)}</span>}
                 />
               </dl>
             </CardContent>

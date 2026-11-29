@@ -268,7 +268,7 @@ export function ModelsPage() {
                     <Card variant="section" className="shrink-0">
                       <CardHeader>
                         <div className="flex flex-wrap items-start gap-2">
-                          <h2 ref={heading} tabIndex={-1} className="min-w-0 wrap-anywhere text-xl font-semibold">{selected.display_name}</h2>
+                          <h2 ref={heading} tabIndex={-1} className="min-w-0 wrap-anywhere text-lg font-semibold tracking-tight">{selected.display_name}</h2>
                           <StatusBadge value={selected.enabled} />
                         </div>
                         {selected.source_model_id !== selected.display_name && <CardDescription className="wrap-anywhere font-mono">{selected.source_model_id}</CardDescription>}
@@ -298,7 +298,7 @@ export function ModelsPage() {
                             <StatusBadge value={rule.enabled} />
                           </ToggleGroupItem>
                         ))}
-                      </ToggleGroup> : !adding && <p className="text-sm text-muted-foreground">{t("No operations configured yet.")}</p>}
+                      </ToggleGroup> : !adding && <EmptyState title={t("No operations configured yet.")} className="py-4" />}
                       <Button variant="outline" disabled={adding || modelRules.length >= API_OPERATIONS.length}
                         onClick={() => updateParams({ rule: "new" })}>
                         <Plus data-icon="inline-start" />{t("Add operation")}

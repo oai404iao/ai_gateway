@@ -5,6 +5,8 @@ import { RefreshCw, Upload } from "lucide-react";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { PageHeader } from "@/components/shared/page-header";
+import { ResourceTable, type Column } from "@/components/shared/resource-table";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { formatDateTime } from "@/lib/dates";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { PluginView } from "@/api/types";
 import { discoverPlugins, getPluginJob, installPlugin, listPlugins, pluginKeys } from "./api";
 import { PluginAuthorizationDialog, type PluginAction } from "./authorization-dialog";
 
@@ -34,6 +36,40 @@ export function PluginsPage() {
     if (job.data?.status === "succeeded") void client.invalidateQueries({ queryKey: pluginKeys.all });
   }, [client, job.data?.status]);
   const running = job.data?.status === "queued" || job.data?.status === "running";
+  const columns: Column<PluginView>[] = [
+    {
+      key: "id",
+      header: t("Plugin"),
+      render: (plugin) => (
+        <span className="inline-flex items-center gap-2">
+          <Link
+            className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            to={`/admin/plugins/${encodeURIComponent(plugin.id)}`}
+          >
+            {plugin.id}
+          </Link>
+          {plugin.built_in ? <Badge variant="outline">{t("Built in")}</Badge> : null}
+        </span>
+      ),
+    },
+    {
+      key: "version",
+      header: t("Version"),
+      className: "tabular-nums",
+      render: (plugin) => plugin.version ?? "—",
+    },
+    {
+      key: "status",
+      header: t("Status"),
+      render: (plugin) => <StatusBadge value={plugin.status} />,
+    },
+    {
+      key: "revision",
+      header: t("Revision"),
+      className: "tabular-nums",
+      render: (plugin) => plugin.revision,
+    },
+  ];
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Plugins"
@@ -71,39 +107,28 @@ export function PluginsPage() {
           <CardHeader><CardTitle>{t(job.data ? (job.data.operation === "install" ? "Installation" : "Discovery") : "Plugin operation")}</CardTitle>
             {job.data && <CardDescription>{t("Updated")} · {formatDateTime(job.data.updated_at)}</CardDescription>}</CardHeader>
           <CardContent aria-live="polite">
-            <AsyncResource isLoading={job.isPending} error={job.error}>
+            <AsyncResource isLoading={job.isPending} error={job.error} onRetry={() => void job.refetch()}>
               {job.data ? <div className="flex flex-col gap-2">
-                <Badge variant={job.data.status === "failed" ? "destructive" : "secondary"}>{t(job.data.status)}</Badge>
+                <StatusBadge value={job.data.status} label={t(job.data.status)} className="self-start" />
                 {job.data.error_code ? <p>{t("Plugin operation failed ({code}).", { code: job.data.error_code })}</p> : null}
-                {job.data.plugin_id ? <Link to={`/admin/plugins/${encodeURIComponent(job.data.plugin_id)}`} className="underline">{job.data.plugin_id}</Link> : null}
+                {job.data.plugin_id ? <Link to={`/admin/plugins/${encodeURIComponent(job.data.plugin_id)}`} className="font-medium underline-offset-4 hover:underline">{job.data.plugin_id}</Link> : null}
               </div> : null}
             </AsyncResource>
-            {job.error ? <Button variant="outline" onClick={() => void job.refetch()}>{t("Retry")}</Button> : null}
           </CardContent>
         </Card>
       ) : null}
-      <AsyncResource isLoading={plugins.isPending} error={plugins.error}
+      <AsyncResource isLoading={plugins.isPending} error={plugins.error} onRetry={() => void plugins.refetch()}
         isEmpty={plugins.data?.length === 0} emptyTitle="No installed plugins">
-        <Card>
-          <CardHeader><CardTitle>{t("Installed plugins")}</CardTitle></CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>{t("Plugin")}</TableHead><TableHead>{t("Version")}</TableHead>
-                <TableHead>{t("Status")}</TableHead><TableHead>{t("Revision")}</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>{plugins.data?.map((plugin) => <TableRow key={plugin.id}>
-                <TableCell><Link className="underline" to={`/admin/plugins/${encodeURIComponent(plugin.id)}`}>{plugin.id}</Link>
-                  {plugin.built_in ? <Badge variant="outline" className="ml-2">{t("Built in")}</Badge> : null}</TableCell>
-                <TableCell>{plugin.version ?? "—"}</TableCell>
-                <TableCell><Badge variant={plugin.status === "unavailable" ? "destructive" : "secondary"}>{t(plugin.status)}</Badge></TableCell>
-                <TableCell>{plugin.revision}</TableCell>
-              </TableRow>)}</TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <section className="flex min-w-0 flex-col gap-3">
+          <h2 className="text-lg font-semibold tracking-tight">{t("Installed plugins")}</h2>
+          <ResourceTable
+            columns={columns}
+            rows={plugins.data ?? []}
+            rowKey={(plugin) => plugin.id}
+            pagination={false}
+          />
+        </section>
       </AsyncResource>
-      {plugins.error ? <Button variant="outline" onClick={() => void plugins.refetch()}>{t("Retry")}</Button> : null}
       {action ? <PluginAuthorizationDialog action={action} onClose={() => setAction(null)} /> : null}
     </div>
   );

@@ -2,7 +2,7 @@ import { lazy, Suspense, useId, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Activity, ArrowRight, ChevronLeft, ChevronRight, Coins, Layers, Minus, TrendingDown, TrendingUp } from "lucide-react";
 import type { CostStatisticsReport, CostStatisticsSummary } from "@/api/types";
-import { useI18n } from "@/app/i18n";
+import { useI18n, type ConsoleLocale } from "@/app/i18n";
 import { EmptyState } from "@/components/shared/empty-state";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Frame, FramePanel } from "@/components/ui/frame";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatTokens, formatUsd } from "@/lib/formatters";
+import {
+  formatCompactNumber,
+  formatInteger,
+  formatPercentRatio,
+  formatTokens,
+  formatUsd,
+} from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { byRequestVolume, modelIdentity, ownLogsLink, usageSlices, type UsageMetric } from "./usage-window";
 import styles from "./usage-trend.module.css";
@@ -24,10 +30,10 @@ const metrics = [
   ["cost_amount", "Total cost", Coins],
 ] as const;
 
-function displayMetric(key: UsageMetric, value: number | string, locale: string, compactRequests = false) {
-  if (key === "cost_amount") return formatUsd(value);
-  if (key === "total_tokens") return formatTokens(Number(value));
-  return Number(value).toLocaleString(locale, compactRequests ? { notation: "compact", maximumFractionDigits: 2 } : undefined);
+function displayMetric(key: UsageMetric, value: number | string, locale: ConsoleLocale, compactRequests = false) {
+  if (key === "cost_amount") return formatUsd(value, locale);
+  if (key === "total_tokens") return formatTokens(Number(value), locale);
+  return compactRequests ? formatCompactNumber(Number(value), { locale }) : formatInteger(Number(value), locale);
 }
 
 export function UsageTrend({
@@ -66,12 +72,30 @@ export function UsageTrend({
     return series;
   }, [report.models, t]);
   const daily = groupByDay || report.granularity === "day";
+  const detailedFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: "UTC",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }),
+    [locale],
+  );
+  const axisFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: "UTC",
+        ...(daily
+          ? { month: "2-digit", day: "2-digit" }
+          : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
+      }),
+    [locale, daily],
+  );
   const stamp = (date: string | number, detailed = false) =>
-    new Intl.DateTimeFormat(locale, {
-      timeZone: "UTC",
-      ...(daily || detailed ? { month: "2-digit", day: "2-digit" } : {}),
-      ...(!daily || detailed ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}),
-    }).format(new Date(date));
+    (detailed ? detailedFormatter : axisFormatter).format(new Date(date));
   const unit = metric === "cost_amount" ? "USD" : t(metric === "total_tokens" ? "Tokens" : "requests");
   const unpriced = report.summary.request_count > 0 && !report.summary.priced_request_count;
 
@@ -102,7 +126,7 @@ export function UsageTrend({
                   {delta === null ? "—" : (
                     <Badge variant="secondary" className={styles.delta}>
                       <Trend aria-hidden="true" />
-                      {delta.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" })}
+                      {formatPercentRatio(delta, { locale, signDisplay: "exceptZero" })}
                     </Badge>
                   )}
                   <span>{comparisonLabel}</span>
@@ -120,14 +144,14 @@ export function UsageTrend({
         })}
       </ToggleGroup>
       <FramePanel className="min-w-0 bg-card p-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3 pt-4 pb-2 sm:px-5 sm:pt-5">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3 pt-4 pb-2 sm:px-5 sm:pt-5">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h2 className="text-base font-semibold tracking-tight">{t("Model trends")}</h2>
+            <h2 className="text-lg font-semibold tracking-tight">{t("Model trends")}</h2>
             <span className="text-xs text-muted-foreground tabular-nums">
               {unit} / {t(report.granularity === "hour" ? "hour" : "day")} · UTC
             </span>
           </div>
-          <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex min-h-5 min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {series.map((s) => (
               <span className="inline-flex min-w-0 items-center gap-1" key={s.key}>
                 <i aria-hidden className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: s.color }} />

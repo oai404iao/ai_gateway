@@ -80,6 +80,7 @@ export function RegistrationInvitationCodesPage() {
         {
           key: "balance",
           header: t("Initial balance"),
+          className: "text-right tabular-nums",
           render: (code) => formatUsd(code.initial_balance_amount),
         },
         {

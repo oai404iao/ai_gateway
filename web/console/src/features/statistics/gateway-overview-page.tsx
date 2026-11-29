@@ -4,21 +4,30 @@ import { Link } from "react-router";
 import type { CostStatisticsReport } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
+import { EmptyState } from "@/components/shared/empty-state";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useOwnRequestLogs } from "@/features/request-logs/api";
-import { formatDurationMs, formatTokens, formatUsd } from "@/lib/formatters";
+import {
+  formatDurationMs,
+  formatInteger,
+  formatPercentRatio,
+  formatTokens,
+  formatUsd,
+} from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { useCostStatistics, useOwnCostSummary } from "./api";
 import { UsageTrend } from "./usage-trend";
 import {
   byRequestVolume,
   modelIdentity,
+  overviewEndTimestamp,
   overviewWindow,
   ownLogsLink,
   requestLogBounds,
@@ -31,7 +40,7 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
   const rows = useMemo(() => [...report.models].sort(byRequestVolume), [report.models]);
   if (!rows.length)
     return (
-      <p className="py-6 text-sm text-muted-foreground">{t("No requests matched the selected filter.")}</p>
+      <EmptyState title={t("No requests matched the selected filter.")} className="py-6" />
     );
   return (
     <Table className="tabular-nums">
@@ -73,14 +82,12 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
                       style={{ width: `${share * 100}%`, background: color }}
                     />
                   </i>
-                  {share.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })}
+                  {formatPercentRatio(share, { locale })}
                 </span>
               </TableCell>
-              <TableCell className="text-right">{row.request_count.toLocaleString(locale)}</TableCell>
+              <TableCell className="text-right">{formatInteger(row.request_count, locale)}</TableCell>
               <TableCell className="text-right">
-                {row.success_rate === null
-                  ? "—"
-                  : row.success_rate.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })}
+                {formatPercentRatio(row.success_rate, { locale })}
               </TableCell>
               <TableCell className="text-right">
                 {formatTokens(row.total_tokens)}
@@ -101,22 +108,34 @@ function RequestLedger({ bounds, failed }: { bounds: UsageBounds; failed: boolea
     limit: 6,
     ...(failed ? { outcome: "failed" } : {}),
   });
-  const clock = new Intl.DateTimeFormat(locale, {
-    timeZone: "UTC",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
+  const clock = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: "UTC",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      }),
+    [locale],
+  );
   const rows = query.data?.items ?? [];
   return (
     <AsyncResource
       isLoading={query.isLoading}
+      isPlaceholderData={query.isPlaceholderData}
       error={query.error}
       isEmpty={rows.length === 0}
       emptyTitle="No requests in this period"
+      fallback={
+        <div className="flex flex-col gap-2 p-4">
+          {[0, 1, 2, 3].map((row) => (
+            <Skeleton key={row} className="h-9 w-full" />
+          ))}
+        </div>
+      }
     >
       <Table className="tabular-nums">
         <TableHeader>
@@ -164,19 +183,25 @@ export function GatewayOverviewPage() {
   const { t, locale } = useI18n();
   const [period, setPeriod] = useState<UsagePeriod>("7d");
   const [tab, setTab] = useState("models");
-  const [end] = useState(() => Math.floor(Date.now() / 1000) * 1000);
+  const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["models"]));
+  const [end] = useState(() => overviewEndTimestamp());
   const bounds = overviewWindow(end, period);
   const report = useCostStatistics("own", { ...bounds, granularity: "hour" });
   const prior = useOwnCostSummary(overviewWindow(end, period, true));
-  const range = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    ...(period === "24h" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}),
-    timeZone: "UTC",
-  }).formatRange(new Date(bounds.started_after), new Date(end));
+  const rangeFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        month: "short",
+        day: "numeric",
+        ...(period === "24h" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}),
+        timeZone: "UTC",
+      }),
+    [locale, period],
+  );
+  const range = rangeFormatter.formatRange(new Date(bounds.started_after), new Date(end));
   const reportUrl = `/statistics?${new URLSearchParams({ ...bounds, granularity: "hour" })}`;
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
         title="Gateway overview"
         actions={
@@ -202,10 +227,14 @@ export function GatewayOverviewPage() {
           </>
         }
       />
-      <AsyncResource isLoading={report.isLoading} error={report.error}>
+      <AsyncResource
+        isLoading={report.isLoading}
+        isPlaceholderData={report.isPlaceholderData}
+        error={report.error}
+        fallback={<Skeleton className="h-85 w-full rounded-xl" />}
+      >
         {report.data && (
           <UsageTrend
-            key={period}
             report={report.data}
             comparison={prior.data}
             comparisonLabel={t(period === "7d" ? "vs. last week" : "vs. previous day")}
@@ -213,7 +242,21 @@ export function GatewayOverviewPage() {
           />
         )}
       </AsyncResource>
-      <Tabs render={<Card size="sm" />} className="min-w-0 gap-0 py-0" value={tab} onValueChange={(v) => setTab(String(v))}>
+      <Tabs
+        render={<Card size="sm" />}
+        className="min-w-0 gap-0 py-0"
+        value={tab}
+        onValueChange={(v) => {
+          const next = String(v);
+          setTab(next);
+          setVisitedTabs((prev) => {
+            if (prev.has(next)) return prev;
+            const copy = new Set(prev);
+            copy.add(next);
+            return copy;
+          });
+        }}
+      >
         <CardHeader className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-2 border-b py-2.5">
           <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto" aria-label={t("Usage details")}>
             <TabsTrigger value="models">{t("Model distribution")}</TabsTrigger>
@@ -231,23 +274,35 @@ export function GatewayOverviewPage() {
         </CardHeader>
         <CardContent className="min-w-0 px-0">
           <TabsContent value="models">
-            {report.data && (
-              <>
-                <ModelLedger report={report.data} bounds={bounds} />
-                {report.data.models.length > 10 && (
-                  <NavigationLink variant="link" to={reportUrl}>
-                    {t("View all models")}
-                    <ArrowUpRight data-icon="inline-end" />
-                  </NavigationLink>
-                )}
-              </>
-            )}
+            <AsyncResource
+              isLoading={report.isLoading && !report.data}
+              error={report.error}
+              fallback={
+                <div className="flex flex-col gap-2 p-4">
+                  {[0, 1, 2, 3].map((row) => (
+                    <Skeleton key={row} className="h-9 w-full" />
+                  ))}
+                </div>
+              }
+            >
+              {report.data && (
+                <>
+                  <ModelLedger report={report.data} bounds={bounds} />
+                  {report.data.models.length > 10 && (
+                    <NavigationLink variant="link" to={reportUrl}>
+                      {t("View all models")}
+                      <ArrowUpRight data-icon="inline-end" />
+                    </NavigationLink>
+                  )}
+                </>
+              )}
+            </AsyncResource>
           </TabsContent>
-          <TabsContent value="recent">
-            {tab === "recent" && <RequestLedger bounds={bounds} failed={false} />}
+          <TabsContent value="recent" keepMounted={visitedTabs.has("recent")}>
+            {visitedTabs.has("recent") && <RequestLedger bounds={bounds} failed={false} />}
           </TabsContent>
-          <TabsContent value="failed">
-            {tab === "failed" && <RequestLedger bounds={bounds} failed />}
+          <TabsContent value="failed" keepMounted={visitedTabs.has("failed")}>
+            {visitedTabs.has("failed") && <RequestLedger bounds={bounds} failed />}
           </TabsContent>
         </CardContent>
       </Tabs>

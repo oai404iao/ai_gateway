@@ -2,6 +2,7 @@ import { AdminListPage } from "@/features/admin/components/admin-list-page";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useApiKeyPolicies } from "@/features/admin/api";
 import { formatRelative } from "@/lib/dates";
+import { formatInteger } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 
 export function ApiKeyPoliciesPage() {
@@ -25,12 +26,14 @@ export function ApiKeyPoliciesPage() {
         {
           key: "groups",
           header: t("Channel groups"),
-          render: (policy) => policy.allowed_group_ids.length,
+          className: "text-right tabular-nums",
+          render: (policy) => formatInteger(policy.allowed_group_ids.length),
         },
         {
           key: "channels",
           header: t("Individual channels"),
-          render: (policy) => policy.allowed_channel_ids.length,
+          className: "text-right tabular-nums",
+          render: (policy) => formatInteger(policy.allowed_channel_ids.length),
         },
         {
           key: "enabled",

@@ -15,6 +15,7 @@ import { AsyncResource } from "@/components/shared/async-resource";
 import { usePersonalUsage } from "@/features/statistics/api";
 import type { PersonalUsageDay } from "@/api/types";
 import { cn } from "@/lib/utils";
+import { formatInteger } from "@/lib/formatters";
 import { useI18n, type ConsoleLocale } from "@/app/i18n";
 
 const INTENSITY_CLASSES = [
@@ -146,22 +147,22 @@ export function PersonalUsagePanel() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
               title={t("Requests")}
-              value={data.total_request_count.toLocaleString(locale)}
+              value={formatInteger(data.total_request_count, locale)}
             />
             <MetricCard
               title={t("Active days")}
-              value={`${data.active_day_count.toLocaleString(locale)} / 365`}
+              value={`${formatInteger(data.active_day_count, locale)} / 365`}
             />
             <MetricCard
               title={t("Current streak")}
               value={t("{count} days", {
-                count: data.current_streak_days.toLocaleString(locale),
+                count: formatInteger(data.current_streak_days, locale),
               })}
             />
             <MetricCard
               title={t("Longest streak")}
               value={t("{count} days", {
-                count: data.longest_streak_days.toLocaleString(locale),
+                count: formatInteger(data.longest_streak_days, locale),
               })}
             />
           </div>
@@ -203,7 +204,7 @@ export function PersonalUsagePanel() {
                   </div>
                   <div className="flex gap-2">
                     <div
-                      className="grid w-7 grid-rows-7 gap-1 text-[10px] leading-3 text-muted-foreground"
+                      className="grid w-7 grid-rows-7 gap-1 text-xs leading-3 text-muted-foreground"
                       aria-hidden
                     >
                       <span />
@@ -239,7 +240,7 @@ export function PersonalUsagePanel() {
                                     date: formattedDate,
                                   })
                                 : t("{count} requests on {date}", {
-                                    count: day.request_count.toLocaleString(locale),
+                                    count: formatInteger(day.request_count, locale),
                                     date: formattedDate,
                                   });
                             const level = intensityLevel(
@@ -255,7 +256,7 @@ export function PersonalUsagePanel() {
                                       tabIndex={day.request_count > 0 ? 0 : -1}
                                       aria-label={label}
                                       className={cn(
-                                        "size-3 rounded-[2px] ring-1 ring-inset ring-border/40 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                        "size-3 rounded-xs ring-1 ring-inset ring-border/40 outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                         INTENSITY_CLASSES[level],
                                       )}
                                     />
@@ -278,7 +279,7 @@ export function PersonalUsagePanel() {
                   <span
                     key={className}
                     className={cn(
-                      "size-3 rounded-[2px] ring-1 ring-inset ring-border/40",
+                      "size-3 rounded-xs ring-1 ring-inset ring-border/40",
                       className,
                     )}
                     aria-label={t("Activity level {level}", { level: index })}

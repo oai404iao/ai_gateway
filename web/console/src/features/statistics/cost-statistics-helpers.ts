@@ -1,6 +1,7 @@
 import type { StatisticsGranularity } from "@/api/types";
 import type { CostStatisticsFilters, CostStatisticsScope } from "@/features/statistics/api";
 import { dateTimeLocalToIso, formatDateTimeLocalInput } from "@/lib/dates";
+import { formatPercentRatio } from "@/lib/formatters";
 import { overviewWindow } from "./usage-window";
 
 export interface CostFilterDraft {
@@ -138,8 +139,7 @@ export function numericAmount(value: string): number {
 }
 
 export function formatRate(value: number | null): string {
-  if (value === null) return "—";
-  return `${(value * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+  return formatPercentRatio(value);
 }
 
 export function cacheRate(inputTokens: number, cachedInputTokens: number): number | null {

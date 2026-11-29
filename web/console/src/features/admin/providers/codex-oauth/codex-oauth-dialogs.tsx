@@ -28,7 +28,11 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/dates";
-import { formatEstimatedQuotaTotal, formatUsd } from "@/lib/formatters";
+import {
+  formatEstimatedQuotaTotal,
+  formatPercentValue,
+  formatUsd,
+} from "@/lib/formatters";
 import {
   useCodexCredential,
   useCodexQuotaWindowHistory,
@@ -360,7 +364,8 @@ function QuotaWindowPeriodsTable({
       key: "usage",
       header: t("Usage"),
       className: "align-top tabular-nums",
-      render: (period) => `${period.initial_used_percent}% → ${period.last_used_percent}%`,
+      render: (period) =>
+        `${formatPercentValue(period.initial_used_percent)} → ${formatPercentValue(period.last_used_percent)}`,
     },
     {
       key: "spend",

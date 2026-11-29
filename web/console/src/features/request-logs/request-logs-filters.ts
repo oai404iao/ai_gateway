@@ -17,6 +17,7 @@ export interface RequestLogListResult {
   data: RequestLogPage | undefined;
   isLoading: boolean;
   isFetching: boolean;
+  isPlaceholderData?: boolean;
   error: unknown;
   refetch: () => Promise<unknown>;
 }

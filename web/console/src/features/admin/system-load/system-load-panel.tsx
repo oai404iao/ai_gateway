@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,18 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { useSystemLoad } from "@/features/admin/system-load/api";
 import type { SystemDatabasePoolLoad, SystemQueueLoad } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
-import { formatBytes } from "@/lib/formatters";
+import {
+  formatAgeSeconds,
+  formatBytes,
+  formatInteger,
+  formatNumber,
+  formatPercentValue,
+} from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 
 type BadgeVariant =
@@ -26,28 +33,6 @@ type BadgeVariant =
   | "success"
   | "warning"
   | "info";
-
-function formatPercent(value: number | null): string {
-  if (value === null) return "—";
-  return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
-}
-
-function formatLoad(value: number | null): string {
-  if (value === null) return "—";
-  return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
-}
-
-function formatAge(seconds: number | null): string {
-  if (seconds === null) return "—";
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-  if (seconds < 86_400) {
-    const hours = Math.floor(seconds / 3_600);
-    return `${hours}h ${Math.floor((seconds % 3_600) / 60)}m`;
-  }
-  const days = Math.floor(seconds / 86_400);
-  return `${days}d ${Math.floor((seconds % 86_400) / 3_600)}h`;
-}
 
 function pressureStatus(value: number | null): {
   label: string;
@@ -114,7 +99,7 @@ function QueueRow({
         <div className="flex items-center gap-2">
           <span className="text-sm tabular-nums">
             {queue.capacity > 0
-              ? `${queue.depth.toLocaleString()} / ${queue.capacity.toLocaleString()}`
+              ? `${formatInteger(queue.depth)} / ${formatInteger(queue.capacity)}`
               : "—"}
           </span>
           <Badge variant={status.variant}>{t(status.label)}</Badge>
@@ -173,12 +158,12 @@ function PoolRow({
       {pool.utilization_percent !== null ? (
         <Progress value={pool.utilization_percent} />
       ) : null}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
         <span>
-          {t("Open")}: {pool.size.toLocaleString()}
+          {t("Open")}: {formatInteger(pool.size)}
         </span>
         <span>
-          {t("Idle")}: {pool.idle.toLocaleString()}
+          {t("Idle")}: {formatInteger(pool.idle)}
         </span>
       </div>
     </div>
@@ -216,6 +201,16 @@ export function SystemLoadPanel() {
       ]
     : [];
 
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await query.refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <Card>
@@ -228,10 +223,10 @@ export function SystemLoadPanel() {
             <Button
               variant="outline"
               size="sm"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
+              disabled={query.isPending || refreshing}
+              onClick={() => void handleRefresh()}
             >
-              <RefreshCw data-icon="inline-start" />
+              {refreshing ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
               {t("Refresh")}
             </Button>
           </CardAction>
@@ -244,7 +239,7 @@ export function SystemLoadPanel() {
                   {t("Last sampled")}: {formatDateTime(data.sampled_at)}
                 </span>
                 <span>
-                  {t("Gateway uptime")}: {formatAge(data.uptime_seconds)}
+                  {t("Gateway uptime")}: {formatAgeSeconds(data.uptime_seconds)}
                 </span>
                 <span>
                   {t("Started")}: {formatDateTime(data.started_at)}
@@ -260,18 +255,18 @@ export function SystemLoadPanel() {
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
               <MetricCard
                 title={t("Host CPU")}
-                value={formatPercent(data.host.cpu_usage_percent)}
+                value={formatPercentValue(data.host.cpu_usage_percent)}
                 description={t("{count} logical CPUs · load {one} / {five} / {fifteen}", {
-                  count: data.host.logical_cpu_count,
-                  one: formatLoad(data.host.load_average_1m),
-                  five: formatLoad(data.host.load_average_5m),
-                  fifteen: formatLoad(data.host.load_average_15m),
+                  count: formatInteger(data.host.logical_cpu_count),
+                  one: formatNumber(data.host.load_average_1m),
+                  five: formatNumber(data.host.load_average_5m),
+                  fifteen: formatNumber(data.host.load_average_15m),
                 })}
                 percent={data.host.cpu_usage_percent}
               />
               <MetricCard
                 title={t("Host memory")}
-                value={formatPercent(data.host.memory_usage_percent)}
+                value={formatPercentValue(data.host.memory_usage_percent)}
                 description={`${formatBytes(data.host.memory_used_bytes)} / ${formatBytes(
                   data.host.memory_total_bytes,
                 )}`}
@@ -279,7 +274,7 @@ export function SystemLoadPanel() {
               />
               <MetricCard
                 title={t("Gateway CPU")}
-                value={formatPercent(data.process.cpu_usage_percent)}
+                value={formatPercentValue(data.process.cpu_usage_percent)}
                 description={t("Share of total host CPU capacity.")}
                 percent={data.process.cpu_usage_percent}
               />
@@ -287,25 +282,25 @@ export function SystemLoadPanel() {
                 title={t("Gateway memory")}
                 value={formatBytes(data.process.resident_memory_bytes)}
                 description={t("{percent} of host memory (RSS).", {
-                  percent: formatPercent(data.process.resident_memory_percent),
+                  percent: formatPercentValue(data.process.resident_memory_percent),
                 })}
                 percent={data.process.resident_memory_percent}
               />
               <MetricCard
                 title={t("In-flight requests")}
-                value={data.runtime.in_flight_requests.toLocaleString()}
+                value={formatInteger(data.runtime.in_flight_requests)}
                 description={t("{routing} routed upstream · {window} in RPM windows", {
-                  routing: data.runtime.routing_in_flight_requests,
-                  window: data.runtime.requests_in_current_windows,
+                  routing: formatInteger(data.runtime.routing_in_flight_requests),
+                  window: formatInteger(data.runtime.requests_in_current_windows),
                 })}
                 status={{ label: "Live", variant: "info" }}
               />
               <MetricCard
                 title={t("WebSocket sessions")}
-                value={data.websocket.active_downstream_sessions.toLocaleString()}
+                value={formatInteger(data.websocket.active_downstream_sessions)}
                 description={t("{idle} idle upstream · {leased} leased", {
-                  idle: data.websocket.idle_upstream_connections,
-                  leased: data.websocket.leased_upstream_connections,
+                  idle: formatInteger(data.websocket.idle_upstream_connections),
+                  leased: formatInteger(data.websocket.leased_upstream_connections),
                 })}
                 status={{
                   label: data.websocket.enabled ? "Enabled" : "Disabled",
@@ -342,18 +337,18 @@ export function SystemLoadPanel() {
                   <div className="flex flex-col gap-4">
                     <BacklogRow
                       label={t("Active downstream sessions")}
-                      value={data.websocket.active_downstream_sessions.toLocaleString()}
+                      value={formatInteger(data.websocket.active_downstream_sessions)}
                     />
                     <Separator />
                     <BacklogRow
                       label={t("Leased upstream connections")}
-                      value={data.websocket.leased_upstream_connections.toLocaleString()}
+                      value={formatInteger(data.websocket.leased_upstream_connections)}
                     />
                     <Separator />
                     <div className="flex flex-col gap-2">
                       <BacklogRow
                         label={t("Idle upstream pool")}
-                        value={`${data.websocket.idle_upstream_connections.toLocaleString()} / ${data.websocket.pool_capacity.toLocaleString()}`}
+                        value={`${formatInteger(data.websocket.idle_upstream_connections)} / ${formatInteger(data.websocket.pool_capacity)}`}
                         description={t("Clean upstream connections available for exact-key reuse.")}
                       />
                       {data.websocket.idle_pool_utilization_percent !== null ? (
@@ -365,19 +360,19 @@ export function SystemLoadPanel() {
                   <div className="flex flex-col gap-4">
                     <BacklogRow
                       label={t("Pool hits / misses")}
-                      value={`${data.websocket.pool_hits_total.toLocaleString()} / ${data.websocket.pool_misses_total.toLocaleString()}`}
+                      value={`${formatInteger(data.websocket.pool_hits_total)} / ${formatInteger(data.websocket.pool_misses_total)}`}
                       description={t("Cumulative exact-key reuse lookups for this process.")}
                     />
                     <Separator />
                     <BacklogRow
                       label={t("Discarded connections")}
-                      value={data.websocket.pool_discarded_total.toLocaleString()}
+                      value={formatInteger(data.websocket.pool_discarded_total)}
                       description={t("Closed, expired, replaced, or otherwise non-reusable connections.")}
                     />
                     <Separator />
                     <BacklogRow
                       label={t("Pool policy")}
-                      value={`${formatAge(data.websocket.idle_timeout_seconds)} / ${formatAge(
+                      value={`${formatAgeSeconds(data.websocket.idle_timeout_seconds)} / ${formatAgeSeconds(
                         data.websocket.max_connection_age_seconds,
                       )}`}
                       description={t("Idle timeout / maximum connection age.")}
@@ -404,31 +399,23 @@ export function SystemLoadPanel() {
                   <Separator />
                   <BacklogRow
                     label={t("Ingress backlog")}
-                    value={
-                      data.request_log.ingress_backlog_rows_estimate === null
-                        ? "—"
-                        : data.request_log.ingress_backlog_rows_estimate.toLocaleString()
-                    }
+                    value={formatInteger(data.request_log.ingress_backlog_rows_estimate)}
                     description={t("Estimated rows · oldest {age}", {
-                      age: formatAge(data.request_log.ingress_oldest_age_seconds),
+                      age: formatAgeSeconds(data.request_log.ingress_oldest_age_seconds),
                     })}
                   />
                   <Separator />
                   <BacklogRow
                     label={t("Settlement backlog")}
-                    value={
-                      data.request_log.settlement_backlog_rows === null
-                        ? "—"
-                        : data.request_log.settlement_backlog_rows.toLocaleString()
-                    }
+                    value={formatInteger(data.request_log.settlement_backlog_rows)}
                     description={t("Billable rows · oldest {age}", {
-                      age: formatAge(data.request_log.settlement_oldest_age_seconds),
+                      age: formatAgeSeconds(data.request_log.settlement_oldest_age_seconds),
                     })}
                   />
                   <Separator />
                   <BacklogRow
                     label={t("Pipeline failures")}
-                    value={pipelineFailures.toLocaleString()}
+                    value={formatInteger(pipelineFailures)}
                     description={t("Cumulative spool, ingress, projection, and settlement failures.")}
                   />
                 </CardContent>
@@ -452,7 +439,7 @@ export function SystemLoadPanel() {
                       <div key={String(label)} className="flex items-center justify-between gap-3">
                         <dt className="text-sm text-muted-foreground">{label}</dt>
                         <dd className="font-medium tabular-nums">
-                          {typeof value === "number" ? value.toLocaleString() : "—"}
+                          {formatInteger(typeof value === "number" ? value : null)}
                         </dd>
                       </div>
                     ))}
@@ -473,7 +460,7 @@ export function SystemLoadPanel() {
                   <CardContent className="flex flex-col gap-4">
                     <BacklogRow
                       label={t("Active temporary files")}
-                      value={data.image_body_spool.active_files.toLocaleString()}
+                      value={formatInteger(data.image_body_spool.active_files)}
                       description={t("{bytes} currently held by in-flight edits.", {
                         bytes: formatBytes(data.image_body_spool.active_bytes),
                       })}
@@ -486,7 +473,7 @@ export function SystemLoadPanel() {
                     <Separator />
                     <BacklogRow
                       label={t("Cumulative spooled bodies")}
-                      value={data.image_body_spool.spooled_total.toLocaleString()}
+                      value={formatInteger(data.image_body_spool.spooled_total)}
                       description={t("{bytes} written since this process started.", {
                         bytes: formatBytes(data.image_body_spool.spooled_bytes_total),
                       })}
@@ -494,7 +481,7 @@ export function SystemLoadPanel() {
                     <Separator />
                     <BacklogRow
                       label={t("Spool storage failures")}
-                      value={imageSpoolFailures.toLocaleString()}
+                      value={formatInteger(imageSpoolFailures)}
                     />
                   </CardContent>
                 </Card>

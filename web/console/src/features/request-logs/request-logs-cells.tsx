@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatDurationMs, formatExactTokens, formatTokens, formatUsd } from "@/lib/formatters";
+import { formatDurationMs, formatExactTokens, formatTokens, formatTps, formatUsd } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 function tokenRemainder(
@@ -137,16 +137,11 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
   );
 }
 
-export function formatOutputTps(value: string | null): string {
-  const formatted = formatTokens(value == null ? null : Number(value));
-  return formatted === "—" ? formatted : `${formatted} tok/s`;
-}
-
 export function RequestDuration({ log }: { log: RequestLogView }) {
   const { t } = useI18n();
   const ttft = formatDurationMs(log.ttft_ms);
   const total = formatDurationMs(log.total_duration_ms);
-  const tps = formatOutputTps(log.output_tokens_per_second);
+  const tps = formatTps(log.output_tokens_per_second);
   const ttftLabel = `${t("TTFT")}: ${ttft}`;
   const totalLabel = `${t("Total duration")}: ${total}`;
   const tpsLabel = `${t("TPS")}: ${tps}`;

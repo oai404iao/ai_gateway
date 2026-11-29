@@ -7,6 +7,10 @@ export type UsagePeriod = "24h" | "7d";
 export type UsageMetric = "request_count" | "total_tokens" | "cost_amount";
 export type UsageBounds = Pick<CostStatisticsFilters, "started_after" | "started_before">;
 
+export function overviewEndTimestamp(now = Date.now()): number {
+  return Math.floor(now / 60_000) * 60_000;
+}
+
 export function overviewWindow(end: number, period: UsagePeriod, previous = false): UsageBounds {
   const shift = previous ? (period === "7d" ? 7 : 1) * DAY : 0;
   const start = period === "24h" ? end - DAY : Math.floor(end / DAY) * DAY - 6 * DAY;

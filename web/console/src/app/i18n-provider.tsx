@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useStore } from "zustand";
 import {
   I18nContext,
@@ -11,7 +11,10 @@ import {
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [store] = useState(() => createI18nStore(browserLocale()));
   const locale = useStore(store, (state) => state.locale);
-  setCurrentI18nStore(store);
+
+  useLayoutEffect(() => {
+    setCurrentI18nStore(store);
+  }, [store, locale]);
 
   useEffect(() => {
     window.localStorage.setItem(STORAGE_KEY, locale);

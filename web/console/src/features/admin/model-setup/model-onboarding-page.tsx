@@ -97,7 +97,7 @@ function Workspace({ id, models, profiles, rules }: {
     finally { setRefreshing(false); }
   }
 
-  return <div className="flex min-w-0 flex-col gap-5">
+  return <div className="flex min-w-0 flex-col gap-6">
     {draft.navigationGuard}
     <PageHeader backTo={backTo} title={direct ? "Bulk configure routes" : "Onboard model"}
       description={direct ? "Add routing candidates without replacing existing candidates or prices." : undefined} />
@@ -110,7 +110,7 @@ function Workspace({ id, models, profiles, rules }: {
             {!direct && <Button variant="outline" size="sm" disabled={busy || !!conflict} onClick={() => { setPreview(null); setOperations([]); setError(null); }}>{t("Edit model and pricing")}</Button>}
           </CardContent></Card>
         <section className="flex min-w-0 flex-col gap-3">
-          <h2 ref={heading} tabIndex={-1} className="scroll-mt-20 text-lg font-semibold">{t(direct ? "Routing candidates" : "2 · Routing candidates")}</h2>
+          <h2 ref={heading} tabIndex={-1} className="scroll-mt-20 text-lg font-semibold tracking-tight">{t(direct ? "Routing candidates" : "2 · Routing candidates")}</h2>
           <p className="text-sm text-muted-foreground">{t(direct ? "Review exact matches or choose an advertised upstream alias." : "Exact matches are suggested. Only register a missing model on operations the provider actually supports.")}</p>
           <fieldset disabled={busy || !!conflict} className="min-w-0"><OnboardingCandidates key={revision} modelName={preview.selection.name} rules={preview.rules}
             allowRegistration={!direct} onChange={setOperations} onEdit={draft.markDirty} /></fieldset>

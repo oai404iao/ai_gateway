@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { SpendLeaderboardEntry, SpendLeaderboardPeriod, SpendLeaderboardReport } from "@/api/types";
 import { useI18n } from "@/app/i18n";
-import { ErrorAlert } from "@/components/shared/async-resource";
+import { AsyncResource } from "@/components/shared/async-resource";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { TablePagination } from "@/components/shared/table-pagination";
@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { decimalPercentShare } from "@/lib/decimal";
-import { formatTokens, formatUsd } from "@/lib/formatters";
+import { formatInteger, formatPercentRatio, formatTokens, formatUsd } from "@/lib/formatters";
 import { useSpendLeaderboard } from "./api";
 
 const LEADERBOARD_LIMIT = 50;
@@ -60,9 +60,8 @@ function Rank({ value }: { value: number }) {
 
 function Share({ value, compact = false }: { value: ReturnType<typeof decimalPercentShare>; compact?: boolean }) {
   const { t, locale } = useI18n();
-  const format = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
   const share = value === null ? "—" : value.belowTenth
-    ? `<${format.format(0.001)}` : format.format(value.roundedRatio);
+    ? `<${formatPercentRatio(0.001, { locale })}` : formatPercentRatio(value.roundedRatio, { locale });
   return (
     <div className="flex items-center gap-2 text-xs tabular-nums">
       {value !== null && (
@@ -88,7 +87,7 @@ function RankingRows({ entries, total, labelId }: {
     entry,
     amount: formatUsd(entry.cost_amount),
     share: decimalPercentShare(entry.cost_amount, total),
-    requests: entry.priced_request_count.toLocaleString(locale),
+    requests: formatInteger(entry.priced_request_count, locale),
     tokens: formatTokens(entry.total_tokens),
   }));
 
@@ -151,7 +150,7 @@ export function SpendLeaderboardPage() {
   const { t, locale } = useI18n();
   const rankingsHeading = useId();
   const periodStatus = useRef<HTMLSpanElement>(null);
-  const { data, error, isLoading, isFetching, refetch } = useSpendLeaderboard({
+  const { data, error, isLoading, refetch } = useSpendLeaderboard({
     period, period_start: periodStart, limit: LEADERBOARD_LIMIT,
   });
   const periodLabel = data ? formatPeriod(data, locale) : t(isLoading ? "Loading…" : "Period unavailable");
@@ -165,7 +164,7 @@ export function SpendLeaderboardPage() {
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader title="Spend leaderboard" />
       <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
         <ToggleGroup value={[period]} variant="outline" spacing={0} aria-label={t("Ranking period")}
@@ -206,68 +205,66 @@ export function SpendLeaderboardPage() {
         </div>
       </div>
 
-      {error && (
-        <div className="flex flex-col gap-2">
-          <ErrorAlert error={error} />
-          <Button variant="outline" className="self-start" disabled={isFetching} onClick={() => {
-            periodStatus.current?.focus();
-            void refetch();
-          }}>{t("Retry")}</Button>
-        </div>
-      )}
-
-      {isLoading && (
-        <Card variant="section" role="status" aria-label={t("Loading…")}>
-          <CardHeader aria-hidden="true"><Skeleton className="h-16 w-full" /></CardHeader>
-          <CardContent aria-hidden="true" className="flex flex-col gap-3">
-            {[0, 1, 2].map((row) => <Skeleton key={row} className="h-14 w-full" />)}
-          </CardContent>
-        </Card>
-      )}
-
-      {data && (
-        <Card variant="section" className="@container gap-0 pt-0">
-          {hasSnapshot && (
-            <CardHeader className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b py-4">
-              <div className="flex min-w-0 flex-col gap-1">
-                <p className="text-xs text-muted-foreground">{t("Total recorded cost for the period")}</p>
-                <p className="text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-4xl">{formatUsd(data.total_cost_amount)}</p>
-              </div>
-              <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground sm:text-right">
-                {data.refreshed_at && (
-                  <time dateTime={data.refreshed_at}>
-                    {t("Snapshot refreshed {time}", { time: new Intl.DateTimeFormat(locale, {
-                      dateStyle: "medium", timeStyle: "short", timeZone: SHANGHAI_TIME_ZONE, hourCycle: "h23",
-                    }).format(new Date(data.refreshed_at)) })}
-                  </time>
-                )}
-                <p>{t("Generated every 15 minutes")}</p>
-              </div>
-            </CardHeader>
-          )}
-          <CardContent className="flex min-w-0 flex-col gap-3 pt-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <h2 id={rankingsHeading} className="text-base font-medium">{t("User rankings")}</h2>
-              {count > 0 && <p className="text-xs text-muted-foreground">
-                {t("Showing {count} users, up to {limit}.", { count, limit: LEADERBOARD_LIMIT })}
-              </p>}
-            </div>
-            {count === 0 ? (
-              <EmptyState title={t(hasSnapshot ? "No priced requests in this period" : "No snapshot yet")} />
-            ) : (
-              <RankingRows entries={data.entries.slice((page - 1) * pageSize, page * pageSize)}
-                total={data.total_cost_amount} labelId={rankingsHeading} />
+      <AsyncResource
+        isLoading={isLoading}
+        error={error}
+        onRetry={() => {
+          periodStatus.current?.focus();
+          void refetch();
+        }}
+        fallback={
+          <Card variant="section" role="status" aria-label={t("Loading…")}>
+            <CardHeader aria-hidden="true"><Skeleton className="h-16 w-full" /></CardHeader>
+            <CardContent aria-hidden="true" className="flex flex-col gap-3">
+              {[0, 1, 2].map((row) => <Skeleton key={row} className="h-14 w-full" />)}
+            </CardContent>
+          </Card>
+        }
+      >
+        {data && (
+          <Card variant="section" className="@container gap-0 pt-0">
+            {hasSnapshot && (
+              <CardHeader className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b py-4">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="text-xs text-muted-foreground">{t("Total recorded cost for the period")}</p>
+                  <p className="text-3xl font-semibold tracking-tight wrap-anywhere tabular-nums sm:text-4xl">{formatUsd(data.total_cost_amount)}</p>
+                </div>
+                <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground sm:text-right">
+                  {data.refreshed_at && (
+                    <time dateTime={data.refreshed_at}>
+                      {t("Snapshot refreshed {time}", { time: new Intl.DateTimeFormat(locale, {
+                        dateStyle: "medium", timeStyle: "short", timeZone: SHANGHAI_TIME_ZONE, hourCycle: "h23",
+                      }).format(new Date(data.refreshed_at)) })}
+                    </time>
+                  )}
+                  <p>{t("Generated every 15 minutes")}</p>
+                </div>
+              </CardHeader>
             )}
-            {count > PAGE_SIZES[0] && (
-              <TablePagination page={page} pageSize={pageSize} pageCount={pageCount} totalItems={count}
-                pageSizeOptions={PAGE_SIZES} onPageChange={setPage} onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1);
-                }} />
-            )}
-          </CardContent>
-        </Card>
-      )}
+            <CardContent className="flex min-w-0 flex-col gap-3 pt-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <h2 id={rankingsHeading} className="text-lg font-semibold tracking-tight">{t("User rankings")}</h2>
+                {count > 0 && <p className="text-xs text-muted-foreground">
+                  {t("Showing {count} users, up to {limit}.", { count, limit: LEADERBOARD_LIMIT })}
+                </p>}
+              </div>
+              {count === 0 ? (
+                <EmptyState title={t(hasSnapshot ? "No priced requests in this period" : "No snapshot yet")} />
+              ) : (
+                <RankingRows entries={data.entries.slice((page - 1) * pageSize, page * pageSize)}
+                  total={data.total_cost_amount} labelId={rankingsHeading} />
+              )}
+              {count > PAGE_SIZES[0] && (
+                <TablePagination page={page} pageSize={pageSize} pageCount={pageCount} totalItems={count}
+                  pageSizeOptions={PAGE_SIZES} onPageChange={setPage} onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }} />
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </AsyncResource>
     </div>
   );
 }

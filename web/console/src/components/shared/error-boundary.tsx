@@ -6,17 +6,26 @@ import { Button } from "@/components/ui/button";
 
 interface Props {
   children: ReactNode;
+  resetKey?: string;
 }
 interface State {
   error: Error | null;
+  prevResetKey?: string;
 }
 
 /** Catches render-time errors so a single broken page does not blank the SPA. */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  state: State = { error: null, prevResetKey: this.props.resetKey };
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
     return { error };
+  }
+
+  static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
+    if (props.resetKey !== state.prevResetKey) {
+      return { error: null, prevResetKey: props.resetKey };
+    }
+    return null;
   }
 
   componentDidCatch(error: Error, info: { componentStack: string | null }) {

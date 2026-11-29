@@ -1,6 +1,7 @@
 import { GitBranch, TriangleAlert } from "lucide-react";
 import type { OperationTierInput } from "@/api/types";
 import { useI18n } from "@/app/i18n";
+import { formatPercentRatio } from "@/lib/formatters";
 import { selectionStrategyLabel } from "@/lib/permissions";
 
 interface Props {
@@ -14,7 +15,6 @@ interface Props {
 
 export function AllocationPath({ tiers, active, onSelect, channelName, errorFor, controls }: Props) {
   const { t, locale } = useI18n();
-  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
   const ordered = tiers.map((tier, index) => ({ tier, index })).sort((a, b) => a.tier.priority - b.tier.priority);
   return <section aria-label={t("Allocation path")} className="min-w-0 py-3 @min-[42rem]:pr-3">
     <h3 className="mb-3 flex items-center gap-2 text-sm font-medium"><GitBranch className="size-4 text-muted-foreground" />{t("Allocation path")}</h3>
@@ -32,7 +32,7 @@ export function AllocationPath({ tiers, active, onSelect, channelName, errorFor,
             {tier.candidates.length === 0 && <span className="text-xs text-muted-foreground">{t("{count} routing candidates", { count: 0 })}</span>}
             {tier.candidates.map((row, i) => <span key={i} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-t border-border/60 pt-1 text-xs">
               <span className="break-all">{channelName(row.capability_id)}</span>
-              <span className="row-span-2 text-right font-mono tabular-nums">{total ? percent.format(row.weight / total) : "—"}</span>
+              <span className="row-span-2 text-right font-mono tabular-nums">{total ? formatPercentRatio(row.weight / total, { locale }) : "—"}</span>
               <span className="break-all font-mono text-muted-foreground">{row.upstream_model || "—"}</span>
             </span>)}
           </button>

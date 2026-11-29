@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router";
 import { Plus } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
@@ -11,6 +12,7 @@ import { ResourceDirectory } from "./resource-directory";
 interface ListResult<T> {
   data: T[] | undefined;
   isLoading: boolean;
+  isPlaceholderData?: boolean;
   error: unknown;
 }
 
@@ -72,9 +74,19 @@ export function AdminListPage<T>({
       />
           <AsyncResource
             isLoading={query.isLoading}
+            isPlaceholderData={query.isPlaceholderData}
             error={query.error}
             isEmpty={query.data?.length === 0}
             emptyTitle="No records"
+            fallback={
+              <div className="flex flex-col gap-2 rounded-md border bg-card p-3">
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+            }
           >
             {rowName ? <ResourceDirectory rows={query.data ?? []} columns={columns} rowKey={rowKey} rowName={rowName}
               searchText={searchText} rowHref={href} linkColumnKey={linkColumnKey} groupBy={groupBy} /> : <ResourceTable

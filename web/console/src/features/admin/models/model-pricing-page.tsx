@@ -34,14 +34,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -410,17 +403,11 @@ export function ModelPricingPage() {
                   </AlertDescription>
                 </Alert>
                 {windows.fields.length === 0 ? (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <CalendarDays />
-                      </EmptyMedia>
-                      <EmptyTitle>{t("No time-based pricing")}</EmptyTitle>
-                      <EmptyDescription>
-                        {t("The base prices apply all week with multiplier 1.")}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                    <EmptyContent>
+                  <EmptyState
+                    media={<CalendarDays />}
+                    title={t("No time-based pricing")}
+                    description={t("The base prices apply all week with multiplier 1.")}
+                    actions={
                       <Button
                         type="button"
                         variant="outline"
@@ -430,8 +417,8 @@ export function ModelPricingPage() {
                         <Plus data-icon="inline-start" />
                         {t("Add first price window")}
                       </Button>
-                    </EmptyContent>
-                  </Empty>
+                    }
+                  />
                 ) : (
                   windows.fields.map((window, index) => {
                     const errors = form.formState.errors.time_multipliers?.[index];

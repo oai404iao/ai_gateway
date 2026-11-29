@@ -8,19 +8,10 @@ import type {
 } from "@/api/types";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import { useI18n } from "@/app/i18n";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { StatusBadge } from "@/components/shared/status-badge";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -201,12 +192,12 @@ export function CodexImportProxyManager({
                         ) : null}
                       </div>
                       {proxy.errors.map((error) => (
-                        <p
-                          className="mt-1 text-xs text-destructive"
+                        <FieldError
+                          className="mt-1 text-xs"
                           key={error}
                         >
                           {t(error)}
-                        </p>
+                        </FieldError>
                       ))}
                     </>
                   ),
@@ -360,34 +351,18 @@ export function CodexImportProxyManager({
         }}
       />
 
-      <AlertDialog
+      <ConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("Delete proxy?")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(
-                "The proxy can be deleted only when no channel or pending Codex authorization uses it.",
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => void removeProxy()}
-              disabled={deleteDetail.isLoading || deleteProxy.isPending}
-            >
-              {deleteProxy.isPending ? (
-                <Spinner data-icon="inline-start" />
-              ) : null}
-              {t("Delete proxy")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={t("Delete proxy?")}
+        description={t(
+          "The proxy can be deleted only when no channel or pending Codex authorization uses it.",
+        )}
+        destructive
+        confirmLabel={t("Delete proxy")}
+        confirmDisabled={deleteDetail.isLoading || deleteProxy.isPending}
+        onConfirm={() => void removeProxy()}
+      />
     </Card>
   );
 }

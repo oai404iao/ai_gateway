@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/api/client";
 import type {
   SelfCodexQuotaCredentialView,
@@ -23,6 +23,7 @@ export function useOwnCodexQuotaWindowHistory(id: string) {
         `/me/codex-quotas/${id}/windows?limit=100`,
         signal,
       ),
+    placeholderData: keepPreviousData,
     enabled: Boolean(id),
   });
 }

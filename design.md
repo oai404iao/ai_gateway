@@ -27,6 +27,8 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 - [SHOULD] 主从编辑工作区在宽屏并列显示选择区和编辑区；窄屏保留现有列表/详情切换，
   不将完整列表堆在编辑器上方，也不把两栏压缩到无法操作。
 - [SHOULD] 登录类短表单复用 `AuthLayout`：品牌在页首，窄表单居中，主操作与字段同宽，不附加工作区导航。
+- [MUST] 加载占位与真实结构几何对齐：`SessionGate` 骨架复用 `ConsoleLayout` 桌面轨道、主舞台内边距与移动端顶栏/底栏几何；`AuthLayout` 路由等待保持 `Frame` 卡片槽位与居中高度；`RouteFallback` 对齐 `PageHeader` 与主体区块轮廓。
+- [SHOULD] 页面骨架保留稳定尺寸：`PageHeader` 保留已知标题与操作槽；`ResourceTable` 等待与分页切换时保留表框、表头与页脚槽位；图表（如 `UsageTrend`）在加载或空态时预留标题、图例与绘图区高度；详情页与筛选弹层（如 `AdminDetailShell`、`RemoteEntityCombobox`）为状态切换预留稳定区域，避免延迟指示出现前后发生高度跳变。加载时序与预取交互见[首次打开与导航加载](docs/development/console-interaction-standard.md#首次打开与导航加载)。
 - [MUST] 当前页面不新增拖拽或缩放把手；普通布局继续使用现有 flex/grid。
 
 ## 4. 视觉规则
@@ -34,10 +36,11 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 ### 字体与间距
 
 - [MUST] 使用 `src/index.css` 的 Geist 字体入口和 Nova 控件，不为单个页面引入另一套字体。
-- [SHOULD] 页面标题复用 `PageHeader`；嵌入式标题使用 `embedded` 变体。概览可放大主标题与指标值，单位和比较基准仍用次级字号。
+- [SHOULD] 页面标题复用 `PageHeader`；嵌入式标题使用 `embedded` 变体。页面内一级区块 `<h2>` 统一 `text-lg font-semibold tracking-tight`，卡片或紧凑子区块 `<h3>` 使用 `text-sm font-semibold`。概览可放大主标题与指标值，单位和比较基准仍用次级字号。
 - [SHOULD] 正文、辅助说明和紧凑元数据分别复用组件的 `text-sm`、
-  `text-sm text-muted-foreground`、`text-xs`，不缩小主要信息以适应列宽。
-- [SHOULD] 表单与操作组使用既有 `gap-*` 和换行布局；不同页面不另设一套间距比例。
+  `text-sm text-muted-foreground`、`text-xs`，不使用 `text-[10px]` / `text-[11px]` 等任意字号，不缩小主要信息以适应列宽。
+- [SHOULD] 页面根容器默认垂直间距统一为 `gap-6`（工具栏与表格可局部 `gap-3` 分组）；表单与操作组使用既有 `gap-*` 和换行布局，不同页面不另设间距比例。
+- [SHOULD] 容器与圆角边界：`Frame` / `FramePanel` 用于同组 KPI、图表与认证面板；`Card`（`default` 变体）用于独立功能模块与表单卡片；`Card variant="section"` 用于页签内部、嵌入式编辑器或单页多区块平铺分隔，不包裹裸表格或无意义嵌套卡片。圆角统一复用 `--radius-*` 标准 token（如 `rounded-xs`、`rounded-md`、`rounded-xl`），不使用任意像素圆角。
 
 ### 颜色与表面
 
@@ -85,25 +88,44 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 | 语义颜色与圆角 | `--background`、`--foreground`、`--radius` 等 | `src/index.css` |
 | 页面与内嵌区标题 | `PageHeader`、`embedded` 变体 | `src/components/shared/page-header.tsx` |
 | 页面容器与断点 | `ConsoleLayout`、`AuthLayout`、`useIsMobile` | `src/app/layouts/`、`src/hooks/use-mobile.ts` |
-| 操作与状态 | `Button`、`Badge`、`Alert` | `src/components/ui/` |
-| 同组面板 | coss ui `Frame`、`FramePanel` | `src/components/ui/frame.tsx` |
-| 加载反馈 | `Spinner`、`Skeleton` | `src/components/ui/` |
-| 数据展示 | `Table`、`ChartContainer`、`JsonViewer` | `src/components/ui/`、`src/components/shared/` |
+| 操作与状态 | `Button`、`Badge`、`StatusBadge`、`Alert` | `src/components/ui/`、`src/components/shared/status-badge.tsx` |
+| 同组面板与卡片 | `Card`（`default` / `section`）、coss ui `Frame`、`FramePanel` | `src/components/ui/card.tsx`、`src/components/ui/frame.tsx` |
+| 加载、空态与异步 | `Spinner`、`Skeleton`、`EmptyState`、`AsyncResource`（含 `onRetry`） | `src/components/ui/`、`src/components/shared/` |
+| 表单与搜索输入 | `Field`、`FieldError`、`InputGroup`、`InputGroupInput` | `src/components/ui/` |
+| 确认弹窗 | `ConfirmDialog` | `src/components/shared/confirm-dialog.tsx` |
+| 数据展示 | `ResourceTable`、`Table`、`ChartContainer`、`JsonViewer` | `src/components/ui/`、`src/components/shared/` |
 
-- [MUST] 页面复用上表和 `components/ui/` 已导出的组件，不凭名称猜测不存在的原语。
+- [MUST] 页面复用上表和 `components/ui/` 已导出的组件，不凭名称猜测不存在的原语，不绕过 `StatusBadge`、`EmptyState`、`FieldError`、`ConfirmDialog`、`InputGroup`、`Spinner` 手写等价 DOM。
 - [SHOULD] 页面组合可使用 Tailwind 工具类，无额外 CSS 类名前缀限制；
   仅调整布局和间距，不通过覆盖内部选择器改变原语语义。
 
 ## 6. 文案与数字格式
 
 - [SHOULD] 标题说明对象，按钮说明动作，错误信息说明用户可以采取的下一步。
-- [MUST] 概览、图表（含提示）、列表与详情摘要中的 Token 按十进制千进位：少于 1,000 不加后缀，其余按量级用 `K`、`M`、`B`，最多两位小数，不补零；舍入达到下一档时进位。中英文共用后缀，如 `999`、`1.25K`、`2.3M`、`1B`。请求数不是 Token。
-- [MUST] 只读金额按语言分组，最多五位小数，四舍五入后去掉末尾零；保留币种，列头或坐标轴已有单位时可只显示数值。`24.50000` 显示为 `24.5 USD`，真实零为 `0 USD`；绝对值不足 `0.00001` 的非零金额显示为 `<0.00001 USD`（负值为 `>-0.00001 USD`），缺失为 `—`。
-- [MUST] 账单核对与定价阈值可补充分组的精确 Token 整数。编辑、复制原值与原始 JSON 不使用展示格式；计算、排序与提交始终使用原始数值。
-- [SHOULD] 可比较的数值使用 `tabular-nums`；未知值用缺失标记，与实际的零区分。标识符和原始 JSON 使用等宽字体；普通说明不伪装成代码标签。
+- [MUST] 表单编辑框、复制原值、计算、排序、请求提交与原始 JSON 保留原始精确值，不使用展示格式。
 - [SHOULD] 资源以名称、设备、模型调用名或其他可辨识内容为主标签；内部 ID 仅用于消歧、复制或排障，放在需要它的详情中。
 - [SHOULD] 标题下默认不加副文案；只在范围、单位、权限或操作后果会影响决策时添加说明，放在相关内容旁；
   不默认追加方法论、脚注或页面底部总结，不重复标签已经表达的内容。
+
+### 数值与度量展示
+
+- [MUST] 所有只读数值统一通过 `web/console/src/lib/formatters.ts` 按当前 Console 语言（`currentLocale()`）格式化，不在页面或组件中各自调用 `.toFixed()`、无参数 `.toLocaleString()` 或内联 `Intl.NumberFormat`。
+- [MUST] 所有十进制展示数值按对应类别的小数位上限四舍五入，并去掉末尾多余的 `0`（如 `24.50000` 显示为 `24.5`，`1.00` 显示为 `1`，`-0.00000` 显示为 `0`）。
+- [MUST] 缺失或无效值（`null`、`undefined`、空字符串、非有限数）统一显示为 `—`，与实际的零区分。
+- [SHOULD] 表格数值列、KPI 读数、统计摘要、配额与费用对比等可比较数值统一使用 `tabular-nums`；纯数值表格列优先右对齐（`text-right`）。标识符和原始 JSON 使用等宽字体；普通说明不伪装成代码标签。
+
+| 类别 | 小数位上限与舍入 | 极小非零值 / 零 | 单位与符号 |
+| --- | --- | --- | --- |
+| 金额 / 余额 / 额度 / 费率单价 | 按语言分组，最多 5 位小数，去尾随零；保留后端 Decimal 字符串精度 | 真实零为 `0 USD`（纯数值 `0`）；绝对值 `< 0.00001` 显示 `<0.00001 USD`（负值 `>-0.00001 USD`） | 默认带 `USD`；列头或坐标轴已标明币种时用纯数值 |
+| 倍率 / 系数 / 通用小数 | 按语言分组，最多 4 位小数，去尾随零 | 真实零为 `0`；绝对值 `< 0.0001` 显示 `<0.0001`（负值 `>-0.0001`） | 纯数值或按上下文加 `×` |
+| Token（摘要、图表、列表） | 十进制千进位（`< 1,000` 不加后缀，其余用 `K` / `M` / `B`），最多 2 位小数，去尾随零；舍入达 `1,000` 时进位 | 真实零为 `0` | 中英文共用 `K`、`M`、`B` |
+| 精确 Token（提示、核对、阈值） | 按语言分组的精确整数，无小数位 | 真实零为 `0` | 无或按上下文标明 `tokens` |
+| 输出速率（TPS） | 沿用紧凑 Token 缩放规则（最多 2 位小数，去尾随零） | 真实零为 `0 tok/s` | 附 `tok/s` |
+| 整数计数（请求数、数量等） | 按语言分组整数，无小数位；概览主读数与坐标轴可用紧凑记数（最多 2 位小数） | 真实零为 `0` | 无或按上下文标明 |
+| 速率均值 / 负载（RPM、Load） | 按语言分组，最多 2 位小数，去尾随零 | 真实零为 `0` | 按上下文标明 |
+| 百分比与比率（成功率、缓存率、配额、环比） | 按语言格式化，最多 1 位小数，去尾随零；环比使用显式正负号 | 真实零为 `0%`；极小非零占比（`< 0.1%`）显示 `<0.1%` | 附 `%` |
+| 耗时（毫秒 / 秒） | `< 1,000 ms` 显示整数或最多 2 位小数；`>= 1,000 ms` 转为秒，按语言分组最多 2 位小数，去尾随零 | 真实零为 `0 ms` | `ms` / `s`；运行时长按 `s`、`m s`、`h m`、`d h` 分级 |
+| 字节容量 | 二进制 `1,024` 进位（`B` / `KiB` / `MiB` / `GiB` / `TiB`），`B` 级或 `>= 100` 取整，其余最多 1 位小数，去尾随零 | 真实零为 `0 B` | 附二进制单位 |
 
 ## 7. 避免的模式
 

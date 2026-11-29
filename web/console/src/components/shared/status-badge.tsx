@@ -49,6 +49,11 @@ function statusLabel(value: string | boolean | null | undefined): string {
       return translate("Rejected");
     case "cancelled":
       return translate("Cancelled");
+    case "queued":
+    case "running":
+      return translate(value);
+    case "unavailable":
+      return translate("Unavailable");
     case "ready":
       return translate("Ready");
     case "draft":
@@ -87,10 +92,12 @@ function statusVariant(value: string | boolean | null | undefined): Variant {
     value === "disabled" ||
     value === "model_disabled" ||
     value === "failed" ||
-    value === "disconnected"
+    value === "disconnected" ||
+    value === "unavailable"
   ) {
     return "destructive";
   }
+  if (value === "cancelled" || value === "queued" || value === "running") return "secondary";
   if (value === "ready") return "success";
   if (value === "admin") return "info";
   return "default";

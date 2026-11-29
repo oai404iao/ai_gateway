@@ -30,6 +30,7 @@ import {
 } from "@/components/shared/routing-target-fields";
 import { DecimalField, NullableNumberField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
+import { formatInteger, formatList, formatUsd } from "@/lib/formatters";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import {
@@ -41,7 +42,6 @@ import {
 } from "@/features/api-keys/api";
 import { ApiError } from "@/api/errors";
 import type { ApiKeyView } from "@/api/types";
-import { formatList, formatUsd } from "@/lib/formatters";
 import { resourceLabels } from "@/lib/resource-labels";
 import {
   dateTimeLocalToIso,
@@ -273,7 +273,7 @@ function ApiKeyDetail({ id }: { id: string }) {
   });
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-6">
       {navigationGuard}
       <PageHeader
         title={key && !missing ? key.name : t("API key")}
@@ -284,7 +284,7 @@ function ApiKeyDetail({ id }: { id: string }) {
         {key && <>
             <section className="grid min-w-0 gap-4 border-y py-5 md:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
               <header>
-                <h2 className="text-sm font-semibold">{t("Details")}</h2>
+                <h2 className="text-lg font-semibold tracking-tight">{t("Details")}</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {t("Channel authorization covers all capabilities. Permissions are fixed at creation.")}
                 </p>
@@ -308,19 +308,19 @@ function ApiKeyDetail({ id }: { id: string }) {
                   />
                   <DetailField
                     label={t("Requests / minute")}
-                    value={key.requests_per_minute ?? "—"}
+                    value={<span className="tabular-nums">{formatInteger(key.requests_per_minute)}</span>}
                   />
                   <DetailField
                     label={t("Max concurrent")}
-                    value={key.max_concurrent_requests ?? "—"}
+                    value={<span className="tabular-nums">{formatInteger(key.max_concurrent_requests)}</span>}
                   />
                   <DetailField
                     label={t("Quota limit")}
-                    value={formatUsd(key.quota_limit_amount)}
+                    value={<span className="tabular-nums">{formatUsd(key.quota_limit_amount)}</span>}
                   />
                   <DetailField
                     label={t("Quota used")}
-                    value={formatUsd(key.quota_used_amount)}
+                    value={<span className="tabular-nums">{formatUsd(key.quota_used_amount)}</span>}
                   />
                   <DetailField label={t("Created")} value={formatDateTime(key.created_at)} />
                 </dl>

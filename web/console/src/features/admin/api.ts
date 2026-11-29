@@ -77,6 +77,7 @@ function makeList<T>(basePath: string, key: readonly string[]) {
     useQuery({
       queryKey: key,
       queryFn: () => apiGet<T[]>(basePath),
+      placeholderData: keepPreviousData,
       enabled,
     }) as ListResult<T>;
 }

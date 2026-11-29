@@ -19,7 +19,7 @@ import {
 import type { ModelSyncPreviewModel, ModelSyncSelection } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { formatDateTime } from "@/lib/dates";
-import { formatUsd, formatUsdAmount } from "@/lib/formatters";
+import { formatInteger, formatMultiplier, formatUsd, formatUsdAmount } from "@/lib/formatters";
 import { formatPricingTokens } from "@/features/admin/models/pricing-tokens";
 import { useI18n } from "@/app/i18n";
 
@@ -71,7 +71,7 @@ function BillingDetails({ model }: { model: ModelSyncPreviewModel }) {
               <ul>
                 {request_multipliers.map(({ json_pointer, value, multiplier }) => (
                   <li key={JSON.stringify([json_pointer, value])} className="whitespace-normal break-all">
-                    <code>{json_pointer} = {JSON.stringify(value)}</code> × {multiplier}
+                    <code>{json_pointer} = {JSON.stringify(value)}</code> × <span className="tabular-nums">{formatMultiplier(multiplier)}</span>
                   </li>
                 ))}
               </ul>
@@ -192,12 +192,14 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
     {
       key: "tiers",
       header: t("Long-context tiers"),
-      render: (model) => model.advanced_billing.long_context_tiers.length,
+      className: "text-right tabular-nums",
+      render: (model) => formatInteger(model.advanced_billing.long_context_tiers.length),
     },
     {
       key: "multipliers",
       header: t("Request multipliers"),
-      render: (model) => model.advanced_billing.request_multipliers.length,
+      className: "text-right tabular-nums",
+      render: (model) => formatInteger(model.advanced_billing.request_multipliers.length),
     },
     {
       key: "action",

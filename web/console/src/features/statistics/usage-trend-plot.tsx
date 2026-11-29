@@ -3,7 +3,7 @@ import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, XAxis, YA
 import type { CostStatisticsBucket } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
-import { formatTokens, formatUsdAmount } from "@/lib/formatters";
+import { formatCompactNumber, formatTokens, formatUsdAmount } from "@/lib/formatters";
 import { modelIdentity, type UsageMetric, type usageSlices } from "./usage-window";
 
 export interface TrendSeries {
@@ -44,7 +44,7 @@ export default function UsageTrendPlot({
   const ticks = dateTicks.filter((_, i) => i % Math.ceil(dateTicks.length / 7) === 0);
 
   return (
-    <ChartContainer config={config} className="aspect-auto h-44 w-full px-2 text-[11px] tabular-nums sm:h-56 sm:px-4">
+    <ChartContainer config={config} className="aspect-auto h-44 w-full px-2 text-xs tabular-nums sm:h-56 sm:px-4">
       <LineChart
         data={points}
         accessibilityLayer
@@ -71,9 +71,9 @@ export default function UsageTrendPlot({
         <YAxis
           width={metric === "cost_amount" ? "auto" : 42}
           allowDecimals={metric === "cost_amount"}
-          tickFormatter={(v) => metric === "cost_amount" ? formatUsdAmount(v) :
-            metric === "total_tokens" ? formatTokens(v) :
-            Number(v).toLocaleString(locale, { notation: "compact", maximumSignificantDigits: 3 })}
+          tickFormatter={(v) => metric === "cost_amount" ? formatUsdAmount(v, locale) :
+            metric === "total_tokens" ? formatTokens(v, locale) :
+            formatCompactNumber(Number(v), { maximumSignificantDigits: 3, locale })}
           tickLine={false}
           axisLine={false}
         />

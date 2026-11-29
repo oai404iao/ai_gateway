@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatDateTime } from "@/lib/dates";
+import { formatInteger, formatNumber } from "@/lib/formatters";
 import { CodexAccountIdentity } from "./codex-account-identity";
 import { QuotaWindow } from "./codex-oauth-fields";
 import {
@@ -92,7 +93,7 @@ export function buildCodexCredentialColumns({
                       </div>
                       <p className="mt-2 text-xs text-muted-foreground">
                         {t("Available models: {count}", {
-                          count: credential.available_models.length,
+                          count: formatInteger(credential.available_models.length),
                         })}
                       </p>
                       {credential.last_error_code ? (
@@ -152,15 +153,16 @@ export function buildCodexCredentialColumns({
                           />
                         ) : null}
                       </div>
-                      <p className="mt-2 text-xs text-muted-foreground">
+                      <p className="mt-2 text-xs text-muted-foreground tabular-nums">
                         {t("Threshold: {percent}%", {
-                          percent: credential.quota_threshold_percent,
+                          percent: formatNumber(credential.quota_threshold_percent, {
+                            maximumFractionDigits: 1,
+                          }),
                         })}
                       </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                         {t("OpenAI reset credits: {count}", {
-                          count:
-                            credential.quota_reset_credits_available ?? "—",
+                          count: formatInteger(credential.quota_reset_credits_available),
                         })}
                       </p>
                     </>
