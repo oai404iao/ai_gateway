@@ -64,7 +64,12 @@ import type {
   StatisticsGranularity,
 } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
-import { formatTokens, formatUsd } from "@/lib/formatters";
+import {
+  formatInteger,
+  formatNumber,
+  formatTokens,
+  formatUsd,
+} from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { useI18n } from "@/app/i18n";
 import { UsageTrend } from "./usage-trend";
@@ -269,47 +274,56 @@ export function CostStatisticsPanel({
     {
       key: "requests",
       header: t("Requests"),
-      render: (model) => model.request_count.toLocaleString(),
+      className: "text-right tabular-nums",
+      render: (model) => formatInteger(model.request_count),
     },
     {
       key: "success",
       header: t("Success rate"),
+      className: "text-right tabular-nums",
       render: (model) => formatRate(model.success_rate),
     },
     {
       key: "tokens",
       header: t("Total tokens"),
+      className: "text-right tabular-nums",
       render: (model) => formatTokens(model.total_tokens),
     },
     {
       key: "input_tokens",
       header: t("Input tokens"),
+      className: "text-right tabular-nums",
       render: (model) => formatTokens(model.input_tokens),
     },
     {
       key: "cached_input_tokens",
       header: t("Cache hit tokens"),
+      className: "text-right tabular-nums",
       render: (model) => formatTokens(model.cached_input_tokens),
     },
     {
       key: "cache_rate",
       header: t("Cache rate"),
+      className: "text-right tabular-nums",
       render: (model) =>
         formatRate(cacheRate(model.input_tokens, model.cached_input_tokens)),
     },
     {
       key: "cache_write_tokens",
       header: t("Cache write tokens"),
+      className: "text-right tabular-nums",
       render: (model) => formatTokens(model.cache_write_tokens),
     },
     {
       key: "output_tokens",
       header: t("Output tokens"),
+      className: "text-right tabular-nums",
       render: (model) => formatTokens(model.output_tokens),
     },
     {
       key: "cost",
       header: t("Cost"),
+      className: "text-right tabular-nums",
       render: (model) => formatUsd(model.cost_amount),
     },
   ];
@@ -322,47 +336,56 @@ export function CostStatisticsPanel({
     {
       key: "requests",
       header: t("Requests"),
-      render: (channel) => channel.request_count.toLocaleString(),
+      className: "text-right tabular-nums",
+      render: (channel) => formatInteger(channel.request_count),
     },
     {
       key: "success",
       header: t("Success rate"),
+      className: "text-right tabular-nums",
       render: (channel) => formatRate(channel.success_rate),
     },
     {
       key: "tokens",
       header: t("Total tokens"),
+      className: "text-right tabular-nums",
       render: (channel) => formatTokens(channel.total_tokens),
     },
     {
       key: "input_tokens",
       header: t("Input tokens"),
+      className: "text-right tabular-nums",
       render: (channel) => formatTokens(channel.input_tokens),
     },
     {
       key: "cached_input_tokens",
       header: t("Cache hit tokens"),
+      className: "text-right tabular-nums",
       render: (channel) => formatTokens(channel.cached_input_tokens),
     },
     {
       key: "cache_rate",
       header: t("Cache rate"),
+      className: "text-right tabular-nums",
       render: (channel) =>
         formatRate(cacheRate(channel.input_tokens, channel.cached_input_tokens)),
     },
     {
       key: "cache_write_tokens",
       header: t("Cache write tokens"),
+      className: "text-right tabular-nums",
       render: (channel) => formatTokens(channel.cache_write_tokens),
     },
     {
       key: "output_tokens",
       header: t("Output tokens"),
+      className: "text-right tabular-nums",
       render: (channel) => formatTokens(channel.output_tokens),
     },
     {
       key: "cost",
       header: t("Cost"),
+      className: "text-right tabular-nums",
       render: (channel) => formatUsd(channel.cost_amount),
     },
   ];
@@ -569,9 +592,9 @@ export function CostStatisticsPanel({
             {isSystemView ? <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <SummaryCard
                 title={t("Requests")}
-                value={data.summary.request_count.toLocaleString()}
+                value={formatInteger(data.summary.request_count)}
                 description={t("{count} priced requests", {
-                  count: data.summary.priced_request_count,
+                  count: formatInteger(data.summary.priced_request_count),
                 })}
                 icon={Hash}
               />
@@ -622,9 +645,7 @@ export function CostStatisticsPanel({
               />
               <SummaryCard
                 title={t("Average RPM")}
-                value={data.summary.average_rpm.toLocaleString(undefined, {
-                  maximumFractionDigits: 2,
-                })}
+                value={formatNumber(data.summary.average_rpm)}
                 icon={Gauge}
               />
               <SummaryCard
@@ -663,7 +684,7 @@ export function CostStatisticsPanel({
                         tickLine={false}
                         axisLine={false}
                         width="auto"
-                        tickFormatter={formatUsd}
+                        tickFormatter={(value) => formatUsd(value)}
                       />
                       <ChartTooltip
                         cursor={false}
@@ -700,8 +721,8 @@ export function CostStatisticsPanel({
                   ["Cache write tokens", formatTokens(data.summary.cache_write_tokens)],
                   ["Cache rate", formatRate(cacheRate(data.summary.input_tokens, data.summary.cached_input_tokens))],
                   ["Output tokens", formatTokens(data.summary.output_tokens)],
-                  ["Priced requests", data.summary.priced_request_count.toLocaleString()],
-                  ["Average RPM", data.summary.average_rpm.toLocaleString(undefined, { maximumFractionDigits: 2 })],
+                  ["Priced requests", formatInteger(data.summary.priced_request_count)],
+                  ["Average RPM", formatNumber(data.summary.average_rpm)],
                   ["Average TPM", formatTokens(data.summary.average_tpm)],
                 ].map(([label,value]) => <div key={label}><dt className="text-muted-foreground">{t(label)}</dt><dd className="mt-1 font-medium">{value}</dd></div>)}
               </dl>

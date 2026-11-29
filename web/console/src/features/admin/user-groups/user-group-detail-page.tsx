@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
+import { formatInteger } from "@/lib/formatters";
 import { z } from "zod";
 import { toast } from "sonner";
 import { ApiError } from "@/api/errors";
@@ -228,7 +229,7 @@ export function UserGroupDetailPage() {
                   />
                   <DetailField
                     label={t("Visible Codex quota groups")}
-                    value={group.visible_codex_quota_group_ids.length}
+                    value={<span className="tabular-nums">{formatInteger(group.visible_codex_quota_group_ids.length)}</span>}
                   />
                   <DetailField
                     label={t("Fast mode filtering")}

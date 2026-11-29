@@ -15,6 +15,7 @@ import { AsyncResource } from "@/components/shared/async-resource";
 import { usePersonalUsage } from "@/features/statistics/api";
 import type { PersonalUsageDay } from "@/api/types";
 import { cn } from "@/lib/utils";
+import { formatInteger } from "@/lib/formatters";
 import { useI18n, type ConsoleLocale } from "@/app/i18n";
 
 const INTENSITY_CLASSES = [
@@ -146,22 +147,22 @@ export function PersonalUsagePanel() {
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
               title={t("Requests")}
-              value={data.total_request_count.toLocaleString(locale)}
+              value={formatInteger(data.total_request_count, locale)}
             />
             <MetricCard
               title={t("Active days")}
-              value={`${data.active_day_count.toLocaleString(locale)} / 365`}
+              value={`${formatInteger(data.active_day_count, locale)} / 365`}
             />
             <MetricCard
               title={t("Current streak")}
               value={t("{count} days", {
-                count: data.current_streak_days.toLocaleString(locale),
+                count: formatInteger(data.current_streak_days, locale),
               })}
             />
             <MetricCard
               title={t("Longest streak")}
               value={t("{count} days", {
-                count: data.longest_streak_days.toLocaleString(locale),
+                count: formatInteger(data.longest_streak_days, locale),
               })}
             />
           </div>
@@ -239,7 +240,7 @@ export function PersonalUsagePanel() {
                                     date: formattedDate,
                                   })
                                 : t("{count} requests on {date}", {
-                                    count: day.request_count.toLocaleString(locale),
+                                    count: formatInteger(day.request_count, locale),
                                     date: formattedDate,
                                   });
                             const level = intensityLevel(

@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { decimalPercentShare } from "@/lib/decimal";
-import { formatTokens, formatUsd } from "@/lib/formatters";
+import { formatInteger, formatPercentRatio, formatTokens, formatUsd } from "@/lib/formatters";
 import { useSpendLeaderboard } from "./api";
 
 const LEADERBOARD_LIMIT = 50;
@@ -60,9 +60,8 @@ function Rank({ value }: { value: number }) {
 
 function Share({ value, compact = false }: { value: ReturnType<typeof decimalPercentShare>; compact?: boolean }) {
   const { t, locale } = useI18n();
-  const format = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
   const share = value === null ? "—" : value.belowTenth
-    ? `<${format.format(0.001)}` : format.format(value.roundedRatio);
+    ? `<${formatPercentRatio(0.001, { locale })}` : formatPercentRatio(value.roundedRatio, { locale });
   return (
     <div className="flex items-center gap-2 text-xs tabular-nums">
       {value !== null && (
@@ -88,7 +87,7 @@ function RankingRows({ entries, total, labelId }: {
     entry,
     amount: formatUsd(entry.cost_amount),
     share: decimalPercentShare(entry.cost_amount, total),
-    requests: entry.priced_request_count.toLocaleString(locale),
+    requests: formatInteger(entry.priced_request_count, locale),
     tokens: formatTokens(entry.total_tokens),
   }));
 

@@ -5,6 +5,7 @@ import type {
 } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { translate } from "@/app/i18n";
+import { formatNumber } from "@/lib/formatters";
 
 export const NO_PROXY = "__none__";
 export const MAX_BATCH_SIZE = 100;
@@ -104,7 +105,9 @@ export function quotaSummary(credential: CodexCredentialView): string {
   if (credential.quota_allowed === false) return translate("Not allowed");
   if (credential.primary_used_percent !== null) {
     return translate("{percent}% used", {
-      percent: credential.primary_used_percent,
+      percent: formatNumber(credential.primary_used_percent, {
+        maximumFractionDigits: 1,
+      }),
     });
   }
   return translate("Not checked");

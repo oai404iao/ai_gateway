@@ -268,6 +268,7 @@ export function UsersPage() {
     {
       key: "balance",
       header: t("Balance"),
+      className: "text-right tabular-nums",
       render: (user) => formatUsd(user.balance_amount),
     },
     {

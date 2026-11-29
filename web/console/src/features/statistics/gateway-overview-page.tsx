@@ -14,7 +14,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useOwnRequestLogs } from "@/features/request-logs/api";
-import { formatDurationMs, formatTokens, formatUsd } from "@/lib/formatters";
+import {
+  formatDurationMs,
+  formatInteger,
+  formatPercentRatio,
+  formatTokens,
+  formatUsd,
+} from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { useCostStatistics, useOwnCostSummary } from "./api";
 import { UsageTrend } from "./usage-trend";
@@ -75,14 +81,12 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
                       style={{ width: `${share * 100}%`, background: color }}
                     />
                   </i>
-                  {share.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })}
+                  {formatPercentRatio(share, { locale })}
                 </span>
               </TableCell>
-              <TableCell className="text-right">{row.request_count.toLocaleString(locale)}</TableCell>
+              <TableCell className="text-right">{formatInteger(row.request_count, locale)}</TableCell>
               <TableCell className="text-right">
-                {row.success_rate === null
-                  ? "—"
-                  : row.success_rate.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1 })}
+                {formatPercentRatio(row.success_rate, { locale })}
               </TableCell>
               <TableCell className="text-right">
                 {formatTokens(row.total_tokens)}

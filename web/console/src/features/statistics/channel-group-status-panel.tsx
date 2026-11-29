@@ -22,7 +22,12 @@ import type {
   ChannelGroupStatusWindow,
 } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
-import { formatDurationMs, formatTokens } from "@/lib/formatters";
+import {
+  formatDurationMs,
+  formatInteger,
+  formatPercentRatio,
+  formatTps,
+} from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/app/i18n";
@@ -37,16 +42,6 @@ const WINDOWS: Array<{
   { value: "7d", label: "Last 7 days", shortLabel: "7d" },
 ];
 
-function formatRate(value: number | null): string {
-  if (value === null) return "—";
-  return `${(value * 100).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
-}
-
-function formatTps(value: number | null): string {
-  if (value === null) return "—";
-  return `${formatTokens(value)} tok/s`;
-}
-
 function statusClass(bucket: ChannelGroupStatusBucket | undefined): string {
   if (!bucket || bucket.request_count === 0 || bucket.success_rate === null) return "bg-muted";
   if (bucket.success_rate >= 0.98) return "bg-primary";
@@ -59,7 +54,7 @@ function statusLabel(
   startedAt: Date,
 ): string {
   if (!bucket) return `${formatDateTime(startedAt.toISOString())}: no requests`;
-  return `${formatDateTime(bucket.started_at)}: ${formatRate(bucket.success_rate)}, ${bucket.request_count} requests`;
+  return `${formatDateTime(bucket.started_at)}: ${formatPercentRatio(bucket.success_rate)}, ${formatInteger(bucket.request_count)} requests`;
 }
 
 function StatusHistory({
@@ -90,7 +85,7 @@ function StatusHistory({
     <div
       className="flex flex-col gap-1"
       role="img"
-      aria-label={`${model.model} ${model.request_count} requests, ${formatRate(model.success_rate)} success rate`}
+      aria-label={`${model.model} ${formatInteger(model.request_count)} requests, ${formatPercentRatio(model.success_rate)} success rate`}
     >
       <div
         className="grid gap-0.5"
@@ -116,7 +111,7 @@ function StatusHistory({
 function MetricSummary({ metric }: { metric: ChannelGroupStatusGroupModel }) {
   const { t } = useI18n();
   return (
-    <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+    <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs tabular-nums">
       <div className="flex items-baseline gap-1">
         <dt className="text-muted-foreground">{t("P90 TTFT")}</dt>
         <dd className="font-medium">{formatDurationMs(metric.p90_ttft_ms)}</dd>
@@ -127,11 +122,11 @@ function MetricSummary({ metric }: { metric: ChannelGroupStatusGroupModel }) {
       </div>
       <div className="flex items-baseline gap-1">
         <dt className="text-muted-foreground">{t("Success rate")}</dt>
-        <dd className="font-medium">{formatRate(metric.success_rate)}</dd>
+        <dd className="font-medium">{formatPercentRatio(metric.success_rate)}</dd>
       </div>
       <div className="flex items-baseline gap-1">
         <dt className="text-muted-foreground">{t("Requests")}</dt>
-        <dd className="font-medium">{metric.request_count.toLocaleString()}</dd>
+        <dd className="font-medium">{formatInteger(metric.request_count)}</dd>
       </div>
     </dl>
   );
@@ -162,22 +157,26 @@ export function ChannelGroupStatusPanel() {
     {
       key: "ttft",
       header: t("P90 TTFT"),
+      className: "text-right tabular-nums",
       render: (metric) => formatDurationMs(metric.p90_ttft_ms),
     },
     {
       key: "tps",
       header: t("P50 TPS"),
+      className: "text-right tabular-nums",
       render: (metric) => formatTps(metric.p50_tps),
     },
     {
       key: "success",
       header: t("Success rate"),
-      render: (metric) => formatRate(metric.success_rate),
+      className: "text-right tabular-nums",
+      render: (metric) => formatPercentRatio(metric.success_rate),
     },
     {
       key: "requests",
       header: t("Requests"),
-      render: (metric) => metric.request_count.toLocaleString(),
+      className: "text-right tabular-nums",
+      render: (metric) => formatInteger(metric.request_count),
     },
   ];
 

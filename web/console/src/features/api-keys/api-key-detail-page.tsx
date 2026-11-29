@@ -30,6 +30,7 @@ import {
 } from "@/components/shared/routing-target-fields";
 import { DecimalField, NullableNumberField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
+import { formatInteger, formatList, formatUsd } from "@/lib/formatters";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import {
@@ -41,7 +42,6 @@ import {
 } from "@/features/api-keys/api";
 import { ApiError } from "@/api/errors";
 import type { ApiKeyView } from "@/api/types";
-import { formatList, formatUsd } from "@/lib/formatters";
 import { resourceLabels } from "@/lib/resource-labels";
 import {
   dateTimeLocalToIso,
@@ -308,19 +308,19 @@ function ApiKeyDetail({ id }: { id: string }) {
                   />
                   <DetailField
                     label={t("Requests / minute")}
-                    value={key.requests_per_minute ?? "—"}
+                    value={<span className="tabular-nums">{formatInteger(key.requests_per_minute)}</span>}
                   />
                   <DetailField
                     label={t("Max concurrent")}
-                    value={key.max_concurrent_requests ?? "—"}
+                    value={<span className="tabular-nums">{formatInteger(key.max_concurrent_requests)}</span>}
                   />
                   <DetailField
                     label={t("Quota limit")}
-                    value={formatUsd(key.quota_limit_amount)}
+                    value={<span className="tabular-nums">{formatUsd(key.quota_limit_amount)}</span>}
                   />
                   <DetailField
                     label={t("Quota used")}
-                    value={formatUsd(key.quota_used_amount)}
+                    value={<span className="tabular-nums">{formatUsd(key.quota_used_amount)}</span>}
                   />
                   <DetailField label={t("Created")} value={formatDateTime(key.created_at)} />
                 </dl>

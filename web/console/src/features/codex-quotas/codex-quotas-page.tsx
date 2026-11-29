@@ -38,7 +38,11 @@ import {
   useOwnCodexQuotaWindowHistory,
 } from "@/features/codex-quotas/api";
 import { formatDateTime } from "@/lib/dates";
-import { formatEstimatedQuotaTotal, formatUsd } from "@/lib/formatters";
+import {
+  formatEstimatedQuotaTotal,
+  formatPercentValue,
+  formatUsd,
+} from "@/lib/formatters";
 import { resourceLabels } from "@/lib/resource-labels";
 
 function windowDuration(seconds: number | null): string {
@@ -84,7 +88,7 @@ function QuotaWindow({
     <div className="flex min-w-44 flex-col gap-1">
       <div className="text-right text-xs">
         <span className="tabular-nums">
-          {percent === null ? "—" : `${percent}%`}
+          {formatPercentValue(percent)}
         </span>
       </div>
       <Progress aria-label={t(label)} value={percent ?? 0} />
@@ -207,7 +211,8 @@ function QuotaWindowPeriodsTable({
       key: "usage",
       header: t("Usage"),
       className: "align-top tabular-nums",
-      render: (period) => `${period.initial_used_percent}% → ${period.last_used_percent}%`,
+      render: (period) =>
+        `${formatPercentValue(period.initial_used_percent)} → ${formatPercentValue(period.last_used_percent)}`,
     },
     {
       key: "spend",

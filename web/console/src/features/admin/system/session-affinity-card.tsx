@@ -59,6 +59,7 @@ import {
   useClearSessionAffinityCache,
   useSessionAffinityCache,
 } from "@/features/admin/api";
+import { formatInteger } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 import type {
   SystemSessionAffinityKeySource,
@@ -322,10 +323,10 @@ export function SessionAffinityCard({
                             : `${rule.ttl_seconds}s`}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="secondary">
+                          <Badge variant="secondary" className="tabular-nums">
                             {cache.isLoading
                               ? "…"
-                              : (cacheCounts.get(rule.name) ?? 0).toLocaleString()}
+                              : formatInteger(cacheCounts.get(rule.name) ?? 0)}
                           </Badge>
                         </TableCell>
                         <TableCell pinned>

@@ -2,7 +2,7 @@ import { lazy, Suspense, useId, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Activity, ArrowRight, ChevronLeft, ChevronRight, Coins, Layers, Minus, TrendingDown, TrendingUp } from "lucide-react";
 import type { CostStatisticsReport, CostStatisticsSummary } from "@/api/types";
-import { useI18n } from "@/app/i18n";
+import { useI18n, type ConsoleLocale } from "@/app/i18n";
 import { EmptyState } from "@/components/shared/empty-state";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Frame, FramePanel } from "@/components/ui/frame";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatTokens, formatUsd } from "@/lib/formatters";
+import {
+  formatCompactNumber,
+  formatInteger,
+  formatPercentRatio,
+  formatTokens,
+  formatUsd,
+} from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { byRequestVolume, modelIdentity, ownLogsLink, usageSlices, type UsageMetric } from "./usage-window";
 import styles from "./usage-trend.module.css";
@@ -24,10 +30,10 @@ const metrics = [
   ["cost_amount", "Total cost", Coins],
 ] as const;
 
-function displayMetric(key: UsageMetric, value: number | string, locale: string, compactRequests = false) {
-  if (key === "cost_amount") return formatUsd(value);
-  if (key === "total_tokens") return formatTokens(Number(value));
-  return Number(value).toLocaleString(locale, compactRequests ? { notation: "compact", maximumFractionDigits: 2 } : undefined);
+function displayMetric(key: UsageMetric, value: number | string, locale: ConsoleLocale, compactRequests = false) {
+  if (key === "cost_amount") return formatUsd(value, locale);
+  if (key === "total_tokens") return formatTokens(Number(value), locale);
+  return compactRequests ? formatCompactNumber(Number(value), { locale }) : formatInteger(Number(value), locale);
 }
 
 export function UsageTrend({
@@ -120,7 +126,7 @@ export function UsageTrend({
                   {delta === null ? "—" : (
                     <Badge variant="secondary" className={styles.delta}>
                       <Trend aria-hidden="true" />
-                      {delta.toLocaleString(locale, { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" })}
+                      {formatPercentRatio(delta, { locale, signDisplay: "exceptZero" })}
                     </Badge>
                   )}
                   <span>{comparisonLabel}</span>

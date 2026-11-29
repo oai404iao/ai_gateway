@@ -1,5 +1,9 @@
 import { useI18n } from "@/app/i18n";
-import { formatEstimatedQuotaTotal, formatUsd } from "@/lib/formatters";
+import {
+  formatEstimatedQuotaTotal,
+  formatPercentValue,
+  formatUsd,
+} from "@/lib/formatters";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -30,7 +34,7 @@ export function QuotaWindow({
     <div className="min-w-40 space-y-1">
       <div className="flex justify-between gap-3 text-xs">
         <span>{t(label)}</span>
-        <span>{percent === null ? "—" : `${percent}%`}</span>
+        <span className="tabular-nums">{formatPercentValue(percent)}</span>
       </div>
       <Progress value={percent ?? 0} />
       {resetAt ? (

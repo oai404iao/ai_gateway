@@ -47,7 +47,7 @@ import {
   formatRelative,
   isFutureDateTimeLocal,
 } from "@/lib/dates";
-import { formatList } from "@/lib/formatters";
+import { formatInteger, formatList } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 import { API_KEY_STATUSES } from "@/lib/permissions";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -315,7 +315,7 @@ export function ApiKeysPage() {
             <ToggleGroupItem key={value || "all"} value={value || "all"}>
               {value ? t(value === "active" ? "Active" : value === "disabled" ? "Disabled" : "Revoked") : t("All")}
               {value === activeStatus && keyPage?.total != null && (
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">{keyPage.total}</span>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">{formatInteger(keyPage.total)}</span>
               )}
             </ToggleGroupItem>
           ))}

@@ -157,7 +157,7 @@ export function ProfilePage() {
               </div>
               <div>
                 <dt>{t("Balance")}</dt>
-                <dd>{formatUsd(profile.balance_amount)}</dd>
+                <dd className="tabular-nums">{formatUsd(profile.balance_amount)}</dd>
               </div>
             </dl>
             <details className="border-t py-2 text-xs text-muted-foreground">
