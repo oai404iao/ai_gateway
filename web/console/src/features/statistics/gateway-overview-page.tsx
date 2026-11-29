@@ -27,6 +27,7 @@ import { UsageTrend } from "./usage-trend";
 import {
   byRequestVolume,
   modelIdentity,
+  overviewEndTimestamp,
   overviewWindow,
   ownLogsLink,
   requestLogBounds,
@@ -183,7 +184,7 @@ export function GatewayOverviewPage() {
   const [period, setPeriod] = useState<UsagePeriod>("7d");
   const [tab, setTab] = useState("models");
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set(["models"]));
-  const [end] = useState(() => Math.floor(Date.now() / 60_000) * 60_000);
+  const [end] = useState(() => overviewEndTimestamp());
   const bounds = overviewWindow(end, period);
   const report = useCostStatistics("own", { ...bounds, granularity: "hour" });
   const prior = useOwnCostSummary(overviewWindow(end, period, true));
@@ -273,17 +274,29 @@ export function GatewayOverviewPage() {
         </CardHeader>
         <CardContent className="min-w-0 px-0">
           <TabsContent value="models">
-            {report.data && (
-              <>
-                <ModelLedger report={report.data} bounds={bounds} />
-                {report.data.models.length > 10 && (
-                  <NavigationLink variant="link" to={reportUrl}>
-                    {t("View all models")}
-                    <ArrowUpRight data-icon="inline-end" />
-                  </NavigationLink>
-                )}
-              </>
-            )}
+            <AsyncResource
+              isLoading={report.isLoading && !report.data}
+              error={report.error}
+              fallback={
+                <div className="flex flex-col gap-2 p-4">
+                  {[0, 1, 2, 3].map((row) => (
+                    <Skeleton key={row} className="h-9 w-full" />
+                  ))}
+                </div>
+              }
+            >
+              {report.data && (
+                <>
+                  <ModelLedger report={report.data} bounds={bounds} />
+                  {report.data.models.length > 10 && (
+                    <NavigationLink variant="link" to={reportUrl}>
+                      {t("View all models")}
+                      <ArrowUpRight data-icon="inline-end" />
+                    </NavigationLink>
+                  )}
+                </>
+              )}
+            </AsyncResource>
           </TabsContent>
           <TabsContent value="recent" keepMounted={visitedTabs.has("recent")}>
             {visitedTabs.has("recent") && <RequestLedger bounds={bounds} failed={false} />}

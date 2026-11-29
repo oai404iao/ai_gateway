@@ -19,6 +19,7 @@ function systemPrefersDark(): boolean {
 function applyTheme(theme: Theme): void {
   const isDark = theme === "dark" || (theme === "system" && systemPrefersDark());
   document.documentElement.classList.toggle("dark", isDark);
+  document.documentElement.style.colorScheme = isDark ? "dark" : "light";
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {

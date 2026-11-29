@@ -27,6 +27,8 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 - [SHOULD] 主从编辑工作区在宽屏并列显示选择区和编辑区；窄屏保留现有列表/详情切换，
   不将完整列表堆在编辑器上方，也不把两栏压缩到无法操作。
 - [SHOULD] 登录类短表单复用 `AuthLayout`：品牌在页首，窄表单居中，主操作与字段同宽，不附加工作区导航。
+- [MUST] 加载占位与真实结构几何对齐：`SessionGate` 骨架复用 `ConsoleLayout` 桌面轨道、主舞台内边距与移动端顶栏/底栏几何；`AuthLayout` 路由等待保持 `Frame` 卡片槽位与居中高度；`RouteFallback` 对齐 `PageHeader` 与主体区块轮廓。
+- [SHOULD] 页面骨架保留稳定尺寸：`PageHeader` 保留已知标题与操作槽；`ResourceTable` 等待与分页切换时保留表框、表头与页脚槽位；图表（如 `UsageTrend`）在加载或空态时预留标题、图例与绘图区高度；详情页与筛选弹层（如 `AdminDetailShell`、`RemoteEntityCombobox`）为状态切换预留稳定区域，避免延迟指示出现前后发生高度跳变。加载时序与预取交互见[首次打开与导航加载](docs/development/console-interaction-standard.md#首次打开与导航加载)。
 - [MUST] 当前页面不新增拖拽或缩放把手；普通布局继续使用现有 flex/grid。
 
 ## 4. 视觉规则

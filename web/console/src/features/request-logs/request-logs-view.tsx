@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { CursorPagination } from "@/components/shared/cursor-pagination";
@@ -618,7 +619,17 @@ export function RequestLogsView({
         <Button size="icon-sm" variant="ghost" aria-label={t("Next request")} disabled={index < 0 || index + 1 >= matchingRows.length} onClick={() => setSelectedId(matchingRows[index+1].id)}><ChevronRight /></Button>
       </div>}>
         <p className="px-4 pt-3 font-mono text-xs break-all text-muted-foreground select-all" aria-label={t("Request ID")}>{selectedId}</p>
-        <AsyncResource isLoading={detail.isLoading} error={detail.error}>
+        <AsyncResource
+          isLoading={detail.isLoading}
+          error={detail.error}
+          fallback={
+            <div className="grid grid-cols-2 gap-x-3 gap-y-4 p-4">
+              {[0, 1, 2, 3, 4, 5].map((cell) => (
+                <Skeleton key={cell} className="h-10 w-full" />
+              ))}
+            </div>
+          }
+        >
           {detail.data ? (
             <dl className="grid grid-cols-2 gap-x-3 gap-y-4 p-4 [&>div]:min-w-0 [&>div:has(.whitespace-pre-wrap)]:col-span-2">
               <DetailField label={t("Started")} value={formatDateTime(detail.data.started_at)} />

@@ -39,6 +39,7 @@ import { useTheme } from "@/app/theme";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { accountInitials } from "@/lib/account-initials";
 import { roleLabel } from "@/lib/permissions";
+import { useIntentPrefetch } from "@/lib/route-prefetch";
 import { useSession } from "@/lib/use-session";
 import {
   accountPages,
@@ -154,8 +155,14 @@ function PageLink({
   label?: string;
 }) {
   const { t } = useI18n();
+  const prefetch = useIntentPrefetch(item.path);
   return (
-    <Link to={item.path} className={styles.navLink} aria-current={current === true ? "page" : current || undefined}>
+    <Link
+      to={item.path}
+      className={styles.navLink}
+      aria-current={current === true ? "page" : current || undefined}
+      {...prefetch}
+    >
       <item.icon aria-hidden="true" /> <span>{t(label)}</span>
     </Link>
   );
@@ -229,6 +236,32 @@ const managementShortcuts = [
   [audit, "bg-primary text-primary-foreground"],
 ] as const;
 
+function ShortcutCardLink({ item, tone }: { item: NavItem; tone: string }) {
+  const { t } = useI18n();
+  const prefetch = useIntentPrefetch(item.path);
+  return (
+    <ShortcutLink
+      to={item.path}
+      className={styles.shortcut}
+      initial={false}
+      animate="rest"
+      whileHover="point"
+      whileFocus="point"
+      {...prefetch}
+    >
+      <item.icon className={`${styles.shortcutIcon} ${tone}`} aria-hidden="true" />
+      <span className={styles.shortcutLabel}>{t(item.label)}</span>
+      <motion.span
+        className={styles.shortcutArrow}
+        aria-hidden="true"
+        variants={{ rest: { x: 0, y: 0 }, point: { x: 2, y: -2 } }}
+      >
+        <ArrowUpRight size={14} />
+      </motion.span>
+    </ShortcutLink>
+  );
+}
+
 function ManagementShortcuts() {
   const { t } = useI18n();
   return (
@@ -238,15 +271,7 @@ function ManagementShortcuts() {
         <div className="grid grid-cols-2 gap-1 @3xl:grid-cols-4">
           {managementShortcuts.map(([item, tone]) => (
             <FramePanel key={item.path} className="p-0">
-              <ShortcutLink to={item.path} className={styles.shortcut} initial={false}
-                animate="rest" whileHover="point" whileFocus="point">
-                <item.icon className={`${styles.shortcutIcon} ${tone}`} aria-hidden="true" />
-                <span className={styles.shortcutLabel}>{t(item.label)}</span>
-                <motion.span className={styles.shortcutArrow} aria-hidden="true"
-                  variants={{ rest: { x: 0, y: 0 }, point: { x: 2, y: -2 } }}>
-                  <ArrowUpRight size={14} />
-                </motion.span>
-              </ShortcutLink>
+              <ShortcutCardLink item={item} tone={tone} />
             </FramePanel>
           ))}
         </div>

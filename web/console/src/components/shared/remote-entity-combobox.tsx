@@ -124,7 +124,7 @@ export function RemoteEntityCombobox({
         spellCheck={false}
       />
       <ComboboxContent>
-        <ComboboxEmpty>
+        <ComboboxEmpty className="min-h-9 items-center justify-center">
           {isLoading
             ? t("Loading…")
             : isError

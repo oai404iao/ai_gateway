@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/api/errors";
 import { EmptyState } from "@/components/shared/empty-state";
 import { translate, useI18n } from "@/app/i18n";
+import { useDelayedLoading } from "@/lib/loading-delay";
 
 interface AsyncResourceProps {
   isLoading: boolean;
@@ -31,9 +32,16 @@ export function AsyncResource({
   children,
 }: AsyncResourceProps) {
   const { t } = useI18n();
+  const showLoading = useDelayedLoading(isLoading);
   if (isLoading) {
     return (
-      <>
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={t("Loading")}
+        data-loading-visible={showLoading ? "true" : "false"}
+        className={showLoading ? "opacity-100 transition-opacity" : "invisible"}
+      >
         {fallback ?? (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-9 w-full" />
@@ -41,13 +49,13 @@ export function AsyncResource({
             <Skeleton className="h-9 w-full" />
           </div>
         )}
-      </>
+      </div>
     );
   }
   if (error) {
     return <ErrorAlert error={error} onRetry={onRetry} />;
   }
-  if (isEmpty) {
+  if (isEmpty && !isPlaceholderData) {
     return (
       <EmptyState
         title={t(emptyTitle ?? "Nothing here yet")}

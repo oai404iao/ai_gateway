@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiGetDetail, apiPost, apiPut, apiSend, buildQuery } from "@/api/client";
 import type {
   ApiHostsView,
@@ -19,16 +19,25 @@ function detailKey(id: string) {
   return ["console", "me", "api-keys", id] as const;
 }
 
-export function useOwnApiKeys(
+export const API_KEY_PAGE_SIZES = [10, 20, 50] as const;
+
+export function ownApiKeysQueryOptions(
   params: OwnApiKeyListQuery = {},
   options?: { enabled?: boolean },
 ) {
-  return useQuery({
+  return queryOptions({
     queryKey: [...LIST_KEY, params] as const,
     queryFn: ({ signal }) => apiGet<ApiKeyPage>(`/me/api-keys${buildQuery(params)}`, signal),
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
   });
+}
+
+export function useOwnApiKeys(
+  params: OwnApiKeyListQuery = {},
+  options?: { enabled?: boolean },
+) {
+  return useQuery(ownApiKeysQueryOptions(params, options));
 }
 
 export function useOwnApiKeyOptions(enabled = true) {
@@ -39,11 +48,15 @@ export function useOwnApiKeyOptions(enabled = true) {
   });
 }
 
-export function useApiHosts() {
-  return useQuery({
+export function apiHostsQueryOptions() {
+  return queryOptions({
     queryKey: API_HOSTS_KEY,
     queryFn: ({ signal }) => apiGet<ApiHostsView>("/me/api-hosts", signal),
   });
+}
+
+export function useApiHosts() {
+  return useQuery(apiHostsQueryOptions());
 }
 
 export function useOwnApiKey(id: string) {

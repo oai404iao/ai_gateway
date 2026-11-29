@@ -15,8 +15,26 @@ import { useI18n } from "@/app/i18n";
 import { useSession } from "@/lib/use-session";
 import { ConsoleLayout } from "@/app/layouts/console-layout";
 import { AuthLayout } from "@/app/layouts/auth-layout";
+import {
+  loadAdminRequestLogsPage,
+  loadApiKeysPage,
+  loadAuditLogsPage,
+  loadChannelGroupStatusPage,
+  loadCodexQuotasPage,
+  loadGatewayOverviewPage,
+  loadModelsPage,
+  loadOwnRequestLogsPage,
+  loadPersonalSettingsPage,
+  loadProfilePage,
+  loadSessionsPage,
+  loadSpendLeaderboardPage,
+  loadStatisticsPage,
+  loadUsersPage,
+} from "@/app/route-loaders";
 import { ModelWorkspaceLayout } from "@/features/admin/models/model-workspace-layout";
 import { SETTINGS_SECTIONS } from "@/features/admin/system/settings-sections";
+
+export { ROUTE_CHUNK_LOADERS } from "@/app/route-loaders";
 
 // Page components are lazy-loaded so each route ships in its own chunk.
 // The shell (providers and navigation) stays eager for instant first paint.
@@ -36,66 +54,28 @@ const CompletePasswordResetPage = lazy(() =>
     default: m.CompletePasswordResetPage,
   })),
 );
-const ProfilePage = lazy(() =>
-  import("@/features/profile/profile-page").then((m) => ({ default: m.ProfilePage })),
-);
-const PersonalSettingsPage = lazy(() =>
-  import("@/features/personal-settings/personal-settings-page").then((m) => ({
-    default: m.PersonalSettingsPage,
-  })),
-);
-const SessionsPage = lazy(() =>
-  import("@/features/sessions/sessions-page").then((m) => ({ default: m.SessionsPage })),
-);
-const ApiKeysPage = lazy(() =>
-  import("@/features/api-keys/api-keys-page").then((m) => ({ default: m.ApiKeysPage })),
-);
+const ProfilePage = lazy(loadProfilePage);
+const PersonalSettingsPage = lazy(loadPersonalSettingsPage);
+const SessionsPage = lazy(loadSessionsPage);
+const ApiKeysPage = lazy(loadApiKeysPage);
 const ApiKeyDetailPage = lazy(() =>
   import("@/features/api-keys/api-key-detail-page").then((m) => ({
     default: m.ApiKeyDetailPage,
   })),
 );
-const OwnRequestLogsPage = lazy(() =>
-  import("@/features/request-logs/own-request-logs-page").then((m) => ({
-    default: m.OwnRequestLogsPage,
-  })),
-);
-const CodexQuotasPage = lazy(() =>
-  import("@/features/codex-quotas/codex-quotas-page").then((m) => ({
-    default: m.CodexQuotasPage,
-  })),
-);
-const AdminRequestLogsPage = lazy(() =>
-  import("@/features/request-logs/admin-request-logs-page").then((m) => ({
-    default: m.AdminRequestLogsPage,
-  })),
-);
-const GatewayOverviewPage = lazy(() =>
-  import("@/features/statistics/gateway-overview-page").then((m) => ({ default: m.GatewayOverviewPage })),
-);
-const StatisticsPage = lazy(() =>
-  import("@/features/statistics/statistics-page").then((m) => ({
-    default: m.StatisticsPage,
-  })),
-);
+const OwnRequestLogsPage = lazy(loadOwnRequestLogsPage);
+const CodexQuotasPage = lazy(loadCodexQuotasPage);
+const AdminRequestLogsPage = lazy(loadAdminRequestLogsPage);
+const GatewayOverviewPage = lazy(loadGatewayOverviewPage);
+const StatisticsPage = lazy(loadStatisticsPage);
 const SystemCostStatisticsPage = lazy(() =>
   import("@/features/statistics/system-cost-statistics-page").then((m) => ({
     default: m.SystemCostStatisticsPage,
   })),
 );
-const ChannelGroupStatusPage = lazy(() =>
-  import("@/features/statistics/channel-group-status-page").then((m) => ({
-    default: m.ChannelGroupStatusPage,
-  })),
-);
-const SpendLeaderboardPage = lazy(() =>
-  import("@/features/spend-leaderboard/spend-leaderboard-page").then((m) => ({
-    default: m.SpendLeaderboardPage,
-  })),
-);
-const UsersPage = lazy(() =>
-  import("@/features/admin/users/users-page").then((m) => ({ default: m.UsersPage })),
-);
+const ChannelGroupStatusPage = lazy(loadChannelGroupStatusPage);
+const SpendLeaderboardPage = lazy(loadSpendLeaderboardPage);
+const UsersPage = lazy(loadUsersPage);
 const UserDetailPage = lazy(() =>
   import("@/features/admin/users/user-detail-page").then((m) => ({
     default: m.UserDetailPage,
@@ -131,9 +111,7 @@ const ApiKeyPolicyDetailPage = lazy(() =>
     default: m.ApiKeyPolicyDetailPage,
   })),
 );
-const ModelsPage = lazy(() =>
-  import("@/features/admin/models/models-page").then((m) => ({ default: m.ModelsPage })),
-);
+const ModelsPage = lazy(loadModelsPage);
 const ModelOnboardingPage = lazy(() =>
   import("@/features/admin/model-setup/model-onboarding-page").then((m) => ({ default: m.ModelOnboardingPage })),
 );
@@ -213,11 +191,7 @@ const ConfigTemplateDetailPage = lazy(() =>
     default: m.ConfigTemplateDetailPage,
   })),
 );
-const AuditLogsPage = lazy(() =>
-  import("@/features/admin/audit-logs/audit-logs-page").then((m) => ({
-    default: m.AuditLogsPage,
-  })),
-);
+const AuditLogsPage = lazy(loadAuditLogsPage);
 const SystemLoadPage = lazy(() =>
   import("@/features/admin/system-load/system-load-page").then((m) => ({
     default: m.SystemLoadPage,

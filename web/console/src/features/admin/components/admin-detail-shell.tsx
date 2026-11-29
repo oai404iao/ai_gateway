@@ -1,5 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { useI18n } from "@/app/i18n";
@@ -45,7 +46,11 @@ export function AdminDetailShell({
     return (
       <>
         {navigationGuard}
-        <AsyncResource isLoading={isLoading} error={error}>
+        <AsyncResource
+          isLoading={isLoading}
+          error={error}
+          fallback={<Skeleton className="h-64 w-full rounded-xl" />}
+        >
           {hasData ? editCard : null}
         </AsyncResource>
       </>
@@ -61,7 +66,16 @@ export function AdminDetailShell({
         backLabel={backLabel}
         actions={headerActions}
       />
-      <AsyncResource isLoading={isLoading} error={error}>
+      <AsyncResource
+        isLoading={isLoading}
+        error={error}
+        fallback={
+          <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
+            <Skeleton className="h-72 w-full rounded-xl" />
+            <Skeleton className="h-48 w-full rounded-xl" />
+          </div>
+        }
+      >
         {hasData ? (
           <>
             {editCard && detailCard ? (

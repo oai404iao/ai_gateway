@@ -66,10 +66,11 @@ describe("provider-scoped preference stores", () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe("en-US");
   });
 
-  it("applies persisted or system dark theme in index.html before mount and tracks system changes", () => {
+  it("applies persisted or system dark theme via same-origin theme-init.js before mount and tracks system changes", () => {
     const html = readFileSync(resolve(import.meta.dirname, "../../index.html"), "utf8");
-    const match = html.match(/<script>([\s\S]*?)<\/script>/);
-    expect(match).not.toBeNull();
+    expect(html).toContain('<script src="/theme-init.js"></script>');
+    expect(html).not.toMatch(/<script>(?!.*type="module")/);
+    const script = readFileSync(resolve(import.meta.dirname, "../../public/theme-init.js"), "utf8");
 
     let prefersDark = true;
     const listeners = new Set<() => void>();
@@ -86,9 +87,23 @@ describe("provider-scoped preference stores", () => {
     }));
 
     try {
-      new Function(match![1])();
+      new Function(script)();
       expect(document.documentElement).toHaveClass("dark");
 
+      // Explicit light override beats system dark preference.
+      localStorage.setItem("console-theme", "light");
+      new Function(script)();
+      expect(document.documentElement).not.toHaveClass("dark");
+
+      // Explicit dark override beats system light preference.
+      prefersDark = false;
+      localStorage.setItem("console-theme", "dark");
+      new Function(script)();
+      expect(document.documentElement).toHaveClass("dark");
+
+      localStorage.setItem("console-theme", "system");
+      prefersDark = true;
+      new Function(script)();
       renderHook(useTheme, { wrapper: ThemeProvider });
       expect(document.documentElement).toHaveClass("dark");
 

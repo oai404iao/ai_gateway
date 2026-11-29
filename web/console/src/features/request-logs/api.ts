@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { apiGet, buildQuery } from "@/api/client";
 import type { paths } from "@/api/generated/console-v1";
 import type {
@@ -16,12 +16,16 @@ function allListKey(filters: AdminRequestLogQuery) {
   return ["console", "request-logs", filters] as const;
 }
 
-export function useOwnRequestLogs(filters: OwnRequestLogQuery) {
-  return useQuery({
+export function ownRequestLogsQueryOptions(filters: OwnRequestLogQuery) {
+  return queryOptions({
     queryKey: ownListKey(filters),
     queryFn: ({ signal }) => apiGet<RequestLogPage>(`/me/request-logs${buildQuery(filters)}`, signal),
     placeholderData: keepPreviousData,
   });
+}
+
+export function useOwnRequestLogs(filters: OwnRequestLogQuery) {
+  return useQuery(ownRequestLogsQueryOptions(filters));
 }
 
 export function useAllRequestLogs(filters: AdminRequestLogQuery) {

@@ -34,6 +34,7 @@ import { DecimalField, NullableNumberField } from "@/components/shared/decimal-f
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
+  API_KEY_PAGE_SIZES,
   useCreateOwnApiKey,
   useApiHosts,
   useOwnApiKeyOptions,
@@ -95,8 +96,6 @@ function createErrorMessage(error: unknown, t: (key: string) => string): string 
   }
   return error instanceof Error ? error.message : t("Create failed");
 }
-
-const API_KEY_PAGE_SIZES = [10, 20, 50] as const;
 
 export function ApiKeysPage() {
   const navigate = useNavigate();

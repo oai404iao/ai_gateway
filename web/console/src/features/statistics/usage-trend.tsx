@@ -144,14 +144,14 @@ export function UsageTrend({
         })}
       </ToggleGroup>
       <FramePanel className="min-w-0 bg-card p-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3 pt-4 pb-2 sm:px-5 sm:pt-5">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-x-5 gap-y-3 px-3 pt-4 pb-2 sm:px-5 sm:pt-5">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="text-lg font-semibold tracking-tight">{t("Model trends")}</h2>
             <span className="text-xs text-muted-foreground tabular-nums">
               {unit} / {t(report.granularity === "hour" ? "hour" : "day")} · UTC
             </span>
           </div>
-          <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex min-h-5 min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {series.map((s) => (
               <span className="inline-flex min-w-0 items-center gap-1" key={s.key}>
                 <i aria-hidden className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: s.color }} />

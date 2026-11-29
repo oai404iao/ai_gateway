@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/api/client";
 import type {
   ChannelGroupStatusReport,
@@ -47,8 +47,10 @@ export function usePersonalUsage() {
   });
 }
 
-export function useOwnCostSummary(bounds: Pick<CostStatisticsFilters, "started_after" | "started_before">) {
-  return useQuery({
+export function ownCostSummaryQueryOptions(
+  bounds: Pick<CostStatisticsFilters, "started_after" | "started_before">,
+) {
+  return queryOptions({
     queryKey: ["console", "own", "statistics", "cost-summary", bounds] as const,
     queryFn: ({ signal }) =>
       apiGet<CostStatisticsSummary>(`/statistics/costs/summary?${queryString(bounds)}`, signal),
@@ -56,12 +58,16 @@ export function useOwnCostSummary(bounds: Pick<CostStatisticsFilters, "started_a
   });
 }
 
-export function useCostStatistics(
+export function useOwnCostSummary(bounds: Pick<CostStatisticsFilters, "started_after" | "started_before">) {
+  return useQuery(ownCostSummaryQueryOptions(bounds));
+}
+
+export function costStatisticsQueryOptions(
   scope: CostStatisticsScope,
   filters: CostStatisticsFilters,
 ) {
   const systemScope = scope === "system";
-  return useQuery({
+  return queryOptions({
     queryKey: ["console", scope, "statistics", "costs", filters] as const,
     queryFn: ({ signal }) =>
       apiGet<CostStatisticsReport>(
@@ -77,4 +83,11 @@ export function useCostStatistics(
       ),
     placeholderData: keepPreviousData,
   });
+}
+
+export function useCostStatistics(
+  scope: CostStatisticsScope,
+  filters: CostStatisticsFilters,
+) {
+  return useQuery(costStatisticsQueryOptions(scope, filters));
 }
