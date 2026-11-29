@@ -17,7 +17,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useDelayedLoading } from "@/lib/loading-delay";
 import styles from "@/app/layouts/console-layout.module.css";
 
-const AUTH_PATHS = new Set(["/login", "/register", "/activate", "/reset-password"]);
+const AUTH_PATHS = new Set(["/login", "/register", "/activate-invitation", "/change-password"]);
 
 function isAuthPathname(): boolean {
   return typeof window !== "undefined" && AUTH_PATHS.has(window.location.pathname);
