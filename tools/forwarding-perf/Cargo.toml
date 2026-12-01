@@ -21,3 +21,6 @@ sqlx = { version = "=0.9.0", default-features = false, features = ["chrono", "po
 tokio = { version = "1.43", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1.1"
 uuid = { version = "1.11", features = ["serde", "v4"] }
+
+[lints]
+workspace = true

@@ -37,6 +37,10 @@ assert_areas \
     "agent documentation and gitignore" \
     "$docs_only" \
     ".agents/skills/example/SKILL.md" \
+    "src/persistence/AGENTS.md" \
+    "web/console/AGENTS.md" \
+    "crates/AGENTS.md" \
+    ".editorconfig" \
     ".gitignore"
 assert_areas "Rust source" "$rust_only" "src/main.rs"
 assert_areas "Connector SDK source" "$rust_only" "crates/connector-sdk/src/lib.rs"

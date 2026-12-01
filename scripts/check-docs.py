@@ -19,6 +19,9 @@ ROOT_STATUS_FILES = {
     Path("README.zh-CN.md"),
     Path("AGENTS.md"),
     Path("web/console/README.md"),
+    Path("web/console/AGENTS.md"),
+    Path("src/persistence/AGENTS.md"),
+    Path("crates/AGENTS.md"),
     Path("docs/README.md"),
     Path("docs/documentation-standard.md"),
 }
@@ -30,6 +33,9 @@ def markdown_files() -> list[Path]:
         REPO_ROOT / "README.zh-CN.md",
         REPO_ROOT / "AGENTS.md",
         REPO_ROOT / "web/console/README.md",
+        REPO_ROOT / "web/console/AGENTS.md",
+        REPO_ROOT / "src/persistence/AGENTS.md",
+        REPO_ROOT / "crates/AGENTS.md",
     ]
     files.extend(sorted((REPO_ROOT / ".agents").rglob("*.md")))
     files.extend(sorted((REPO_ROOT / "docs").rglob("*.md")))

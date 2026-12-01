@@ -154,7 +154,7 @@ and commit both. `pnpm generate:api:check` is the drift gate.
 Use Tailwind CSS v4 and the checked-in shadcn/ui `base-nova` wrappers backed by
 Base UI. The `@coss` registry supplements these wrappers with [Frame](https://coss.com/ui/docs/components/frame) for grouped panels. Tables and charts keep using the shared Table and Recharts-backed Chart components. Custom triggers use `render`, not Radix `asChild`.
 
-- Follow [`design.md`](../../design.md) for visual rules: centralized CSS variables,
+- Follow [`ai-gateway-console-design`](../../.agents/skills/ai-gateway-console-design/SKILL.md) for visual rules: centralized CSS variables,
   Lucide icons, standard spacing/typography/radius tokens, shared primitives (`ResourceTable`, `StatusBadge`, `EmptyState`, `AsyncResource`, `ConfirmDialog`, `InputGroup`, `FieldError`), and Motion (`motion/react`) for application animations. Keep
   reduced-motion behavior; Nova/Base UI primitive transitions remain component-owned.
 - Use Zustand for shared client state (memory-only session, theme and locale).
@@ -182,9 +182,7 @@ pnpm e2e:install             # first run: Chromium and OS dependencies
 pnpm e2e
 ```
 
-`typecheck` runs `tsc -b --noEmit`; lint uses oxlint, not ESLint. The five known
-shadcn Fast Refresh warnings are allowed; new warnings/errors are not. Use
-`pnpm test:watch` for component-test iteration.
+`typecheck` runs `tsc -b --noEmit`; lint runs `oxlint --deny-warnings` (not ESLint), with intentional Fast Refresh exceptions scoped explicitly in `.oxlintrc.json`. Use `pnpm test:watch` for component-test iteration.
 
 - **Component tests** (`*.test.tsx`, vitest + jsdom + MSW): exercise pages and
   flows with deterministic MSW handlers and a per-mount `QueryClient` so cached
