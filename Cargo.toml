@@ -34,7 +34,7 @@ http-body-util = "0.1"
 jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto", "use_pem"] }
 json-patch = "4.2"
 json-skimmer = "1.0"
-jsonptr = "0.7"
+jsonptr = "0.8"
 libc = "0.2"
 multer = "3.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "socks", "stream"] }
