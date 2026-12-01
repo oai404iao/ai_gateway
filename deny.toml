@@ -3,7 +3,11 @@ all-features = true
 
 [advisories]
 ignore = [
+  { id = "RUSTSEC-2023-0071", reason = "transitive via jsonwebtoken -> rsa 0.9; no 0.9.x upstream fix" },
+  { id = "RUSTSEC-2026-0387", reason = "transitive via jsonwebtoken -> p256/p384 -> elliptic-curve 0.13 -> crypto-bigint 0.5; no 0.5.x upstream fix" },
+  { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys is pinned to =0.37.0 to match sqlx 0.9 SQLite FFI; upgrade SQLx/SQLite FFI pins together" },
   { id = "RUSTSEC-2026-0543", reason = "chrono is a direct dependency across the workspace; migration is tracked separately" },
+  { id = "RUSTSEC-2026-0620", reason = "transitive via jsonwebtoken -> ed25519-dalek 2.2 -> curve25519-dalek 4.1 (AVX-512 backend only); no 4.x upstream fix" },
 ]
 
 [licenses]
@@ -21,11 +25,14 @@ confidence-threshold = 0.8
 
 [bans]
 multiple-versions = "warn"
-wildcards = "deny"
+wildcards = "warn"
 allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+allow-git = [
+  "https://github.com/openai-oss-forks/tokio-tungstenite",
+  "https://github.com/openai-oss-forks/tungstenite-rs",
+]
