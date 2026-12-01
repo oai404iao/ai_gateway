@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { ApiError } from "@/api/errors";
@@ -107,12 +107,14 @@ export function UserBatchEditDialog({
   const includesInvited = users.some((user) => user.status === "invited");
   const includesCurrentUser = users.some((user) => user.id === currentUserId);
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
       setState(empty);
       setValidation(null);
     }
-  }, [open]);
+  }
 
   const patch = (partial: Partial<FormState>) =>
     setState((current) => ({ ...current, ...partial }));

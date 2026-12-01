@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -399,28 +399,32 @@ export function EditCredentialDialog({
     enabled: true,
   });
   const [dirty, setDirty] = useState(false);
-  const baselineRef = useRef<typeof detail.data>(undefined);
+  const [prevCredentialId, setPrevCredentialId] = useState(credentialId);
+  const [baseline, setBaseline] = useState<typeof detail.data>(undefined);
 
-  useEffect(() => {
-    baselineRef.current = undefined;
+  let effectiveDirty = dirty;
+  let effectiveBaseline = baseline;
+  if (credentialId !== prevCredentialId) {
+    setPrevCredentialId(credentialId);
+    setBaseline(undefined);
     setDirty(false);
+    effectiveBaseline = undefined;
+    effectiveDirty = false;
     if (!credentialId) {
       setState({ ...EMPTY_SETTINGS, enabled: true });
     }
-  }, [credentialId]);
+  }
 
-  useEffect(() => {
-    if (detail.data && detail.data !== baselineRef.current && !dirty) {
-      baselineRef.current = detail.data;
-      const credential = detail.data.data;
-      setState({
-        label: credential.label,
-        enabled: credential.enabled,
-        proxy_id: credential.proxy_id ?? "",
-        quota_threshold_percent: String(credential.quota_threshold_percent),
-      });
-    }
-  }, [detail.data, dirty]);
+  if (detail.data && detail.data !== effectiveBaseline && !effectiveDirty) {
+    setBaseline(detail.data);
+    const credential = detail.data.data;
+    setState({
+      label: credential.label,
+      enabled: credential.enabled,
+      proxy_id: credential.proxy_id ?? "",
+      quota_threshold_percent: String(credential.quota_threshold_percent),
+    });
+  }
 
   const save = async () => {
     const settings = parseSettings(state);

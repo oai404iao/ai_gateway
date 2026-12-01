@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { ListChecks, Plus } from "lucide-react";
@@ -101,23 +101,7 @@ export function UsersPage() {
       default_api_key_policy_id: "",
     },
   });
-
-  useEffect(() => {
-    const items = users.data?.items;
-    if (!items?.length) return;
-    setSelectedMap((current) => {
-      if (current.size === 0) return current;
-      let changed = false;
-      const next = new Map(current);
-      for (const user of items) {
-        if (next.has(user.id) && next.get(user.id) !== user) {
-          next.set(user.id, user);
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [users.data?.items]);
+  const initialBalanceAmount = useWatch({ control: form.control, name: "initial_balance_amount" });
 
   useEffect(() => {
     if (form.getValues("user_group_id")) return;
@@ -129,7 +113,10 @@ export function UsersPage() {
     }
   }, [form, groups.data]);
 
-  const selectedUsers = useMemo(() => [...selectedMap.values()], [selectedMap]);
+  const selectedUsers = useMemo(() => {
+    const latestById = new Map((users.data?.items ?? []).map((user) => [user.id, user]));
+    return [...selectedMap.values()].map((user) => latestById.get(user.id) ?? user);
+  }, [selectedMap, users.data?.items]);
   const allUsers = users.data?.items ?? [];
   const groupName = (id: string) =>
     groups.data?.find((group) => group.id === id)?.name ?? t("Unavailable");
@@ -503,7 +490,7 @@ export function UsersPage() {
               <DecimalField
                 id="invite_initial_balance_amount"
                 label={t("Initial balance")}
-                value={form.watch("initial_balance_amount")}
+                value={initialBalanceAmount}
                 onChange={(value) =>
                   form.setValue("initial_balance_amount", value, {
                     shouldDirty: true,

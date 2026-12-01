@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Braces, CircleAlert, FileJson2, Plus, Trash2 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -64,38 +64,58 @@ export function TransformDocumentEditor({
   const [visualError, setVisualError] = useState<string | null>(
     "error" in parsed ? parsed.error : null,
   );
-  const emittedValue = useRef<{
+  const [lastEmitted, setLastEmitted] = useState<{
     value: string;
     format: ApiFormat;
     operation?: ApiOperation;
   } | null>(null);
+  const [prevSynced, setPrevSynced] = useState<{
+    value: string;
+    format: ApiFormat;
+    operation?: ApiOperation;
+  }>({ value, format: fallbackApiFormat, operation });
+  const [reportedError, setReportedError] = useState<string | null>(() =>
+    "error" in parsed
+      ? operation
+        ? parsed.error
+        : null
+      : fixedApiFormat
+        ? validateVisualDocument(parsed.document, fixedApiFormat, operation)
+        : null,
+  );
+
+  if (
+    prevSynced.value !== value ||
+    prevSynced.format !== fallbackApiFormat ||
+    prevSynced.operation !== operation
+  ) {
+    setPrevSynced({ value, format: fallbackApiFormat, operation });
+    const matchesEmitted =
+      lastEmitted?.value === value &&
+      lastEmitted.format === fallbackApiFormat &&
+      lastEmitted.operation === operation;
+    if (!matchesEmitted) {
+      setLastEmitted(null);
+      if ("error" in parsed) {
+        setVisualError(parsed.error);
+        setReportedError(operation ? parsed.error : null);
+      } else {
+        setDocument({
+          ...parsed.document,
+          apiFormat: fixedApiFormat ?? parsed.document.apiFormat,
+        });
+        const error = fixedApiFormat
+          ? validateVisualDocument(parsed.document, fixedApiFormat, operation)
+          : null;
+        setVisualError(error);
+        setReportedError(error);
+      }
+    }
+  }
 
   useEffect(() => {
-    const emitted = emittedValue.current;
-    if (
-      emitted?.value === value &&
-      emitted.format === fallbackApiFormat &&
-      emitted.operation === operation
-    ) {
-      return;
-    }
-    emittedValue.current = null;
-
-    if ("error" in parsed) {
-      setVisualError(parsed.error);
-      onVisualValidationChange?.(operation ? parsed.error : null);
-      return;
-    }
-    setDocument({
-      ...parsed.document,
-      apiFormat: fixedApiFormat ?? parsed.document.apiFormat,
-    });
-    const error = fixedApiFormat
-      ? validateVisualDocument(parsed.document, fixedApiFormat, operation)
-      : null;
-    setVisualError(error);
-    onVisualValidationChange?.(error);
-  }, [fallbackApiFormat, fixedApiFormat, operation, onVisualValidationChange, parsed, value]);
+    onVisualValidationChange?.(reportedError);
+  }, [onVisualValidationChange, reportedError]);
 
   const apiFormat = fixedApiFormat ?? document.apiFormat;
   const allowRequestJson = supportsRequestJson(operation);
@@ -112,11 +132,12 @@ export function TransformDocumentEditor({
     const nextApiFormat = fixedApiFormat ?? next.apiFormat;
     const error = validateVisualDocument(next, nextApiFormat, operation);
     setVisualError(error);
+    setReportedError(error);
     onVisualValidationChange?.(error);
     if (error || (!writeNoop && !hasRules(next))) return;
 
     const nextValue = serializeDocument(next, nextApiFormat);
-    emittedValue.current = { value: nextValue, format: fallbackApiFormat, operation };
+    setLastEmitted({ value: nextValue, format: fallbackApiFormat, operation });
     onChange(nextValue);
   };
 
@@ -128,9 +149,10 @@ export function TransformDocumentEditor({
       ...parsed.document,
       apiFormat: fixedApiFormat ?? parsed.document.apiFormat,
     };
-    emittedValue.current = { value: nextValue, format: fallbackApiFormat, operation };
+    setLastEmitted({ value: nextValue, format: fallbackApiFormat, operation });
     setDocument(nextDocument);
     setVisualError(null);
+    setReportedError(null);
     onVisualValidationChange?.(null);
     onChange(nextValue);
     setMode("visual");
@@ -675,7 +697,7 @@ export function TransformDocumentEditor({
               rows={24}
               value={value}
               onChange={(event) => {
-                emittedValue.current = null;
+                setLastEmitted(null);
                 onChange(event.target.value);
               }}
               className="font-mono text-xs"

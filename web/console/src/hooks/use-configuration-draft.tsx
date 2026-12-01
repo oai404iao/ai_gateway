@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { UNSAFE_DataRouterContext, useNavigate, type NavigateOptions } from "react-router";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useI18n } from "@/app/i18n";
@@ -21,7 +21,9 @@ export function useConfigurationDraft(
     options?: NavigateOptions;
   } | null>(null);
   const status = useRef({ dirty, dataRouter, saving });
-  status.current = { dirty, dataRouter, saving };
+  useLayoutEffect(() => {
+    status.current = { dirty, dataRouter, saving };
+  });
   const markDirty = () => {
     bypass.current = false;
     setDirty(true);
@@ -95,7 +97,10 @@ export function useConfigurationDraft(
       <ConfigurationDraftBlocker
         dirty={dirty}
         saving={saving}
-        bypass={bypass}
+        bypassRef={bypass}
+        onBypass={() => {
+          bypass.current = true;
+        }}
         directorySearchParam={directorySearchParam}
       />
     ) : null

@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
 import { useCursorPagination } from "@/lib/use-cursor-pagination";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -191,6 +191,22 @@ export function ApiKeysPage() {
       quota_limit_amount: null,
     },
   });
+  const [
+    selectedGroupIds,
+    selectedChannelIds,
+    requestsPerMinute,
+    maxConcurrentRequests,
+    quotaLimitAmount,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      "allowed_group_ids",
+      "allowed_channel_ids",
+      "requests_per_minute",
+      "max_concurrent_requests",
+      "quota_limit_amount",
+    ],
+  });
 
   const onSubmit = async (values: CreateValues) => {
     setSubmitting(true);
@@ -222,8 +238,6 @@ export function ApiKeysPage() {
     () => options.data?.channels ?? [],
     [options.data?.channels],
   );
-  const selectedGroupIds = form.watch("allowed_group_ids");
-  const selectedChannelIds = form.watch("allowed_channel_ids");
   const targetError =
     form.formState.errors.allowed_group_ids?.message ??
     form.formState.errors.allowed_channel_ids?.message;
@@ -548,7 +562,7 @@ export function ApiKeysPage() {
               <NullableNumberField
                 id="requests_per_minute"
                 label={t("Requests / minute")}
-                value={form.watch("requests_per_minute")}
+                value={requestsPerMinute}
                 onChange={(value) =>
                   form.setValue("requests_per_minute", value, {
                     shouldDirty: true,
@@ -564,7 +578,7 @@ export function ApiKeysPage() {
               <NullableNumberField
                 id="max_concurrent_requests"
                 label={t("Max concurrent requests")}
-                value={form.watch("max_concurrent_requests")}
+                value={maxConcurrentRequests}
                 onChange={(value) =>
                   form.setValue("max_concurrent_requests", value, {
                     shouldDirty: true,
@@ -580,7 +594,7 @@ export function ApiKeysPage() {
               <DecimalField
                 id="quota_limit_amount"
                 label={t("Quota limit amount")}
-                value={form.watch("quota_limit_amount")}
+                value={quotaLimitAmount}
                 onChange={(value) =>
                   form.setValue("quota_limit_amount", value || null, {
                     shouldDirty: true,

@@ -1,4 +1,4 @@
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useI18n } from "@/app/i18n";
@@ -81,6 +81,7 @@ export function PluginSettingsForm({
       settings.descriptor.fields.map((field) => [field.key, settings.values[field.key]]),
     ),
   });
+  const watchedValues = useWatch({ control: form.control });
   const draft = useConfigurationDraft(saving, form.formState.isDirty);
   const submit = form.handleSubmit((values) => {
     const entries = settings.descriptor.fields.flatMap((field) => {
@@ -106,13 +107,14 @@ export function PluginSettingsForm({
               const error = form.formState.errors[field.key];
               const label = localized(field.label, locale) || field.key;
               const description = localized(field.description, locale);
+              const currentValue = watchedValues[field.key];
               return (
                 <Field key={field.key} data-invalid={Boolean(error)} data-disabled={saving}>
                   <FieldLabel htmlFor={id}>{label}</FieldLabel>
                   {field.type === "boolean" ? (
                     <Switch
                       id={id}
-                      checked={form.watch(field.key) === true}
+                      checked={currentValue === true}
                       onCheckedChange={(value) =>
                         form.setValue(field.key, value, { shouldDirty: true })
                       }
@@ -121,7 +123,7 @@ export function PluginSettingsForm({
                     />
                   ) : field.type === "enum" ? (
                     <Select
-                      value={String(form.watch(field.key) ?? "")}
+                      value={String(currentValue ?? "")}
                       onValueChange={(value) =>
                         form.setValue(field.key, value ?? undefined, { shouldDirty: true })
                       }
@@ -129,12 +131,10 @@ export function PluginSettingsForm({
                     >
                       <SelectTrigger id={id} aria-invalid={Boolean(error)}>
                         <SelectValue>
-                          {field.options.find((option) => option.value === form.watch(field.key))
-                            ?.label
+                          {field.options.find((option) => option.value === currentValue)?.label
                             ? localized(
-                                field.options.find(
-                                  (option) => option.value === form.watch(field.key),
-                                )!.label,
+                                field.options.find((option) => option.value === currentValue)!
+                                  .label,
                                 locale,
                               )
                             : t("Select an option")}

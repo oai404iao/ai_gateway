@@ -181,9 +181,11 @@ function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; p
   const { t } = useI18n();
   const activeGroup = navPages(items).find(({ item }) => pageMatches(item, pathname))?.parents[0];
   const [expanded, setExpanded] = useState(activeGroup);
-  useEffect(() => {
+  const [prevActiveGroup, setPrevActiveGroup] = useState(activeGroup);
+  if (activeGroup !== prevActiveGroup) {
+    setPrevActiveGroup(activeGroup);
     if (activeGroup) setExpanded(activeGroup);
-  }, [activeGroup]);
+  }
   return items.map((entry) =>
     "items" in entry ? (
       <Collapsible
@@ -210,10 +212,9 @@ function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; p
 
 function ManagementNavigation({ pathname, mobile }: { pathname: string; mobile: boolean }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  const [openPathname, setOpenPathname] = useState<string | null>(null);
+  const open = openPathname === pathname;
+  const setOpen = (next: boolean) => setOpenPathname(next ? pathname : null);
   const current = navPages(managementGroups).find(({ item }) => pageMatches(item, pathname));
   const links = <ManagementLinks items={managementGroups} pathname={pathname} />;
   return (

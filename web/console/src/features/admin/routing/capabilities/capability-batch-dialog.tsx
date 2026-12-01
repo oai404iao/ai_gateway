@@ -1,4 +1,4 @@
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -67,6 +67,10 @@ export function CapabilityBatchDialog({
     resolver: zodResolver(schema),
     defaultValues: { enabled: unchanged, auto_disable_allowed: unchanged, billing_multiplier: "" },
   });
+  const [enabledValue, autoDisableValue] = useWatch({
+    control: form.control,
+    name: ["enabled", "auto_disable_allowed"],
+  });
   const submit = form.handleSubmit(async (values) => {
     try {
       await mutation.mutateAsync({
@@ -118,7 +122,7 @@ export function CapabilityBatchDialog({
                   {t(name === "enabled" ? "Enabled" : "Allow automatic disable")}
                 </FieldLabel>
                 <Select
-                  value={form.watch(name)}
+                  value={name === "enabled" ? enabledValue : autoDisableValue}
                   onValueChange={(value) =>
                     form.setValue(name, value as Values[typeof name], { shouldDirty: true })
                   }
