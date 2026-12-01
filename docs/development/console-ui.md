@@ -23,7 +23,7 @@ Console 是 React + TypeScript SPA。Vite 在开发时代理 Console API；生�
 | `src/api/` | 从 [OpenAPI](../openapi/console-v1.yaml) 生成的类型，typed client、会话与刷新 |
 | `src/app/providers.tsx` | 按挂载及登录主体创建 `QueryClient`，不在账号之间复用服务端数据 |
 | `src/features/` | 页面、表单、数据查询及 mutation |
-| `src/components/ui/`、`src/components/shared/` | shadcn/Base UI 原语与复用的业务组件；视觉约定见 [design.md](../../design.md) |
+| `src/components/ui/`、`src/components/shared/` | shadcn/Base UI 原语与复用的业务组件；视觉约定见 [ai-gateway-console-design](../../.agents/skills/ai-gateway-console-design/SKILL.md) |
 
 Access token 仅在内存中，refresh token 由 `HttpOnly; Secure; SameSite=Lax` Cookie 传递。并发 401 共用一次刷新；只在刷新后主体与权限范围一致时重试原请求一次。切换用户、角色或强制改密状态会切换 Query Cache，同一主体轮换 access token 不会清空当前视图。前端守卫只控制界面，实际授权取决于[后端主体与资源归属检查](console-auth.md)。
 

@@ -18,7 +18,10 @@ while IFS= read -r path; do
     seen=true
 
     case "$path" in
-        .gitignore)
+        .gitignore | .editorconfig)
+            docs=true
+            ;;
+        AGENTS.md | */AGENTS.md)
             docs=true
             ;;
         .github/* | scripts/*)
