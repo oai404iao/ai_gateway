@@ -39,7 +39,7 @@ libc = "0.2"
 multer = "3.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "socks", "stream"] }
 regex = "1.11"
-rand = "0.9"
+rand = "0.10"
 rust_decimal = { version = "1.36", features = ["serde"] }
 rustix = { version = "1.1", optional = true, features = ["fs", "process"] }
 # Native callbacks use SQLx's semver-exempt handle; upgrade the SQLx/SQLite FFI pins together.
