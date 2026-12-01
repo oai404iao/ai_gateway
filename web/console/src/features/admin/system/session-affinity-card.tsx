@@ -55,10 +55,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { StringListField } from "@/components/shared/string-list-field";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import {
-  useClearSessionAffinityCache,
-  useSessionAffinityCache,
-} from "@/features/admin/api";
+import { useClearSessionAffinityCache, useSessionAffinityCache } from "@/features/admin/api";
 import { formatInteger } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 import type {
@@ -94,9 +91,7 @@ export function SessionAffinityCard({
   } | null>(null);
   const cache = useSessionAffinityCache();
   const clearCache = useClearSessionAffinityCache();
-  const cacheCounts = new Map(
-    cache.data?.rules.map((rule) => [rule.name, rule.entries]) ?? [],
-  );
+  const cacheCounts = new Map(cache.data?.rules.map((rule) => [rule.name, rule.entries]) ?? []);
 
   const update = (patch: Partial<SystemSessionAffinitySettings>) =>
     onChange({ ...value, ...patch });
@@ -216,9 +211,7 @@ export function SessionAffinityCard({
                 type="number"
                 min={1}
                 max={604_800}
-                value={
-                  Number.isNaN(value.default_ttl_seconds) ? "" : value.default_ttl_seconds
-                }
+                value={Number.isNaN(value.default_ttl_seconds) ? "" : value.default_ttl_seconds}
                 aria-invalid={Boolean(errors?.defaultTtl)}
                 onChange={(event) => update({ default_ttl_seconds: event.target.valueAsNumber })}
               />
@@ -228,10 +221,7 @@ export function SessionAffinityCard({
               {errors?.defaultTtl ? <FieldError>{t(errors.defaultTtl)}</FieldError> : null}
             </Field>
 
-            <Field
-              className="xl:col-span-2"
-              data-invalid={Boolean(errors?.rules)}
-            >
+            <Field className="xl:col-span-2" data-invalid={Boolean(errors?.rules)}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-col gap-1">
                   <FieldLabel>{t(settingsLabels["session_affinity.rules"])}</FieldLabel>
@@ -243,9 +233,7 @@ export function SessionAffinityCard({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={
-                      clearCache.isPending || (cache.data?.total_entries ?? 0) === 0
-                    }
+                    disabled={clearCache.isPending || (cache.data?.total_entries ?? 0) === 0}
                     onClick={() => setCacheClearTarget({})}
                   >
                     <EraserIcon data-icon="inline-start" />
@@ -308,9 +296,7 @@ export function SessionAffinityCard({
                             {rule.api_formats.map((format) => (
                               <Badge key={format} variant="outline">
                                 {t(
-                                  format === "open_ai_responses"
-                                    ? "Responses"
-                                    : "Chat Completions",
+                                  format === "open_ai_responses" ? "Responses" : "Chat Completions",
                                 )}
                               </Badge>
                             ))}
@@ -318,15 +304,11 @@ export function SessionAffinityCard({
                         </TableCell>
                         <TableCell>{rule.key_sources.length}</TableCell>
                         <TableCell>
-                          {rule.ttl_seconds === null
-                            ? t("Default")
-                            : `${rule.ttl_seconds}s`}
+                          {rule.ttl_seconds === null ? t("Default") : `${rule.ttl_seconds}s`}
                         </TableCell>
                         <TableCell>
                           <Badge variant="secondary" className="tabular-nums">
-                            {cache.isLoading
-                              ? "…"
-                              : formatInteger(cacheCounts.get(rule.name) ?? 0)}
+                            {cache.isLoading ? "…" : formatInteger(cacheCounts.get(rule.name) ?? 0)}
                           </Badge>
                         </TableCell>
                         <TableCell pinned>
@@ -339,12 +321,9 @@ export function SessionAffinityCard({
                                 name: rule.name,
                               })}
                               disabled={
-                                clearCache.isPending ||
-                                (cacheCounts.get(rule.name) ?? 0) === 0
+                                clearCache.isPending || (cacheCounts.get(rule.name) ?? 0) === 0
                               }
-                              onClick={() =>
-                                setCacheClearTarget({ ruleName: rule.name })
-                              }
+                              onClick={() => setCacheClearTarget({ ruleName: rule.name })}
                             >
                               <EraserIcon />
                             </Button>
@@ -384,9 +363,7 @@ export function SessionAffinityCard({
                               aria-label={t("Delete rule")}
                               onClick={() =>
                                 update({
-                                  rules: value.rules.filter(
-                                    (_, ruleIndex) => ruleIndex !== index,
-                                  ),
+                                  rules: value.rules.filter((_, ruleIndex) => ruleIndex !== index),
                                 })
                               }
                             >
@@ -409,7 +386,9 @@ export function SessionAffinityCard({
         <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-3xl">
           <form onSubmit={saveRule}>
             <DialogHeader>
-              <DialogTitle>{t(editingIndex === null ? "Add affinity rule" : "Edit affinity rule")}</DialogTitle>
+              <DialogTitle>
+                {t(editingIndex === null ? "Add affinity rule" : "Edit affinity rule")}
+              </DialogTitle>
               <DialogDescription>
                 {t(
                   "A rule extracts one bounded scalar key and scopes it automatically by API key and model rule.",
@@ -475,9 +454,7 @@ export function SessionAffinityCard({
                 variant="tokens"
                 label={t("Model regular expressions")}
                 value={draft.model_regex}
-                onChange={(model_regex) =>
-                  setDraft((current) => ({ ...current, model_regex }))
-                }
+                onChange={(model_regex) => setDraft((current) => ({ ...current, model_regex }))}
                 placeholder="^gpt-.*$"
                 description={t("Leave empty to match every model in the selected formats.")}
               />
@@ -514,8 +491,7 @@ export function SessionAffinityCard({
                   onChange={(event) =>
                     setDraft((current) => ({
                       ...current,
-                      ttl_seconds:
-                        event.target.value === "" ? null : event.target.valueAsNumber,
+                      ttl_seconds: event.target.value === "" ? null : event.target.valueAsNumber,
                     }))
                   }
                 />
@@ -559,9 +535,7 @@ export function SessionAffinityCard({
                         aria-label={t("Key source value")}
                         value={sourceValue(source)}
                         placeholder={
-                          source.type === "request_header"
-                            ? "session_id"
-                            : "/prompt_cache_key"
+                          source.type === "request_header" ? "session_id" : "/prompt_cache_key"
                         }
                         onChange={(event) =>
                           setDraft((current) => ({
@@ -639,9 +613,7 @@ export function SessionAffinityCard({
             </FieldGroup>
 
             <DialogFooter>
-              <DialogClose
-                render={<Button type="button" variant="outline" />}
-              >
+              <DialogClose render={<Button type="button" variant="outline" />}>
                 {t("Cancel")}
               </DialogClose>
               <Button type="submit">{t("Save rule")}</Button>

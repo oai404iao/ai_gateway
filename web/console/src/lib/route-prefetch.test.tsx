@@ -31,7 +31,9 @@ describe("prefetchRoute", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-29T12:34:56.789Z"));
 
-    const overviewLoader = vi.spyOn(ROUTE_CHUNK_LOADERS, "/").mockResolvedValue({ default: () => null });
+    const overviewLoader = vi
+      .spyOn(ROUTE_CHUNK_LOADERS, "/")
+      .mockResolvedValue({ default: () => null });
     const logsLoader = vi
       .spyOn(ROUTE_CHUNK_LOADERS, "/usage/request-logs")
       .mockResolvedValue({ default: () => null });
@@ -95,7 +97,9 @@ describe("prefetchRoute", () => {
   });
 
   it("skips prefetch when unauthenticated, non-admin for admin routes, or saveData is enabled", () => {
-    const overviewLoader = vi.spyOn(ROUTE_CHUNK_LOADERS, "/").mockResolvedValue({ default: () => null });
+    const overviewLoader = vi
+      .spyOn(ROUTE_CHUNK_LOADERS, "/")
+      .mockResolvedValue({ default: () => null });
     const usersLoader = vi
       .spyOn(ROUTE_CHUNK_LOADERS, "/admin/users")
       .mockResolvedValue({ default: () => null });

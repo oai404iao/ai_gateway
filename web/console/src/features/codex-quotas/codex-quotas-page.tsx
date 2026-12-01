@@ -12,13 +12,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -27,22 +21,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
-import {
-  useOwnCodexQuotas,
-  useOwnCodexQuotaWindowHistory,
-} from "@/features/codex-quotas/api";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useOwnCodexQuotas, useOwnCodexQuotaWindowHistory } from "@/features/codex-quotas/api";
 import { formatDateTime } from "@/lib/dates";
-import {
-  formatEstimatedQuotaTotal,
-  formatPercentValue,
-  formatUsd,
-} from "@/lib/formatters";
+import { formatEstimatedQuotaTotal, formatPercentValue, formatUsd } from "@/lib/formatters";
 import { resourceLabels } from "@/lib/resource-labels";
 
 function windowDuration(seconds: number | null): string {
@@ -52,9 +34,7 @@ function windowDuration(seconds: number | null): string {
   return `${seconds}s`;
 }
 
-function resetReasonLabel(
-  reason: CodexQuotaResetReason | null,
-): string {
+function resetReasonLabel(reason: CodexQuotaResetReason | null): string {
   if (reason === "natural") return "Natural reset";
   if (reason === "manual") return "Manual reset credit";
   if (reason === "openai_official") return "OpenAI official reset";
@@ -87,29 +67,19 @@ function QuotaWindow({
   return (
     <div className="flex min-w-44 flex-col gap-1">
       <div className="text-right text-xs">
-        <span className="tabular-nums">
-          {formatPercentValue(percent)}
-        </span>
+        <span className="tabular-nums">{formatPercentValue(percent)}</span>
       </div>
       <Progress aria-label={t(label)} value={percent ?? 0} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>{windowDuration(seconds)}</span>
-        <span>
-          {resetAt
-            ? t("Resets {time}", { time: formatDateTime(resetAt) })
-            : "—"}
-        </span>
+        <span>{resetAt ? t("Resets {time}", { time: formatDateTime(resetAt) }) : "—"}</span>
       </div>
       <div className="flex items-center justify-between gap-3 text-xs">
         <span className="text-muted-foreground">{t("Period spend")}</span>
-        <span className="font-medium tabular-nums">
-          {formatUsd(costAmount)}
-        </span>
+        <span className="font-medium tabular-nums">{formatUsd(costAmount)}</span>
       </div>
       <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="text-muted-foreground">
-          {t("Estimated total quota")}
-        </span>
+        <span className="text-muted-foreground">{t("Estimated total quota")}</span>
         <span className="font-medium tabular-nums">
           {formatEstimatedQuotaTotal(costAmount, percent)}
         </span>
@@ -176,11 +146,7 @@ function QuotaHistoryDialog({
   );
 }
 
-function QuotaWindowPeriodsTable({
-  periods,
-}: {
-  periods: SelfCodexQuotaWindowPeriod[];
-}) {
+function QuotaWindowPeriodsTable({ periods }: { periods: SelfCodexQuotaWindowPeriod[] }) {
   const { t } = useI18n();
   const columns: Column<SelfCodexQuotaWindowPeriod>[] = [
     {
@@ -189,9 +155,7 @@ function QuotaWindowPeriodsTable({
       className: "min-w-64 align-top",
       render: (period) => (
         <div className="flex flex-col gap-1">
-          <span className="font-medium">
-            {formatDateTime(period.started_at)}
-          </span>
+          <span className="font-medium">{formatDateTime(period.started_at)}</span>
           <span className="text-xs text-muted-foreground">
             {period.ended_at
               ? t("Ended {time}", {
@@ -224,11 +188,7 @@ function QuotaWindowPeriodsTable({
       key: "estimated",
       header: t("Estimated total quota"),
       className: "align-top tabular-nums",
-      render: (period) =>
-        formatEstimatedQuotaTotal(
-          period.cost_amount,
-          period.last_used_percent,
-        ),
+      render: (period) => formatEstimatedQuotaTotal(period.cost_amount, period.last_used_percent),
     },
     {
       key: "ended-by",
@@ -251,9 +211,7 @@ function QuotaWindowPeriodsTable({
     <ResourceTable
       columns={columns}
       rows={periods}
-      rowKey={(period) =>
-        `${period.window_kind}:${period.started_at}:${period.scheduled_reset_at}`
-      }
+      rowKey={(period) => `${period.window_kind}:${period.started_at}:${period.scheduled_reset_at}`}
       empty={
         <EmptyState
           title={t("No periods for this window")}
@@ -269,12 +227,19 @@ function QuotaWindowPeriodsTable({
 export function CodexQuotasPage() {
   const { t } = useI18n();
   const quotas = useOwnCodexQuotas();
-  const [historyCredential, setHistoryCredential] = useState<{id: string; label: string} | null>(null);
+  const [historyCredential, setHistoryCredential] = useState<{ id: string; label: string } | null>(
+    null,
+  );
   const accounts = quotas.data ?? [];
-  const accountLabels = resourceLabels(accounts.map(account => ({
-    id: account.id,
-    name: accounts.length > 1 && account.plan_type ? `${t("Codex account")} · ${account.plan_type}` : t("Codex account"),
-  })));
+  const accountLabels = resourceLabels(
+    accounts.map((account) => ({
+      id: account.id,
+      name:
+        accounts.length > 1 && account.plan_type
+          ? `${t("Codex account")} · ${account.plan_type}`
+          : t("Codex account"),
+    })),
+  );
   const columns: Column<SelfCodexQuotaCredentialView>[] = [
     {
       key: "name",
@@ -285,9 +250,7 @@ export function CodexQuotasPage() {
       key: "subscription",
       header: t("Subscription"),
       render: (credential) => (
-        <Badge variant="secondary">
-          {credential.plan_type ?? t("Unknown")}
-        </Badge>
+        <Badge variant="secondary">{credential.plan_type ?? t("Unknown")}</Badge>
       ),
     },
     {
@@ -357,20 +320,22 @@ export function CodexQuotasPage() {
         )}
       >
         <div className="flex flex-col gap-6">
-            <Card variant="section" className="min-w-0">
-              <CardHeader>
-                <CardTitle>{t("Credentials")}</CardTitle>
-                <CardDescription>{t("Spend includes requests from everyone using the credential.")}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ResourceTable
-                  columns={columns}
-                  rows={accounts}
-                  rowKey={(credential) => credential.id}
-                  pagination={false}
-                />
-              </CardContent>
-            </Card>
+          <Card variant="section" className="min-w-0">
+            <CardHeader>
+              <CardTitle>{t("Credentials")}</CardTitle>
+              <CardDescription>
+                {t("Spend includes requests from everyone using the credential.")}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ResourceTable
+                columns={columns}
+                rows={accounts}
+                rowKey={(credential) => credential.id}
+                pagination={false}
+              />
+            </CardContent>
+          </Card>
         </div>
       </AsyncResource>
       <QuotaHistoryDialog

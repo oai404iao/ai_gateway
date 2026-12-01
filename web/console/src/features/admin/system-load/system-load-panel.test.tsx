@@ -25,11 +25,7 @@ describe("SystemLoadPanel", () => {
     const card = title.closest('[data-slot="card"]');
     expect(card).not.toBeNull();
     expect(within(card as HTMLElement).getByText("2")).toBeInTheDocument();
-    expect(
-      within(card as HTMLElement).getByText("500 GiB"),
-    ).toBeInTheDocument();
-    expect(
-      within(card as HTMLElement).getByText("No failures"),
-    ).toBeInTheDocument();
+    expect(within(card as HTMLElement).getByText("500 GiB")).toBeInTheDocument();
+    expect(within(card as HTMLElement).getByText("No failures")).toBeInTheDocument();
   });
 });

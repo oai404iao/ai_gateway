@@ -64,7 +64,11 @@ export function AdminListPage<T>({
             <>
               {headerActions}
               {createPath && createLabel ? (
-                <NavigationLink to={withReturnTo(createPath, origin)} variant="default" size="default">
+                <NavigationLink
+                  to={withReturnTo(createPath, origin)}
+                  variant="default"
+                  size="default"
+                >
                   <Plus data-icon="inline-start" /> {createLabel}
                 </NavigationLink>
               ) : null}
@@ -72,34 +76,46 @@ export function AdminListPage<T>({
           ) : undefined
         }
       />
-          <AsyncResource
-            isLoading={query.isLoading}
-            isPlaceholderData={query.isPlaceholderData}
-            error={query.error}
-            isEmpty={query.data?.length === 0}
-            emptyTitle="No records"
-            fallback={
-              <div className="flex flex-col gap-2 rounded-md border bg-card p-3">
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-              </div>
-            }
-          >
-            {rowName ? <ResourceDirectory rows={query.data ?? []} columns={columns} rowKey={rowKey} rowName={rowName}
-              searchText={searchText} rowHref={href} linkColumnKey={linkColumnKey} groupBy={groupBy} /> : <ResourceTable
-              columns={columns}
-              rows={query.data ?? []}
-              rowKey={rowKey}
-              rowHref={href}
-              linkColumnKey={linkColumnKey}
-              onRowClick={(row) => navigate(href(row))}
-              groupBy={groupBy}
-              pagination={pagination}
-            />}
-          </AsyncResource>
+      <AsyncResource
+        isLoading={query.isLoading}
+        isPlaceholderData={query.isPlaceholderData}
+        error={query.error}
+        isEmpty={query.data?.length === 0}
+        emptyTitle="No records"
+        fallback={
+          <div className="flex flex-col gap-2 rounded-md border bg-card p-3">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        }
+      >
+        {rowName ? (
+          <ResourceDirectory
+            rows={query.data ?? []}
+            columns={columns}
+            rowKey={rowKey}
+            rowName={rowName}
+            searchText={searchText}
+            rowHref={href}
+            linkColumnKey={linkColumnKey}
+            groupBy={groupBy}
+          />
+        ) : (
+          <ResourceTable
+            columns={columns}
+            rows={query.data ?? []}
+            rowKey={rowKey}
+            rowHref={href}
+            linkColumnKey={linkColumnKey}
+            onRowClick={(row) => navigate(href(row))}
+            groupBy={groupBy}
+            pagination={pagination}
+          />
+        )}
+      </AsyncResource>
     </div>
   );
 }

@@ -18,13 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -46,19 +40,13 @@ const schema = z
     status: z.enum(["unchanged", "active", "suspended", "disabled"]),
     user_group_id: z.string(),
     policy: z.string(),
-    balance_operation: z.enum([
-      "unchanged",
-      "set",
-      "increase",
-      "decrease",
-    ]),
+    balance_operation: z.enum(["unchanged", "set", "increase", "decrease"]),
     balance_amount: z.string().trim(),
   })
   .superRefine((value, context) => {
     if (
       value.balance_operation !== "unchanged" &&
-      (!decimalPattern.test(value.balance_amount) ||
-        !Number.isFinite(Number(value.balance_amount)))
+      (!decimalPattern.test(value.balance_amount) || !Number.isFinite(Number(value.balance_amount)))
     ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -129,8 +117,7 @@ export function UserBatchEditDialog({
   const patch = (partial: Partial<FormState>) =>
     setState((current) => ({ ...current, ...partial }));
   const fieldError = (path: string) => {
-    const message = validation?.issues.find((issue) => issue.path.join(".") === path)
-      ?.message;
+    const message = validation?.issues.find((issue) => issue.path.join(".") === path)?.message;
     return message ? t(message) : undefined;
   };
 
@@ -146,17 +133,13 @@ export function UserBatchEditDialog({
           {
             code: z.ZodIssueCode.custom,
             path: ["status"],
-            message:
-              "Pending invitations cannot be batch-updated to a runtime status.",
+            message: "Pending invitations cannot be batch-updated to a runtime status.",
           },
         ]),
       );
       return;
     }
-    if (
-      includesCurrentUser &&
-      matchesDisabledStatus(parsed.data.status)
-    ) {
+    if (includesCurrentUser && matchesDisabledStatus(parsed.data.status)) {
       setValidation(
         new z.ZodError([
           {
@@ -197,9 +180,7 @@ export function UserBatchEditDialog({
         })),
         changes,
       });
-      toast.success(
-        t("Updated {count} users.", { count: result.updated_ids.length }),
-      );
+      toast.success(t("Updated {count} users.", { count: result.updated_ids.length }));
       onApplied();
       onOpenChange(false);
     } catch (error) {
@@ -234,9 +215,7 @@ export function UserBatchEditDialog({
             <FieldLabel>{t("Status")}</FieldLabel>
             <Select
               value={state.status}
-              onValueChange={(value) =>
-                patch({ status: value as FormState["status"] })
-              }
+              onValueChange={(value) => patch({ status: value as FormState["status"] })}
             >
               <SelectTrigger aria-invalid={Boolean(fieldError("status"))}>
                 <SelectValue />
@@ -257,9 +236,7 @@ export function UserBatchEditDialog({
                 {t("Leave status unchanged when pending invitations are selected.")}
               </FieldDescription>
             ) : null}
-            {fieldError("status") ? (
-              <FieldError>{fieldError("status")}</FieldError>
-            ) : null}
+            {fieldError("status") ? <FieldError>{fieldError("status")}</FieldError> : null}
           </Field>
 
           <Field>
@@ -273,9 +250,7 @@ export function UserBatchEditDialog({
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="__unchanged__">
-                    {t("Keep unchanged")}
-                  </SelectItem>
+                  <SelectItem value="__unchanged__">{t("Keep unchanged")}</SelectItem>
                   {groups.map((group) => (
                     <SelectItem key={group.id} value={group.id}>
                       {group.name}
@@ -288,21 +263,14 @@ export function UserBatchEditDialog({
 
           <Field>
             <FieldLabel>{t("API policy override")}</FieldLabel>
-            <Select
-              value={state.policy}
-              onValueChange={(value) => patch({ policy: value })}
-            >
+            <Select value={state.policy} onValueChange={(value) => patch({ policy: value })}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectItem value="__unchanged__">
-                    {t("Keep unchanged")}
-                  </SelectItem>
-                  <SelectItem value="__inherit__">
-                    {t("Inherit group policy")}
-                  </SelectItem>
+                  <SelectItem value="__unchanged__">{t("Keep unchanged")}</SelectItem>
+                  <SelectItem value="__inherit__">{t("Inherit group policy")}</SelectItem>
                   {policies
                     .filter((policy) => policy.enabled)
                     .map((policy) => (
@@ -372,9 +340,7 @@ export function UserBatchEditDialog({
         </FieldGroup>
 
         <DialogFooter>
-          <DialogClose
-            render={<Button variant="outline" disabled={update.isPending} />}
-          >
+          <DialogClose render={<Button variant="outline" disabled={update.isPending} />}>
             {t("Cancel")}
           </DialogClose>
           <Button

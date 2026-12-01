@@ -43,7 +43,10 @@ export function GroupDetailPage() {
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
   const group = query.data?.data;
   const busy = create.isPending || update.isPending || remove.isPending;
-  const { navigate, navigationGuard, markSaved } = useConfigurationDraft(busy, form.formState.isDirty);
+  const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
+    busy,
+    form.formState.isDirty,
+  );
   const baselineRef = useRef<typeof query.data>(undefined);
 
   useEffect(() => {
@@ -98,7 +101,7 @@ export function GroupDetailPage() {
   return (
     <>
       <AdminDetailShell
-        title={isNew ? t("New group") : group?.name ?? t("Channel group")}
+        title={isNew ? t("New group") : (group?.name ?? t("Channel group"))}
         backPath={returnTo}
         isLoading={!isNew && query.isLoading}
         error={query.error}
@@ -143,7 +146,9 @@ export function GroupDetailPage() {
           isNew ? undefined : (
             <div className="flex flex-col gap-3">
               <p className="text-sm text-muted-foreground">
-                {t("Remove all channels from this group before deleting it, including disabled channels.")}
+                {t(
+                  "Remove all channels from this group before deleting it, including disabled channels.",
+                )}
               </p>
               <Button
                 type="button"

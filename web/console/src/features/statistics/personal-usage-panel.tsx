@@ -1,16 +1,6 @@
 import { useMemo } from "react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { usePersonalUsage } from "@/features/statistics/api";
 import type { PersonalUsageDay } from "@/api/types";
@@ -63,10 +53,7 @@ function buildWeeks(days: PersonalUsageDay[]): UsageWeek[] {
   }));
 }
 
-function buildMonthLabels(
-  weeks: UsageWeek[],
-  locale: ConsoleLocale,
-): MonthLabel[] {
+function buildMonthLabels(weeks: UsageWeek[], locale: ConsoleLocale): MonthLabel[] {
   const markers = weeks.flatMap((week, weekIndex) => {
     const firstDay = week.days.find((day): day is PersonalUsageDay => day !== null);
     const firstOfMonth = week.days.find(
@@ -87,8 +74,7 @@ function buildMonthLabels(
 
   return markers.map((marker, index) => ({
     ...marker,
-    weekSpan:
-      (markers[index + 1]?.weekIndex ?? weeks.length) - marker.weekIndex,
+    weekSpan: (markers[index + 1]?.weekIndex ?? weeks.length) - marker.weekIndex,
   }));
 }
 
@@ -96,22 +82,11 @@ function intensityLevel(requestCount: number, maximum: number): number {
   if (requestCount <= 0 || maximum <= 0) return 0;
   return Math.max(
     1,
-    Math.min(
-      4,
-      Math.ceil(
-        (Math.log(requestCount + 1) / Math.log(maximum + 1)) * 4,
-      ),
-    ),
+    Math.min(4, Math.ceil((Math.log(requestCount + 1) / Math.log(maximum + 1)) * 4)),
   );
 }
 
-function MetricCard({
-  title,
-  value,
-}: {
-  title: string;
-  value: React.ReactNode;
-}) {
+function MetricCard({ title, value }: { title: string; value: React.ReactNode }) {
   return (
     <Card size="sm">
       <CardHeader>
@@ -133,10 +108,7 @@ export function PersonalUsagePanel() {
     return {
       weeks,
       monthLabels: buildMonthLabels(weeks, locale),
-      maximum: Math.max(
-        0,
-        ...(data?.days.map((day) => day.request_count) ?? []),
-      ),
+      maximum: Math.max(0, ...(data?.days.map((day) => day.request_count) ?? [])),
     };
   }, [data, locale]);
 
@@ -171,13 +143,10 @@ export function PersonalUsagePanel() {
             <CardHeader>
               <CardTitle>{t("Request activity")}</CardTitle>
               <CardDescription>
-                {t(
-                  "{start} – {end} · UTC dates; scheduled tests are excluded.",
-                  {
-                    start: formatUtcDate(data.started_on, locale),
-                    end: formatUtcDate(data.ended_on, locale),
-                  },
-                )}
+                {t("{start} – {end} · UTC dates; scheduled tests are excluded.", {
+                  start: formatUtcDate(data.started_on, locale),
+                  end: formatUtcDate(data.ended_on, locale),
+                })}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
@@ -226,11 +195,7 @@ export function PersonalUsagePanel() {
                             const day = week.days[dayIndex];
                             if (!day) {
                               return (
-                                <span
-                                  key={`empty:${weekIndex}`}
-                                  className="size-3"
-                                  aria-hidden
-                                />
+                                <span key={`empty:${weekIndex}`} className="size-3" aria-hidden />
                               );
                             }
                             const formattedDate = formatUtcDate(day.date, locale);
@@ -243,10 +208,7 @@ export function PersonalUsagePanel() {
                                     count: formatInteger(day.request_count, locale),
                                     date: formattedDate,
                                   });
-                            const level = intensityLevel(
-                              day.request_count,
-                              calendar.maximum,
-                            );
+                            const level = intensityLevel(day.request_count, calendar.maximum);
                             return (
                               <Tooltip key={day.date}>
                                 <TooltipTrigger
@@ -278,10 +240,7 @@ export function PersonalUsagePanel() {
                 {INTENSITY_CLASSES.map((className, index) => (
                   <span
                     key={className}
-                    className={cn(
-                      "size-3 rounded-xs ring-1 ring-inset ring-border/40",
-                      className,
-                    )}
+                    className={cn("size-3 rounded-xs ring-1 ring-inset ring-border/40", className)}
                     aria-label={t("Activity level {level}", { level: index })}
                   />
                 ))}

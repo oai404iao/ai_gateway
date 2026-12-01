@@ -92,14 +92,14 @@ const UserGroupDetailPage = lazy(() =>
   })),
 );
 const RegistrationInvitationCodesPage = lazy(() =>
-  import(
-    "@/features/admin/registration-invitation-codes/registration-invitation-codes-page"
-  ).then((m) => ({ default: m.RegistrationInvitationCodesPage })),
+  import("@/features/admin/registration-invitation-codes/registration-invitation-codes-page").then(
+    (m) => ({ default: m.RegistrationInvitationCodesPage }),
+  ),
 );
 const RegistrationInvitationCodeDetailPage = lazy(() =>
-  import(
-    "@/features/admin/registration-invitation-codes/registration-invitation-code-detail-page"
-  ).then((m) => ({ default: m.RegistrationInvitationCodeDetailPage })),
+  import("@/features/admin/registration-invitation-codes/registration-invitation-code-detail-page").then(
+    (m) => ({ default: m.RegistrationInvitationCodeDetailPage }),
+  ),
 );
 const ApiKeyPoliciesPage = lazy(() =>
   import("@/features/admin/api-key-policies/api-key-policies-page").then((m) => ({
@@ -113,7 +113,9 @@ const ApiKeyPolicyDetailPage = lazy(() =>
 );
 const ModelsPage = lazy(loadModelsPage);
 const ModelOnboardingPage = lazy(() =>
-  import("@/features/admin/model-setup/model-onboarding-page").then((m) => ({ default: m.ModelOnboardingPage })),
+  import("@/features/admin/model-setup/model-onboarding-page").then((m) => ({
+    default: m.ModelOnboardingPage,
+  })),
 );
 const ModelDetailPage = lazy(() =>
   import("@/features/admin/models/model-detail-page").then((m) => ({
@@ -129,13 +131,19 @@ const CodexImportPage = lazy(
   () => import("@/features/admin/providers/codex-oauth/codex-import-page"),
 );
 const AccessesPage = lazy(() =>
-  import("@/features/admin/routing/accesses/accesses-page").then((m) => ({ default: m.AccessesPage })),
+  import("@/features/admin/routing/accesses/accesses-page").then((m) => ({
+    default: m.AccessesPage,
+  })),
 );
 const AccessDetailPage = lazy(() =>
-  import("@/features/admin/routing/accesses/access-detail-page").then((m) => ({ default: m.AccessDetailPage })),
+  import("@/features/admin/routing/accesses/access-detail-page").then((m) => ({
+    default: m.AccessDetailPage,
+  })),
 );
 const GroupDetailPage = lazy(() =>
-  import("@/features/admin/routing/groups/group-detail-page").then((m) => ({ default: m.GroupDetailPage })),
+  import("@/features/admin/routing/groups/group-detail-page").then((m) => ({
+    default: m.GroupDetailPage,
+  })),
 );
 const ChannelConfigurationPage = lazy(() =>
   import("@/features/admin/routing/channel-configuration-page").then((m) => ({
@@ -168,10 +176,14 @@ const OperationRuleDetailPage = lazy(() =>
   })),
 );
 const CredentialsPage = lazy(() =>
-  import("@/features/admin/routing/credentials/credentials-page").then((m) => ({ default: m.CredentialsPage })),
+  import("@/features/admin/routing/credentials/credentials-page").then((m) => ({
+    default: m.CredentialsPage,
+  })),
 );
 const CredentialDetailPage = lazy(() =>
-  import("@/features/admin/routing/credentials/credential-detail-page").then((m) => ({ default: m.CredentialDetailPage })),
+  import("@/features/admin/routing/credentials/credential-detail-page").then((m) => ({
+    default: m.CredentialDetailPage,
+  })),
 );
 const ProxiesPage = lazy(() =>
   import("@/features/admin/network/proxies-page").then((m) => ({ default: m.ProxiesPage })),
@@ -204,7 +216,9 @@ const PluginsPage = lazy(() =>
   import("@/features/admin/plugins/plugins-page").then((m) => ({ default: m.PluginsPage })),
 );
 const PluginDetailPage = lazy(() =>
-  import("@/features/admin/plugins/plugin-detail-page").then((m) => ({ default: m.PluginDetailPage })),
+  import("@/features/admin/plugins/plugin-detail-page").then((m) => ({
+    default: m.PluginDetailPage,
+  })),
 );
 
 function RequireAuth() {
@@ -238,11 +252,7 @@ function Forbidden() {
       title={t("Access denied")}
       description={t("Administrator access is required to view this page.")}
       className="min-h-80 border"
-      actions={
-        <NavigationLink to="/">
-          {t("Back to overview")}
-        </NavigationLink>
-      }
+      actions={<NavigationLink to="/">{t("Back to overview")}</NavigationLink>}
     />
   );
 }
@@ -260,11 +270,7 @@ function NotFound() {
       title={t("Not found")}
       description={t("The page you were looking for does not exist.")}
       className="min-h-80 border"
-      actions={
-        <NavigationLink to="/account">
-          {t("Back to account")}
-        </NavigationLink>
-      }
+      actions={<NavigationLink to="/account">{t("Back to account")}</NavigationLink>}
     />
   );
 }
@@ -314,10 +320,7 @@ function appRouteElements() {
               />
               <Route path="/admin/api-key-policies" element={<ApiKeyPoliciesPage />} />
               {/* Detail pages use the "new" path segment as their create-mode sentinel. */}
-              <Route
-                path="/admin/api-key-policies/:id"
-                element={<ApiKeyPolicyDetailPage />}
-              />
+              <Route path="/admin/api-key-policies/:id" element={<ApiKeyPolicyDetailPage />} />
               <Route path="/admin/routing/channels" element={<ChannelConfigurationPage />} />
               <Route path="/admin/models" element={<ModelWorkspaceLayout />}>
                 <Route index element={<ModelsPage />} />
@@ -334,43 +337,38 @@ function appRouteElements() {
                 element={<LogicalChannelDetailPage />}
               />
               <Route path="/admin/routing/capabilities" element={<CapabilitiesPage />} />
-              <Route
-                path="/admin/routing/capabilities/:id"
-                element={<CapabilityDetailPage />}
-              />
-              <Route
-                path="/admin/routing/operation-rules"
-                element={<OperationRulesPage />}
-              />
+              <Route path="/admin/routing/capabilities/:id" element={<CapabilityDetailPage />} />
+              <Route path="/admin/routing/operation-rules" element={<OperationRulesPage />} />
               <Route
                 path="/admin/routing/operation-rules/:id"
                 element={<OperationRuleDetailPage />}
               />
               <Route path="/admin/routing/accesses/:id" element={<AccessDetailPage />} />
-              <Route path="/admin/routing/upstream-credentials/:id" element={<CredentialDetailPage />} />
-              <Route path="/admin/routing/upstream-credentials/codex/import" element={<CodexImportPage />} />
+              <Route
+                path="/admin/routing/upstream-credentials/:id"
+                element={<CredentialDetailPage />}
+              />
+              <Route
+                path="/admin/routing/upstream-credentials/codex/import"
+                element={<CodexImportPage />}
+              />
               <Route path="/admin/network/proxies" element={<ProxiesPage />} />
-              <Route
-                path="/admin/network/proxies/:id"
-                element={<ProxyDetailPage />}
-              />
-              <Route
-                path="/admin/transforms/templates"
-                element={<ConfigTemplatesPage />}
-              />
+              <Route path="/admin/network/proxies/:id" element={<ProxyDetailPage />} />
+              <Route path="/admin/transforms/templates" element={<ConfigTemplatesPage />} />
               <Route
                 path="/admin/transforms/templates/:id"
                 element={<ConfigTemplateDetailPage />}
               />
-              <Route
-                path="/admin/cost-statistics"
-                element={<SystemCostStatisticsPage />}
-              />
+              <Route path="/admin/cost-statistics" element={<SystemCostStatisticsPage />} />
               <Route path="/admin/request-logs" element={<AdminRequestLogsPage />} />
               <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
               <Route path="/admin/system-load" element={<SystemLoadPage />} />
               {SETTINGS_SECTIONS.map(({ id, label }) => (
-                <Route key={id} path={`/admin/system/${id}`} element={<SystemPage key={id} section={id} label={label} />} />
+                <Route
+                  key={id}
+                  path={`/admin/system/${id}`}
+                  element={<SystemPage key={id} section={id} label={label} />}
+                />
               ))}
               <Route path="/admin/plugins" element={<PluginsPage />} />
               <Route path="/admin/plugins/:id" element={<PluginDetailPage />} />

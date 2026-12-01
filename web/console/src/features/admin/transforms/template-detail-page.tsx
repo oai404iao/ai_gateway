@@ -179,7 +179,13 @@ export function ConfigTemplateDetailPage() {
             <CardTitle>{isNew ? t("Create template") : t("Edit template")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit();
+              }}
+            >
               <FieldGroup className="grid gap-5 xl:grid-cols-2">
                 <Field data-invalid={Boolean(fieldError("name"))}>
                   <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
@@ -201,9 +207,7 @@ export function ConfigTemplateDetailPage() {
                 </Field>
                 <Field className="xl:col-span-2">
                   <FieldLabel>{t("Document (JSON)")}</FieldLabel>
-                  <FieldDescription>
-                    {t("Constrained transform document.")}
-                  </FieldDescription>
+                  <FieldDescription>{t("Constrained transform document.")}</FieldDescription>
                   <TransformDocumentEditor
                     value={state.document}
                     onChange={(document) => patch({ document })}

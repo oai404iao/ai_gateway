@@ -24,11 +24,20 @@ describe("ModelPricingPage", () => {
   it("compares draft and saved base rates using their separate token units without saving", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
-    const other = { ...MODEL, id: "00000000-0000-0000-0000-000000000090", source_model_id: "compare-small", price_unit_tokens: 1000 };
+    const other = {
+      ...MODEL,
+      id: "00000000-0000-0000-0000-000000000090",
+      source_model_id: "compare-small",
+      price_unit_tokens: 1000,
+    };
     server.use(http.get("/console/v1/models", () => HttpResponse.json([MODEL, other])));
     renderAppAt(`/admin/models/${MODEL.id}/pricing`);
     await user.click(await screen.findByRole("combobox", { name: "Comparison model" }));
-    await user.click(await screen.findByRole("option", { name: `${other.display_name} (${other.source_model_id})` }));
+    await user.click(
+      await screen.findByRole("option", {
+        name: `${other.display_name} (${other.source_model_id})`,
+      }),
+    );
     expect(screen.getByLabelText("Comparison estimate")).toHaveTextContent("2.7 USD");
     expect(screen.getByLabelText("Draft estimate")).toHaveTextContent("0.0027 USD");
     fireEvent.change(screen.getByLabelText("Uncached input tokens"), { target: { value: 20000 } });
@@ -55,14 +64,10 @@ describe("ModelPricingPage", () => {
       )}`,
     );
 
-    await user.click(
-      await screen.findByRole("link", { name: "Back to client models" }),
-    );
+    await user.click(await screen.findByRole("link", { name: "Back to client models" }));
     await waitFor(() => {
       expect(window.location.pathname).toBe("/admin/models");
-      expect(new URLSearchParams(window.location.search).get("view")).toBe(
-        "models",
-      );
+      expect(new URLSearchParams(window.location.search).get("view")).toBe("models");
       expect(new URLSearchParams(window.location.search).get("model")).toBe(MODEL.id);
       expect(new URLSearchParams(window.location.search).get("rule")).toBe("selected-rule");
     });
@@ -255,10 +260,7 @@ describe("ModelPricingPage", () => {
       http.put("/console/v1/models/:id", ({ request }) => {
         ifMatches.push(request.headers.get("if-match"));
         if (ifMatches.length === 1) {
-          return HttpResponse.json(
-            { error: "Console operation rejected" },
-            { status: 409 },
-          );
+          return HttpResponse.json({ error: "Console operation rejected" }, { status: 409 });
         }
         return HttpResponse.json({
           id: MODEL.id,
@@ -270,15 +272,11 @@ describe("ModelPricingPage", () => {
     const user = userEvent.setup();
     renderAppAt(`/admin/models/${MODEL.id}/pricing`);
 
-    expect(await screen.findByLabelText(/^input unit price/i)).toHaveValue(
-      MODEL.input_unit_price,
-    );
+    expect(await screen.findByLabelText(/^input unit price/i)).toHaveValue(MODEL.input_unit_price);
     await user.clear(screen.getByLabelText(/^input unit price/i));
     await user.type(screen.getByLabelText(/^input unit price/i), "2");
     await user.click(screen.getByRole("button", { name: /save model pricing/i }));
-    await waitFor(() =>
-      expect(screen.getByLabelText(/^input unit price/i)).toHaveValue("9"),
-    );
+    await waitFor(() => expect(screen.getByLabelText(/^input unit price/i)).toHaveValue("9"));
 
     await user.clear(screen.getByLabelText(/^input unit price/i));
     await user.type(screen.getByLabelText(/^input unit price/i), "8");
@@ -292,10 +290,7 @@ describe("ModelPricingPage", () => {
     server.use(
       http.get("/console/v1/models/:id", () => {
         if (failReload) {
-          return HttpResponse.json(
-            { error: "Temporary reload failure" },
-            { status: 503 },
-          );
+          return HttpResponse.json({ error: "Temporary reload failure" }, { status: 503 });
         }
         return HttpResponse.json(
           { ...MODEL, input_unit_price: "2" },
@@ -328,9 +323,7 @@ describe("ModelPricingPage", () => {
     failReload = false;
     await user.click(reload);
     await waitFor(() => expect(inputPrice).toHaveValue("2"));
-    expect(
-      screen.queryByRole("button", { name: /reload latest model/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reload latest model/i })).not.toBeInTheDocument();
   });
 
   it("allows equal clock windows on different weekdays and submits weekday selections", async () => {

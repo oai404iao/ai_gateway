@@ -43,10 +43,27 @@ import type {
 } from "@/api/types";
 
 export const CONNECTOR_PLUGINS: ConnectorPluginView[] = [
-  { id: "general", version: "builtin", abi_version: 1, built_in: true,
-    operations: ["chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit"] },
-  { id: "codex", version: "1.0.0", abi_version: 1, built_in: false,
-    operations: ["responses", "responses-ws", "web_search", "images_generation", "images_edit"] },
+  {
+    id: "general",
+    version: "builtin",
+    abi_version: 1,
+    built_in: true,
+    operations: [
+      "chat_completion",
+      "responses",
+      "responses-ws",
+      "web_search",
+      "images_generation",
+      "images_edit",
+    ],
+  },
+  {
+    id: "codex",
+    version: "1.0.0",
+    abi_version: 1,
+    built_in: false,
+    operations: ["responses", "responses-ws", "web_search", "images_generation", "images_edit"],
+  },
 ];
 
 export const PLUGIN: PluginView = {
@@ -65,21 +82,57 @@ export const PLUGIN: PluginView = {
 };
 
 export const BUILT_IN_PLUGIN: PluginView = {
-  id: "general", built_in: true, enabled: true, revision: 0,
-  artifact_digest: null, version: "builtin", status: "active", artifacts: [], error_code: null,
+  id: "general",
+  built_in: true,
+  enabled: true,
+  revision: 0,
+  artifact_digest: null,
+  version: "builtin",
+  status: "active",
+  artifacts: [],
+  error_code: null,
 };
 
 export const PLUGIN_SETTINGS: PluginSettingsView = {
-  plugin_id: PLUGIN.id, artifact_digest: PLUGIN.artifact_digest!,
-  schema_version: 1, revision: PLUGIN.revision,
+  plugin_id: PLUGIN.id,
+  artifact_digest: PLUGIN.artifact_digest!,
+  schema_version: 1,
+  revision: PLUGIN.revision,
   descriptor: {
-    schema_version: 1, title: { en: "Example connector settings", "zh-CN": "示例连接器设置" },
+    schema_version: 1,
+    title: { en: "Example connector settings", "zh-CN": "示例连接器设置" },
     fields: [
-      { key: "client_label", type: "string", required: true, max_length: 40, label: { en: "Client label", "zh-CN": "客户端标签" } },
-      { key: "attempts", type: "integer", required: true, minimum: 1, maximum: 5, label: { en: "Attempt limit", "zh-CN": "尝试次数上限" } },
-      { key: "compact", type: "boolean", required: true, label: { en: "Compact payload", "zh-CN": "紧凑请求体" } },
-      { key: "mode", type: "enum", required: true, label: { en: "Protocol mode", "zh-CN": "协议模式" },
-        options: [{ value: "standard", label: { en: "Standard" } }, { value: "extended", label: { en: "Extended" } }] },
+      {
+        key: "client_label",
+        type: "string",
+        required: true,
+        max_length: 40,
+        label: { en: "Client label", "zh-CN": "客户端标签" },
+      },
+      {
+        key: "attempts",
+        type: "integer",
+        required: true,
+        minimum: 1,
+        maximum: 5,
+        label: { en: "Attempt limit", "zh-CN": "尝试次数上限" },
+      },
+      {
+        key: "compact",
+        type: "boolean",
+        required: true,
+        label: { en: "Compact payload", "zh-CN": "紧凑请求体" },
+      },
+      {
+        key: "mode",
+        type: "enum",
+        required: true,
+        label: { en: "Protocol mode", "zh-CN": "协议模式" },
+        options: [
+          { value: "standard", label: { en: "Standard" } },
+          { value: "extended", label: { en: "Extended" } },
+        ],
+      },
     ],
     defaults: { client_label: "example-client", attempts: 2, compact: false, mode: "standard" },
   },
@@ -89,9 +142,13 @@ export const PLUGIN_SETTINGS: PluginSettingsView = {
 export const PLUGIN_JOB: PluginJob = {
   id: "00000000-0000-0000-0000-000000002001",
   actor_user_id: "00000000-0000-0000-0000-000000000001",
-  operation: "install", status: "succeeded", plugin_id: PLUGIN.id,
-  artifact_digest: PLUGIN.artifact_digest, error_code: null,
-  created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:01.000Z",
+  operation: "install",
+  status: "succeeded",
+  plugin_id: PLUGIN.id,
+  artifact_digest: PLUGIN.artifact_digest,
+  error_code: null,
+  created_at: "2026-01-02T00:00:00.000Z",
+  updated_at: "2026-01-02T00:00:01.000Z",
 };
 
 export const UPSTREAM_ACCESS: UpstreamAccessView = {
@@ -295,15 +352,21 @@ export const ADMIN_API_KEY: AdminApiKeyView = {
 };
 
 export const CHANNEL_GROUP: RoutingGroupView = {
-  id: "00000000-0000-0000-0000-000000000021", name: "chat-primary",
-  enabled: true, deleted_at: null,
-  created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z",
+  id: "00000000-0000-0000-0000-000000000021",
+  name: "chat-primary",
+  enabled: true,
+  deleted_at: null,
+  created_at: "2026-01-02T00:00:00.000Z",
+  updated_at: "2026-01-02T00:00:00.000Z",
 };
 
 export const CODEX_QUOTA_GROUP: RoutingGroupView = {
-  id: "00000000-0000-0000-0000-00000000c001", name: "Codex subscriptions",
-  enabled: true, deleted_at: null,
-  created_at: "2026-08-03T00:00:00.000Z", updated_at: "2026-08-03T00:00:00.000Z",
+  id: "00000000-0000-0000-0000-00000000c001",
+  name: "Codex subscriptions",
+  enabled: true,
+  deleted_at: null,
+  created_at: "2026-08-03T00:00:00.000Z",
+  updated_at: "2026-08-03T00:00:00.000Z",
 };
 
 export const OWN_CODEX_QUOTA: SelfCodexQuotaCredentialView = {
@@ -345,11 +408,16 @@ export const OWN_CODEX_QUOTA_HISTORY: SelfCodexQuotaWindowHistory = {
 };
 
 export const CHANNEL: LogicalChannelView = {
-  id: "00000000-0000-0000-0000-000000000022", group_id: CHANNEL_GROUP.id,
-  access_id: UPSTREAM_ACCESS.id, credential_id: "00000000-0000-0000-0000-000000000023",
-  name: "upstream-a", enabled: true, deleted_at: null,
+  id: "00000000-0000-0000-0000-000000000022",
+  group_id: CHANNEL_GROUP.id,
+  access_id: UPSTREAM_ACCESS.id,
+  credential_id: "00000000-0000-0000-0000-000000000023",
+  name: "upstream-a",
+  enabled: true,
+  deleted_at: null,
   binding_revision: "00000000-0000-0000-0000-000000000024",
-  created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z",
+  created_at: "2026-01-02T00:00:00.000Z",
+  updated_at: "2026-01-02T00:00:00.000Z",
 };
 
 export const UPSTREAM_CREDENTIAL = {
@@ -366,7 +434,10 @@ export const UPSTREAM_CREDENTIAL = {
   updated_at: CHANNEL.updated_at,
 };
 
-export const UPSTREAM_CREDENTIAL_DETAIL = { ...UPSTREAM_CREDENTIAL, secret: "sk-upstream-test-secret" };
+export const UPSTREAM_CREDENTIAL_DETAIL = {
+  ...UPSTREAM_CREDENTIAL,
+  secret: "sk-upstream-test-secret",
+};
 
 export const API_KEY_OPTIONS: SelfApiKeyOptions = {
   policy_id: API_KEY_POLICY.id,
@@ -416,10 +487,13 @@ export const MODEL: ControlPlaneModel = {
 };
 
 export const MODEL_RULE: RoutingProfileView = {
-  id: "00000000-0000-0000-0000-000000000024", model_id: MODEL.id,
-  client_model: MODEL.source_model_id, model_display_name: MODEL.display_name,
+  id: "00000000-0000-0000-0000-000000000024",
+  model_id: MODEL.id,
+  client_model: MODEL.source_model_id,
+  model_display_name: MODEL.display_name,
   model_enabled: MODEL.enabled,
-  created_at: "2026-01-02T00:00:00.000Z", updated_at: "2026-01-02T00:00:00.000Z",
+  created_at: "2026-01-02T00:00:00.000Z",
+  updated_at: "2026-01-02T00:00:00.000Z",
 };
 
 export const REQUEST_LOG: RequestLogView = {
@@ -641,18 +715,13 @@ const PERSONAL_USAGE_COUNTS: Record<string, number> = {
   "2026-07-27": 4,
 };
 
-const PERSONAL_USAGE_DAYS: PersonalUsageReport["days"] = Array.from(
-  { length: 365 },
-  (_, index) => {
-    const date = new Date(Date.UTC(2025, 6, 28 + index))
-      .toISOString()
-      .slice(0, 10);
-    return {
-      date,
-      request_count: PERSONAL_USAGE_COUNTS[date] ?? 0,
-    };
-  },
-);
+const PERSONAL_USAGE_DAYS: PersonalUsageReport["days"] = Array.from({ length: 365 }, (_, index) => {
+  const date = new Date(Date.UTC(2025, 6, 28 + index)).toISOString().slice(0, 10);
+  return {
+    date,
+    request_count: PERSONAL_USAGE_COUNTS[date] ?? 0,
+  };
+});
 
 export const PERSONAL_USAGE_REPORT: PersonalUsageReport = {
   started_on: "2025-07-28",

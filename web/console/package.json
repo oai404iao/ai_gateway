@@ -1,17 +1,15 @@
 {
   "name": "console",
-  "private": true,
   "version": "0.13.0",
+  "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "packageManager": "pnpm@12.10.1",
-  "engines": {
-    "node": ">=24 <25"
-  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -53,11 +51,16 @@
     "jsdom": "^29.1.1",
     "msw": "^2.15.0",
     "openapi-typescript": "^7.13.0",
+    "oxfmt": "^0.80.0",
     "oxlint": "^1.75.0",
     "shadcn": "^4.15.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.3",
     "vite": "^8.1.5",
     "vitest": "^4.1.11"
-  }
+  },
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "packageManager": "pnpm@12.10.1"
 }

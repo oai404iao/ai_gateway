@@ -103,8 +103,9 @@ export function ApiKeyPolicyDetailPage() {
     const groupById = new Map((groups.data ?? []).map((group) => [group.id, group]));
     return (channels.data ?? []).map((channel) => {
       const group = groupById.get(channel.group_id);
-      const channelCapabilities = (capabilities.data ?? []).filter((capability) =>
-        capability.channel_id === channel.id);
+      const channelCapabilities = (capabilities.data ?? []).filter(
+        (capability) => capability.channel_id === channel.id,
+      );
       return {
         id: channel.id,
         channel_group_id: channel.group_id,
@@ -112,7 +113,8 @@ export function ApiKeyPolicyDetailPage() {
         channel_group_enabled: group?.enabled ?? false,
         name: channel.name,
         enabled: channel.enabled,
-        auto_disabled: channelCapabilities.length > 0 &&
+        auto_disabled:
+          channelCapabilities.length > 0 &&
           channelCapabilities.every((capability) => capability.auto_disabled),
       };
     });
@@ -205,7 +207,13 @@ export function ApiKeyPolicyDetailPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit();
+              }}
+            >
               <FieldGroup className="grid gap-5 xl:grid-cols-2">
                 <Field data-invalid={Boolean(fieldError("name"))}>
                   <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
@@ -215,9 +223,7 @@ export function ApiKeyPolicyDetailPage() {
                     onChange={(event) => patch({ name: event.target.value })}
                     aria-invalid={Boolean(fieldError("name"))}
                   />
-                  {fieldError("name") ? (
-                    <FieldError>{fieldError("name")}</FieldError>
-                  ) : null}
+                  {fieldError("name") ? <FieldError>{fieldError("name")}</FieldError> : null}
                 </Field>
                 <Field orientation="horizontal">
                   <FieldLabel htmlFor="policy_enabled">{t("Enabled")}</FieldLabel>

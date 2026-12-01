@@ -186,7 +186,10 @@ function parseHeaderRules(value: unknown): HeaderRule[] | null {
 
   const rules: HeaderRule[] = [];
   if (value.set !== undefined) {
-    if (!isRecord(value.set) || !Object.values(value.set).every((item) => typeof item === "string")) {
+    if (
+      !isRecord(value.set) ||
+      !Object.values(value.set).every((item) => typeof item === "string")
+    ) {
       return null;
     }
     for (const [name, headerValue] of Object.entries(value.set)) {
@@ -253,7 +256,8 @@ function parsePatchRules(value: unknown, version: 1 | 2): PatchRule[] | null {
 
   const rules: PatchRule[] = [];
   for (const item of value) {
-    const allowedKeys = version === 1 ? ["op", "path", "value"] : ["op", "path", "value", "index", "when"];
+    const allowedKeys =
+      version === 1 ? ["op", "path", "value"] : ["op", "path", "value", "index", "when"];
     if (!isRecord(item) || !hasOnlyKeys(item, allowedKeys) || typeof item.path !== "string") {
       return null;
     }
@@ -283,11 +287,12 @@ function parsePatchRules(value: unknown, version: 1 | 2): PatchRule[] | null {
     const parsedValue = needsValue
       ? parsePatchValue(item.value)
       : { valueMode: "literal" as const, value: "" };
-    const parsedCondition = version === 2
-      ? parsePatchCondition(item.when)
-      : Object.hasOwn(item, "when")
-        ? null
-        : { condition: "always" as const, conditionValue: "" };
+    const parsedCondition =
+      version === 2
+        ? parsePatchCondition(item.when)
+        : Object.hasOwn(item, "when")
+          ? null
+          : { condition: "always" as const, conditionValue: "" };
     if (!parsedValue || !parsedCondition) return null;
     rules.push({
       id: ruleId(),
@@ -368,7 +373,10 @@ export function parseVisualDocument(
   const sse = parseSseRules(decoded.sse, decoded.version);
   const events = sseEvents(decoded.api_format);
   if (
-    !requestHeaders || !responseHeaders || !requestJson || !sse ||
+    !requestHeaders ||
+    !responseHeaders ||
+    !requestJson ||
+    !sse ||
     (!operation && sse.some((rule) => !events.includes(rule.event)))
   ) {
     return {
@@ -449,8 +457,7 @@ function protectedSsePointer(tokens: string[], apiFormat: ApiFormat): boolean {
   const outputIndex = tokens.indexOf("output");
   return (
     ["type", "sequence_number"].includes(first) ||
-    (responseIndex === 0 &&
-      (tokens.length === 1 || ["id", "status"].includes(tokens[1] ?? ""))) ||
+    (responseIndex === 0 && (tokens.length === 1 || ["id", "status"].includes(tokens[1] ?? ""))) ||
     (outputIndex >= 0 && tokens.length <= outputIndex + 2) ||
     tokens.some((token) =>
       [
@@ -524,7 +531,10 @@ function validatePatchRules(
     if (patchNeedsValue(rule.kind) && rule.valueMode === "template" && !rule.value) {
       return "A string template cannot be blank.";
     }
-    if (rule.condition === "type" && !JSON_VALUE_TYPES.includes(rule.conditionValue as JsonValueType)) {
+    if (
+      rule.condition === "type" &&
+      !JSON_VALUE_TYPES.includes(rule.conditionValue as JsonValueType)
+    ) {
       return "Choose a JSON type for the condition.";
     }
     if (rule.condition === "missing" && patchRequiresExistingTarget(rule.kind)) {
@@ -563,8 +573,13 @@ export function supportsStreaming(apiFormat: ApiFormat, operation?: ApiOperation
   return apiFormat !== "open_ai_images" && operation !== "web_search";
 }
 
-export function validateVisualDocument(document: VisualDocument, apiFormat: ApiFormat, operation?: ApiOperation): string | null {
-  if (document.apiFormat !== apiFormat) return "The transform's API format must match the operation.";
+export function validateVisualDocument(
+  document: VisualDocument,
+  apiFormat: ApiFormat,
+  operation?: ApiOperation,
+): string | null {
+  if (document.apiFormat !== apiFormat)
+    return "The transform's API format must match the operation.";
   if (document.requestJson.length && !supportsRequestJson(operation)) {
     return "This operation does not support request-body rules.";
   }
@@ -667,7 +682,8 @@ export function serializeDocument(document: VisualDocument, apiFormat: ApiFormat
   const requestHeaders = headerDocument(document.requestHeaders);
   const responseHeaders = headerDocument(document.responseHeaders);
   if (requestHeaders) result.request_headers = requestHeaders;
-  if (document.requestJson.length > 0) result.request_json = patchDocument(document.requestJson, version);
+  if (document.requestJson.length > 0)
+    result.request_json = patchDocument(document.requestJson, version);
   if (responseHeaders) result.response_headers = responseHeaders;
   if (document.sse.length > 0) {
     result.sse = document.sse.map((rule) => ({

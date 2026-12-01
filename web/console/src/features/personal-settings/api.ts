@@ -14,8 +14,7 @@ export function useUserSettings() {
 export function useUpdateUserSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: UserSettingsInput) =>
-      apiSend<UserSettings>("/me/settings", "PUT", input),
+    mutationFn: (input: UserSettingsInput) => apiSend<UserSettings>("/me/settings", "PUT", input),
     onSuccess: (settings) => {
       queryClient.setQueryData(USER_SETTINGS_KEY, settings);
     },

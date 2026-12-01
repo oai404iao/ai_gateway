@@ -1,9 +1,5 @@
 import { useI18n } from "@/app/i18n";
-import {
-  formatEstimatedQuotaTotal,
-  formatPercentValue,
-  formatUsd,
-} from "@/lib/formatters";
+import { formatEstimatedQuotaTotal, formatPercentValue, formatUsd } from "@/lib/formatters";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -44,14 +40,10 @@ export function QuotaWindow({
       ) : null}
       <div className="flex items-center justify-between gap-3 text-xs">
         <span className="text-muted-foreground">{t("Period spend")}</span>
-        <span className="font-medium tabular-nums">
-          {formatUsd(costAmount)}
-        </span>
+        <span className="font-medium tabular-nums">{formatUsd(costAmount)}</span>
       </div>
       <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="text-muted-foreground">
-          {t("Estimated total quota")}
-        </span>
+        <span className="text-muted-foreground">{t("Estimated total quota")}</span>
         <span className="font-medium tabular-nums">
           {formatEstimatedQuotaTotal(costAmount, percent)}
         </span>
@@ -122,18 +114,14 @@ export function SettingsFields({
         proxies={proxies}
       />
       <Field>
-        <FieldLabel htmlFor="codex-threshold">
-          {t("Quota threshold (%)")}
-        </FieldLabel>
+        <FieldLabel htmlFor="codex-threshold">{t("Quota threshold (%)")}</FieldLabel>
         <Input
           id="codex-threshold"
           type="number"
           min={1}
           max={100}
           value={state.quota_threshold_percent}
-          onChange={(event) =>
-            onChange({ quota_threshold_percent: event.target.value })
-          }
+          onChange={(event) => onChange({ quota_threshold_percent: event.target.value })}
         />
         <FieldDescription>
           {t(

@@ -38,12 +38,7 @@ export function OperationRulesPage() {
           key: "candidates",
           header: t("Candidates"),
           render: (rule) =>
-            String(
-              rule.routing_tiers.reduce(
-                (count, tier) => count + tier.candidates.length,
-                0,
-              ),
-            ),
+            String(rule.routing_tiers.reduce((count, tier) => count + tier.candidates.length, 0)),
         },
         {
           key: "enabled",

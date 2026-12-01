@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type {
-  ProxyCreateInput,
-  ProxyInput,
-  ProxyView,
-} from "@/api/types";
+import type { ProxyCreateInput, ProxyInput, ProxyView } from "@/api/types";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import { useI18n } from "@/app/i18n";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -14,13 +10,7 @@ import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -29,13 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -47,12 +31,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import {
-  useCreateProxy,
-  useDeleteProxy,
-  useProxy,
-  useUpdateProxy,
-} from "@/features/admin/api";
+import { useCreateProxy, useDeleteProxy, useProxy, useUpdateProxy } from "@/features/admin/api";
 import type { ImportedProxyDraft } from "./codex-import";
 
 const NO_MATCH = "__unmatched__";
@@ -94,9 +73,7 @@ export function CodexImportProxyManager({
   onProxyDeleted: (proxyId: string) => void;
 }) {
   const { t } = useI18n();
-  const [dialogTarget, setDialogTarget] = useState<ProxyDialogTarget | null>(
-    null,
-  );
+  const [dialogTarget, setDialogTarget] = useState<ProxyDialogTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProxyView | null>(null);
   const deleteDetail = useProxy(deleteTarget?.id ?? "");
   const deleteProxy = useDeleteProxy(deleteTarget?.id ?? "");
@@ -142,9 +119,7 @@ export function CodexImportProxyManager({
           <div className="flex flex-col gap-1">
             <CardTitle>{t("Proxy configuration")}</CardTitle>
             <CardDescription>
-              {t(
-                "Create, edit, delete, and map egress proxies without leaving the import review.",
-              )}
+              {t("Create, edit, delete, and map egress proxies without leaving the import review.")}
             </CardDescription>
           </div>
           <Button
@@ -175,98 +150,85 @@ export function CodexImportProxyManager({
               </p>
             </div>
             <ResourceTable
-              columns={[
-                {
-                  key: "proxy",
-                  header: t("Imported proxy"),
-                  className: "min-w-52",
-                  render: (proxy) => (
-                    <>
-                      <div className="font-medium">{proxy.name}</div>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        <Badge variant="outline">{proxy.source}</Badge>
-                        {proxy.username || proxy.password ? (
-                          <Badge variant="secondary">
-                            {t("Credential included")}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      {proxy.errors.map((error) => (
-                        <FieldError
-                          className="mt-1 text-xs"
-                          key={error}
-                        >
-                          {t(error)}
-                        </FieldError>
-                      ))}
-                    </>
-                  ),
-                },
-                {
-                  key: "endpoint",
-                  header: t("Endpoint"),
-                  className: "min-w-64 font-mono text-xs",
-                  render: (proxy) => proxy.proxy_url || "—",
-                },
-                {
-                  key: "map",
-                  header: t("Map to existing"),
-                  className: "min-w-56",
-                  render: (proxy) => (
-                    <Select
-                      value={proxy.existing_proxy_id || NO_MATCH}
-                      onValueChange={(value) =>
-                        onAssignImportedProxy(
-                          proxy.source_key,
-                          value === NO_MATCH ? "" : value,
-                        )
-                      }
-                    >
-                      <SelectTrigger
-                        aria-label={t("Map {name} to existing proxy", {
-                          name: proxy.name,
-                        })}
+              columns={
+                [
+                  {
+                    key: "proxy",
+                    header: t("Imported proxy"),
+                    className: "min-w-52",
+                    render: (proxy) => (
+                      <>
+                        <div className="font-medium">{proxy.name}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <Badge variant="outline">{proxy.source}</Badge>
+                          {proxy.username || proxy.password ? (
+                            <Badge variant="secondary">{t("Credential included")}</Badge>
+                          ) : null}
+                        </div>
+                        {proxy.errors.map((error) => (
+                          <FieldError className="mt-1 text-xs" key={error}>
+                            {t(error)}
+                          </FieldError>
+                        ))}
+                      </>
+                    ),
+                  },
+                  {
+                    key: "endpoint",
+                    header: t("Endpoint"),
+                    className: "min-w-64 font-mono text-xs",
+                    render: (proxy) => proxy.proxy_url || "—",
+                  },
+                  {
+                    key: "map",
+                    header: t("Map to existing"),
+                    className: "min-w-56",
+                    render: (proxy) => (
+                      <Select
+                        value={proxy.existing_proxy_id || NO_MATCH}
+                        onValueChange={(value) =>
+                          onAssignImportedProxy(proxy.source_key, value === NO_MATCH ? "" : value)
+                        }
                       >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value={NO_MATCH}>
-                            {t("Not mapped")}
-                          </SelectItem>
-                          {proxies.map((existing) => (
-                            <SelectItem
-                              key={existing.id}
-                              value={existing.id}
-                            >
-                              {existing.name}
-                              {!existing.enabled
-                                ? ` · ${t("Disabled")}`
-                                : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                  ),
-                },
-                {
-                  key: "actions",
-                  header: t("Actions"),
-                  pinned: true,
-                  render: (proxy) => (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openImportedProxy(proxy)}
-                      disabled={proxy.errors.length > 0}
-                    >
-                      <Plus data-icon="inline-start" />
-                      {t("Review and create")}
-                    </Button>
-                  ),
-                },
-              ] satisfies Column<ImportedProxyDraft>[]}
+                        <SelectTrigger
+                          aria-label={t("Map {name} to existing proxy", {
+                            name: proxy.name,
+                          })}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value={NO_MATCH}>{t("Not mapped")}</SelectItem>
+                            {proxies.map((existing) => (
+                              <SelectItem key={existing.id} value={existing.id}>
+                                {existing.name}
+                                {!existing.enabled ? ` · ${t("Disabled")}` : ""}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    ),
+                  },
+                  {
+                    key: "actions",
+                    header: t("Actions"),
+                    pinned: true,
+                    render: (proxy) => (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openImportedProxy(proxy)}
+                        disabled={proxy.errors.length > 0}
+                      >
+                        <Plus data-icon="inline-start" />
+                        {t("Review and create")}
+                      </Button>
+                    ),
+                  },
+                ] satisfies Column<ImportedProxyDraft>[]
+              }
               rows={importedProxies}
               rowKey={(proxy) => proxy.id}
               pagination={false}
@@ -282,59 +244,61 @@ export function CodexImportProxyManager({
             </p>
           </div>
           <ResourceTable
-            columns={[
-              {
-                key: "name",
-                header: t("Name"),
-                className: "font-medium",
-                render: (proxy) => proxy.name,
-              },
-              {
-                key: "url",
-                header: t("Proxy URL"),
-                className: "font-mono text-xs",
-                render: (proxy) => proxy.proxy_url,
-              },
-              {
-                key: "status",
-                header: t("Status"),
-                render: (proxy) => <StatusBadge value={proxy.enabled} />,
-              },
-              {
-                key: "actions",
-                header: t("Actions"),
-                pinned: true,
-                render: (proxy) => (
-                  <div className="flex justify-end gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("Edit {name}", { name: proxy.name })}
-                      onClick={() =>
-                        setDialogTarget({
-                          mode: "edit",
-                          proxyId: proxy.id,
-                          sourceKey: "",
-                          initial: EMPTY_PROXY,
-                        })
-                      }
-                    >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={t("Delete {name}", {
-                        name: proxy.name,
-                      })}
-                      onClick={() => setDeleteTarget(proxy)}
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                ),
-              },
-            ] satisfies Column<ProxyView>[]}
+            columns={
+              [
+                {
+                  key: "name",
+                  header: t("Name"),
+                  className: "font-medium",
+                  render: (proxy) => proxy.name,
+                },
+                {
+                  key: "url",
+                  header: t("Proxy URL"),
+                  className: "font-mono text-xs",
+                  render: (proxy) => proxy.proxy_url,
+                },
+                {
+                  key: "status",
+                  header: t("Status"),
+                  render: (proxy) => <StatusBadge value={proxy.enabled} />,
+                },
+                {
+                  key: "actions",
+                  header: t("Actions"),
+                  pinned: true,
+                  render: (proxy) => (
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("Edit {name}", { name: proxy.name })}
+                        onClick={() =>
+                          setDialogTarget({
+                            mode: "edit",
+                            proxyId: proxy.id,
+                            sourceKey: "",
+                            initial: EMPTY_PROXY,
+                          })
+                        }
+                      >
+                        <Pencil />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t("Delete {name}", {
+                          name: proxy.name,
+                        })}
+                        onClick={() => setDeleteTarget(proxy)}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  ),
+                },
+              ] satisfies Column<ProxyView>[]
+            }
             rows={proxies}
             rowKey={(proxy) => proxy.id}
             empty={<EmptyState title={t("No proxies configured")} className="py-8" />}
@@ -458,9 +422,7 @@ function ProxyEditorDialog({
     <Dialog open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>
-            {target?.mode === "edit" ? t("Edit proxy") : t("Create proxy")}
-          </DialogTitle>
+          <DialogTitle>{target?.mode === "edit" ? t("Edit proxy") : t("Create proxy")}</DialogTitle>
           <DialogDescription>
             {target?.mode === "edit"
               ? t("Leave credential fields blank to keep current values.")
@@ -484,9 +446,7 @@ function ProxyEditorDialog({
               {errors.name ? <FieldError>{t(errors.name)}</FieldError> : null}
             </Field>
             <Field data-invalid={Boolean(errors.proxy_url)}>
-              <FieldLabel htmlFor="import-proxy-url">
-                {t("Proxy URL")}
-              </FieldLabel>
+              <FieldLabel htmlFor="import-proxy-url">{t("Proxy URL")}</FieldLabel>
               <Input
                 id="import-proxy-url"
                 value={state.proxy_url}
@@ -494,14 +454,10 @@ function ProxyEditorDialog({
                 placeholder="socks5h://proxy.example:1080"
                 aria-invalid={Boolean(errors.proxy_url)}
               />
-              {errors.proxy_url ? (
-                <FieldError>{t(errors.proxy_url)}</FieldError>
-              ) : null}
+              {errors.proxy_url ? <FieldError>{t(errors.proxy_url)}</FieldError> : null}
             </Field>
             <Field>
-              <FieldLabel htmlFor="import-proxy-username">
-                {t("Username")}
-              </FieldLabel>
+              <FieldLabel htmlFor="import-proxy-username">{t("Username")}</FieldLabel>
               <Input
                 id="import-proxy-username"
                 value={state.username}
@@ -510,9 +466,7 @@ function ProxyEditorDialog({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="import-proxy-password">
-                {t("Password")}
-              </FieldLabel>
+              <FieldLabel htmlFor="import-proxy-password">{t("Password")}</FieldLabel>
               <Input
                 id="import-proxy-password"
                 type="password"
@@ -522,31 +476,21 @@ function ProxyEditorDialog({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="import-proxy-no-proxy">
-                {t("No-proxy hosts")}
-              </FieldLabel>
+              <FieldLabel htmlFor="import-proxy-no-proxy">{t("No-proxy hosts")}</FieldLabel>
               <Input
                 id="import-proxy-no-proxy"
                 value={state.no_proxy_hosts}
-                onChange={(event) =>
-                  patch({ no_proxy_hosts: event.target.value })
-                }
+                onChange={(event) => patch({ no_proxy_hosts: event.target.value })}
                 placeholder="example.com, .internal"
               />
-              <FieldDescription>
-                {t("Separate hosts with commas or new lines.")}
-              </FieldDescription>
+              <FieldDescription>{t("Separate hosts with commas or new lines.")}</FieldDescription>
             </Field>
             <Field orientation="horizontal">
-              <FieldLabel htmlFor="import-proxy-enabled">
-                {t("Enabled")}
-              </FieldLabel>
+              <FieldLabel htmlFor="import-proxy-enabled">{t("Enabled")}</FieldLabel>
               <Switch
                 id="import-proxy-enabled"
                 checked={state.enabled}
-                onCheckedChange={(enabled) =>
-                  patch({ enabled: Boolean(enabled) })
-                }
+                onCheckedChange={(enabled) => patch({ enabled: Boolean(enabled) })}
               />
             </Field>
           </FieldGroup>
@@ -555,10 +499,7 @@ function ProxyEditorDialog({
           <Button variant="outline" onClick={onClose}>
             {t("Cancel")}
           </Button>
-          <Button
-            onClick={() => void submit()}
-            disabled={pending || detail.isLoading}
-          >
+          <Button onClick={() => void submit()} disabled={pending || detail.isLoading}>
             {pending ? <Spinner data-icon="inline-start" /> : null}
             {target?.mode === "edit" ? t("Save proxy") : t("Create proxy")}
           </Button>
@@ -574,14 +515,7 @@ function validateProxy(state: ProxyFormState): Record<string, string> {
   try {
     const url = new URL(state.proxy_url.trim());
     if (
-      ![
-        "http:",
-        "https:",
-        "socks4:",
-        "socks4a:",
-        "socks5:",
-        "socks5h:",
-      ].includes(url.protocol) ||
+      !["http:", "https:", "socks4:", "socks4a:", "socks5:", "socks5h:"].includes(url.protocol) ||
       !url.hostname ||
       url.username ||
       url.password ||

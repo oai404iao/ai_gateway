@@ -34,8 +34,6 @@ describe("routing groups", () => {
     renderAt("/admin/routing/groups/new");
     await user.type(await screen.findByLabelText("Name"), "Fresh group");
     await user.click(screen.getByRole("button", { name: "Save group" }));
-    await waitFor(() =>
-      expect(created).toEqual({ name: "Fresh group", enabled: true }),
-    );
+    await waitFor(() => expect(created).toEqual({ name: "Fresh group", enabled: true }));
   });
 });

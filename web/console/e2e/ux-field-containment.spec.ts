@@ -24,8 +24,13 @@ async function expectInside(control: Locator, ancestor: string) {
 }
 
 test("model details wrap long IDs without widening or clipping the editor", async ({ page }) => {
-  await page.route((url) => url.pathname === `/console/v1/models/${E2E_MODEL.id}`, (route) =>
-    route.fulfill({ headers: { ETag: '"model"' }, json: { ...E2E_MODEL, source_model_id: identifier } }),
+  await page.route(
+    (url) => url.pathname === `/console/v1/models/${E2E_MODEL.id}`,
+    (route) =>
+      route.fulfill({
+        headers: { ETag: '"model"' },
+        json: { ...E2E_MODEL, source_model_id: identifier },
+      }),
   );
   await page.goto(`/admin/models/${E2E_MODEL.id}`);
   const id = page.getByText(identifier, { exact: true });
@@ -52,19 +57,28 @@ test("model details wrap long IDs without widening or clipping the editor", asyn
 });
 
 test("request-ID actions and long user filters fit a narrow form", async ({ page }) => {
-  await page.route((url) => url.pathname === "/console/v1/users", (route) =>
-    route.fulfill({ json: { items: [{ ...E2E_USER, display_name: identifier }], next_cursor: null, total: 1 } }),
+  await page.route(
+    (url) => url.pathname === "/console/v1/users",
+    (route) =>
+      route.fulfill({
+        json: { items: [{ ...E2E_USER, display_name: identifier }], next_cursor: null, total: 1 },
+      }),
   );
-  await page.route((url) => url.pathname === `/console/v1/users/${E2E_USER.id}`, (route) =>
-    route.fulfill({
-      headers: { ETag: `"${E2E_USER.updated_at}"` },
-      json: { ...E2E_USER, display_name: identifier },
-    }),
+  await page.route(
+    (url) => url.pathname === `/console/v1/users/${E2E_USER.id}`,
+    (route) =>
+      route.fulfill({
+        headers: { ETag: `"${E2E_USER.updated_at}"` },
+        json: { ...E2E_USER, display_name: identifier },
+      }),
   );
   await page.goto("/admin/request-logs");
   const search = page.getByRole("searchbox", { name: "Find request ID" });
   await search.fill("00000000-0000-0000-0000-0000000000f1");
-  const lookup = page.locator("form").filter({ has: search }).getByRole("button", { name: "View details" });
+  const lookup = page
+    .locator("form")
+    .filter({ has: search })
+    .getByRole("button", { name: "View details" });
   await expectInside(lookup, "form");
   await expectInside(lookup, '[data-slot="input-group"]');
   await expectInside(search, '[data-slot="input-group"]');
@@ -82,6 +96,9 @@ test("request-ID actions and long user filters fit a narrow form", async ({ page
   await expect(user).toHaveValue(new RegExp(identifier));
   await expectInside(user, "form");
   expect(
-    await user.evaluate((el) => el.getBoundingClientRect().right <= el.closest("form")!.getBoundingClientRect().right + 1),
+    await user.evaluate(
+      (el) =>
+        el.getBoundingClientRect().right <= el.closest("form")!.getBoundingClientRect().right + 1,
+    ),
   ).toBe(true);
 });

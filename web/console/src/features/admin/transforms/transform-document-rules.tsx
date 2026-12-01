@@ -47,7 +47,9 @@ export function HeaderRulesEditor({
 }) {
   const { t } = useI18n();
   const updateRule = (index: number, partial: Partial<HeaderRule>) => {
-    onChange(rules.map((rule, ruleIndex) => (ruleIndex === index ? { ...rule, ...partial } : rule)));
+    onChange(
+      rules.map((rule, ruleIndex) => (ruleIndex === index ? { ...rule, ...partial } : rule)),
+    );
   };
 
   if (rules.length === 0) {
@@ -135,7 +137,9 @@ export function PatchRulesEditor({
 }) {
   const { t } = useI18n();
   const updateRule = (index: number, partial: Partial<PatchRule>) => {
-    onChange(rules.map((rule, ruleIndex) => (ruleIndex === index ? { ...rule, ...partial } : rule)));
+    onChange(
+      rules.map((rule, ruleIndex) => (ruleIndex === index ? { ...rule, ...partial } : rule)),
+    );
   };
 
   if (rules.length === 0) {
@@ -262,9 +266,7 @@ export function PatchRulesEditor({
                 {rule.valueMode === "current" ? (
                   <Field>
                     <FieldDescription>
-                      {t(
-                        "Copies the value at this rule's target path before the operation runs.",
-                      )}
+                      {t("Copies the value at this rule's target path before the operation runs.")}
                     </FieldDescription>
                   </Field>
                 ) : null}
@@ -312,10 +314,7 @@ export function PatchRulesEditor({
                   <SelectGroup>
                     <SelectItem value="always">{t("Always")}</SelectItem>
                     <SelectItem value="exists">{t("Path exists")}</SelectItem>
-                    <SelectItem
-                      value="missing"
-                      disabled={patchRequiresExistingTarget(rule.kind)}
-                    >
+                    <SelectItem value="missing" disabled={patchRequiresExistingTarget(rule.kind)}>
                       {t("Path is missing")}
                     </SelectItem>
                     <SelectItem value="type">{t("Path has JSON type")}</SelectItem>

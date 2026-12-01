@@ -62,9 +62,7 @@ export function sourceWithValue(
   type: SystemSessionAffinityKeySource["type"],
   value: string,
 ): SystemSessionAffinityKeySource {
-  return type === "request_header"
-    ? { type, name: value }
-    : { type, pointer: value };
+  return type === "request_header" ? { type, name: value } : { type, pointer: value };
 }
 
 export function uniqueRuleName(rules: SystemSessionAffinityRule[], base: string): string {

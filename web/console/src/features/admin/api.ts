@@ -139,15 +139,25 @@ const accessDetailKey = (id: string) => [...ACCESSES_KEY, id] as const;
 const ACCESSES_PATH = "/routing/accesses";
 export const useUpstreamAccesses = makeList<UpstreamAccessView>(ACCESSES_PATH, ACCESSES_KEY);
 export const useUpstreamAccess = makeDetail<UpstreamAccessView>(ACCESSES_PATH, accessDetailKey);
-export const useCreateUpstreamAccess = makeCreate<UpstreamAccessInput, MutationResponse>(ACCESSES_PATH, ACCESSES_KEY);
-export const useUpdateUpstreamAccess = makeUpdate<UpstreamAccessInput>(ACCESSES_PATH, ACCESSES_KEY, accessDetailKey);
+export const useCreateUpstreamAccess = makeCreate<UpstreamAccessInput, MutationResponse>(
+  ACCESSES_PATH,
+  ACCESSES_KEY,
+);
+export const useUpdateUpstreamAccess = makeUpdate<UpstreamAccessInput>(
+  ACCESSES_PATH,
+  ACCESSES_KEY,
+  accessDetailKey,
+);
 
 // ---- Canonical routing topology ----
 const ROUTING_GROUPS_KEY = ["console", "routing-groups"] as const;
 const routingGroupDetailKey = (id: string) => [...ROUTING_GROUPS_KEY, id] as const;
 const ROUTING_GROUPS_PATH = "/routing/groups";
 export const useRoutingGroups = makeList<RoutingGroupView>(ROUTING_GROUPS_PATH, ROUTING_GROUPS_KEY);
-export const useRoutingGroup = makeDetail<RoutingGroupView>(ROUTING_GROUPS_PATH, routingGroupDetailKey);
+export const useRoutingGroup = makeDetail<RoutingGroupView>(
+  ROUTING_GROUPS_PATH,
+  routingGroupDetailKey,
+);
 export const useCreateRoutingGroup = makeCreate<RoutingGroupInput, MutationResponse>(
   ROUTING_GROUPS_PATH,
   ROUTING_GROUPS_KEY,
@@ -224,7 +234,10 @@ export function useBatchUpdateCapabilities() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: import("@/api/types").CapabilityBatchUpdateInput) =>
-      apiPost<import("@/api/types").CapabilityBatchUpdateResponse>(`${CAPABILITIES_PATH}/batch`, input),
+      apiPost<import("@/api/types").CapabilityBatchUpdateResponse>(
+        `${CAPABILITIES_PATH}/batch`,
+        input,
+      ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: CAPABILITIES_KEY });
       void queryClient.invalidateQueries({ queryKey: OPERATION_RULES_KEY });
@@ -235,7 +248,9 @@ export function useRecoverCapability(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ ifMatch }: { ifMatch: string }) =>
-      apiSend<MutationResponse>(`${CAPABILITIES_PATH}/${id}/recover`, "POST", undefined, { ifMatch }),
+      apiSend<MutationResponse>(`${CAPABILITIES_PATH}/${id}/recover`, "POST", undefined, {
+        ifMatch,
+      }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: CAPABILITIES_KEY });
     },
@@ -280,9 +295,13 @@ export function useDeleteChannelCapability(id: string) {
 
 const OPERATION_RULES_KEY = ["console", "operation-rules"] as const;
 const ROUTING_PROFILES_KEY = ["console", "routing-profiles"] as const;
-export const useRoutingProfiles = makeList<RoutingProfileView>("/routing/profiles", ROUTING_PROFILES_KEY);
+export const useRoutingProfiles = makeList<RoutingProfileView>(
+  "/routing/profiles",
+  ROUTING_PROFILES_KEY,
+);
 export const useCreateRoutingProfile = makeCreate<ModelRuleCreateInput, MutationResponse>(
-  "/routing/profiles", ROUTING_PROFILES_KEY,
+  "/routing/profiles",
+  ROUTING_PROFILES_KEY,
 );
 const operationRuleDetailKey = (id: string) => [...OPERATION_RULES_KEY, id] as const;
 const OPERATION_RULES_PATH = "/routing/operation-rules";
@@ -313,14 +332,28 @@ export function useUpdateOperationRule(id: string) {
 const CREDENTIALS_KEY = ["console", "upstream-credentials"] as const;
 const credentialDetailKey = (id: string) => [...CREDENTIALS_KEY, id] as const;
 const CREDENTIALS_PATH = "/routing/upstream-credentials";
-export const useUpstreamCredentials = makeList<UpstreamCredentialView>(CREDENTIALS_PATH, CREDENTIALS_KEY);
-export const useUpstreamCredential = makeDetail<UpstreamCredentialDetail>(CREDENTIALS_PATH, credentialDetailKey);
-export const useCreateUpstreamCredential = makeCreate<UpstreamCredentialCreateInput, MutationResponse>(CREDENTIALS_PATH, CREDENTIALS_KEY);
-export const useUpdateUpstreamCredential = makeUpdate<UpstreamCredentialInput>(CREDENTIALS_PATH, CREDENTIALS_KEY, credentialDetailKey);
+export const useUpstreamCredentials = makeList<UpstreamCredentialView>(
+  CREDENTIALS_PATH,
+  CREDENTIALS_KEY,
+);
+export const useUpstreamCredential = makeDetail<UpstreamCredentialDetail>(
+  CREDENTIALS_PATH,
+  credentialDetailKey,
+);
+export const useCreateUpstreamCredential = makeCreate<
+  UpstreamCredentialCreateInput,
+  MutationResponse
+>(CREDENTIALS_PATH, CREDENTIALS_KEY);
+export const useUpdateUpstreamCredential = makeUpdate<UpstreamCredentialInput>(
+  CREDENTIALS_PATH,
+  CREDENTIALS_KEY,
+  credentialDetailKey,
+);
 export function useDeleteUpstreamCredential(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ifMatch: string) => apiSend<MutationResponse>(`${CREDENTIALS_PATH}/${id}`, "DELETE", undefined, { ifMatch }),
+    mutationFn: (ifMatch: string) =>
+      apiSend<MutationResponse>(`${CREDENTIALS_PATH}/${id}`, "DELETE", undefined, { ifMatch }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
       queryClient.removeQueries({ queryKey: credentialDetailKey(id) });
@@ -331,10 +364,7 @@ export function useDeleteUpstreamCredential(id: string) {
 // ---- Users ----
 const USERS_KEY = ["console", "users"] as const;
 const userDetailKey = (id: string) => ["console", "users", id] as const;
-export function useUsers(
-  params: UserListQuery = {},
-  options?: { enabled?: boolean },
-) {
+export function useUsers(params: UserListQuery = {}, options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: [...USERS_KEY, params] as const,
     queryFn: ({ signal }) => apiGet<UserPage>(`/users${buildQuery(params)}`, signal),
@@ -455,22 +485,17 @@ export function useDeleteUserGroup(id: string) {
 }
 
 // ---- Registration Invitation Codes ----
-const REGISTRATION_CODES_KEY = [
-  "console",
-  "registration-invitation-codes",
-] as const;
+const REGISTRATION_CODES_KEY = ["console", "registration-invitation-codes"] as const;
 const registrationCodeDetailKey = (id: string) =>
   ["console", "registration-invitation-codes", id] as const;
-export const useRegistrationInvitationCodes =
-  makeList<RegistrationInvitationCodeView>(
-    "/registration-invitation-codes",
-    REGISTRATION_CODES_KEY,
-  );
-export const useRegistrationInvitationCode =
-  makeDetail<RegistrationInvitationCodeView>(
-    "/registration-invitation-codes",
-    registrationCodeDetailKey,
-  );
+export const useRegistrationInvitationCodes = makeList<RegistrationInvitationCodeView>(
+  "/registration-invitation-codes",
+  REGISTRATION_CODES_KEY,
+);
+export const useRegistrationInvitationCode = makeDetail<RegistrationInvitationCodeView>(
+  "/registration-invitation-codes",
+  registrationCodeDetailKey,
+);
 export const useCreateRegistrationInvitationCode = makeCreate<
   RegistrationInvitationCodeCreateInput,
   RegistrationInvitationCodeCreateResponse
@@ -507,9 +532,18 @@ const onboardingKeys = [MODELS_KEY, CAPABILITIES_KEY, ROUTING_PROFILES_KEY, OPER
 export function useReloadOnboarding() {
   const client = useQueryClient();
   return async () => {
-    await Promise.all([...onboardingKeys, LOGICAL_CHANNELS_KEY, ACCESSES_KEY, ROUTING_GROUPS_KEY, CREDENTIALS_KEY, CONNECTORS_KEY].map((queryKey) =>
-      client.refetchQueries({ queryKey, exact: true, type: "all" }, { throwOnError: true }),
-    ));
+    await Promise.all(
+      [
+        ...onboardingKeys,
+        LOGICAL_CHANNELS_KEY,
+        ACCESSES_KEY,
+        ROUTING_GROUPS_KEY,
+        CREDENTIALS_KEY,
+        CONNECTORS_KEY,
+      ].map((queryKey) =>
+        client.refetchQueries({ queryKey, exact: true, type: "all" }, { throwOnError: true }),
+      ),
+    );
     return {
       models: client.getQueryData<ControlPlaneModel[]>(MODELS_KEY)!,
       profiles: client.getQueryData<RoutingProfileView[]>(ROUTING_PROFILES_KEY)!,
@@ -521,8 +555,10 @@ export function useReloadOnboarding() {
 export function useOnboardModel() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: ModelOnboardingInput) => apiPost<ModelOnboardingResponse>("/models/onboarding", input),
-    onSuccess: () => Promise.all(onboardingKeys.map((queryKey) => client.invalidateQueries({ queryKey }))),
+    mutationFn: (input: ModelOnboardingInput) =>
+      apiPost<ModelOnboardingResponse>("/models/onboarding", input),
+    onSuccess: () =>
+      Promise.all(onboardingKeys.map((queryKey) => client.invalidateQueries({ queryKey }))),
   });
 }
 export const useModel = makeDetail<ControlPlaneModel>("/models", modelDetailKey);
@@ -566,8 +602,7 @@ export function useAdminApiKeys(
 ) {
   return useQuery({
     queryKey: [...ADMIN_KEYS_KEY, params] as const,
-    queryFn: ({ signal }) =>
-      apiGet<AdminApiKeyPage>(`/api-keys${buildQuery(params)}`, signal),
+    queryFn: ({ signal }) => apiGet<AdminApiKeyPage>(`/api-keys${buildQuery(params)}`, signal),
     placeholderData: keepPreviousData,
     enabled: options?.enabled ?? true,
   });
@@ -620,8 +655,7 @@ export const useProxy = makeDetail<ProxyView>("/network/proxies", proxyDetailKey
 export function useCreateProxy() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: ProxyCreateInput) =>
-      apiPost<MutationResponse>("/network/proxies", input),
+    mutationFn: (input: ProxyCreateInput) => apiPost<MutationResponse>("/network/proxies", input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: PROXIES_KEY });
     },
@@ -711,11 +745,7 @@ export function useReload() {
   });
 }
 const SYSTEM_SETTINGS_KEY = ["console", "system-settings"] as const;
-const SESSION_AFFINITY_CACHE_KEY = [
-  "console",
-  "system",
-  "session-affinity-cache",
-] as const;
+const SESSION_AFFINITY_CACHE_KEY = ["console", "system", "session-affinity-cache"] as const;
 export function useSystemSettings() {
   return useQuery({
     queryKey: SYSTEM_SETTINGS_KEY,
@@ -746,9 +776,7 @@ export function useClearSessionAffinityCache() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (ruleName?: string) => {
-      const query = ruleName
-        ? `?${new URLSearchParams({ rule_name: ruleName }).toString()}`
-        : "";
+      const query = ruleName ? `?${new URLSearchParams({ rule_name: ruleName }).toString()}` : "";
       return apiSend<SessionAffinityCacheClearResponse>(
         `/system/session-affinity/cache${query}`,
         "DELETE",

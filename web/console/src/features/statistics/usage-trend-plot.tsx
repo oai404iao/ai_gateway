@@ -1,5 +1,13 @@
 import { useMemo } from "react";
-import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, XAxis, YAxis } from "recharts";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceArea,
+  ReferenceLine,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type { CostStatisticsBucket } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
@@ -14,7 +22,15 @@ export interface TrendSeries {
 }
 
 export default function UsageTrendPlot({
-  buckets, series, metric, slices, daily, index, onSelect, stamp, formatValue,
+  buckets,
+  series,
+  metric,
+  slices,
+  daily,
+  index,
+  onSelect,
+  stamp,
+  formatValue,
 }: {
   buckets: CostStatisticsBucket[];
   series: TrendSeries[];
@@ -44,7 +60,10 @@ export default function UsageTrendPlot({
   const ticks = dateTicks.filter((_, i) => i % Math.ceil(dateTicks.length / 7) === 0);
 
   return (
-    <ChartContainer config={config} className="aspect-auto h-44 w-full px-2 text-xs tabular-nums sm:h-56 sm:px-4">
+    <ChartContainer
+      config={config}
+      className="aspect-auto h-44 w-full px-2 text-xs tabular-nums sm:h-56 sm:px-4"
+    >
       <LineChart
         data={points}
         accessibilityLayer
@@ -71,23 +90,35 @@ export default function UsageTrendPlot({
         <YAxis
           width={metric === "cost_amount" ? "auto" : 42}
           allowDecimals={metric === "cost_amount"}
-          tickFormatter={(v) => metric === "cost_amount" ? formatUsdAmount(v, locale) :
-            metric === "total_tokens" ? formatTokens(v, locale) :
-            formatCompactNumber(Number(v), { maximumSignificantDigits: 3, locale })}
+          tickFormatter={(v) =>
+            metric === "cost_amount"
+              ? formatUsdAmount(v, locale)
+              : metric === "total_tokens"
+                ? formatTokens(v, locale)
+                : formatCompactNumber(Number(v), { maximumSignificantDigits: 3, locale })
+          }
           tickLine={false}
           axisLine={false}
         />
-        {slice && (slice.first === slice.last ? (
-          <ReferenceLine x={slice.first} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
-        ) : (
-          <ReferenceArea x1={slice.first} x2={slice.last} fill="var(--muted-foreground)" fillOpacity={0.07} />
-        ))}
-        <ChartTooltip content={
-          <ChartTooltipContent
-            valueFormatter={formatValue}
-            labelFormatter={(v) => (typeof v === "string" ? `${stamp(v, true)} UTC` : v)}
-          />
-        } />
+        {slice &&
+          (slice.first === slice.last ? (
+            <ReferenceLine x={slice.first} stroke="var(--muted-foreground)" strokeDasharray="3 3" />
+          ) : (
+            <ReferenceArea
+              x1={slice.first}
+              x2={slice.last}
+              fill="var(--muted-foreground)"
+              fillOpacity={0.07}
+            />
+          ))}
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              valueFormatter={formatValue}
+              labelFormatter={(v) => (typeof v === "string" ? `${stamp(v, true)} UTC` : v)}
+            />
+          }
+        />
         {series.map((s) => (
           <Line
             type="linear"

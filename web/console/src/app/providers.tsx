@@ -49,9 +49,18 @@ function SessionGateShellSkeleton() {
         </header>
         {!mobile && (
           <>
-            <Skeleton className={showRailSkeleton ? "h-8 w-full" : "invisible h-8 w-full"} aria-hidden="true" />
+            <Skeleton
+              className={showRailSkeleton ? "h-8 w-full" : "invisible h-8 w-full"}
+              aria-hidden="true"
+            />
             <div className={styles.navigation} aria-hidden="true">
-              <div className={showRailSkeleton ? "flex flex-col gap-2 px-2 pt-2" : "invisible flex flex-col gap-2 px-2 pt-2"}>
+              <div
+                className={
+                  showRailSkeleton
+                    ? "flex flex-col gap-2 px-2 pt-2"
+                    : "invisible flex flex-col gap-2 px-2 pt-2"
+                }
+              >
                 <Skeleton className="h-4 w-20" />
                 <Skeleton className="h-8 w-full" />
                 <Skeleton className="h-8 w-4/5" />

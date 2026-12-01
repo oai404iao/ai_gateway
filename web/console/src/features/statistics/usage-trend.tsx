@@ -1,6 +1,16 @@
 import { lazy, Suspense, useId, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Activity, ArrowRight, ChevronLeft, ChevronRight, Coins, Layers, Minus, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  Activity,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Layers,
+  Minus,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
 import type { CostStatisticsReport, CostStatisticsSummary } from "@/api/types";
 import { useI18n, type ConsoleLocale } from "@/app/i18n";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -18,7 +28,13 @@ import {
   formatUsd,
 } from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
-import { byRequestVolume, modelIdentity, ownLogsLink, usageSlices, type UsageMetric } from "./usage-window";
+import {
+  byRequestVolume,
+  modelIdentity,
+  ownLogsLink,
+  usageSlices,
+  type UsageMetric,
+} from "./usage-window";
 import styles from "./usage-trend.module.css";
 import type { TrendSeries } from "./usage-trend-plot";
 
@@ -30,10 +46,17 @@ const metrics = [
   ["cost_amount", "Total cost", Coins],
 ] as const;
 
-function displayMetric(key: UsageMetric, value: number | string, locale: ConsoleLocale, compactRequests = false) {
+function displayMetric(
+  key: UsageMetric,
+  value: number | string,
+  locale: ConsoleLocale,
+  compactRequests = false,
+) {
   if (key === "cost_amount") return formatUsd(value, locale);
   if (key === "total_tokens") return formatTokens(Number(value), locale);
-  return compactRequests ? formatCompactNumber(Number(value), { locale }) : formatInteger(Number(value), locale);
+  return compactRequests
+    ? formatCompactNumber(Number(value), { locale })
+    : formatInteger(Number(value), locale);
 }
 
 export function UsageTrend({
@@ -68,7 +91,12 @@ export function UsageTrend({
         ? `${m.model} · ${apiFormatLabel(m.api_format)}`
         : m.model,
     }));
-    if (ranked.length > top.length) series.push({ key: "others", name: t("Other models"), color: `var(--chart-${top.length + 1})` });
+    if (ranked.length > top.length)
+      series.push({
+        key: "others",
+        name: t("Other models"),
+        color: `var(--chart-${top.length + 1})`,
+      });
     return series;
   }, [report.models, t]);
   const daily = groupByDay || report.granularity === "day";
@@ -96,7 +124,8 @@ export function UsageTrend({
   );
   const stamp = (date: string | number, detailed = false) =>
     (detailed ? detailedFormatter : axisFormatter).format(new Date(date));
-  const unit = metric === "cost_amount" ? "USD" : t(metric === "total_tokens" ? "Tokens" : "requests");
+  const unit =
+    metric === "cost_amount" ? "USD" : t(metric === "total_tokens" ? "Tokens" : "requests");
   const unpriced = report.summary.request_count > 0 && !report.summary.priced_request_count;
 
   return (
@@ -114,16 +143,25 @@ export function UsageTrend({
           const previous = Number(comparison?.[key]);
           const missing = key === "cost_amount" && unpriced;
           const delta = previous > 0 && !missing ? Number(value) / previous - 1 : null;
-          const Trend = delta === null || delta === 0 ? Minus : delta > 0 ? TrendingUp : TrendingDown;
+          const Trend =
+            delta === null || delta === 0 ? Minus : delta > 0 ? TrendingUp : TrendingDown;
           return (
             <ToggleGroupItem value={key} key={key} className={styles.metric}>
-              <span className={styles.label}><Icon aria-hidden="true" />{t(label)}</span>
-              <strong className={styles.reading} title={missing ? "—" : displayMetric(key, value, locale)}>
+              <span className={styles.label}>
+                <Icon aria-hidden="true" />
+                {t(label)}
+              </span>
+              <strong
+                className={styles.reading}
+                title={missing ? "—" : displayMetric(key, value, locale)}
+              >
                 {missing ? "—" : displayMetric(key, value, locale, true)}
               </strong>
               {comparisonLabel && (
                 <span className={styles.comparison}>
-                  {delta === null ? "—" : (
+                  {delta === null ? (
+                    "—"
+                  ) : (
                     <Badge variant="secondary" className={styles.delta}>
                       <Trend aria-hidden="true" />
                       {formatPercentRatio(delta, { locale, signDisplay: "exceptZero" })}
@@ -132,13 +170,15 @@ export function UsageTrend({
                   <span>{comparisonLabel}</span>
                 </span>
               )}
-              {metric === key && <motion.span
-                aria-hidden="true"
-                initial={false}
-                layoutId={reducedMotion ? undefined : indicatorId}
-                className={styles.indicator}
-                transition={{ duration: 0.16, ease: "easeOut" }}
-              />}
+              {metric === key && (
+                <motion.span
+                  aria-hidden="true"
+                  initial={false}
+                  layoutId={reducedMotion ? undefined : indicatorId}
+                  className={styles.indicator}
+                  transition={{ duration: 0.16, ease: "easeOut" }}
+                />
+              )}
             </ToggleGroupItem>
           );
         })}
@@ -154,7 +194,11 @@ export function UsageTrend({
           <div className="flex min-h-5 min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {series.map((s) => (
               <span className="inline-flex min-w-0 items-center gap-1" key={s.key}>
-                <i aria-hidden className="h-0.5 w-3 shrink-0 rounded-full" style={{ background: s.color }} />
+                <i
+                  aria-hidden
+                  className="h-0.5 w-3 shrink-0 rounded-full"
+                  style={{ background: s.color }}
+                />
                 <span className="max-w-44 truncate" title={s.name}>
                   {s.name}
                 </span>
@@ -162,17 +206,33 @@ export function UsageTrend({
             ))}
           </div>
         </div>
-        {!report.summary.request_count || !series.length || (unpriced && metric === "cost_amount") ? (
+        {!report.summary.request_count ||
+        !series.length ||
+        (unpriced && metric === "cost_amount") ? (
           <EmptyState
-            title={t(unpriced && metric === "cost_amount" ? "No priced requests" : "No requests match these filters")}
+            title={t(
+              unpriced && metric === "cost_amount"
+                ? "No priced requests"
+                : "No requests match these filters",
+            )}
             className="min-h-52"
           />
         ) : (
-          <Suspense fallback={<Skeleton className="h-44 w-full sm:h-56" aria-label={t("Loading…")} role="status" />}>
+          <Suspense
+            fallback={
+              <Skeleton className="h-44 w-full sm:h-56" aria-label={t("Loading…")} role="status" />
+            }
+          >
             <UsageTrendPlot
-              buckets={report.buckets} series={series} metric={metric}
-              slices={slices} daily={daily} index={index} onSelect={setSelected}
-              stamp={stamp} formatValue={(value) => displayMetric(metric, value, locale)}
+              buckets={report.buckets}
+              series={series}
+              metric={metric}
+              slices={slices}
+              daily={daily}
+              index={index}
+              onSelect={setSelected}
+              stamp={stamp}
+              formatValue={(value) => displayMetric(metric, value, locale)}
             />
           </Suspense>
         )}
@@ -197,9 +257,14 @@ export function UsageTrend({
               >
                 <ChevronRight />
               </Button>
-              <span aria-live="polite" className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+              <span
+                aria-live="polite"
+                className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums"
+              >
                 <span className="text-muted-foreground">{t("Selected interval")}</span>
-                <time dateTime={new Date(slice.start).toISOString()}>{stamp(slice.start, !daily)} UTC</time>
+                <time dateTime={new Date(slice.start).toISOString()}>
+                  {stamp(slice.start, !daily)} UTC
+                </time>
                 <strong className="border-l pl-2 font-semibold">
                   {metric === "cost_amount" && unpriced
                     ? "—"

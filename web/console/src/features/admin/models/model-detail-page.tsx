@@ -7,26 +7,10 @@ import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
 import { Calculator, Copy } from "lucide-react";
 import { z } from "zod";
 import { toast } from "sonner";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@/components/ui/alert";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-  FieldSet,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -112,13 +96,8 @@ export function ModelDetailPage() {
 function ModelEditor({ id }: { id: string }) {
   const isNew = id === "new";
   const [searchParams] = useSearchParams();
-  const copyFrom = isNew
-    ? validResourceId(searchParams.get("copyFrom"))
-    : null;
-  const returnTo = safeAdminReturnPath(
-    searchParams.get("returnTo"),
-    "/admin/models",
-  );
+  const copyFrom = isNew ? validResourceId(searchParams.get("copyFrom")) : null;
+  const returnTo = safeAdminReturnPath(searchParams.get("returnTo"), "/admin/models");
   const origin = usePageOrigin();
   const { data, isLoading, error, refetch } = useModel(id);
   const copySource = useModel(copyFrom ?? "");
@@ -135,17 +114,12 @@ function ModelEditor({ id }: { id: string }) {
   const [reloading, setReloading] = useState(false);
   const baselineEtag = useRef("");
   const pending = submitting || remove.isPending || reloading;
-  const { dirty, markDirty, markSaved, navigate, navigationGuard } =
-    useConfigurationDraft(pending);
+  const { dirty, markDirty, markSaved, navigate, navigationGuard } = useConfigurationDraft(pending);
   const [validation, setValidation] = useState<z.ZodError | null>(null);
-  const [initializedCopyFrom, setInitializedCopyFrom] = useState<string | null>(
-    null,
-  );
+  const [initializedCopyFrom, setInitializedCopyFrom] = useState<string | null>(null);
   const clientModelIdLocked =
-    !isNew &&
-    modelRules.data?.some((rule) => rule.model_id === id) !== false;
-  const copyInitialized =
-    !copyFrom || initializedCopyFrom === copyFrom;
+    !isNew && modelRules.data?.some((rule) => rule.model_id === id) !== false;
+  const copyInitialized = !copyFrom || initializedCopyFrom === copyFrom;
 
   useEffect(() => {
     if (data && !dirty && !conflict) {
@@ -168,12 +142,7 @@ function ModelEditor({ id }: { id: string }) {
   }, [data, dirty, conflict]);
 
   useEffect(() => {
-    if (
-      !isNew ||
-      !copyFrom ||
-      !copySource.data ||
-      initializedCopyFrom === copyFrom
-    ) {
+    if (!isNew || !copyFrom || !copySource.data || initializedCopyFrom === copyFrom) {
       return;
     }
     const source = copySource.data.data;
@@ -191,8 +160,7 @@ function ModelEditor({ id }: { id: string }) {
       advanced_billing: JSON.stringify(
         {
           ...source.advanced_billing,
-          time_multipliers:
-            source.advanced_billing.time_multipliers ?? [],
+          time_multipliers: source.advanced_billing.time_multipliers ?? [],
         },
         null,
         2,
@@ -200,13 +168,7 @@ function ModelEditor({ id }: { id: string }) {
       source_payload: "",
     });
     setInitializedCopyFrom(copyFrom);
-  }, [
-    copyFrom,
-    copySource.data,
-    initializedCopyFrom,
-    isNew,
-    t,
-  ]);
+  }, [copyFrom, copySource.data, initializedCopyFrom, isNew, t]);
 
   const patch = (partial: Partial<FormState>) => {
     markDirty();
@@ -319,289 +281,334 @@ function ModelEditor({ id }: { id: string }) {
   return (
     <>
       <AdminDetailShell
-      navigationGuard={navigationGuard}
-      actionBar={
-        <ConfigurationSaveBar dirty={dirty}>
-          <Button type="submit" form="model-editor" disabled={pending || conflict}>
-            {submitting ? <Spinner data-icon="inline-start" /> : null}
-            {isNew ? t(copyFrom ? "Create copied model" : "Create client model") : t("Save client model")}
-          </Button>
-        </ConfigurationSaveBar>
-      }
-      title={
-        copyFrom
-          ? t("Copy client model")
-          : isNew
-            ? t("New client model")
-            : state.display_name || t("Client model")
-      }
-      backPath={returnTo}
-      isLoading={
-        isLoading ||
-        (Boolean(copyFrom) &&
-          (copySource.isLoading ||
-            (!copyInitialized && !copySource.error)))
-      }
-      error={(conflict && data ? undefined : error) ?? copySource.error}
-      hasData={
-        isNew
-          ? !copyFrom || copyInitialized
-          : Boolean(data)
-      }
-      headerActions={
-        !isNew && data ? (
-          <>
-            <NavigationLink
-              aria-label={t("Copy {name}", {
-                name: data.data.display_name,
-              })}
-              to={adminPath("/admin/models/new", { copyFrom: data.data.id, returnTo: origin })}
-            >
-              <Copy data-icon="inline-start" />
-              {t("Copy model")}
-            </NavigationLink>
-            <NavigationLink
-              aria-label={t("Configure pricing for {model}", {
-                model: data.data.display_name,
-              })}
-              to={withReturnTo(`/admin/models/${id}/pricing`, origin)}
-            >
-              <Calculator data-icon="inline-start" />
-              {t("Configure pricing")}
-            </NavigationLink>
-          </>
-        ) : null
-      }
-      detailCard={
-        !isNew && data ? (
-          <Card>
-            <CardHeader className="wrap-anywhere">
-              <CardTitle>{data.data.display_name}</CardTitle>
-              {data.data.source_model_id !== data.data.display_name && <CardDescription className="font-mono">{data.data.source_model_id}</CardDescription>}
-            </CardHeader>
-            <CardContent>
-              <dl className="grid grid-cols-1 gap-4">
-                <DetailField
-                  label={t("Enabled")}
-                  value={<StatusBadge value={data.data.enabled} />}
-                />
-                <DetailField label={t("Provider")} value={data.data.provider_name ?? "—"} />
-                <DetailField
-                  label={t("Input price")}
-                  value={<span className="tabular-nums">{formatUsd(data.data.input_unit_price)}</span>}
-                />
-                <DetailField
-                  label={t("Output price")}
-                  value={<span className="tabular-nums">{formatUsd(data.data.output_unit_price)}</span>}
-                />
-                <DetailField
-                  label={t("Effective")}
-                  value={formatDateTime(data.data.price_effective_at)}
-                />
-                <DetailField
-                  label={t("Long-context tiers")}
-                  value={<span className="tabular-nums">{formatInteger(data.data.advanced_billing.long_context_tiers.length)}</span>}
-                />
-                <DetailField
-                  label={t("Request multipliers")}
-                  value={<span className="tabular-nums">{formatInteger(data.data.advanced_billing.request_multipliers.length)}</span>}
-                />
-                <DetailField
-                  label={t("UTC price windows")}
-                  value={<span className="tabular-nums">{formatInteger(data.data.advanced_billing.time_multipliers?.length ?? 0)}</span>}
-                />
-              </dl>
-            </CardContent>
-          </Card>
-        ) : null
-      }
-      editCard={
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {isNew ? t("Create client model") : t("Edit client model")}
-            </CardTitle>
-            <CardDescription>
-              {t("Prices are in USD per token unit shown below.")}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form id="model-editor" className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-              {conflict && (
-                <Alert variant="destructive">
-                  <AlertTitle>{t("Model update conflict. Load the latest version to continue.")}</AlertTitle>
-                  {error && <AlertDescription>{t("The latest version could not be loaded. Your draft has been kept.")}</AlertDescription>}
-                  <Button type="button" variant="outline" className="justify-self-start" disabled={pending}
-                    onClick={() => dirty ? setDiscardOpen(true) : void reloadLatest()}>{t("Load latest version")}</Button>
-                </Alert>
-              )}
-              {copyFrom ? (
-                <Alert>
-                  <Copy />
-                  <AlertTitle>{t("Review the copied model")}</AlertTitle>
-                  <AlertDescription>
-                    {t(
-                      "Pricing and provider settings were copied. Enter a unique client model ID; catalog source payload is not copied.",
-                    )}
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              <FieldSet disabled={pending} className="grid min-w-0 gap-5 xl:grid-cols-2">
-                <Field data-invalid={Boolean(fieldError("source_model_id"))}>
-                  <FieldLabel htmlFor="source_model_id">{t("Client model id")}</FieldLabel>
-                  <Input
-                    id="source_model_id"
-                    value={state.source_model_id}
-                    disabled={clientModelIdLocked}
-                    onChange={(event) => patch({ source_model_id: event.target.value })}
-                    aria-invalid={Boolean(fieldError("source_model_id"))}
+        navigationGuard={navigationGuard}
+        actionBar={
+          <ConfigurationSaveBar dirty={dirty}>
+            <Button type="submit" form="model-editor" disabled={pending || conflict}>
+              {submitting ? <Spinner data-icon="inline-start" /> : null}
+              {isNew
+                ? t(copyFrom ? "Create copied model" : "Create client model")
+                : t("Save client model")}
+            </Button>
+          </ConfigurationSaveBar>
+        }
+        title={
+          copyFrom
+            ? t("Copy client model")
+            : isNew
+              ? t("New client model")
+              : state.display_name || t("Client model")
+        }
+        backPath={returnTo}
+        isLoading={
+          isLoading ||
+          (Boolean(copyFrom) && (copySource.isLoading || (!copyInitialized && !copySource.error)))
+        }
+        error={(conflict && data ? undefined : error) ?? copySource.error}
+        hasData={isNew ? !copyFrom || copyInitialized : Boolean(data)}
+        headerActions={
+          !isNew && data ? (
+            <>
+              <NavigationLink
+                aria-label={t("Copy {name}", {
+                  name: data.data.display_name,
+                })}
+                to={adminPath("/admin/models/new", { copyFrom: data.data.id, returnTo: origin })}
+              >
+                <Copy data-icon="inline-start" />
+                {t("Copy model")}
+              </NavigationLink>
+              <NavigationLink
+                aria-label={t("Configure pricing for {model}", {
+                  model: data.data.display_name,
+                })}
+                to={withReturnTo(`/admin/models/${id}/pricing`, origin)}
+              >
+                <Calculator data-icon="inline-start" />
+                {t("Configure pricing")}
+              </NavigationLink>
+            </>
+          ) : null
+        }
+        detailCard={
+          !isNew && data ? (
+            <Card>
+              <CardHeader className="wrap-anywhere">
+                <CardTitle>{data.data.display_name}</CardTitle>
+                {data.data.source_model_id !== data.data.display_name && (
+                  <CardDescription className="font-mono">
+                    {data.data.source_model_id}
+                  </CardDescription>
+                )}
+              </CardHeader>
+              <CardContent>
+                <dl className="grid grid-cols-1 gap-4">
+                  <DetailField
+                    label={t("Enabled")}
+                    value={<StatusBadge value={data.data.enabled} />}
                   />
-                  {clientModelIdLocked ? (
-                    <FieldDescription>
-                      {t(
-                        "The client model ID cannot change after a model rule is created.",
-                      )}
-                    </FieldDescription>
-                  ) : null}
-                  {fieldError("source_model_id") ? (
-                    <FieldError>{fieldError("source_model_id")}</FieldError>
-                  ) : null}
-                </Field>
-                <Field data-invalid={Boolean(fieldError("display_name"))}>
-                  <FieldLabel htmlFor="display_name">{t("Display name")}</FieldLabel>
-                  <Input
-                    id="display_name"
-                    value={state.display_name}
-                    onChange={(event) => patch({ display_name: event.target.value })}
-                    aria-invalid={Boolean(fieldError("display_name"))}
-                  />
-                  {fieldError("display_name") ? (
-                    <FieldError>{fieldError("display_name")}</FieldError>
-                  ) : null}
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="provider_name">{t("Provider name")}</FieldLabel>
-                  <Input
-                    id="provider_name"
-                    value={state.provider_name ?? ""}
-                    onChange={(event) => patch({ provider_name: event.target.value || null })}
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="price_unit_tokens">{t("Price unit tokens")}</FieldLabel>
-                  <Input
-                    id="price_unit_tokens"
-                    type="number"
-                    min={1}
-                    value={state.price_unit_tokens}
-                    onChange={(event) =>
-                      patch({ price_unit_tokens: Math.max(1, Number(event.target.value) || 1) })
+                  <DetailField label={t("Provider")} value={data.data.provider_name ?? "—"} />
+                  <DetailField
+                    label={t("Input price")}
+                    value={
+                      <span className="tabular-nums">{formatUsd(data.data.input_unit_price)}</span>
                     }
                   />
-                </Field>
-                <DecimalField
-                  label={t("Input unit price")}
-                  value={state.input_unit_price}
-                  onChange={(value) => patch({ input_unit_price: value })}
-                  error={fieldError("input_unit_price")}
-                  required
-                />
-                <DecimalField
-                  label={t("Cached input unit price")}
-                  value={state.cached_input_unit_price}
-                  onChange={(value) => patch({ cached_input_unit_price: value })}
-                  error={fieldError("cached_input_unit_price")}
-                  required
-                />
-                <DecimalField
-                  label={t("Cache write unit price")}
-                  value={state.cache_write_unit_price}
-                  onChange={(value) => patch({ cache_write_unit_price: value })}
-                  error={fieldError("cache_write_unit_price")}
-                  required
-                />
-                <DecimalField
-                  label={t("Output unit price")}
-                  value={state.output_unit_price}
-                  onChange={(value) => patch({ output_unit_price: value })}
-                  error={fieldError("output_unit_price")}
-                  required
-                />
-                <Field
-                  className="xl:col-span-2"
-                  data-invalid={Boolean(fieldError("advanced_billing"))}
-                >
-                  <FieldLabel htmlFor="advanced_billing">{t("Advanced billing")}</FieldLabel>
-                  <Textarea
-                    id="advanced_billing"
-                    rows={12}
-                    className="font-mono text-xs"
-                    value={state.advanced_billing}
-                    onChange={(event) => patch({ advanced_billing: event.target.value })}
-                    aria-invalid={Boolean(fieldError("advanced_billing"))}
+                  <DetailField
+                    label={t("Output price")}
+                    value={
+                      <span className="tabular-nums">{formatUsd(data.data.output_unit_price)}</span>
+                    }
                   />
-                  <FieldDescription>
-                    {t(
-                      "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the original client body; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
+                  <DetailField
+                    label={t("Effective")}
+                    value={formatDateTime(data.data.price_effective_at)}
+                  />
+                  <DetailField
+                    label={t("Long-context tiers")}
+                    value={
+                      <span className="tabular-nums">
+                        {formatInteger(data.data.advanced_billing.long_context_tiers.length)}
+                      </span>
+                    }
+                  />
+                  <DetailField
+                    label={t("Request multipliers")}
+                    value={
+                      <span className="tabular-nums">
+                        {formatInteger(data.data.advanced_billing.request_multipliers.length)}
+                      </span>
+                    }
+                  />
+                  <DetailField
+                    label={t("UTC price windows")}
+                    value={
+                      <span className="tabular-nums">
+                        {formatInteger(data.data.advanced_billing.time_multipliers?.length ?? 0)}
+                      </span>
+                    }
+                  />
+                </dl>
+              </CardContent>
+            </Card>
+          ) : null
+        }
+        editCard={
+          <Card>
+            <CardHeader>
+              <CardTitle>{isNew ? t("Create client model") : t("Edit client model")}</CardTitle>
+              <CardDescription>
+                {t("Prices are in USD per token unit shown below.")}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                id="model-editor"
+                className="flex flex-col gap-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submit();
+                }}
+              >
+                {conflict && (
+                  <Alert variant="destructive">
+                    <AlertTitle>
+                      {t("Model update conflict. Load the latest version to continue.")}
+                    </AlertTitle>
+                    {error && (
+                      <AlertDescription>
+                        {t("The latest version could not be loaded. Your draft has been kept.")}
+                      </AlertDescription>
                     )}
-                  </FieldDescription>
-                  {fieldError("advanced_billing") ? (
-                    <FieldError>{fieldError("advanced_billing")}</FieldError>
-                  ) : null}
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="price_effective_at">{t("Price effective at")}</FieldLabel>
-                  <Input
-                    id="price_effective_at"
-                    type="datetime-local"
-                    value={toLocalInput(state.price_effective_at)}
-                    onChange={(event) => patch({ price_effective_at: fromLocalInput(event.target.value) })}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="justify-self-start"
+                      disabled={pending}
+                      onClick={() => (dirty ? setDiscardOpen(true) : void reloadLatest())}
+                    >
+                      {t("Load latest version")}
+                    </Button>
+                  </Alert>
+                )}
+                {copyFrom ? (
+                  <Alert>
+                    <Copy />
+                    <AlertTitle>{t("Review the copied model")}</AlertTitle>
+                    <AlertDescription>
+                      {t(
+                        "Pricing and provider settings were copied. Enter a unique client model ID; catalog source payload is not copied.",
+                      )}
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+                <FieldSet disabled={pending} className="grid min-w-0 gap-5 xl:grid-cols-2">
+                  <Field data-invalid={Boolean(fieldError("source_model_id"))}>
+                    <FieldLabel htmlFor="source_model_id">{t("Client model id")}</FieldLabel>
+                    <Input
+                      id="source_model_id"
+                      value={state.source_model_id}
+                      disabled={clientModelIdLocked}
+                      onChange={(event) => patch({ source_model_id: event.target.value })}
+                      aria-invalid={Boolean(fieldError("source_model_id"))}
+                    />
+                    {clientModelIdLocked ? (
+                      <FieldDescription>
+                        {t("The client model ID cannot change after a model rule is created.")}
+                      </FieldDescription>
+                    ) : null}
+                    {fieldError("source_model_id") ? (
+                      <FieldError>{fieldError("source_model_id")}</FieldError>
+                    ) : null}
+                  </Field>
+                  <Field data-invalid={Boolean(fieldError("display_name"))}>
+                    <FieldLabel htmlFor="display_name">{t("Display name")}</FieldLabel>
+                    <Input
+                      id="display_name"
+                      value={state.display_name}
+                      onChange={(event) => patch({ display_name: event.target.value })}
+                      aria-invalid={Boolean(fieldError("display_name"))}
+                    />
+                    {fieldError("display_name") ? (
+                      <FieldError>{fieldError("display_name")}</FieldError>
+                    ) : null}
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="provider_name">{t("Provider name")}</FieldLabel>
+                    <Input
+                      id="provider_name"
+                      value={state.provider_name ?? ""}
+                      onChange={(event) => patch({ provider_name: event.target.value || null })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="price_unit_tokens">{t("Price unit tokens")}</FieldLabel>
+                    <Input
+                      id="price_unit_tokens"
+                      type="number"
+                      min={1}
+                      value={state.price_unit_tokens}
+                      onChange={(event) =>
+                        patch({ price_unit_tokens: Math.max(1, Number(event.target.value) || 1) })
+                      }
+                    />
+                  </Field>
+                  <DecimalField
+                    label={t("Input unit price")}
+                    value={state.input_unit_price}
+                    onChange={(value) => patch({ input_unit_price: value })}
+                    error={fieldError("input_unit_price")}
+                    required
                   />
-                </Field>
-                <Field orientation="horizontal">
-                  <FieldLabel htmlFor="model_enabled">{t("Enabled")}</FieldLabel>
-                  <Switch
-                    id="model_enabled"
-                    checked={state.enabled}
-                    onCheckedChange={(checked) => patch({ enabled: Boolean(checked) })}
+                  <DecimalField
+                    label={t("Cached input unit price")}
+                    value={state.cached_input_unit_price}
+                    onChange={(value) => patch({ cached_input_unit_price: value })}
+                    error={fieldError("cached_input_unit_price")}
+                    required
                   />
-                </Field>
-                <Field className="xl:col-span-2">
-                  <FieldLabel htmlFor="source_payload">
-                    {t("Source payload (JSON, optional)")}
-                  </FieldLabel>
-                  <Textarea
-                    id="source_payload"
-                    rows={4}
-                    className="font-mono text-xs"
-                    value={state.source_payload}
-                    onChange={(event) => patch({ source_payload: event.target.value })}
+                  <DecimalField
+                    label={t("Cache write unit price")}
+                    value={state.cache_write_unit_price}
+                    onChange={(value) => patch({ cache_write_unit_price: value })}
+                    error={fieldError("cache_write_unit_price")}
+                    required
                   />
-                  {!isNew && <FieldDescription>{t("Leave blank to keep the stored payload. Enter {} to clear it.")}</FieldDescription>}
-                </Field>
-              </FieldSet>
-            </form>
-          </CardContent>
-        </Card>
-      }
-      dangerZone={
-        !isNew && data ? (
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={pending || conflict}
-            onClick={() => setDeleteOpen(true)}
-          >
-            {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
-            {t("Delete client model")}
-          </Button>
-        ) : undefined
-      }
+                  <DecimalField
+                    label={t("Output unit price")}
+                    value={state.output_unit_price}
+                    onChange={(value) => patch({ output_unit_price: value })}
+                    error={fieldError("output_unit_price")}
+                    required
+                  />
+                  <Field
+                    className="xl:col-span-2"
+                    data-invalid={Boolean(fieldError("advanced_billing"))}
+                  >
+                    <FieldLabel htmlFor="advanced_billing">{t("Advanced billing")}</FieldLabel>
+                    <Textarea
+                      id="advanced_billing"
+                      rows={12}
+                      className="font-mono text-xs"
+                      value={state.advanced_billing}
+                      onChange={(event) => patch({ advanced_billing: event.target.value })}
+                      aria-invalid={Boolean(fieldError("advanced_billing"))}
+                    />
+                    <FieldDescription>
+                      {t(
+                        "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the original client body; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
+                      )}
+                    </FieldDescription>
+                    {fieldError("advanced_billing") ? (
+                      <FieldError>{fieldError("advanced_billing")}</FieldError>
+                    ) : null}
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="price_effective_at">{t("Price effective at")}</FieldLabel>
+                    <Input
+                      id="price_effective_at"
+                      type="datetime-local"
+                      value={toLocalInput(state.price_effective_at)}
+                      onChange={(event) =>
+                        patch({ price_effective_at: fromLocalInput(event.target.value) })
+                      }
+                    />
+                  </Field>
+                  <Field orientation="horizontal">
+                    <FieldLabel htmlFor="model_enabled">{t("Enabled")}</FieldLabel>
+                    <Switch
+                      id="model_enabled"
+                      checked={state.enabled}
+                      onCheckedChange={(checked) => patch({ enabled: Boolean(checked) })}
+                    />
+                  </Field>
+                  <Field className="xl:col-span-2">
+                    <FieldLabel htmlFor="source_payload">
+                      {t("Source payload (JSON, optional)")}
+                    </FieldLabel>
+                    <Textarea
+                      id="source_payload"
+                      rows={4}
+                      className="font-mono text-xs"
+                      value={state.source_payload}
+                      onChange={(event) => patch({ source_payload: event.target.value })}
+                    />
+                    {!isNew && (
+                      <FieldDescription>
+                        {t("Leave blank to keep the stored payload. Enter {} to clear it.")}
+                      </FieldDescription>
+                    )}
+                  </Field>
+                </FieldSet>
+              </form>
+            </CardContent>
+          </Card>
+        }
+        dangerZone={
+          !isNew && data ? (
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={pending || conflict}
+              onClick={() => setDeleteOpen(true)}
+            >
+              {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
+              {t("Delete client model")}
+            </Button>
+          ) : undefined
+        }
       />
-      <ConfirmDialog open={discardOpen} onOpenChange={setDiscardOpen}
+      <ConfirmDialog
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
         title={t("Discard unsaved changes?")}
-        description={t("Load the latest version before editing again. This will discard your draft.")}
-        confirmLabel={t("Discard changes")} destructive onConfirm={() => void reloadLatest()} />
+        description={t(
+          "Load the latest version before editing again. This will discard your draft.",
+        )}
+        confirmLabel={t("Discard changes")}
+        destructive
+        onConfirm={() => void reloadLatest()}
+      />
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}

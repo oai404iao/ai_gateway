@@ -22,7 +22,12 @@ import { useSession } from "@/lib/use-session";
 import { useI18n } from "@/app/i18n";
 
 function safeRedirectTarget(from: unknown): string {
-  if (typeof from !== "string" || !from.startsWith("/") || from.startsWith("//") || from.startsWith("/\\")) {
+  if (
+    typeof from !== "string" ||
+    !from.startsWith("/") ||
+    from.startsWith("//") ||
+    from.startsWith("/\\")
+  ) {
     return "/";
   }
   try {

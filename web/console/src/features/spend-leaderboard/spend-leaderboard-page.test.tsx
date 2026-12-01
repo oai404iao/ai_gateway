@@ -42,9 +42,7 @@ describe("SpendLeaderboardPage", () => {
     const user = userEvent.setup();
     renderApp();
 
-    expect(
-      await screen.findByRole("heading", { name: "Spend leaderboard" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Spend leaderboard" })).toBeInTheDocument();
     const list = await screen.findByRole("list", { name: "User rankings" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(4);
@@ -73,7 +71,10 @@ describe("SpendLeaderboardPage", () => {
       expect(queries.at(-1)?.get("period_start")).toBe("2026-07-13");
     });
     await user.click(screen.getByRole("button", { name: "Back to current period" }));
-    expect(await screen.findByRole("button", { name: "Current ranking period" })).toHaveAttribute("aria-disabled", "true");
+    expect(await screen.findByRole("button", { name: "Current ranking period" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(await screen.findByText("Jul 20, 2026 – Jul 26, 2026")).toBeInTheDocument();
   });
 
@@ -94,9 +95,7 @@ describe("SpendLeaderboardPage", () => {
     const list = await screen.findByRole("list", { name: "User rankings" });
     expect(within(list).getByText("Ada Lovelace")).toBeVisible();
 
-    server.use(
-      http.get("/console/v1/statistics/spend-leaderboard", () => nextPending),
-    );
+    server.use(http.get("/console/v1/statistics/spend-leaderboard", () => nextPending));
     await user.click(screen.getByRole("button", { name: "Weekly ranking" }));
     expect(screen.queryByText("Ada Lovelace")).not.toBeInTheDocument();
 

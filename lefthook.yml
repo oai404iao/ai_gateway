@@ -1,0 +1,14 @@
+pre-commit:
+  parallel: true
+  commands:
+    check-docs:
+      glob: "*.md"
+      run: python3 scripts/check-docs.py
+    git-diff-check:
+      run: git diff --check
+    rustfmt:
+      glob: "*.rs"
+      run: cargo fmt --check
+    console-lint:
+      glob: "web/console/**"
+      run: pnpm --dir web/console format:check && pnpm --dir web/console lint

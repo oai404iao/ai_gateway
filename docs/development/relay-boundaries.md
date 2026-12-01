@@ -20,7 +20,7 @@
 
 ## HTTP 与 WebSocket 共用候选准备，而不共用发送器
 
-[`proxy_authenticated_parts`](../../src/application/proxy.rs) 管理 HTTP 请求的准入、选路、发送及失败处置。HTTP 和 WS 选定候选后，走[同一套 JSON 和 Header 准备逻辑](../../src/application/proxy/candidate.rs)：模型改写、渠道 Transform、连接器适配。两者的认证后 Header 清理也在同一个连接器出口执行。最后才按传输区分结果：[`HttpRequestInput::build_for`](../../src/application/proxy/http_attempt.rs) 返回可以发送的 HTTP 请求；[`prepare_upstream_attempt`](../../src/application/proxy/websocket.rs) 返回消息和握手所需的连接池键。multipart 重建和 HTTP 压缩不会进入 WS 消息路径。
+[`proxy_authenticated_parts`](../../src/application/proxy/mod.rs) 管理 HTTP 请求的准入、选路、发送及失败处置。HTTP 和 WS 选定候选后，走[同一套 JSON 和 Header 准备逻辑](../../src/application/proxy/candidate.rs)：模型改写、渠道 Transform、连接器适配。两者的认证后 Header 清理也在同一个连接器出口执行。最后才按传输区分结果：[`HttpRequestInput::build_for`](../../src/application/proxy/http_attempt.rs) 返回可以发送的 HTTP 请求；[`prepare_upstream_attempt`](../../src/application/proxy/websocket.rs) 返回消息和握手所需的连接池键。multipart 重建和 HTTP 压缩不会进入 WS 消息路径。
 
 | 生命周期 | 接口与所有权 | 验收条件 |
 | --- | --- | --- |

@@ -10,7 +10,10 @@ export function StatisticsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Usage report" actions={<Badge variant="secondary">{t("Personal")}</Badge>} />
+      <PageHeader
+        title="Usage report"
+        actions={<Badge variant="secondary">{t("Personal")}</Badge>}
+      />
       <Tabs defaultValue="costs">
         <TabsList variant="line">
           <TabsTrigger value="costs">{t("Cost statistics")}</TabsTrigger>

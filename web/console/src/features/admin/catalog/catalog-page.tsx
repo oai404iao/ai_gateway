@@ -12,10 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
-import {
-  useApplyCatalogModels,
-  useModelSyncPreview,
-} from "@/features/admin/api";
+import { useApplyCatalogModels, useModelSyncPreview } from "@/features/admin/api";
 import type { ModelSyncPreviewModel, ModelSyncSelection } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { formatDateTime } from "@/lib/dates";
@@ -35,7 +32,9 @@ function BillingDetails({ model }: { model: ModelSyncPreviewModel }) {
   const prices = [
     { label: t("Base prices"), rates: model },
     ...long_context_tiers.map((tier) => ({
-      label: t("Input tokens ≥ {threshold}", { threshold: formatPricingTokens(tier.input_tokens_threshold) }),
+      label: t("Input tokens ≥ {threshold}", {
+        threshold: formatPricingTokens(tier.input_tokens_threshold),
+      }),
       rates: tier,
     })),
   ];
@@ -51,12 +50,14 @@ function BillingDetails({ model }: { model: ModelSyncPreviewModel }) {
             <div key={label}>
               <p className="font-medium">{label}</p>
               <dl>
-                {([
-                  ["Input unit price", rates.input_unit_price],
-                  ["Cached input unit price", rates.cached_input_unit_price],
-                  ["Cache write unit price", rates.cache_write_unit_price],
-                  ["Output unit price", rates.output_unit_price ?? model.output_unit_price],
-                ] as const).map(([name, value]) => (
+                {(
+                  [
+                    ["Input unit price", rates.input_unit_price],
+                    ["Cached input unit price", rates.cached_input_unit_price],
+                    ["Cache write unit price", rates.cache_write_unit_price],
+                    ["Output unit price", rates.output_unit_price ?? model.output_unit_price],
+                  ] as const
+                ).map(([name, value]) => (
                   <div key={name} className="flex justify-between gap-3">
                     <dt className="text-muted-foreground">{t(name)}</dt>
                     <dd className="tabular-nums">{formatUsdAmount(value)}</dd>
@@ -70,8 +71,14 @@ function BillingDetails({ model }: { model: ModelSyncPreviewModel }) {
               <p className="font-medium">{t("Request multipliers")}</p>
               <ul>
                 {request_multipliers.map(({ json_pointer, value, multiplier }) => (
-                  <li key={JSON.stringify([json_pointer, value])} className="whitespace-normal break-all">
-                    <code>{json_pointer} = {JSON.stringify(value)}</code> × <span className="tabular-nums">{formatMultiplier(multiplier)}</span>
+                  <li
+                    key={JSON.stringify([json_pointer, value])}
+                    className="whitespace-normal break-all"
+                  >
+                    <code>
+                      {json_pointer} = {JSON.stringify(value)}
+                    </code>{" "}
+                    × <span className="tabular-nums">{formatMultiplier(multiplier)}</span>
                   </li>
                 ))}
               </ul>
@@ -94,10 +101,16 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
   const previewData = preview.data?.models;
   const query = search.trim().toLowerCase();
   const previewRows = previewData ?? [];
-  const matching = query ? previewRows.filter((model) => [
-    model.display_name, model.model_id, model.provider_name, model.provider_id,
-  ].some((value) => value.toLowerCase().includes(query))) : previewRows;
-  const hiddenSelections = query ? selected.size - matching.filter((model) => selected.has(model)).length : 0;
+  const matching = query
+    ? previewRows.filter((model) =>
+        [model.display_name, model.model_id, model.provider_name, model.provider_id].some((value) =>
+          value.toLowerCase().includes(query),
+        ),
+      )
+    : previewRows;
+  const hiddenSelections = query
+    ? selected.size - matching.filter((model) => selected.has(model)).length
+    : 0;
   const { t } = useI18n();
 
   const updateSearch = (value: string) => {
@@ -139,7 +152,9 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
       if (error instanceof ApiError && error.isConflict) {
         preview.reset();
         setSelected(new Set());
-        toast.error(t("Nothing was applied. Fetch a fresh preview and review your selections again."));
+        toast.error(
+          t("Nothing was applied. Fetch a fresh preview and review your selections again."),
+        );
         return;
       }
       toast.error(error instanceof Error ? error.message : t("Apply failed"));
@@ -174,7 +189,9 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
       render: (model) => (
         <span className="flex flex-col">
           <span className="font-medium">{model.display_name}</span>
-          {model.model_id !== model.display_name && <span className="text-xs text-muted-foreground font-mono">{model.model_id}</span>}
+          {model.model_id !== model.display_name && (
+            <span className="text-xs text-muted-foreground font-mono">{model.model_id}</span>
+          )}
         </span>
       ),
     },
@@ -205,9 +222,7 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
       key: "action",
       header: t("Action"),
       render: (model) => (
-        <Badge variant={actionVariant(model.action)}>
-          {t(model.action.replace("_", " "))}
-        </Badge>
+        <Badge variant={actionVariant(model.action)}>{t(model.action.replace("_", " "))}</Badge>
       ),
     },
   ];
@@ -217,10 +232,7 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        embedded={embedded}
-        title={t("Price sync")}
-      />
+      <PageHeader embedded={embedded} title={t("Price sync")} />
       <Card>
         <CardHeader>
           <CardTitle>models.dev</CardTitle>
@@ -239,8 +251,15 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
               </Field>
             </FieldGroup>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={fetchPreview} disabled={preview.isPending || applyCatalogModels.isPending}>
-                {preview.isPending ? <Spinner data-icon="inline-start" /> : <Download data-icon="inline-start" />}
+              <Button
+                onClick={fetchPreview}
+                disabled={preview.isPending || applyCatalogModels.isPending}
+              >
+                {preview.isPending ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <Download data-icon="inline-start" />
+                )}
                 {t("Fetch preview")}
               </Button>
               <Button
@@ -261,26 +280,47 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
           <CardHeader>
             <CardTitle>{t("Preview results")}</CardTitle>
             <CardDescription role="status">
-              {query ? t("{count} of {total} catalog models match.", { count: matching.length, total: previewData.length }) :
-                t("{count} catalog models.", { count: previewData.length })}
+              {query
+                ? t("{count} of {total} catalog models match.", {
+                    count: matching.length,
+                    total: previewData.length,
+                  })
+                : t("{count} catalog models.", { count: previewData.length })}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex min-w-0 flex-col gap-4">
             {previewData.length > 0 && (
               <Field className="max-w-md">
-                <FieldLabel htmlFor="catalog-model-search">{t("Search name, model ID, or provider")}</FieldLabel>
+                <FieldLabel htmlFor="catalog-model-search">
+                  {t("Search name, model ID, or provider")}
+                </FieldLabel>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <Input id="catalog-model-search" ref={searchInput} type="search"
+                  <Input
+                    id="catalog-model-search"
+                    ref={searchInput}
+                    type="search"
                     className="min-w-40 flex-1 [&::-webkit-search-cancel-button]:hidden"
-                    value={search} onChange={(event) => updateSearch(event.target.value)} />
-                  {search && <Button variant="outline" size="sm" onClick={() => {
-                    updateSearch("");
-                    searchInput.current?.focus();
-                  }}>{t("Clear search")}</Button>}
+                    value={search}
+                    onChange={(event) => updateSearch(event.target.value)}
+                  />
+                  {search && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        updateSearch("");
+                        searchInput.current?.focus();
+                      }}
+                    >
+                      {t("Clear search")}
+                    </Button>
+                  )}
                 </div>
                 {hiddenSelections > 0 && (
                   <p role="status" className="text-xs text-muted-foreground">
-                    {t("Selected models outside these results: {count}", { count: hiddenSelections })}
+                    {t("Selected models outside these results: {count}", {
+                      count: hiddenSelections,
+                    })}
                   </p>
                 )}
               </Field>
@@ -290,7 +330,11 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
               error={null}
               isEmpty={matching.length === 0}
               emptyTitle={t(previewData.length ? "No matching models" : "No catalog models")}
-              emptyDescription={t(previewData.length ? "Change or clear the search." : "No models matched the preview request.")}
+              emptyDescription={t(
+                previewData.length
+                  ? "Change or clear the search."
+                  : "No models matched the preview request.",
+              )}
             >
               <ResourceTable
                 columns={columns}

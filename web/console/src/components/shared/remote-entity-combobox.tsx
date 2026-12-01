@@ -66,10 +66,7 @@ export function RemoteEntityCombobox({
     return map;
   }, [allLabel, cachedLabels, options, selectedLabel, value]);
 
-  const itemIds = useMemo(
-    () => [ALL_VALUE, ...options.map((option) => option.id)],
-    [options],
-  );
+  const itemIds = useMemo(() => [ALL_VALUE, ...options.map((option) => option.id)], [options]);
 
   const selectedDisplay = value ? (labelById.get(value) ?? t("Unavailable")) : "";
   const inputValue = open ? search : selectedDisplay;
@@ -125,11 +122,7 @@ export function RemoteEntityCombobox({
       />
       <ComboboxContent>
         <ComboboxEmpty className="min-h-9 items-center justify-center">
-          {isLoading
-            ? t("Loading…")
-            : isError
-              ? t("Unavailable")
-              : t("No matching suggestions")}
+          {isLoading ? t("Loading…") : isError ? t("Unavailable") : t("No matching suggestions")}
         </ComboboxEmpty>
         <ComboboxList>
           <ComboboxGroup>

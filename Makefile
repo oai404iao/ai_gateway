@@ -5,7 +5,7 @@ help:
 	@echo "  make check-docs        - Validate Markdown structure, links, metadata, and whitespace"
 	@echo "  make check-rust        - Run rustfmt and workspace clippy (-D warnings)"
 	@echo "  make check-rust-sqlite - Run workspace clippy (-D warnings) with sqlite-backend"
-	@echo "  make check-console     - Run OpenAPI drift check, typecheck, and oxlint (--deny-warnings)"
+	@echo "  make check-console     - Run OpenAPI drift check, format check, typecheck, and oxlint"
 	@echo "  make check-fast        - Run check-docs, check-rust, and check-console"
 	@echo "  make verify-console    - Run full Console gate (check-console + vitest + build)"
 
@@ -22,6 +22,7 @@ check-rust-sqlite:
 
 check-console:
 	pnpm --dir web/console generate:api:check
+	pnpm --dir web/console format:check
 	pnpm --dir web/console typecheck
 	pnpm --dir web/console lint
 

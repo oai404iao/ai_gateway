@@ -35,12 +35,7 @@ import type { Column } from "@/components/shared/resource-table";
 import { ResourceDirectory } from "@/features/admin/components/resource-directory";
 import { SecretOnceDialog } from "@/components/shared/secret-once-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
-import {
-  useApiKeyPolicies,
-  useInviteUser,
-  useUserGroups,
-  useUsers,
-} from "@/features/admin/api";
+import { useApiKeyPolicies, useInviteUser, useUserGroups, useUsers } from "@/features/admin/api";
 import { UserBatchEditDialog } from "@/features/admin/users/user-batch-edit-dialog";
 import { formatUsd } from "@/lib/formatters";
 import { formatRelative } from "@/lib/dates";
@@ -59,7 +54,9 @@ export function UsersPage() {
   const [search, setSearch] = useState(() => params.get("q") ?? "");
   const debouncedSearch = useDebouncedValue(search, 300);
   const sizeParam = Number(params.get("pageSize") ?? 20);
-  const pageSize = USER_PAGE_SIZES.includes(sizeParam as (typeof USER_PAGE_SIZES)[number]) ? sizeParam : 20;
+  const pageSize = USER_PAGE_SIZES.includes(sizeParam as (typeof USER_PAGE_SIZES)[number])
+    ? sizeParam
+    : 20;
   const cursorPagination = useCursorPagination();
   const resetCursor = cursorPagination.reset;
   const trimmedSearch = debouncedSearch.trim();
@@ -124,9 +121,7 @@ export function UsersPage() {
 
   useEffect(() => {
     if (form.getValues("user_group_id")) return;
-    const defaultGroup = groups.data?.find(
-      (group) => group.system_role === form.getValues("role"),
-    );
+    const defaultGroup = groups.data?.find((group) => group.system_role === form.getValues("role"));
     if (defaultGroup) {
       form.setValue("user_group_id", defaultGroup.id, {
         shouldValidate: true,
@@ -139,7 +134,7 @@ export function UsersPage() {
   const groupName = (id: string) =>
     groups.data?.find((group) => group.id === id)?.name ?? t("Unavailable");
   const policyName = (id: string | null) =>
-    id ? policies.data?.find((policy) => policy.id === id)?.name ?? t("Unavailable") : t("None");
+    id ? (policies.data?.find((policy) => policy.id === id)?.name ?? t("Unavailable")) : t("None");
 
   const toggleUser = (user: ControlPlaneUser) => {
     setSelectedMap((current) => {
@@ -161,33 +156,36 @@ export function UsersPage() {
   const handleSearchChange = (value: string) => {
     resetCursor();
     setSearch(value);
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (value) next.set("q", value); else next.delete("q");
-      return next;
-    }, { replace: true });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set("q", value);
+        else next.delete("q");
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   const handlePageSizeChange = (nextSize: number) => {
     resetCursor();
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (nextSize === 20) next.delete("pageSize"); else next.set("pageSize", String(nextSize));
-      return next;
-    }, { replace: true });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (nextSize === 20) next.delete("pageSize");
+        else next.set("pageSize", String(nextSize));
+        return next;
+      },
+      { replace: true },
+    );
   };
 
-  const onRoleChange = (
-    role: UserRole,
-    onChange: (value: UserRole) => void,
-  ) => {
+  const onRoleChange = (role: UserRole, onChange: (value: UserRole) => void) => {
     const currentGroupId = form.getValues("user_group_id");
     const currentGroup = groups.data?.find((group) => group.id === currentGroupId);
     onChange(role);
     if (!currentGroup || currentGroup.system_role) {
-      const defaultGroup = groups.data?.find(
-        (group) => group.system_role === role,
-      );
+      const defaultGroup = groups.data?.find((group) => group.system_role === role);
       form.setValue("user_group_id", defaultGroup?.id ?? "", {
         shouldDirty: true,
         shouldValidate: true,
@@ -208,9 +206,7 @@ export function UsersPage() {
       });
       setToken(result.invitation_token);
       setInviteOpen(false);
-      const defaultGroup = groups.data?.find(
-        (group) => group.system_role === "user",
-      );
+      const defaultGroup = groups.data?.find((group) => group.system_role === "user");
       form.reset({
         email: "",
         display_name: "",
@@ -295,71 +291,81 @@ export function UsersPage() {
             </Button>
           }
         />
-            <AsyncResource
-              isLoading={users.isLoading || groups.isLoading || policies.isLoading}
-              isPlaceholderData={users.isPlaceholderData}
-              error={users.error ?? groups.error ?? policies.error}
-              isEmpty={allUsers.length === 0 && !trimmedSearch}
-              emptyTitle={t("No records")}
-            >
-              <ResourceDirectory
-                columns={columns}
-                rows={allUsers}
-                rowKey={(user) => user.id}
-                rowName={(user) => user.display_name}
-                searchText={(user) => [user.display_name, user.email, groupName(user.user_group_id), roleLabel(user.role), policyName(user.effective_api_key_policy_id)].join(" ")}
-                linkColumnKey="name"
-                selectionColumnKey="selected"
-                rowHref={(user) => withReturnTo(`/admin/users/${user.id}`, origin)}
-                server={{
-                  search,
-                  onSearchChange: handleSearchChange,
-                  total: users.data?.total,
-                  page: cursorPagination.page,
-                  pageSize,
-                  pageSizeOptions: USER_PAGE_SIZES,
-                  onPageSizeChange: handlePageSizeChange,
-                  hasPrevious: cursorPagination.hasPrevious,
-                  hasNext: Boolean(users.data?.next_cursor),
-                  onPrevious: cursorPagination.goPrevious,
-                  onNext: () => cursorPagination.goNext(users.data?.next_cursor),
-                  isFetching: users.isFetching,
-                }}
-                renderToolbar={(pageUsers) => (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={pageUsers.length === 0 || pageUsers.every((user) => selectedMap.has(user.id))}
-                      onClick={() => addToSelection(pageUsers)}
-                    >
-                      {t("Select {count} on this page", { count: pageUsers.length })}
-                    </Button>
-                    <span role="status" className="text-sm text-muted-foreground">
-                      {t("{count} users selected", { count: selectedUsers.length })}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={selectedUsers.length === 0}
-                      onClick={() => setSelectedMap(new Map())}
-                    >
-                      {t("Clear selection")}
-                    </Button>
-                    <Button
-                      id={batchDialogTriggerId}
-                      variant="outline"
-                      size="sm"
-                      disabled={selectedUsers.length === 0}
-                      onClick={() => setBatchOpen(true)}
-                    >
-                      <ListChecks data-icon="inline-start" />
-                      {t("Batch edit ({count})", { count: selectedUsers.length })}
-                    </Button>
-                  </div>
-                )}
-              />
-            </AsyncResource>
+        <AsyncResource
+          isLoading={users.isLoading || groups.isLoading || policies.isLoading}
+          isPlaceholderData={users.isPlaceholderData}
+          error={users.error ?? groups.error ?? policies.error}
+          isEmpty={allUsers.length === 0 && !trimmedSearch}
+          emptyTitle={t("No records")}
+        >
+          <ResourceDirectory
+            columns={columns}
+            rows={allUsers}
+            rowKey={(user) => user.id}
+            rowName={(user) => user.display_name}
+            searchText={(user) =>
+              [
+                user.display_name,
+                user.email,
+                groupName(user.user_group_id),
+                roleLabel(user.role),
+                policyName(user.effective_api_key_policy_id),
+              ].join(" ")
+            }
+            linkColumnKey="name"
+            selectionColumnKey="selected"
+            rowHref={(user) => withReturnTo(`/admin/users/${user.id}`, origin)}
+            server={{
+              search,
+              onSearchChange: handleSearchChange,
+              total: users.data?.total,
+              page: cursorPagination.page,
+              pageSize,
+              pageSizeOptions: USER_PAGE_SIZES,
+              onPageSizeChange: handlePageSizeChange,
+              hasPrevious: cursorPagination.hasPrevious,
+              hasNext: Boolean(users.data?.next_cursor),
+              onPrevious: cursorPagination.goPrevious,
+              onNext: () => cursorPagination.goNext(users.data?.next_cursor),
+              isFetching: users.isFetching,
+            }}
+            renderToolbar={(pageUsers) => (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    pageUsers.length === 0 || pageUsers.every((user) => selectedMap.has(user.id))
+                  }
+                  onClick={() => addToSelection(pageUsers)}
+                >
+                  {t("Select {count} on this page", { count: pageUsers.length })}
+                </Button>
+                <span role="status" className="text-sm text-muted-foreground">
+                  {t("{count} users selected", { count: selectedUsers.length })}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={selectedUsers.length === 0}
+                  onClick={() => setSelectedMap(new Map())}
+                >
+                  {t("Clear selection")}
+                </Button>
+                <Button
+                  id={batchDialogTriggerId}
+                  variant="outline"
+                  size="sm"
+                  disabled={selectedUsers.length === 0}
+                  onClick={() => setBatchOpen(true)}
+                >
+                  <ListChecks data-icon="inline-start" />
+                  {t("Batch edit ({count})", { count: selectedUsers.length })}
+                </Button>
+              </div>
+            )}
+          />
+        </AsyncResource>
       </div>
 
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
@@ -412,9 +418,7 @@ export function UsersPage() {
                     <FieldLabel htmlFor="invite_role">{t("Role")}</FieldLabel>
                     <Select
                       value={field.value}
-                      onValueChange={(value) =>
-                        onRoleChange(value as UserRole, field.onChange)
-                      }
+                      onValueChange={(value) => onRoleChange(value as UserRole, field.onChange)}
                     >
                       <SelectTrigger id="invite_role" aria-invalid={fieldState.invalid}>
                         <SelectValue />
@@ -429,9 +433,7 @@ export function UsersPage() {
                         </SelectGroup>
                       </SelectContent>
                     </Select>
-                    {fieldState.error ? (
-                      <FieldError>{fieldState.error.message}</FieldError>
-                    ) : null}
+                    {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
                   </Field>
                 )}
               />
@@ -441,14 +443,9 @@ export function UsersPage() {
                 defaultValue=""
                 render={({ field, fieldState }) => (
                   <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel htmlFor="invite_user_group_id">
-                      {t("User group")}
-                    </FieldLabel>
+                    <FieldLabel htmlFor="invite_user_group_id">{t("User group")}</FieldLabel>
                     <Select value={field.value} onValueChange={field.onChange}>
-                      <SelectTrigger
-                        id="invite_user_group_id"
-                        aria-invalid={fieldState.invalid}
-                      >
+                      <SelectTrigger id="invite_user_group_id" aria-invalid={fieldState.invalid}>
                         <SelectValue placeholder={t("Pick a user group")} />
                       </SelectTrigger>
                       <SelectContent>
@@ -461,9 +458,7 @@ export function UsersPage() {
                         </SelectGroup>
                       </SelectContent>
                     </Select>
-                    {fieldState.error ? (
-                      <FieldError>{fieldState.error.message}</FieldError>
-                    ) : null}
+                    {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
                   </Field>
                 )}
               />
@@ -490,9 +485,7 @@ export function UsersPage() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          <SelectItem value="__inherit__">
-                            {t("Inherit group policy")}
-                          </SelectItem>
+                          <SelectItem value="__inherit__">{t("Inherit group policy")}</SelectItem>
                           {policies.data
                             ?.filter((policy) => policy.enabled)
                             .map((policy) => (
@@ -503,9 +496,7 @@ export function UsersPage() {
                         </SelectGroup>
                       </SelectContent>
                     </Select>
-                    {fieldState.error ? (
-                      <FieldError>{fieldState.error.message}</FieldError>
-                    ) : null}
+                    {fieldState.error ? <FieldError>{fieldState.error.message}</FieldError> : null}
                   </Field>
                 )}
               />

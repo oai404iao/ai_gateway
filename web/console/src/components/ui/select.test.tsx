@@ -1,5 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react"
-import { describe, expect, it, vi } from "vitest"
+import { render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   Select,
@@ -8,11 +8,11 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select"
+} from "@/components/ui/select";
 
 describe("Select", () => {
   it("renders the selected label without emitting an empty change", async () => {
-    const onValueChange = vi.fn()
+    const onValueChange = vi.fn();
 
     render(
       <form>
@@ -28,11 +28,11 @@ describe("Select", () => {
           </SelectContent>
         </Select>
       </form>,
-    )
+    );
 
     await waitFor(() => {
-      expect(screen.getByLabelText("Role")).toHaveTextContent("Administrator")
-    })
-    expect(onValueChange).not.toHaveBeenCalled()
-  })
-})
+      expect(screen.getByLabelText("Role")).toHaveTextContent("Administrator");
+    });
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+});

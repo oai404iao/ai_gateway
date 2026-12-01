@@ -13,9 +13,7 @@ export const MAX_BATCH_SIZE = 100;
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.isConflict) {
-      return translate(
-        "This Codex credential is already connected or changed elsewhere.",
-      );
+      return translate("This Codex credential is already connected or changed elsewhere.");
     }
     switch (error.code) {
       case "codex_oauth_state_mismatch":
@@ -25,9 +23,7 @@ export function errorMessage(error: unknown): string {
       case "codex_refresh_token_invalid":
         return translate("The refresh token is no longer valid. Connect the account again.");
       case "codex_account_changed":
-        return translate(
-          "The refreshed token belongs to a different Codex workspace or member.",
-        );
+        return translate("The refreshed token belongs to a different Codex workspace or member.");
       case "codex_network_policy_invalid":
         return translate("The selected outbound proxy is unavailable.");
     }
@@ -77,11 +73,7 @@ export function parseSettings(
   state: CredentialSettingsState,
 ): { label: string; proxy_id: string | null; quota_threshold_percent: number } | null {
   const threshold = parsePositiveInteger(state.quota_threshold_percent);
-  if (
-    !state.label.trim() ||
-    threshold === null ||
-    threshold > 100
-  ) {
+  if (!state.label.trim() || threshold === null || threshold > 100) {
     return null;
   }
   return {
@@ -113,18 +105,14 @@ export function quotaSummary(credential: CodexCredentialView): string {
   return translate("Not checked");
 }
 
-export function credentialStatusLabel(
-  status: CodexCredentialView["runtime_status"],
-): string {
+export function credentialStatusLabel(status: CodexCredentialView["runtime_status"]): string {
   if (status === "active") return translate("Active");
   if (status === "draining") return translate("Draining");
   if (status === "unavailable") return translate("Unavailable");
   return translate("Disabled");
 }
 
-export function quotaResetReasonLabel(
-  reason: CodexQuotaWindowPeriod["reset_reason"],
-): string {
+export function quotaResetReasonLabel(reason: CodexQuotaWindowPeriod["reset_reason"]): string {
   if (reason === "natural") return translate("Natural reset");
   if (reason === "manual") return translate("Manual reset credit");
   if (reason === "openai_official") return translate("OpenAI official reset");
@@ -150,7 +138,6 @@ export function quotaResetOutcomeMessage(outcome: CodexQuotaResetOutcome): strin
   }
   return translate("This reset request was already redeemed.");
 }
-
 
 export function downloadJson(value: unknown, filename: string) {
   const url = URL.createObjectURL(

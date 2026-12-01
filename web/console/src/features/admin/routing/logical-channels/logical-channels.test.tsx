@@ -41,13 +41,9 @@ describe("logical channels", () => {
     );
     const user = userEvent.setup();
     renderAt(`/admin/routing/logical-channels/${LOGICAL_CHANNEL.id}`);
-    await waitFor(() =>
-      expect(screen.getByLabelText("Name")).toHaveValue(LOGICAL_CHANNEL.name),
-    );
+    await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue(LOGICAL_CHANNEL.name));
     await user.click(screen.getByRole("button", { name: "Save channel" }));
-    await waitFor(() =>
-      expect(submitted?.credential_id).toBe(LOGICAL_CHANNEL.credential_id),
-    );
+    await waitFor(() => expect(submitted?.credential_id).toBe(LOGICAL_CHANNEL.credential_id));
     expect(submitted?.group_id).toBe(LOGICAL_CHANNEL.group_id);
     expect(submitted?.access_id).toBe(LOGICAL_CHANNEL.access_id);
     expect(ifMatch).toBe(`"${LOGICAL_CHANNEL.updated_at}"`);

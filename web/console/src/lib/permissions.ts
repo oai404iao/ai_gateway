@@ -29,7 +29,6 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   "images_edit",
 ];
 
-
 /** Permissions recognized by the data plane. */
 export const PERMISSIONS = ["proxy", "models.read"] as const;
 
@@ -125,9 +124,7 @@ export function outcomeLabel(value: string): string {
   }
 }
 
-export function outcomeVariant(
-  value: string,
-): "default" | "success" | "warning" | "destructive" {
+export function outcomeVariant(value: string): "default" | "success" | "warning" | "destructive" {
   if (value === "succeeded") return "success";
   if (value === "failed") return "destructive";
   if (value === "rejected") return "warning";

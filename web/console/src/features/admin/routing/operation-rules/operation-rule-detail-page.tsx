@@ -147,10 +147,13 @@ export function OperationRuleDetailPage({
   const rule = query.data?.data;
   const busy = submitting || create.isPending || update.isPending || createProfile.isPending;
   const draft = useConfigurationDraft(busy, undefined, embedded ? "q" : undefined);
-  const savedProfile = profiles.data?.find((profile) => profile.id === rule?.model_routing_profile_id);
+  const savedProfile = profiles.data?.find(
+    (profile) => profile.id === rule?.model_routing_profile_id,
+  );
   const parentModelId = modelId ?? savedProfile?.model_id;
-  const returnTo = useReturnPath(parentModelId
-    ? `/admin/models?model=${parentModelId}` : "/admin/routing/operation-rules");
+  const returnTo = useReturnPath(
+    parentModelId ? `/admin/models?model=${parentModelId}` : "/admin/routing/operation-rules",
+  );
 
   const addProfile = async () => {
     try {
@@ -185,33 +188,40 @@ export function OperationRuleDetailPage({
 
   const modelProfile = profiles.data?.find((profile) => profile.model_id === modelId);
   const modelProfileId = modelProfile?.id ?? createdProfileId;
-  const availableOperations = API_OPERATIONS.filter((operation) =>
-    !modelId || !(rules.data ?? []).some((existing) =>
-      existing.model_routing_profile_id === modelProfileId &&
-      existing.operation === operation,
-    ),
+  const availableOperations = API_OPERATIONS.filter(
+    (operation) =>
+      !modelId ||
+      !(rules.data ?? []).some(
+        (existing) =>
+          existing.model_routing_profile_id === modelProfileId && existing.operation === operation,
+      ),
   );
   useEffect(() => {
     if (!isNew || !modelId) return;
-    const operations = API_OPERATIONS.filter((operation) =>
-      !(rules.data ?? []).some((existing) =>
-        existing.model_routing_profile_id === modelProfileId && existing.operation === operation,
-      ),
+    const operations = API_OPERATIONS.filter(
+      (operation) =>
+        !(rules.data ?? []).some(
+          (existing) =>
+            existing.model_routing_profile_id === modelProfileId &&
+            existing.operation === operation,
+        ),
     );
     setState((current) => ({
       ...current,
       model_routing_profile_id: modelProfileId,
-      operation: draft.dirty || operations.includes(current.operation)
-        ? current.operation : operations[0] ?? current.operation,
+      operation:
+        draft.dirty || operations.includes(current.operation)
+          ? current.operation
+          : (operations[0] ?? current.operation),
     }));
   }, [isNew, modelId, modelProfileId, rules.data, draft.dirty]);
 
-  const channelNames = useMemo(
-    () => resourceLabels(channels.data ?? []),
-    [channels.data],
-  );
+  const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
   const operationCapabilities = useMemo(
-    () => (capabilities.data ?? []).filter((capability) => capability.settings.operation === state.operation),
+    () =>
+      (capabilities.data ?? []).filter(
+        (capability) => capability.settings.operation === state.operation,
+      ),
     [capabilities.data, state.operation],
   );
 
@@ -229,18 +239,21 @@ export function OperationRuleDetailPage({
 
   const submit = async () => {
     if (isNew && modelId && !availableOperations.includes(state.operation)) {
-      setValidation(new z.ZodError([{
-        code: "custom",
-        path: ["operation"],
-        message: "This operation is already configured. Choose another operation.",
-      }]));
+      setValidation(
+        new z.ZodError([
+          {
+            code: "custom",
+            path: ["operation"],
+            message: "This operation is already configured. Choose another operation.",
+          },
+        ]),
+      );
       return;
     }
     const parsed = schema.safeParse({
       ...state,
-      model_routing_profile_id: modelId && !modelProfileId
-        ? modelId
-        : state.model_routing_profile_id,
+      model_routing_profile_id:
+        modelId && !modelProfileId ? modelId : state.model_routing_profile_id,
     });
     if (!parsed.success) {
       setValidation(parsed.error);
@@ -263,7 +276,10 @@ export function OperationRuleDetailPage({
         toast.success(t("Operation rule created"));
         draft.markSaved();
         if (onCreated) onCreated(result.id);
-        else draft.navigate(withReturnTo(`/admin/routing/operation-rules/${result.id}`, returnTo), { replace: true });
+        else
+          draft.navigate(withReturnTo(`/admin/routing/operation-rules/${result.id}`, returnTo), {
+            replace: true,
+          });
       } else {
         await update.mutateAsync({ input, ifMatch: query.etag });
         draft.markSaved();
@@ -290,9 +306,22 @@ export function OperationRuleDetailPage({
       navigationGuard={draft.navigationGuard}
       title={isNew ? t("New operation rule") : t("Operation rule")}
       backPath={returnTo}
-      isLoading={(!isNew && query.isLoading) || capabilities.isLoading || channels.isLoading || profiles.isLoading || (canCreateProfile && models.isLoading) || rules.isLoading}
-      error={query.error ?? capabilities.error ?? channels.error ?? (embedded ? null :
-        profiles.error ?? (canCreateProfile ? models.error : null) ?? rules.error)}
+      isLoading={
+        (!isNew && query.isLoading) ||
+        capabilities.isLoading ||
+        channels.isLoading ||
+        profiles.isLoading ||
+        (canCreateProfile && models.isLoading) ||
+        rules.isLoading
+      }
+      error={
+        query.error ??
+        capabilities.error ??
+        channels.error ??
+        (embedded
+          ? null
+          : (profiles.error ?? (canCreateProfile ? models.error : null) ?? rules.error))
+      }
       hasData={isNew || Boolean(rule)}
       detailCard={
         rule ? (
@@ -313,112 +342,149 @@ export function OperationRuleDetailPage({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-            <FieldGroup>
-              {!modelId && <Field data-invalid={Boolean(fieldError("model_routing_profile_id"))}>
-                <FieldLabel htmlFor="operation-rule-profile">
-                  {t("Model routing profile")}
-                </FieldLabel>
-                <Select
-                  value={state.model_routing_profile_id}
-                  items={(profiles.data ?? []).map((profile) => ({
-                    value: profile.id, label: modelLabel(profile.model_display_name, profile.client_model),
-                  }))}
-                  disabled={!isNew}
-                  onValueChange={(value) => patch({ model_routing_profile_id: value ?? "" })}
-                >
-                  <SelectTrigger id="operation-rule-profile" aria-invalid={Boolean(fieldError("model_routing_profile_id"))}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {(profiles.data ?? []).map((profile) => (
-                        <SelectItem key={profile.id} value={profile.id}>
-                          {modelLabel(profile.model_display_name, profile.client_model)}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                <FieldDescription>
-                  {t("One routing profile exists per priced client model.")}
-                </FieldDescription>
-                {fieldError("model_routing_profile_id") ? (
-                  <FieldError>{fieldError("model_routing_profile_id")}</FieldError>
-                ) : null}
-              </Field>}
-              {canCreateProfile ? (
-                <Field>
-                  <FieldLabel htmlFor="profile-model">{t("Create profile for pricing model")}</FieldLabel>
-                  <Select value={newProfileModel} onValueChange={(value) => setNewProfileModel(value ?? "")}
-                    items={(models.data ?? []).map((model) => ({
-                      value: model.id, label: modelLabel(model.display_name, model.source_model_id),
-                    }))}>
-                    <SelectTrigger id="profile-model"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {(models.data ?? []).filter((model) => model.enabled &&
-                          !profiles.data?.some((profile) => profile.model_id === model.id))
-                          .map((model) => (
-                            <SelectItem key={model.id} value={model.id}>
-                              {modelLabel(model.display_name, model.source_model_id)}
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit();
+              }}
+            >
+              <FieldGroup>
+                {!modelId && (
+                  <Field data-invalid={Boolean(fieldError("model_routing_profile_id"))}>
+                    <FieldLabel htmlFor="operation-rule-profile">
+                      {t("Model routing profile")}
+                    </FieldLabel>
+                    <Select
+                      value={state.model_routing_profile_id}
+                      items={(profiles.data ?? []).map((profile) => ({
+                        value: profile.id,
+                        label: modelLabel(profile.model_display_name, profile.client_model),
+                      }))}
+                      disabled={!isNew}
+                      onValueChange={(value) => patch({ model_routing_profile_id: value ?? "" })}
+                    >
+                      <SelectTrigger
+                        id="operation-rule-profile"
+                        aria-invalid={Boolean(fieldError("model_routing_profile_id"))}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {(profiles.data ?? []).map((profile) => (
+                            <SelectItem key={profile.id} value={profile.id}>
+                              {modelLabel(profile.model_display_name, profile.client_model)}
                             </SelectItem>
                           ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FieldDescription>
+                      {t("One routing profile exists per priced client model.")}
+                    </FieldDescription>
+                    {fieldError("model_routing_profile_id") ? (
+                      <FieldError>{fieldError("model_routing_profile_id")}</FieldError>
+                    ) : null}
+                  </Field>
+                )}
+                {canCreateProfile ? (
+                  <Field>
+                    <FieldLabel htmlFor="profile-model">
+                      {t("Create profile for pricing model")}
+                    </FieldLabel>
+                    <Select
+                      value={newProfileModel}
+                      onValueChange={(value) => setNewProfileModel(value ?? "")}
+                      items={(models.data ?? []).map((model) => ({
+                        value: model.id,
+                        label: modelLabel(model.display_name, model.source_model_id),
+                      }))}
+                    >
+                      <SelectTrigger id="profile-model">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {(models.data ?? [])
+                            .filter(
+                              (model) =>
+                                model.enabled &&
+                                !profiles.data?.some((profile) => profile.model_id === model.id),
+                            )
+                            .map((model) => (
+                              <SelectItem key={model.id} value={model.id}>
+                                {modelLabel(model.display_name, model.source_model_id)}
+                              </SelectItem>
+                            ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FieldDescription>
+                      {t(
+                        "Creating a profile binds model identity without creating routes or authorization.",
+                      )}
+                    </FieldDescription>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!newProfileModel || busy}
+                      onClick={() => void addProfile()}
+                    >
+                      {t("Create routing profile")}
+                    </Button>
+                  </Field>
+                ) : null}
+                <Field data-invalid={Boolean(fieldError("operation"))}>
+                  <FieldLabel htmlFor="operation-rule-operation">{t("Operation")}</FieldLabel>
+                  <Select
+                    value={state.operation}
+                    items={API_OPERATIONS.map((operation) => ({
+                      value: operation,
+                      label: apiOperationLabel(operation),
+                    }))}
+                    disabled={!isNew}
+                    onValueChange={(value) =>
+                      patch({ operation: value as ApiOperation, routing_tiers: [] })
+                    }
+                  >
+                    <SelectTrigger
+                      id="operation-rule-operation"
+                      aria-invalid={Boolean(fieldError("operation"))}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {(isNew ? availableOperations : API_OPERATIONS).map((operation) => (
+                          <SelectItem key={operation} value={operation}>
+                            {apiOperationLabel(operation)}
+                          </SelectItem>
+                        ))}
                       </SelectGroup>
                     </SelectContent>
                   </Select>
-                  <FieldDescription>{t("Creating a profile binds model identity without creating routes or authorization.")}</FieldDescription>
-                  <Button type="button" variant="outline" disabled={!newProfileModel || busy}
-                    onClick={() => void addProfile()}>
-                    {t("Create routing profile")}
-                  </Button>
+                  {fieldError("operation") && <FieldError>{fieldError("operation")}</FieldError>}
                 </Field>
-              ) : null}
-              <Field data-invalid={Boolean(fieldError("operation"))}>
-                <FieldLabel htmlFor="operation-rule-operation">{t("Operation")}</FieldLabel>
-                <Select
-                  value={state.operation}
-                  items={API_OPERATIONS.map((operation) => ({ value: operation, label: apiOperationLabel(operation) }))}
-                  disabled={!isNew}
-                  onValueChange={(value) =>
-                    patch({ operation: value as ApiOperation, routing_tiers: [] })
-                  }
-                >
-                  <SelectTrigger id="operation-rule-operation" aria-invalid={Boolean(fieldError("operation"))}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {(isNew ? availableOperations : API_OPERATIONS).map((operation) => (
-                        <SelectItem key={operation} value={operation}>
-                          {apiOperationLabel(operation)}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                {fieldError("operation") && <FieldError>{fieldError("operation")}</FieldError>}
-              </Field>
-              <OperationRuleTierEditor
-                value={routingTiers}
-                capabilities={operationCapabilities}
-                channelNames={channelNames}
-                onChange={(next) => patch({ routing_tiers: next })}
-                errorFor={(path) => fieldError(path)}
-              />
-              <Field orientation="horizontal">
-                <FieldLabel htmlFor="operation-rule-enabled">{t("Enabled")}</FieldLabel>
-                <Switch
-                  id="operation-rule-enabled"
-                  checked={state.enabled}
-                  onCheckedChange={(checked) => patch({ enabled: checked })}
+                <OperationRuleTierEditor
+                  value={routingTiers}
+                  capabilities={operationCapabilities}
+                  channelNames={channelNames}
+                  onChange={(next) => patch({ routing_tiers: next })}
+                  errorFor={(path) => fieldError(path)}
                 />
-              </Field>
-              <Button type="submit" disabled={busy}>
-                {busy ? <Spinner data-icon="inline-start" /> : null}
-                {isNew ? t("Create operation rule") : t("Save operation rule")}
-              </Button>
-            </FieldGroup>
+                <Field orientation="horizontal">
+                  <FieldLabel htmlFor="operation-rule-enabled">{t("Enabled")}</FieldLabel>
+                  <Switch
+                    id="operation-rule-enabled"
+                    checked={state.enabled}
+                    onCheckedChange={(checked) => patch({ enabled: checked })}
+                  />
+                </Field>
+                <Button type="submit" disabled={busy}>
+                  {busy ? <Spinner data-icon="inline-start" /> : null}
+                  {isNew ? t("Create operation rule") : t("Save operation rule")}
+                </Button>
+              </FieldGroup>
             </form>
           </CardContent>
         </Card>

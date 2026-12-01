@@ -9,19 +9,14 @@ interface ParsedDecimal {
 
 export function isNonNegativeDecimal(value: string): boolean {
   return (
-    value.length > 0 &&
-    value.length <= MAX_DECIMAL_INPUT_LENGTH &&
-    NON_NEGATIVE_DECIMAL.test(value)
+    value.length > 0 && value.length <= MAX_DECIMAL_INPUT_LENGTH && NON_NEGATIVE_DECIMAL.test(value)
   );
 }
 
 export function isNonNegativeRustDecimal(value: string): boolean {
   if (!isNonNegativeDecimal(value)) return false;
   const parsed = parseDecimal(value);
-  return (
-    parsed.scale <= 28 &&
-    parsed.coefficient <= MAX_RUST_DECIMAL_COEFFICIENT
-  );
+  return parsed.scale <= 28 && parsed.coefficient <= MAX_RUST_DECIMAL_COEFFICIENT;
 }
 
 function parseDecimal(value: string): ParsedDecimal {
@@ -56,11 +51,7 @@ function formatDecimal(coefficient: bigint, scale: number): string {
  * Multiplies two non-negative decimal strings without binary floating-point
  * conversion. Results are rounded half-up to the requested fractional scale.
  */
-export function multiplyDecimal(
-  left: string,
-  right: string,
-  maximumFractionDigits = 12,
-): string {
+export function multiplyDecimal(left: string, right: string, maximumFractionDigits = 12): string {
   if (!Number.isSafeInteger(maximumFractionDigits) || maximumFractionDigits < 0) {
     throw new Error("Invalid decimal scale.");
   }

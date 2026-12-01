@@ -1,10 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
-import type {
-  ChannelCapabilityView,
-  OperationTierInput,
-  SelectionStrategy,
-} from "@/api/types";
+import type { ChannelCapabilityView, OperationTierInput, SelectionStrategy } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { Button } from "@/components/ui/button";
 import { AllocationPath } from "./allocation-path";
@@ -120,19 +116,34 @@ export function OperationRuleTierEditor({
       </FieldDescription>
       <div className="@container min-w-0 border-y">
         <div className="grid min-w-0 @min-[42rem]:grid-cols-[minmax(0,1fr)_minmax(19rem,.9fr)]">
-        <AllocationPath tiers={value} active={active} onSelect={setSelection} errorFor={errorFor}
-          controls={`${idPrefix}-properties`} channelName={(id) => {
-            const capability = capabilityById.get(id);
-            return capability ? channelNames.get(capability.channel_id) ?? t("Unknown channel") : t(id ? "Unavailable" : "Choose a capability");
-          }} />
-        {value.map((tier, tierIndex) => {
-          if (tierIndex !== active) return null;
-          const tierPath = ["routing_tiers", tierIndex];
-          const priorityError = errorFor([...tierPath, "priority"]);
-          return (
-            <section key={tierIndex} id={`${idPrefix}-properties`} aria-label={t("Tier properties")} className="min-w-0 border-t bg-muted/25 p-3 @min-[42rem]:border-t-0 @min-[42rem]:border-l">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-medium">{t("Tier {number}", { number: tierIndex + 1 })} · {t("Tier properties")}</h3>
+          <AllocationPath
+            tiers={value}
+            active={active}
+            onSelect={setSelection}
+            errorFor={errorFor}
+            controls={`${idPrefix}-properties`}
+            channelName={(id) => {
+              const capability = capabilityById.get(id);
+              return capability
+                ? (channelNames.get(capability.channel_id) ?? t("Unknown channel"))
+                : t(id ? "Unavailable" : "Choose a capability");
+            }}
+          />
+          {value.map((tier, tierIndex) => {
+            if (tierIndex !== active) return null;
+            const tierPath = ["routing_tiers", tierIndex];
+            const priorityError = errorFor([...tierPath, "priority"]);
+            return (
+              <section
+                key={tierIndex}
+                id={`${idPrefix}-properties`}
+                aria-label={t("Tier properties")}
+                className="min-w-0 border-t bg-muted/25 p-3 @min-[42rem]:border-t-0 @min-[42rem]:border-l"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-medium">
+                    {t("Tier {number}", { number: tierIndex + 1 })} · {t("Tier properties")}
+                  </h3>
                   <Button
                     type="button"
                     variant="ghost"
@@ -142,7 +153,7 @@ export function OperationRuleTierEditor({
                   >
                     <Trash2 data-icon="inline-start" />
                   </Button>
-              </div>
+                </div>
                 <FieldGroup>
                   <FieldGroup className="grid grid-cols-[minmax(4rem,.65fr)_minmax(0,1.35fr)] gap-2">
                     <Field data-invalid={Boolean(priorityError) || undefined}>
@@ -193,175 +204,184 @@ export function OperationRuleTierEditor({
                     </Field>
                   </FieldGroup>
 
-                  <FieldSet data-invalid={Boolean(errorFor([...tierPath, "candidates"])) || undefined}>
-                    <FieldLegend className="sr-only">{t("Capability/model candidates")}</FieldLegend>
+                  <FieldSet
+                    data-invalid={Boolean(errorFor([...tierPath, "candidates"])) || undefined}
+                  >
+                    <FieldLegend className="sr-only">
+                      {t("Capability/model candidates")}
+                    </FieldLegend>
                     <ol className="@container flex flex-col gap-3">
-                        {tier.candidates.map((candidate, candidateIndex) => {
-                          const candidatePath = [...tierPath, "candidates", candidateIndex];
-                          const capability = capabilityById.get(candidate.capability_id);
-                          const capabilityError = errorFor([...candidatePath, "capability_id"]);
-                          const modelError = errorFor([...candidatePath, "upstream_model"]);
-                          const weightError = errorFor([...candidatePath, "weight"]);
-                          const duplicate = (capabilityId: string, model: string) =>
-                            tier.candidates.some(
-                              (entry, index) =>
-                                index !== candidateIndex &&
-                                entry.capability_id === capabilityId &&
-                                entry.upstream_model === model,
-                            );
-                          const visibleModels = [
-                            ...new Set([
-                              ...(capability?.settings.available_models ?? []),
-                              ...(candidate.upstream_model ? [candidate.upstream_model] : []),
-                            ]),
-                          ];
-                          const rowLabel = { tier: tierIndex + 1, row: candidateIndex + 1 };
-                          const rowId = `${idPrefix}-${tierIndex}-${candidateIndex}`;
-                          return (
-                            <li key={candidateIndex}
-                              className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-2 border-t px-2 py-3 @min-[32rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem_auto]">
-                                <Field data-invalid={Boolean(capabilityError) || undefined}>
-                                  <FieldLabel htmlFor={`${rowId}-capability`}>{t("Capability")}</FieldLabel>
-                                  <Combobox
-                                    items={capabilityIds}
-                                    value={candidate.capability_id || null}
-                                    itemToStringLabel={(id) => {
-                                      const option = capabilityById.get(id);
-                                      return option ? capabilityLabel(option) : t("Unavailable");
-                                    }}
-                                    onValueChange={(capabilityId) => {
-                                      if (capabilityId === null) return;
-                                      const next = capabilityById.get(capabilityId);
-                                      patchCandidate(tierIndex, candidateIndex, {
-                                        capability_id: capabilityId,
-                                        upstream_model:
-                                          next?.settings.available_models.includes(
-                                            candidate.upstream_model,
-                                          ) &&
-                                          !duplicate(capabilityId, candidate.upstream_model)
-                                            ? candidate.upstream_model
-                                            : "",
-                                      });
-                                    }}
-                                  >
-                                    <ComboboxInput
-                                      id={`${rowId}-capability`}
-                                      aria-label={t("Capability for tier {tier} row {row}", rowLabel)}
-                                      aria-invalid={Boolean(capabilityError)}
-                                      placeholder={t("Choose a capability")}
-                                    />
-                                    <ComboboxContent>
-                                      <ComboboxEmpty>{t("No matching capabilities")}</ComboboxEmpty>
-                                      <ComboboxList>
-                                        <ComboboxGroup>
-                                          <ComboboxCollection>
-                                            {(capabilityId: string) => {
-                                              const option = capabilityById.get(capabilityId)!;
-                                              return (
-                                                <ComboboxItem
-                                                  key={capabilityId}
-                                                  value={capabilityId}
-                                                  disabled={option.settings.available_models.every(
-                                                    (model) => duplicate(capabilityId, model),
-                                                  )}
-                                                >
-                                                  <span className="truncate">{capabilityLabel(option)}</span>
-                                                </ComboboxItem>
-                                              );
-                                            }}
-                                          </ComboboxCollection>
-                                        </ComboboxGroup>
-                                      </ComboboxList>
-                                    </ComboboxContent>
-                                  </Combobox>
-                                  {capabilityError ? (
-                                    <FieldError>{capabilityError}</FieldError>
-                                  ) : null}
-                                </Field>
-                                <Field data-invalid={Boolean(modelError) || undefined}>
-                                  <FieldLabel htmlFor={`${rowId}-model`}>{t("Upstream model")}</FieldLabel>
-                                  <Combobox
-                                    items={visibleModels}
-                                    value={candidate.upstream_model || null}
-                                    disabled={!capability}
-                                    onValueChange={(model) =>
-                                      patchCandidate(tierIndex, candidateIndex, {
-                                        upstream_model: model ?? "",
-                                      })
-                                    }
-                                  >
-                                    <ComboboxInput
-                                      id={`${rowId}-model`}
-                                      aria-label={t("Upstream model for tier {tier} row {row}", rowLabel)}
-                                      aria-invalid={Boolean(modelError)}
-                                      disabled={!capability}
-                                      placeholder={
-                                        capability
-                                          ? t("Choose an upstream model")
-                                          : t("Choose a capability first")
-                                      }
-                                    />
-                                    <ComboboxContent>
-                                      <ComboboxEmpty>{t("No matching models")}</ComboboxEmpty>
-                                      <ComboboxList>
-                                        <ComboboxGroup>
-                                          <ComboboxCollection>
-                                            {(model: string) => (
-                                              <ComboboxItem
-                                                key={model}
-                                                value={model}
-                                                disabled={duplicate(
-                                                  candidate.capability_id,
-                                                  model,
-                                                )}
-                                              >
-                                                {model}
-                                              </ComboboxItem>
-                                            )}
-                                          </ComboboxCollection>
-                                        </ComboboxGroup>
-                                      </ComboboxList>
-                                    </ComboboxContent>
-                                  </Combobox>
-                                  {modelError ? <FieldError>{modelError}</FieldError> : null}
-                                </Field>
-                                <Field data-invalid={Boolean(weightError) || undefined}>
-                                  <FieldLabel htmlFor={`${rowId}-weight`}>{t("Weight")}</FieldLabel>
-                                  <Input
-                                    id={`${rowId}-weight`}
-                                    type="number"
-                                    min={1}
-                                    max={2_147_483_647}
-                                    step={1}
-                                    value={candidate.weight}
-                                    aria-label={t("Weight for tier {tier} row {row}", rowLabel)}
-                                    aria-invalid={Boolean(weightError)}
-                                    onChange={(event) =>
-                                      patchCandidate(tierIndex, candidateIndex, {
-                                        weight: Number(event.target.value),
-                                      })
-                                    }
-                                  />
-                                  {weightError ? <FieldError>{weightError}</FieldError> : null}
-                                </Field>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="justify-self-start @min-[32rem]:mt-5"
-                                  aria-label={t("Remove tier {tier} row {row}", rowLabel)}
-                                  onClick={() =>
-                                    patchTier(tierIndex, {
-                                      candidates: removeAt(tier.candidates, candidateIndex),
-                                    })
-                                  }
-                                >
-                                  <X data-icon="inline-start" />
-                                  <span className="@min-[32rem]:sr-only">{t("Remove")}</span>
-                                </Button>
-                            </li>
+                      {tier.candidates.map((candidate, candidateIndex) => {
+                        const candidatePath = [...tierPath, "candidates", candidateIndex];
+                        const capability = capabilityById.get(candidate.capability_id);
+                        const capabilityError = errorFor([...candidatePath, "capability_id"]);
+                        const modelError = errorFor([...candidatePath, "upstream_model"]);
+                        const weightError = errorFor([...candidatePath, "weight"]);
+                        const duplicate = (capabilityId: string, model: string) =>
+                          tier.candidates.some(
+                            (entry, index) =>
+                              index !== candidateIndex &&
+                              entry.capability_id === capabilityId &&
+                              entry.upstream_model === model,
                           );
-                        })}
+                        const visibleModels = [
+                          ...new Set([
+                            ...(capability?.settings.available_models ?? []),
+                            ...(candidate.upstream_model ? [candidate.upstream_model] : []),
+                          ]),
+                        ];
+                        const rowLabel = { tier: tierIndex + 1, row: candidateIndex + 1 };
+                        const rowId = `${idPrefix}-${tierIndex}-${candidateIndex}`;
+                        return (
+                          <li
+                            key={candidateIndex}
+                            className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-2 border-t px-2 py-3 @min-[32rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem_auto]"
+                          >
+                            <Field data-invalid={Boolean(capabilityError) || undefined}>
+                              <FieldLabel htmlFor={`${rowId}-capability`}>
+                                {t("Capability")}
+                              </FieldLabel>
+                              <Combobox
+                                items={capabilityIds}
+                                value={candidate.capability_id || null}
+                                itemToStringLabel={(id) => {
+                                  const option = capabilityById.get(id);
+                                  return option ? capabilityLabel(option) : t("Unavailable");
+                                }}
+                                onValueChange={(capabilityId) => {
+                                  if (capabilityId === null) return;
+                                  const next = capabilityById.get(capabilityId);
+                                  patchCandidate(tierIndex, candidateIndex, {
+                                    capability_id: capabilityId,
+                                    upstream_model:
+                                      next?.settings.available_models.includes(
+                                        candidate.upstream_model,
+                                      ) && !duplicate(capabilityId, candidate.upstream_model)
+                                        ? candidate.upstream_model
+                                        : "",
+                                  });
+                                }}
+                              >
+                                <ComboboxInput
+                                  id={`${rowId}-capability`}
+                                  aria-label={t("Capability for tier {tier} row {row}", rowLabel)}
+                                  aria-invalid={Boolean(capabilityError)}
+                                  placeholder={t("Choose a capability")}
+                                />
+                                <ComboboxContent>
+                                  <ComboboxEmpty>{t("No matching capabilities")}</ComboboxEmpty>
+                                  <ComboboxList>
+                                    <ComboboxGroup>
+                                      <ComboboxCollection>
+                                        {(capabilityId: string) => {
+                                          const option = capabilityById.get(capabilityId)!;
+                                          return (
+                                            <ComboboxItem
+                                              key={capabilityId}
+                                              value={capabilityId}
+                                              disabled={option.settings.available_models.every(
+                                                (model) => duplicate(capabilityId, model),
+                                              )}
+                                            >
+                                              <span className="truncate">
+                                                {capabilityLabel(option)}
+                                              </span>
+                                            </ComboboxItem>
+                                          );
+                                        }}
+                                      </ComboboxCollection>
+                                    </ComboboxGroup>
+                                  </ComboboxList>
+                                </ComboboxContent>
+                              </Combobox>
+                              {capabilityError ? <FieldError>{capabilityError}</FieldError> : null}
+                            </Field>
+                            <Field data-invalid={Boolean(modelError) || undefined}>
+                              <FieldLabel htmlFor={`${rowId}-model`}>
+                                {t("Upstream model")}
+                              </FieldLabel>
+                              <Combobox
+                                items={visibleModels}
+                                value={candidate.upstream_model || null}
+                                disabled={!capability}
+                                onValueChange={(model) =>
+                                  patchCandidate(tierIndex, candidateIndex, {
+                                    upstream_model: model ?? "",
+                                  })
+                                }
+                              >
+                                <ComboboxInput
+                                  id={`${rowId}-model`}
+                                  aria-label={t(
+                                    "Upstream model for tier {tier} row {row}",
+                                    rowLabel,
+                                  )}
+                                  aria-invalid={Boolean(modelError)}
+                                  disabled={!capability}
+                                  placeholder={
+                                    capability
+                                      ? t("Choose an upstream model")
+                                      : t("Choose a capability first")
+                                  }
+                                />
+                                <ComboboxContent>
+                                  <ComboboxEmpty>{t("No matching models")}</ComboboxEmpty>
+                                  <ComboboxList>
+                                    <ComboboxGroup>
+                                      <ComboboxCollection>
+                                        {(model: string) => (
+                                          <ComboboxItem
+                                            key={model}
+                                            value={model}
+                                            disabled={duplicate(candidate.capability_id, model)}
+                                          >
+                                            {model}
+                                          </ComboboxItem>
+                                        )}
+                                      </ComboboxCollection>
+                                    </ComboboxGroup>
+                                  </ComboboxList>
+                                </ComboboxContent>
+                              </Combobox>
+                              {modelError ? <FieldError>{modelError}</FieldError> : null}
+                            </Field>
+                            <Field data-invalid={Boolean(weightError) || undefined}>
+                              <FieldLabel htmlFor={`${rowId}-weight`}>{t("Weight")}</FieldLabel>
+                              <Input
+                                id={`${rowId}-weight`}
+                                type="number"
+                                min={1}
+                                max={2_147_483_647}
+                                step={1}
+                                value={candidate.weight}
+                                aria-label={t("Weight for tier {tier} row {row}", rowLabel)}
+                                aria-invalid={Boolean(weightError)}
+                                onChange={(event) =>
+                                  patchCandidate(tierIndex, candidateIndex, {
+                                    weight: Number(event.target.value),
+                                  })
+                                }
+                              />
+                              {weightError ? <FieldError>{weightError}</FieldError> : null}
+                            </Field>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="justify-self-start @min-[32rem]:mt-5"
+                              aria-label={t("Remove tier {tier} row {row}", rowLabel)}
+                              onClick={() =>
+                                patchTier(tierIndex, {
+                                  candidates: removeAt(tier.candidates, candidateIndex),
+                                })
+                              }
+                            >
+                              <X data-icon="inline-start" />
+                              <span className="@min-[32rem]:sr-only">{t("Remove")}</span>
+                            </Button>
+                          </li>
+                        );
+                      })}
                     </ol>
                     {tier.candidates.length === 0 ? (
                       <FieldDescription>
@@ -389,14 +409,12 @@ export function OperationRuleTierEditor({
                     </Button>
                   </FieldSet>
                 </FieldGroup>
-            </section>
-          );
-        })}
+              </section>
+            );
+          })}
         </div>
       </div>
-      {errorFor(["routing_tiers"]) ? (
-        <FieldError>{errorFor(["routing_tiers"])}</FieldError>
-      ) : null}
+      {errorFor(["routing_tiers"]) ? <FieldError>{errorFor(["routing_tiers"])}</FieldError> : null}
       <Button
         type="button"
         variant="outline"

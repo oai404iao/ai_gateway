@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { ControlPlaneModel } from "../src/api/types";
-import { CHANNEL_CAPABILITY, LOGICAL_CHANNEL, OPERATION_RULE, ROUTING_PROFILE } from "../src/test/fixtures";
+import {
+  CHANNEL_CAPABILITY,
+  LOGICAL_CHANNEL,
+  OPERATION_RULE,
+  ROUTING_PROFILE,
+} from "../src/test/fixtures";
 import { E2E_MODEL, mockConsoleApi } from "./mock-api";
 
 const directory: ControlPlaneModel[] = Array.from({ length: 83 }, (_, index) => {
@@ -28,7 +33,9 @@ const operations = [
       ...OPERATION_RULE.routing_tiers[0],
       priority,
       candidates: ["gpt-5", "gpt-backup"].map((upstream_model) => ({
-        capability_id: CHANNEL_CAPABILITY.id, upstream_model, weight: 1,
+        capability_id: CHANNEL_CAPABILITY.id,
+        upstream_model,
+        weight: 1,
       })),
     })),
   },
@@ -40,7 +47,12 @@ const operations = [
     routing_tiers: [],
   },
 ];
-const profile = { ...ROUTING_PROFILE, model_id: model.id, client_model: model.source_model_id, model_display_name: model.display_name };
+const profile = {
+  ...ROUTING_PROFILE,
+  model_id: model.id,
+  client_model: model.source_model_id,
+  model_display_name: model.display_name,
+};
 const deepLink = `/admin/models?model=${model.id}&rule=${operations[0].id}`;
 
 async function prepare(page: Page) {
@@ -56,9 +68,15 @@ async function prepare(page: Page) {
   for (const [path, json] of Object.entries({
     models: directory,
     "routing/logical-channels": [LOGICAL_CHANNEL],
-    "routing/capabilities": [{ ...CHANNEL_CAPABILITY, settings: {
-      ...CHANNEL_CAPABILITY.settings, available_models: ["gpt-5", "gpt-backup"],
-    } }],
+    "routing/capabilities": [
+      {
+        ...CHANNEL_CAPABILITY,
+        settings: {
+          ...CHANNEL_CAPABILITY.settings,
+          available_models: ["gpt-5", "gpt-backup"],
+        },
+      },
+    ],
     "routing/profiles": [profile],
     "routing/operation-rules": operations,
     [`models/${model.id}`]: model,
@@ -82,16 +100,20 @@ async function prepare(page: Page) {
   return writes;
 }
 
-const row = (page: Page, item = model) => page.getByRole("button").filter({
-  has: page.getByText(item.source_model_id, { exact: true }),
-});
-const search = (page: Page) => page.getByRole("searchbox", { name: "Search name, model ID, or provider" });
-const heading = (page: Page) => page.getByRole("heading", { name: model.display_name, exact: true });
+const row = (page: Page, item = model) =>
+  page.getByRole("button").filter({
+    has: page.getByText(item.source_model_id, { exact: true }),
+  });
+const search = (page: Page) =>
+  page.getByRole("searchbox", { name: "Search name, model ID, or provider" });
+const heading = (page: Page) =>
+  page.getByRole("heading", { name: model.display_name, exact: true });
 
 async function panePosition(locator: Locator) {
   return locator.evaluate((element) => {
     let ancestor = element.parentElement;
-    while (ancestor && getComputedStyle(ancestor).overflowY !== "auto") ancestor = ancestor.parentElement;
+    while (ancestor && getComputedStyle(ancestor).overflowY !== "auto")
+      ancestor = ancestor.parentElement;
     if (!ancestor) throw new Error("No scroll pane");
     return {
       scrollTop: ancestor.scrollTop,
@@ -100,8 +122,13 @@ async function panePosition(locator: Locator) {
   });
 }
 
-for (const [width, height] of [[1440, 900], [1280, 720]]) {
-  test(`deep selection keeps both independent panes on screen at ${width}×${height}`, async ({ page }, testInfo) => {
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 720],
+]) {
+  test(`deep selection keeps both independent panes on screen at ${width}×${height}`, async ({
+    page,
+  }, testInfo) => {
     await page.setViewportSize({ width, height });
     const writes = await prepare(page);
     await page.goto("/admin/models");
@@ -132,7 +159,10 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect(heading(page)).toBeFocused();
-    await testInfo.attach("desktop deep selection", { body: await page.screenshot(), contentType: "image/png" });
+    await testInfo.attach("desktop deep selection", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
     await detail.getByRole("button", { name: /Responses/ }).click();
     await detail.getByRole("button", { name: "Inspect tier 5", exact: true }).click();
     const bottom = detail.getByRole("spinbutton", { name: "Weight for tier 5 row 2" });
@@ -142,13 +172,17 @@ for (const [width, height] of [[1440, 900], [1280, 720]]) {
     await expect(bottom).toBeInViewport({ ratio: 1 });
     expect((await panePosition(row(page))).scrollTop).toBe(listY);
     await row(page, directory[81]).click();
-    await expect(detail.getByRole("heading", { name: directory[81].display_name })).toBeInViewport({ ratio: 1 });
+    await expect(detail.getByRole("heading", { name: directory[81].display_name })).toBeInViewport({
+      ratio: 1,
+    });
     expect(await page.evaluate(() => scrollY)).toBe(windowY);
     expect(writes).toEqual([]);
   });
 }
 
-test("model search preserves selection and drafts; real navigation still confirms discard", async ({ page }) => {
+test("model search preserves selection and drafts; real navigation still confirms discard", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const writes = await prepare(page);
   await page.goto(deepLink);
@@ -171,7 +205,11 @@ test("model search preserves selection and drafts; real navigation still confirm
   await expect(search(page)).toBeFocused();
   await expect(page.getByText("Models found: 84")).toBeVisible();
   await expect(weight).toHaveValue("7");
-  for (const action of [row(page, directory[81]), detail.getByRole("button", { name: /Chat Completions/ }), page.getByRole("tab", { name: "Price sync" })]) {
+  for (const action of [
+    row(page, directory[81]),
+    detail.getByRole("button", { name: /Chat Completions/ }),
+    page.getByRole("tab", { name: "Price sync" }),
+  ]) {
     await action.click();
     const confirm = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
     await confirm.getByRole("button", { name: "Cancel" }).click();
@@ -193,7 +231,9 @@ test("model search preserves selection and drafts; real navigation still confirm
   expect(writes).toEqual([]);
 });
 
-test("narrow list returns to the original filtered row and keyboard focus", async ({ page }, testInfo) => {
+test("narrow list returns to the original filtered row and keyboard focus", async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await prepare(page);
   await page.goto("/admin/models");
@@ -230,10 +270,15 @@ test("narrow list returns to the original filtered row and keyboard focus", asyn
   await expect(heading(page)).toBeFocused();
   await back.click();
   await assertRestored();
-  await testInfo.attach("mobile list restored", { body: await page.screenshot(), contentType: "image/png" });
+  await testInfo.attach("mobile list restored", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
 });
 
-test("short and 320px views keep the model identity and candidate fields readable", async ({ page }, testInfo) => {
+test("short and 320px views keep the model identity and candidate fields readable", async ({
+  page,
+}, testInfo) => {
   await page.addInitScript(() => {
     localStorage.setItem("ai-gateway-console.locale", "zh-CN");
     localStorage.setItem("console-theme", "dark");
@@ -243,16 +288,26 @@ test("short and 320px views keep the model identity and candidate fields readabl
   await page.goto(deepLink);
   await expect(page.locator("html")).toHaveClass(/dark/);
   await expect(heading(page)).toBeFocused();
-  for (const [width, height] of [[320, 780], [844, 390]]) {
+  for (const [width, height] of [
+    [320, 780],
+    [844, 390],
+  ]) {
     await page.setViewportSize({ width, height });
     const capability = page.getByRole("combobox", { name: /第 1 行.*能力|能力.*第 1 行/ }).first();
     const firstCandidate = capability.locator("xpath=ancestor::li[1]");
     await capability.scrollIntoViewIfNeeded();
-    expect(await firstCandidate.evaluate((listItem) => listItem.scrollWidth <= listItem.clientWidth)).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(
+      await firstCandidate.evaluate((listItem) => listItem.scrollWidth <= listItem.clientWidth),
+    ).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
     await firstCandidate.getByRole("spinbutton").fill("6");
     await expect(firstCandidate.getByRole("spinbutton")).toHaveValue("6");
-    await testInfo.attach(`candidate at ${width}×${height}`, { body: await page.screenshot(), contentType: "image/png" });
+    await testInfo.attach(`candidate at ${width}×${height}`, {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
   }
 });
 
@@ -260,7 +315,9 @@ test("loading, errors, empty data and a stale model ID are distinct", async ({ p
   await prepare(page);
   const responses = [null, [], directory];
   let unblock = () => {};
-  const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+  const waiting = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
   await page.route("**/console/v1/models", async (route) => {
     const json = responses.shift();
     if (json === null) {
@@ -284,14 +341,18 @@ test("loading, errors, empty data and a stale model ID are distinct", async ({ p
   await expect(page.getByText("Models found: 84")).toBeVisible();
 });
 
-test("rule conflicts send the original ETag; a failed directory refresh keeps cached content", async ({ page }) => {
+test("rule conflicts send the original ETag; a failed directory refresh keeps cached content", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(new Date("2026-09-01T12:00:00Z"));
   await prepare(page);
   let modelRefreshFails = false;
-  await page.route("**/console/v1/models", (route) => modelRefreshFails
-    ? route.fulfill({ status: 502, json: { error: "mock_refresh_failed" } })
-    : route.fallback());
+  await page.route("**/console/v1/models", (route) =>
+    modelRefreshFails
+      ? route.fulfill({ status: 502, json: { error: "mock_refresh_failed" } })
+      : route.fallback(),
+  );
   let conflict = false;
   await page.route(`**/console/v1/routing/operation-rules/${operations[0].id}`, (route) => {
     if (route.request().method() === "PUT") {

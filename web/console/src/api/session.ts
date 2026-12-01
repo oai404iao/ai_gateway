@@ -47,9 +47,7 @@ export async function registerAccount(input: RegisterInput): Promise<LoginRespon
   return applyLogin((await response.json()) as LoginResponse);
 }
 
-export async function activateInvitation(
-  input: ActivateInvitationInput,
-): Promise<LoginResponse> {
+export async function activateInvitation(input: ActivateInvitationInput): Promise<LoginResponse> {
   const response = await fetch(ACTIVATE_PATH, {
     method: "POST",
     credentials: "include",
@@ -64,12 +62,9 @@ export async function completePasswordReset(
   input: CompletePasswordResetInput,
 ): Promise<LoginResponse> {
   const scope = sessionScope(getSession().user);
-  const data = await apiSend<LoginResponse>(
-    "/auth/complete-password-reset",
-    "POST",
-    input,
-  );
-  if (scope !== sessionScope(getSession().user)) throw new Error(translate("Your session has changed."));
+  const data = await apiSend<LoginResponse>("/auth/complete-password-reset", "POST", input);
+  if (scope !== sessionScope(getSession().user))
+    throw new Error(translate("Your session has changed."));
   return applyLogin(data);
 }
 

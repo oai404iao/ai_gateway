@@ -26,8 +26,16 @@ it.each(["profile", "password", "current device"] as const)(
     );
     const client = new QueryClient();
     const { result } = renderHook(
-      () => ({ profile: useUpdateProfile(), password: useChangePassword(), revoke: useRevokeSession() }),
-      { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> },
+      () => ({
+        profile: useUpdateProfile(),
+        password: useChangePassword(),
+        revoke: useRevokeSession(),
+      }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
     );
     await act(async () => {
       switch (operation) {
@@ -35,7 +43,10 @@ it.each(["profile", "password", "current device"] as const)(
           await result.current.profile.mutateAsync({ display_name: "Renamed admin" });
           break;
         case "password":
-          await result.current.password.mutateAsync({ current_password: "old-test-password", new_password: "new-test-password" });
+          await result.current.password.mutateAsync({
+            current_password: "old-test-password",
+            new_password: "new-test-password",
+          });
           break;
         case "current device":
           await result.current.revoke.mutateAsync({ id: ACTIVE_SESSION.id, isCurrent: true });

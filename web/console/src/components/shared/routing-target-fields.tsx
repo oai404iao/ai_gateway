@@ -3,19 +3,9 @@ import { ChevronDown, Search, X } from "lucide-react";
 import { motion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Field,
   FieldContent,
@@ -96,26 +86,16 @@ export function RoutingTargetFields({
   const [channelsOpen, setChannelsOpen] = useState(false);
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const selectedGroupSet = useMemo(() => new Set(selectedGroupIds), [selectedGroupIds]);
-  const selectedChannelSet = useMemo(
-    () => new Set(selectedChannelIds),
-    [selectedChannelIds],
-  );
-  const groupById = useMemo(
-    () => new Map(groups.map((group) => [group.id, group])),
-    [groups],
-  );
+  const selectedChannelSet = useMemo(() => new Set(selectedChannelIds), [selectedChannelIds]);
+  const groupById = useMemo(() => new Map(groups.map((group) => [group.id, group])), [groups]);
 
   const channelAvailable = (channel: RoutingTargetChannel) =>
-    channel.enabled &&
-    !channel.auto_disabled &&
-    channel.channel_group_enabled;
+    channel.enabled && !channel.auto_disabled && channel.channel_group_enabled;
 
   const sortedGroups = useMemo(
     () =>
       [...groups].sort(
-        (left, right) =>
-          compareNames(left.name, right.name) ||
-          compareNames(left.id, right.id),
+        (left, right) => compareNames(left.name, right.name) || compareNames(left.id, right.id),
       ),
     [groups],
   );
@@ -139,34 +119,26 @@ export function RoutingTargetFields({
   const visibleGroups = sortedGroups.filter(
     (group) =>
       (showDisabled || group.enabled || selectedGroupSet.has(group.id)) &&
-      (!normalizedSearch ||
-        matchesSearch(
-          [group.name],
-          normalizedSearch,
-        )),
+      (!normalizedSearch || matchesSearch([group.name], normalizedSearch)),
   );
   const visibleChannels = sortedChannels.filter((channel) => {
     const group = groupById.get(channel.channel_group_id);
     return (
       (showDisabled || channelAvailable(channel) || selectedChannelSet.has(channel.id)) &&
       (!normalizedSearch ||
-        matchesSearch(
-          [
-            channel.name,
-            channel.channel_group_name,
-            group?.name,
-          ],
-          normalizedSearch,
-        ))
+        matchesSearch([channel.name, channel.channel_group_name, group?.name], normalizedSearch))
     );
   });
-  const channelCategories = [...new Set(visibleChannels.map((channel) => channel.channel_group_id))]
-    .map((id) => ({
-      id,
-      label: groupById.get(id)?.name ??
-        visibleChannels.find((channel) => channel.channel_group_id === id)?.channel_group_name ?? t("Unavailable group"),
-      items: visibleChannels.filter((channel) => channel.channel_group_id === id),
-    }));
+  const channelCategories = [
+    ...new Set(visibleChannels.map((channel) => channel.channel_group_id)),
+  ].map((id) => ({
+    id,
+    label:
+      groupById.get(id)?.name ??
+      visibleChannels.find((channel) => channel.channel_group_id === id)?.channel_group_name ??
+      t("Unavailable group"),
+    items: visibleChannels.filter((channel) => channel.channel_group_id === id),
+  }));
   const disabledTargetCount =
     groups.filter((group) => !group.enabled).length +
     channels.filter((channel) => !channelAvailable(channel)).length;
@@ -235,10 +207,7 @@ export function RoutingTargetFields({
           ) : null}
         </InputGroup>
       </Field>
-      <Field
-        orientation="horizontal"
-        data-disabled={disabledTargetCount === 0 || undefined}
-      >
+      <Field orientation="horizontal" data-disabled={disabledTargetCount === 0 || undefined}>
         <Checkbox
           id={`${idPrefix}-show-disabled`}
           checked={showDisabled}
@@ -255,7 +224,9 @@ export function RoutingTargetFields({
           {t("Channel groups ({count})", { count: visibleGroups.length })}
         </FieldLegend>
         <FieldDescription>
-          {t("Selecting a group includes its current and future members. Select a channel individually to keep access if it leaves the group.")}
+          {t(
+            "Selecting a group includes its current and future members. Select a channel individually to keep access if it leaves the group.",
+          )}
         </FieldDescription>
         {visibleGroups.length > 0 ? (
           <FieldGroup data-slot="checkbox-group" className="gap-3">
@@ -365,9 +336,7 @@ export function RoutingTargetFields({
                                       <Badge variant="warning">{t("Model unavailable")}</Badge>
                                     ) : null}
                                     {channel.auto_disabled ? (
-                                      <Badge variant="destructive">
-                                        {t("auto-disabled")}
-                                      </Badge>
+                                      <Badge variant="destructive">{t("auto-disabled")}</Badge>
                                     ) : null}
                                   </span>
                                 </FieldLabel>

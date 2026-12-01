@@ -25,9 +25,7 @@ describe("UserGroupDetailPage", () => {
     renderAppAt(`/admin/user-groups/${USER_GROUP.id}`);
 
     expect(await screen.findByText("Protected default group")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Delete user group" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete user group" })).not.toBeInTheDocument();
   });
 
   it("confirms deletion and reassignment for a populated custom group", async () => {
@@ -61,9 +59,7 @@ describe("UserGroupDetailPage", () => {
     expect(
       screen.getByText("3 members will move to the built-in group matching their role."),
     ).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Delete user group" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Delete user group" }));
     const confirmation = await screen.findByRole("alertdialog");
     await user.click(within(confirmation).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());

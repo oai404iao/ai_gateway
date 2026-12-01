@@ -12,7 +12,11 @@ export function RouteFallback() {
       aria-busy="true"
       aria-label={t("Loading")}
       data-loading-visible={showLoading ? "true" : "false"}
-      className={showLoading ? "flex flex-col gap-6 opacity-100 transition-opacity" : "invisible flex flex-col gap-6"}
+      className={
+        showLoading
+          ? "flex flex-col gap-6 opacity-100 transition-opacity"
+          : "invisible flex flex-col gap-6"
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-3" aria-hidden="true">
         <Skeleton className="h-8 w-56" />

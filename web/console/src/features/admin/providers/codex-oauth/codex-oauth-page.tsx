@@ -12,10 +12,7 @@ import {
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
 import { toast } from "sonner";
-import type {
-  CodexCredentialImportInput,
-  CodexCredentialView,
-} from "@/api/types";
+import type { CodexCredentialImportInput, CodexCredentialView } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
@@ -23,16 +20,8 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResourceTable } from "@/components/shared/resource-table";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  useProxies,
-} from "@/features/admin/api";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useProxies } from "@/features/admin/api";
 import {
   useBatchUpdateCodexCredentials,
   useCodexCredentials,
@@ -80,8 +69,7 @@ export default function CodexOauthPage() {
   const resetQuota = useResetCodexQuota();
 
   const [oauthOpen, setOauthOpen] = useState(false);
-  const [oauthSettings, setOauthSettings] =
-    useState<CredentialSettingsState>(EMPTY_SETTINGS);
+  const [oauthSettings, setOauthSettings] = useState<CredentialSettingsState>(EMPTY_SETTINGS);
   const [oauthFlow, setOauthFlow] = useState<{
     id: string;
     authorizationUrl: string;
@@ -93,12 +81,9 @@ export default function CodexOauthPage() {
   const [importState, setImportState] = useState<ImportState>(EMPTY_IMPORT);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [deleteTarget, setDeleteTarget] =
-    useState<CodexCredentialView | null>(null);
-  const [resetTarget, setResetTarget] =
-    useState<CodexCredentialView | null>(null);
-  const [historyTarget, setHistoryTarget] =
-    useState<CodexCredentialView | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CodexCredentialView | null>(null);
+  const [resetTarget, setResetTarget] = useState<CodexCredentialView | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<CodexCredentialView | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
   const proxies = useMemo(
@@ -110,25 +95,18 @@ export default function CodexOauthPage() {
     [proxiesQuery.data],
   );
   const selectedCredentials = useMemo(
-    () =>
-      (credentials.data ?? []).filter((credential) =>
-        selected.has(credential.id),
-      ),
+    () => (credentials.data ?? []).filter((credential) => selected.has(credential.id)),
     [credentials.data, selected],
   );
   const allSelected =
-    (credentials.data?.length ?? 0) > 0 &&
-    selectedCredentials.length === credentials.data?.length;
+    (credentials.data?.length ?? 0) > 0 && selectedCredentials.length === credentials.data?.length;
   const exceedsBatchLimit = selectedCredentials.length > MAX_BATCH_SIZE;
 
   useEffect(() => {
-    const available = new Set(
-      (credentials.data ?? []).map((credential) => credential.id),
-    );
+    const available = new Set((credentials.data ?? []).map((credential) => credential.id));
     setSelected((current) => {
       const next = new Set([...current].filter((id) => available.has(id)));
-      return next.size === current.size &&
-        [...next].every((id) => current.has(id))
+      return next.size === current.size && [...next].every((id) => current.has(id))
         ? current
         : next;
     });
@@ -187,11 +165,7 @@ export default function CodexOauthPage() {
 
   const importTokens = async () => {
     const settings = parseSettings(importState);
-    if (
-      !settings ||
-      !importState.access_token.trim() ||
-      !importState.refresh_token.trim()
-    ) {
+    if (!settings || !importState.access_token.trim() || !importState.refresh_token.trim()) {
       toast.error(t("Complete all required credential fields."));
       return;
     }
@@ -223,10 +197,7 @@ export default function CodexOauthPage() {
         credential_ids: exportIds,
         include_proxies: true,
       });
-      downloadJson(
-        bundle,
-        `codex-credentials-${new Date().toISOString().slice(0, 10)}.json`,
-      );
+      downloadJson(bundle, `codex-credentials-${new Date().toISOString().slice(0, 10)}.json`);
       toast.success(t("Codex credentials exported."));
       setExportIds(null);
     } catch (error) {
@@ -287,10 +258,7 @@ export default function CodexOauthPage() {
     }
   };
 
-  const runRefresh = async (
-    action: "token" | "quota",
-    credential: CodexCredentialView,
-  ) => {
+  const runRefresh = async (action: "token" | "quota", credential: CodexCredentialView) => {
     try {
       if (action === "token") {
         await refreshCredential.mutateAsync(credential.id);
@@ -312,10 +280,9 @@ export default function CodexOauthPage() {
       const message = quotaResetOutcomeMessage(result.outcome);
       if (!result.quota_refreshed) {
         toast.warning(
-          t(
-            "{message} The follow-up quota refresh failed; automatic polling will retry.",
-            { message },
-          ),
+          t("{message} The follow-up quota refresh failed; automatic polling will retry.", {
+            message,
+          }),
         );
       } else if (result.outcome === "reset") {
         toast.success(
@@ -344,13 +311,17 @@ export default function CodexOauthPage() {
           <>
             <Button
               variant="outline"
-              disabled={!managementEnabled || !credentials.data?.length || exportCredentials.isPending}
+              disabled={
+                !managementEnabled || !credentials.data?.length || exportCredentials.isPending
+              }
               onClick={() => setExportIds([])}
             >
               <Download data-icon="inline-start" />
               {t("Export credentials")}
             </Button>
-            <NavigationLink to={withReturnTo("/admin/routing/upstream-credentials/codex/import", origin)}>
+            <NavigationLink
+              to={withReturnTo("/admin/routing/upstream-credentials/codex/import", origin)}
+            >
               <FileUp data-icon="inline-start" />
               {t("Advanced import")}
             </NavigationLink>
@@ -361,10 +332,7 @@ export default function CodexOauthPage() {
             >
               <KeyRound data-icon="inline-start" /> {t("Import tokens")}
             </Button>
-            <Button
-              disabled={!managementEnabled}
-              onClick={() => setOauthOpen(true)}
-            >
+            <Button disabled={!managementEnabled} onClick={() => setOauthOpen(true)}>
               <Plus data-icon="inline-start" /> {t("Connect account")}
             </Button>
           </>
@@ -375,18 +343,15 @@ export default function CodexOauthPage() {
         <Card>
           <CardHeader>
             <CardDescription>{t("Credentials")}</CardDescription>
-            <CardTitle className="text-2xl">
-              {credentials.data?.length ?? "—"}
-            </CardTitle>
+            <CardTitle className="text-2xl">{credentials.data?.length ?? "—"}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader>
             <CardDescription>{t("Ready for new requests")}</CardDescription>
             <CardTitle className="text-2xl">
-              {credentials.data?.filter(
-                (credential) => credential.runtime_status === "active",
-              ).length ?? "—"}
+              {credentials.data?.filter((credential) => credential.runtime_status === "active")
+                .length ?? "—"}
             </CardTitle>
           </CardHeader>
         </Card>
@@ -394,9 +359,8 @@ export default function CodexOauthPage() {
           <CardHeader>
             <CardDescription>{t("Draining or unavailable")}</CardDescription>
             <CardTitle className="text-2xl">
-              {credentials.data?.filter(
-                (credential) => credential.runtime_status !== "active",
-              ).length ?? "—"}
+              {credentials.data?.filter((credential) => credential.runtime_status !== "active")
+                .length ?? "—"}
             </CardTitle>
           </CardHeader>
         </Card>
@@ -426,11 +390,7 @@ export default function CodexOauthPage() {
                   if (allSelected) setSelected(new Set());
                   else {
                     setSelected(
-                      new Set(
-                        (credentials.data ?? []).map(
-                          (credential) => credential.id,
-                        ),
-                      ),
+                      new Set((credentials.data ?? []).map((credential) => credential.id)),
                     );
                   }
                 }}
@@ -440,15 +400,8 @@ export default function CodexOauthPage() {
               </Button>
               <Button
                 variant="outline"
-                disabled={
-                  selectedCredentials.length === 0 ||
-                  exportCredentials.isPending
-                }
-                onClick={() =>
-                  setExportIds(
-                    selectedCredentials.map((credential) => credential.id),
-                  )
-                }
+                disabled={selectedCredentials.length === 0 || exportCredentials.isPending}
+                onClick={() => setExportIds(selectedCredentials.map((credential) => credential.id))}
               >
                 <Download data-icon="inline-start" />
                 {t("Export selected ({count})", {
@@ -458,9 +411,7 @@ export default function CodexOauthPage() {
               <Button
                 variant="outline"
                 disabled={
-                  selectedCredentials.length === 0 ||
-                  exceedsBatchLimit ||
-                  batchUpdate.isPending
+                  selectedCredentials.length === 0 || exceedsBatchLimit || batchUpdate.isPending
                 }
                 onClick={() => void runBatch("enable")}
               >
@@ -470,9 +421,7 @@ export default function CodexOauthPage() {
               <Button
                 variant="outline"
                 disabled={
-                  selectedCredentials.length === 0 ||
-                  exceedsBatchLimit ||
-                  batchUpdate.isPending
+                  selectedCredentials.length === 0 || exceedsBatchLimit || batchUpdate.isPending
                 }
                 onClick={() => void runBatch("disable")}
               >
@@ -482,9 +431,7 @@ export default function CodexOauthPage() {
               <Button
                 variant="destructive"
                 disabled={
-                  selectedCredentials.length === 0 ||
-                  exceedsBatchLimit ||
-                  batchUpdate.isPending
+                  selectedCredentials.length === 0 || exceedsBatchLimit || batchUpdate.isPending
                 }
                 onClick={() => setBatchDeleteOpen(true)}
               >
@@ -493,17 +440,14 @@ export default function CodexOauthPage() {
               </Button>
               <span
                 className={
-                  exceedsBatchLimit
-                    ? "text-sm text-destructive"
-                    : "text-sm text-muted-foreground"
+                  exceedsBatchLimit ? "text-sm text-destructive" : "text-sm text-muted-foreground"
                 }
               >
                 {t("{count} selected", { count: selectedCredentials.length })}
                 {exceedsBatchLimit
-                  ? ` · ${t(
-                      "Batch actions support up to {count} selected credentials.",
-                      { count: MAX_BATCH_SIZE },
-                    )}`
+                  ? ` · ${t("Batch actions support up to {count} selected credentials.", {
+                      count: MAX_BATCH_SIZE,
+                    })}`
                   : ""}
               </span>
             </div>
@@ -547,9 +491,7 @@ export default function CodexOauthPage() {
         callbackUrl={callbackUrl}
         onCallbackUrlChange={setCallbackUrl}
         oauthSettings={oauthSettings}
-        onOauthSettingsChange={(patch) =>
-          setOauthSettings((current) => ({ ...current, ...patch }))
-        }
+        onOauthSettingsChange={(patch) => setOauthSettings((current) => ({ ...current, ...patch }))}
         proxies={proxies}
         isPending={startOauth.isPending || completeOauth.isPending}
         onBegin={() => void beginOauth()}
@@ -560,9 +502,7 @@ export default function CodexOauthPage() {
         open={importOpen}
         onOpenChange={setImportOpen}
         importState={importState}
-        onImportStateChange={(patch) =>
-          setImportState((current) => ({ ...current, ...patch }))
-        }
+        onImportStateChange={(patch) => setImportState((current) => ({ ...current, ...patch }))}
         proxies={proxies}
         isPending={importCredential.isPending}
         onImport={() => void importTokens()}
@@ -573,10 +513,7 @@ export default function CodexOauthPage() {
         onClose={() => setEditingId(null)}
       />
 
-      <QuotaWindowHistoryDialog
-        credential={historyTarget}
-        onClose={() => setHistoryTarget(null)}
-      />
+      <QuotaWindowHistoryDialog credential={historyTarget} onClose={() => setHistoryTarget(null)} />
 
       <ConfirmDialog
         open={exportIds !== null}
@@ -587,9 +524,7 @@ export default function CodexOauthPage() {
         description={t(
           "The downloaded JSON contains raw ID, access, refresh, and proxy credentials. Store it as a secret and delete it when no longer needed.",
         )}
-        confirmLabel={
-          exportIds?.length ? t("Export selected") : t("Export all")
-        }
+        confirmLabel={exportIds?.length ? t("Export selected") : t("Export all")}
         confirmDisabled={exportCredentials.isPending}
         onConfirm={() => void exportSelectedCredentials()}
       />
@@ -606,8 +541,7 @@ export default function CodexOauthPage() {
                 "This calls OpenAI's reset-credit endpoint for {label}. One available credit may be consumed and both quota windows may restart. Available credits: {count}.",
                 {
                   label: resetTarget.label,
-                  count:
-                    resetTarget.quota_reset_credits_available ?? "unknown",
+                  count: resetTarget.quota_reset_credits_available ?? "unknown",
                 },
               )
             : ""

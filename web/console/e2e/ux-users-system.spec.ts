@@ -21,25 +21,34 @@ async function signIn(page: Page, path: string) {
 
 async function expectReachable(locator: Locator) {
   await expect(locator).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => locator.evaluate((element) => {
-    const { x, y, width, height } = element.getBoundingClientRect();
-    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  })).toBe(true);
+  await expect
+    .poll(() =>
+      locator.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+    )
+    .toBe(true);
 }
 
-test("the short invitation dialog can be scrolled and completed with mouse or keyboard", async ({ page }) => {
+test("the short invitation dialog can be scrolled and completed with mouse or keyboard", async ({
+  page,
+}) => {
   await mockConsoleApi(page);
   const invitations: InviteUserInput[] = [];
   await page.route("**/console/v1/users", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     invitations.push(route.request().postDataJSON());
-    return route.fulfill({ status: 201, json: {
-      id: users[0].id,
-      user_id: users[0].id,
-      invitation_token: "synthetic-invitation-token",
-      expires_at: "2099-01-02T00:00:00Z",
-      correlation_id: users[0].id,
-    } });
+    return route.fulfill({
+      status: 201,
+      json: {
+        id: users[0].id,
+        user_id: users[0].id,
+        invitation_token: "synthetic-invitation-token",
+        expires_at: "2099-01-02T00:00:00Z",
+        correlation_id: users[0].id,
+      },
+    });
   });
   await signIn(page, "/admin/users");
   await page.setViewportSize({ width: 844, height: 390 });
@@ -96,19 +105,24 @@ test("the short invitation dialog can be scrolled and completed with mouse or ke
   await page.mouse.wheel(0, 800);
   await expectReachable(submit);
   await submit.click();
-  await expect(page.getByRole("dialog", { name: "Invitation token" }).getByLabel("Invitation token"))
-    .toHaveValue("synthetic-invitation-token");
-  expect(invitations).toEqual([{
-    email: "invitee@example.test",
-    display_name: "E2E Invitee",
-    role: "user",
-    user_group_id: E2E_USER.user_group_id,
-    initial_balance_amount: "0",
-    default_api_key_policy_id: null,
-  }]);
+  await expect(
+    page.getByRole("dialog", { name: "Invitation token" }).getByLabel("Invitation token"),
+  ).toHaveValue("synthetic-invitation-token");
+  expect(invitations).toEqual([
+    {
+      email: "invitee@example.test",
+      display_name: "E2E Invitee",
+      role: "user",
+      user_group_id: E2E_USER.user_group_id,
+      initial_balance_amount: "0",
+      default_api_key_policy_id: null,
+    },
+  ]);
 });
 
-test("page selection and explicit all-user selection produce the confirmed batch scopes", async ({ page }) => {
+test("page selection and explicit all-user selection produce the confirmed batch scopes", async ({
+  page,
+}) => {
   await mockConsoleApi(page);
   await page.route("**/console/v1/users*", (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -130,10 +144,12 @@ test("page selection and explicit all-user selection produce the confirmed batch
     expect(route.request().method()).toBe("POST");
     const input: UserBatchUpdateInput = route.request().postDataJSON();
     batches.push(input);
-    return route.fulfill({ json: {
-      updated_ids: input.items.map(({ id }) => id),
-      correlation_id: users[0].id,
-    } });
+    return route.fulfill({
+      json: {
+        updated_ids: input.items.map(({ id }) => id),
+        correlation_id: users[0].id,
+      },
+    });
   });
   await signIn(page, "/admin/users");
 
@@ -153,7 +169,9 @@ test("page selection and explicit all-user selection produce the confirmed batch
   const submitBalanceBatch = async (expected: typeof users) => {
     await page.getByRole("button", { name: `Batch edit (${expected.length})` }).click();
     const dialog = page.getByRole("dialog", { name: "Batch edit users" });
-    await expect(dialog.getByText(`Apply the selected changes atomically to ${expected.length} users.`)).toBeVisible();
+    await expect(
+      dialog.getByText(`Apply the selected changes atomically to ${expected.length} users.`),
+    ).toBeVisible();
     await dialog.getByRole("combobox").nth(3).click();
     await page.getByRole("option", { name: "Increase balance" }).click();
     await dialog.getByLabel("Balance amount").fill("5");
@@ -200,7 +218,8 @@ test("system settings keep a stale draft through cancel and a failed reload", as
     }
     expect(request.method()).toBe("GET");
     gets += 1;
-    if (gets === 1) return route.fulfill({ json: { ...original, updated_at }, headers: { ETag: '"old"' } });
+    if (gets === 1)
+      return route.fulfill({ json: { ...original, updated_at }, headers: { ETag: '"old"' } });
     if (gets === 2) return route.fulfill({ status: 503, json: { error: "unavailable" } });
     if (gets === 3) await latestResponse.promise;
     return route.fulfill({
@@ -224,11 +243,15 @@ test("system settings keep a stale draft through cancel and a failed reload", as
   } finally {
     conflictResponse.resolve();
   }
-  await expect(page.getByText("System settings changed elsewhere. Your draft was not saved.")).toBeVisible();
-  expect(writes).toEqual([{
-    etag: '"old"',
-    input: { ...original, upstream: { ...original.upstream, connect_timeout_seconds: 23 } },
-  }]);
+  await expect(
+    page.getByText("System settings changed elsewhere. Your draft was not saved."),
+  ).toBeVisible();
+  expect(writes).toEqual([
+    {
+      etag: '"old"',
+      input: { ...original, upstream: { ...original.upstream, connect_timeout_seconds: 23 } },
+    },
+  ]);
   await expect(save).toBeDisabled();
   await expect(timeout).toBeEnabled();
   await expect(timeout).toHaveValue("23");
@@ -240,7 +263,9 @@ test("system settings keep a stale draft through cancel and a failed reload", as
 
   await load.click();
   await confirm.getByRole("button", { name: "Discard changes" }).click();
-  await expect(page.getByText("The latest version could not be loaded. Your draft has been kept.")).toBeVisible();
+  await expect(
+    page.getByText("The latest version could not be loaded. Your draft has been kept."),
+  ).toBeVisible();
   await expect(timeout).toHaveValue("23");
   await expect(save).toBeDisabled();
   expect(writes).toHaveLength(1);

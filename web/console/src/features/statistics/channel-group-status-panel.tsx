@@ -22,12 +22,7 @@ import type {
   ChannelGroupStatusWindow,
 } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
-import {
-  formatDurationMs,
-  formatInteger,
-  formatPercentRatio,
-  formatTps,
-} from "@/lib/formatters";
+import { formatDurationMs, formatInteger, formatPercentRatio, formatTps } from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/app/i18n";
@@ -49,10 +44,7 @@ function statusClass(bucket: ChannelGroupStatusBucket | undefined): string {
   return "bg-destructive";
 }
 
-function statusLabel(
-  bucket: ChannelGroupStatusBucket | undefined,
-  startedAt: Date,
-): string {
+function statusLabel(bucket: ChannelGroupStatusBucket | undefined, startedAt: Date): string {
   if (!bucket) return `${formatDateTime(startedAt.toISOString())}: no requests`;
   return `${formatDateTime(bucket.started_at)}: ${formatPercentRatio(bucket.success_rate)}, ${formatInteger(bucket.request_count)} requests`;
 }
@@ -198,11 +190,7 @@ export function ChannelGroupStatusPanel() {
               aria-label={t("Status window")}
             >
               {WINDOWS.map((item) => (
-                <ToggleGroupItem
-                  key={item.value}
-                  value={item.value}
-                  aria-label={t(item.label)}
-                >
+                <ToggleGroupItem key={item.value} value={item.value} aria-label={t(item.label)}>
                   <span className="sm:hidden">{item.shortLabel}</span>
                   <span className="hidden sm:inline">{t(item.label)}</span>
                 </ToggleGroupItem>
@@ -244,10 +232,7 @@ export function ChannelGroupStatusPanel() {
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
             {group.models.length === 0 ? (
-              <EmptyState
-                title={t("No models to report for this group")}
-                className="py-8"
-              />
+              <EmptyState title={t("No models to report for this group")} className="py-8" />
             ) : (
               group.models.map((model, index) => (
                 <Fragment key={`${model.api_format}:${model.model}`}>

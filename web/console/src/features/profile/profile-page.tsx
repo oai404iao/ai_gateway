@@ -104,9 +104,7 @@ export function ProfilePage() {
           <section>
             <header className="mb-4 flex items-center gap-3">
               <Avatar size="lg" aria-hidden="true">
-                <AvatarFallback>
-                  {accountInitials(profile.display_name)}
-                </AvatarFallback>
+                <AvatarFallback>{accountInitials(profile.display_name)}</AvatarFallback>
               </Avatar>
               <div className="min-w-0 break-words">
                 <h2 className="text-lg font-semibold">{profile.display_name}</h2>

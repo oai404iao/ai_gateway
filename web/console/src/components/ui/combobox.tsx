@@ -12,18 +12,10 @@ const Combobox = ComboboxPrimitive.Root;
 const ComboboxGroup = ComboboxPrimitive.Group;
 const ComboboxCollection = ComboboxPrimitive.Collection;
 
-function ComboboxInput({
-  className,
-  disabled = false,
-  ...props
-}: ComboboxPrimitive.Input.Props) {
+function ComboboxInput({ className, disabled = false, ...props }: ComboboxPrimitive.Input.Props) {
   return (
     <InputGroup className={cn("w-full", className)}>
-      <ComboboxPrimitive.Input
-        render={<InputGroupInput />}
-        disabled={disabled}
-        {...props}
-      />
+      <ComboboxPrimitive.Input render={<InputGroupInput />} disabled={disabled} {...props} />
       <InputGroupAddon align="inline-end">
         <ComboboxPrimitive.Trigger
           render={<InputGroupButton variant="ghost" size="icon-xs" />}
@@ -37,10 +29,7 @@ function ComboboxInput({
   );
 }
 
-function ComboboxContent({
-  className,
-  ...props
-}: ComboboxPrimitive.Popup.Props) {
+function ComboboxContent({ className, ...props }: ComboboxPrimitive.Popup.Props) {
   return (
     <ComboboxPrimitive.Portal>
       <ComboboxPrimitive.Positioner sideOffset={6} className="isolate z-50">
@@ -70,11 +59,7 @@ function ComboboxList({ className, ...props }: ComboboxPrimitive.List.Props) {
   );
 }
 
-function ComboboxItem({
-  className,
-  children,
-  ...props
-}: ComboboxPrimitive.Item.Props) {
+function ComboboxItem({ className, children, ...props }: ComboboxPrimitive.Item.Props) {
   return (
     <ComboboxPrimitive.Item
       data-slot="combobox-item"

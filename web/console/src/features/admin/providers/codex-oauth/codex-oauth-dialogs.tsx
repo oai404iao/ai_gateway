@@ -28,16 +28,8 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/dates";
-import {
-  formatEstimatedQuotaTotal,
-  formatPercentValue,
-  formatUsd,
-} from "@/lib/formatters";
-import {
-  useCodexCredential,
-  useCodexQuotaWindowHistory,
-  useUpdateCodexCredential,
-} from "./api";
+import { formatEstimatedQuotaTotal, formatPercentValue, formatUsd } from "@/lib/formatters";
+import { useCodexCredential, useCodexQuotaWindowHistory, useUpdateCodexCredential } from "./api";
 import { SettingsFields } from "./codex-oauth-fields";
 import {
   EMPTY_IMPORT,
@@ -100,9 +92,7 @@ export function ConnectOauthDialog({
               </AlertDescription>
             </Alert>
             <Field>
-              <FieldLabel htmlFor="codex-authorization-url">
-                {t("Authorization URL")}
-              </FieldLabel>
+              <FieldLabel htmlFor="codex-authorization-url">{t("Authorization URL")}</FieldLabel>
               <Textarea
                 id="codex-authorization-url"
                 readOnly
@@ -142,10 +132,7 @@ export function ConnectOauthDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t("Cancel")}
           </Button>
-          <Button
-            onClick={() => void (oauthFlow ? onFinish() : onBegin())}
-            disabled={isPending}
-          >
+          <Button onClick={() => void (oauthFlow ? onFinish() : onBegin())} disabled={isPending}>
             {oauthFlow ? t("Complete connection") : t("Start authorization")}
           </Button>
         </DialogFooter>
@@ -191,16 +178,10 @@ export function ImportTokensDialog({
             )}
           </DialogDescription>
         </DialogHeader>
-        <SettingsFields
-          state={importState}
-          onChange={onImportStateChange}
-          proxies={proxies}
-        />
+        <SettingsFields state={importState} onChange={onImportStateChange} proxies={proxies} />
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="codex-id-token">
-              {t("ID token (optional)")}
-            </FieldLabel>
+            <FieldLabel htmlFor="codex-id-token">{t("ID token (optional)")}</FieldLabel>
             <Input
               id="codex-id-token"
               type="password"
@@ -210,9 +191,7 @@ export function ImportTokensDialog({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="codex-access-token">
-              {t("Access token")}
-            </FieldLabel>
+            <FieldLabel htmlFor="codex-access-token">{t("Access token")}</FieldLabel>
             <Input
               id="codex-access-token"
               type="password"
@@ -222,9 +201,7 @@ export function ImportTokensDialog({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="codex-refresh-token">
-              {t("Refresh token")}
-            </FieldLabel>
+            <FieldLabel htmlFor="codex-refresh-token">{t("Refresh token")}</FieldLabel>
             <Input
               id="codex-refresh-token"
               type="password"
@@ -244,9 +221,7 @@ export function ImportTokensDialog({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor="codex-user-id">
-              {t("User ID override (optional)")}
-            </FieldLabel>
+            <FieldLabel htmlFor="codex-user-id">{t("User ID override (optional)")}</FieldLabel>
             <Input
               id="codex-user-id"
               value={importState.user_id}
@@ -327,11 +302,7 @@ export function QuotaWindowHistoryDialog({
   );
 }
 
-function QuotaWindowPeriodsTable({
-  periods,
-}: {
-  periods: CodexQuotaWindowPeriod[];
-}) {
+function QuotaWindowPeriodsTable({ periods }: { periods: CodexQuotaWindowPeriod[] }) {
   const { t } = useI18n();
   const columns: Column<CodexQuotaWindowPeriod>[] = [
     {
@@ -340,9 +311,7 @@ function QuotaWindowPeriodsTable({
       className: "min-w-64 align-top",
       render: (period) => (
         <div className="flex flex-col gap-1">
-          <span className="font-medium">
-            {formatDateTime(period.started_at)}
-          </span>
+          <span className="font-medium">{formatDateTime(period.started_at)}</span>
           <span className="text-xs text-muted-foreground">
             {period.ended_at
               ? t("Ended {time}", {
@@ -377,11 +346,7 @@ function QuotaWindowPeriodsTable({
       key: "estimated",
       header: t("Estimated total quota"),
       className: "align-top tabular-nums",
-      render: (period) =>
-        formatEstimatedQuotaTotal(
-          period.cost_amount,
-          period.last_used_percent,
-        ),
+      render: (period) => formatEstimatedQuotaTotal(period.cost_amount, period.last_used_percent),
     },
     {
       key: "ended-by",
@@ -491,10 +456,7 @@ export function EditCredentialDialog({
             {t("Change routing settings without exposing stored OAuth tokens.")}
           </DialogDescription>
         </DialogHeader>
-        <AsyncResource
-          isLoading={detail.isLoading}
-          error={detail.error}
-        >
+        <AsyncResource isLoading={detail.isLoading} error={detail.error}>
           <FieldGroup>
             <Field orientation="horizontal">
               <FieldLabel htmlFor="codex-enabled">{t("Enabled")}</FieldLabel>
@@ -521,10 +483,7 @@ export function EditCredentialDialog({
           <Button variant="outline" onClick={onClose}>
             {t("Cancel")}
           </Button>
-          <Button
-            onClick={() => void save()}
-            disabled={detail.isLoading || update.isPending}
-          >
+          <Button onClick={() => void save()} disabled={detail.isLoading || update.isPending}>
             {t("Save changes")}
           </Button>
         </DialogFooter>

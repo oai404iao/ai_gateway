@@ -5,14 +5,25 @@ import { BrowserRouter, Link } from "react-router";
 import { http, HttpResponse } from "msw";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
-import { ADMIN_LOGIN_RESPONSE, CONNECTOR_PLUGINS, PLUGIN_JOB, PLUGIN_SETTINGS } from "@/test/fixtures";
+import {
+  ADMIN_LOGIN_RESPONSE,
+  CONNECTOR_PLUGINS,
+  PLUGIN_JOB,
+  PLUGIN_SETTINGS,
+} from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
 import type { PluginSettingsInput } from "@/api/types";
 
 function renderPage(path = "/admin/plugins/example") {
   seedAuthenticatedSession();
   window.history.replaceState({}, "", path);
-  render(<AppProviders><BrowserRouter><AppRouter /></BrowserRouter></AppProviders>);
+  render(
+    <AppProviders>
+      <BrowserRouter>
+        <AppRouter />
+      </BrowserRouter>
+    </AppProviders>,
+  );
 }
 
 async function confirm(user: ReturnType<typeof userEvent.setup>, label: string) {
@@ -26,12 +37,14 @@ describe("Plugin management", () => {
     let body: PluginSettingsInput | undefined;
     let etag: string | null = null;
     let token: string | null = null;
-    server.use(http.put("/console/v1/plugins/example/settings", async ({ request }) => {
-      body = await request.json() as PluginSettingsInput;
-      etag = request.headers.get("if-match");
-      token = request.headers.get("x-plugin-authorization");
-      return HttpResponse.json({ id: "example", correlation_id: "saved" });
-    }));
+    server.use(
+      http.put("/console/v1/plugins/example/settings", async ({ request }) => {
+        body = (await request.json()) as PluginSettingsInput;
+        etag = request.headers.get("if-match");
+        token = request.headers.get("x-plugin-authorization");
+        return HttpResponse.json({ id: "example", correlation_id: "saved" });
+      }),
+    );
     const user = userEvent.setup();
     renderPage();
     expect(await screen.findByLabelText("Client label")).toHaveValue("configured-client");
@@ -43,23 +56,33 @@ describe("Plugin management", () => {
     await user.click(screen.getByRole("button", { name: "Save plugin settings" }));
     expect(body).toBeUndefined();
     await confirm(user, "Save plugin settings");
-    await waitFor(() => expect(body).toEqual({ schema_version: 1, values: { ...PLUGIN_SETTINGS.values, client_label: "new-client" } }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        schema_version: 1,
+        values: { ...PLUGIN_SETTINGS.values, client_label: "new-client" },
+      }),
+    );
     expect(etag).toBe('"plugin-3"');
     expect(token).toBe("plugin-test-authorization");
     expect(await screen.findByText("Plugin settings saved and applied.")).toBeInTheDocument();
     for (const storage of [localStorage, sessionStorage]) {
       const secrets = ["plugin-test-authorization", "administrator-password"];
-      expect(Object.entries(storage).some(([key, value]) =>
-        secrets.some((secret) => key.includes(secret) || value.includes(secret)))).toBe(false);
+      expect(
+        Object.entries(storage).some(([key, value]) =>
+          secrets.some((secret) => key.includes(secret) || value.includes(secret)),
+        ),
+      ).toBe(false);
     }
   });
 
   it("rejects a required field before requesting native authorization", async () => {
     let reauths = 0;
-    server.use(http.post("/console/v1/plugins/reauth", () => {
-      reauths++;
-      return HttpResponse.json({ error: "unexpected_reauthentication" }, { status: 403 });
-    }));
+    server.use(
+      http.post("/console/v1/plugins/reauth", () => {
+        reauths++;
+        return HttpResponse.json({ error: "unexpected_reauthentication" }, { status: 403 });
+      }),
+    );
     const user = userEvent.setup();
     renderPage();
     await user.clear(await screen.findByLabelText("Attempt limit"));
@@ -71,10 +94,12 @@ describe("Plugin management", () => {
 
   it("leaves empty-string business validation to the plugin rather than inventing a minimum length", async () => {
     let body: PluginSettingsInput | undefined;
-    server.use(http.put("/console/v1/plugins/example/settings", async ({ request }) => {
-      body = await request.json() as PluginSettingsInput;
-      return HttpResponse.json({ id: "example", correlation_id: "saved" });
-    }));
+    server.use(
+      http.put("/console/v1/plugins/example/settings", async ({ request }) => {
+        body = (await request.json()) as PluginSettingsInput;
+        return HttpResponse.json({ id: "example", correlation_id: "saved" });
+      }),
+    );
     const user = userEvent.setup();
     renderPage();
     await user.clear(await screen.findByLabelText("Client label"));
@@ -86,14 +111,21 @@ describe("Plugin management", () => {
   it("never mutates after failed password verification and clears the password", async () => {
     let writes = 0;
     server.use(
-      http.post("/console/v1/plugins/reauth", () => HttpResponse.json({ error: "forbidden" }, { status: 403 })),
-      http.put("/console/v1/plugins/example/state", () => { writes++; return HttpResponse.json({}); }),
+      http.post("/console/v1/plugins/reauth", () =>
+        HttpResponse.json({ error: "forbidden" }, { status: 403 }),
+      ),
+      http.put("/console/v1/plugins/example/state", () => {
+        writes++;
+        return HttpResponse.json({});
+      }),
     );
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Disable plugin" }));
     await confirm(user, "Disable plugin");
-    expect(await screen.findByText("Console rejected the request (forbidden).")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Console rejected the request (forbidden)."),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("Current password")).toHaveValue("");
     expect(writes).toBe(0);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -119,7 +151,9 @@ describe("Plugin management", () => {
     const initialRefreshes = refreshes;
     await user.click(disable);
     await confirm(user, "Disable plugin");
-    expect(await screen.findByText("Console rejected the request (invalid_credentials).")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Console rejected the request (invalid_credentials)."),
+    ).toBeInTheDocument();
     expect(writes).toBe(1);
     expect(refreshes).toBe(initialRefreshes);
   });
@@ -128,9 +162,18 @@ describe("Plugin management", () => {
     let conflict = false;
     const etags: (string | null)[] = [];
     server.use(
-      http.get("/console/v1/plugins/example/settings", () => HttpResponse.json({
-        ...PLUGIN_SETTINGS, values: { ...PLUGIN_SETTINGS.values, client_label: conflict ? "changed-elsewhere" : "configured-client" },
-      }, { headers: { ETag: conflict ? '"plugin-4"' : '"plugin-3"' } })),
+      http.get("/console/v1/plugins/example/settings", () =>
+        HttpResponse.json(
+          {
+            ...PLUGIN_SETTINGS,
+            values: {
+              ...PLUGIN_SETTINGS.values,
+              client_label: conflict ? "changed-elsewhere" : "configured-client",
+            },
+          },
+          { headers: { ETag: conflict ? '"plugin-4"' : '"plugin-3"' } },
+        ),
+      ),
       http.put("/console/v1/plugins/example/settings", ({ request }) => {
         etags.push(request.headers.get("if-match"));
         if (!conflict) {
@@ -145,7 +188,9 @@ describe("Plugin management", () => {
     await screen.findByLabelText("Client label");
     await user.click(screen.getByRole("button", { name: "Save plugin settings" }));
     await confirm(user, "Save plugin settings");
-    await waitFor(() => expect(screen.getByLabelText("Client label")).toHaveValue("changed-elsewhere"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Client label")).toHaveValue("changed-elsewhere"),
+    );
     await user.click(screen.getByRole("button", { name: "Save plugin settings" }));
     await confirm(user, "Save plugin settings");
     await waitFor(() => expect(etags).toEqual(['"plugin-3"', '"plugin-4"']));
@@ -153,12 +198,18 @@ describe("Plugin management", () => {
 
   it("keeps the built-in connector read-only without fetching plugin settings", async () => {
     let settingsReads = 0;
-    server.use(http.get("/console/v1/plugins/general/settings", () => {
-      settingsReads++;
-      return HttpResponse.json(PLUGIN_SETTINGS);
-    }));
+    server.use(
+      http.get("/console/v1/plugins/general/settings", () => {
+        settingsReads++;
+        return HttpResponse.json(PLUGIN_SETTINGS);
+      }),
+    );
     renderPage("/admin/plugins/general");
-    expect(await screen.findByText("Built-in connector. Lifecycle and plugin settings are not editable.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Built-in connector. Lifecycle and plugin settings are not editable.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disable plugin" })).not.toBeInTheDocument();
     expect(settingsReads).toBe(0);
   });
@@ -166,11 +217,13 @@ describe("Plugin management", () => {
   it("switches versions only after explicit reauthentication with the detail ETag", async () => {
     let body: unknown;
     let etag: string | null = null;
-    server.use(http.put("/console/v1/plugins/example/state", async ({ request }) => {
-      body = await request.json();
-      etag = request.headers.get("if-match");
-      return HttpResponse.json({ id: "example", correlation_id: "upgraded" });
-    }));
+    server.use(
+      http.put("/console/v1/plugins/example/state", async ({ request }) => {
+        body = await request.json();
+        etag = request.headers.get("if-match");
+        return HttpResponse.json({ id: "example", correlation_id: "upgraded" });
+      }),
+    );
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("combobox", { name: "Installed version" }));
@@ -183,25 +236,52 @@ describe("Plugin management", () => {
 
   it("shows discovery job failures and preserves the installed plugin inventory", async () => {
     server.use(
-      http.post("/console/v1/plugins/discover", () => HttpResponse.json({ ...PLUGIN_JOB, operation: "discover", status: "queued" }, { status: 202 })),
-      http.get("/console/v1/plugins/jobs/:id", () => HttpResponse.json({ ...PLUGIN_JOB, operation: "discover", status: "failed", error_code: "invalid_package" })),
+      http.post("/console/v1/plugins/discover", () =>
+        HttpResponse.json(
+          { ...PLUGIN_JOB, operation: "discover", status: "queued" },
+          { status: 202 },
+        ),
+      ),
+      http.get("/console/v1/plugins/jobs/:id", () =>
+        HttpResponse.json({
+          ...PLUGIN_JOB,
+          operation: "discover",
+          status: "failed",
+          error_code: "invalid_package",
+        }),
+      ),
     );
     const user = userEvent.setup();
     renderPage("/admin/plugins");
     await user.click(await screen.findByRole("button", { name: "Discover plugins" }));
     await confirm(user, "Discover plugins");
-    expect(await screen.findByText("Plugin operation failed (invalid_package).")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Plugin operation failed (invalid_package)."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "general" })).toBeInTheDocument();
   });
 
   it("refreshes the credentials page's cached connector list after disabling a plugin", async () => {
     let enabled = true;
     server.use(
-      http.get("/console/v1/system/connectors", () => HttpResponse.json(enabled ? [
-        ...CONNECTOR_PLUGINS, { id: "example", version: "1.0.0", abi_version: 1, built_in: false, operations: ["responses"] },
-      ] : CONNECTOR_PLUGINS)),
+      http.get("/console/v1/system/connectors", () =>
+        HttpResponse.json(
+          enabled
+            ? [
+                ...CONNECTOR_PLUGINS,
+                {
+                  id: "example",
+                  version: "1.0.0",
+                  abi_version: 1,
+                  built_in: false,
+                  operations: ["responses"],
+                },
+              ]
+            : CONNECTOR_PLUGINS,
+        ),
+      ),
       http.put("/console/v1/plugins/example/state", async ({ request }) => {
-        enabled = (await request.json() as { enabled: boolean }).enabled;
+        enabled = ((await request.json()) as { enabled: boolean }).enabled;
         return HttpResponse.json({ id: "example", correlation_id: "disabled" });
       }),
     );
@@ -209,10 +289,15 @@ describe("Plugin management", () => {
     seedAuthenticatedSession();
     const credentials = "/admin/routing/upstream-credentials";
     window.history.replaceState({}, "", credentials);
-    render(<AppProviders><BrowserRouter>
-      <Link to="/admin/plugins/example">Edit example plugin</Link><Link to={credentials}>Browse credentials</Link>
-      <AppRouter />
-    </BrowserRouter></AppProviders>);
+    render(
+      <AppProviders>
+        <BrowserRouter>
+          <Link to="/admin/plugins/example">Edit example plugin</Link>
+          <Link to={credentials}>Browse credentials</Link>
+          <AppRouter />
+        </BrowserRouter>
+      </AppProviders>,
+    );
     expect(await screen.findByRole("tab", { name: "example" })).toBeVisible();
     await user.click(screen.getByRole("link", { name: "Edit example plugin" }));
     await user.click(await screen.findByRole("button", { name: "Disable plugin" }));
@@ -220,6 +305,8 @@ describe("Plugin management", () => {
     await screen.findByText("Plugin state updated.");
     await user.click(screen.getByRole("link", { name: "Browse credentials" }));
     expect(await screen.findByRole("tab", { name: "General" })).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole("tab", { name: "example" })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("tab", { name: "example" })).not.toBeInTheDocument(),
+    );
   });
 });

@@ -66,7 +66,9 @@ function ThemeToggle() {
   const { t } = useI18n();
   return (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={t("Toggle theme")} />}>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon" aria-label={t("Toggle theme")} />}
+      >
         <Sun className="dark:hidden" />
         <Moon className="hidden dark:block" />
       </DropdownMenuTrigger>
@@ -108,8 +110,13 @@ function UserMenu() {
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
         render={
-          <Button className={styles.account} variant="ghost" size="sm"
-            aria-label={t("Account menu")} title={user?.display_name} />
+          <Button
+            className={styles.account}
+            variant="ghost"
+            size="sm"
+            aria-label={t("Account menu")}
+            title={user?.display_name}
+          />
         }
       >
         <Avatar size="sm">
@@ -124,7 +131,9 @@ function UserMenu() {
             <div className="flex flex-col">
               <span className="text-sm font-medium">{user?.display_name}</span>
               <span className="text-xs text-muted-foreground">{user?.email}</span>
-              <span className="text-xs text-muted-foreground">{user ? roleLabel(user.role) : ""}</span>
+              <span className="text-xs text-muted-foreground">
+                {user ? roleLabel(user.role) : ""}
+              </span>
             </div>
           </DropdownMenuLabel>
         </DropdownMenuGroup>
@@ -182,7 +191,10 @@ function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; p
         open={expanded === entry.label}
         onOpenChange={(open) => setExpanded(open ? entry.label : undefined)}
       >
-        <CollapsibleTrigger className={styles.branch} data-current={entry.label === activeGroup || undefined}>
+        <CollapsibleTrigger
+          className={styles.branch}
+          data-current={entry.label === activeGroup || undefined}
+        >
           <ChevronRight aria-hidden="true" />
           {t(entry.label)}
         </CollapsibleTrigger>
@@ -266,7 +278,9 @@ function ManagementShortcuts() {
   const { t } = useI18n();
   return (
     <section className="@container" aria-labelledby="management-shortcuts">
-      <h2 id="management-shortcuts" className="mb-2 text-sm font-semibold">{t("Gateway management")}</h2>
+      <h2 id="management-shortcuts" className="mb-2 text-sm font-semibold">
+        {t("Gateway management")}
+      </h2>
       <Frame>
         <div className="grid grid-cols-2 gap-1 @3xl:grid-cols-4">
           {managementShortcuts.map(([item, tone]) => (
@@ -337,10 +351,14 @@ export function ConsoleLayout() {
       aria-keyshortcuts="Control+K Meta+K"
     >
       <Search data-icon="inline-start" />
-      {!mobile && <>
-        {t("Find page")}
-        <kbd className={styles.kbd}>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
-      </>}
+      {!mobile && (
+        <>
+          {t("Find page")}
+          <kbd className={styles.kbd}>
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}
+          </kbd>
+        </>
+      )}
     </Button>
   );
   const tools = (
@@ -367,28 +385,39 @@ export function ConsoleLayout() {
           <Link to="/" aria-label={t("Gateway home")}>
             <Brand compact />
           </Link>
-          {mobile && <>{finder}{tools}</>}
+          {mobile && (
+            <>
+              {finder}
+              {tools}
+            </>
+          )}
         </header>
-        {!mobile && <>
-          {finder}
-          <div className={styles.navigation} ref={navigation}>
-            <nav className={styles.workspace} aria-label={t("Console navigation")}>
-              <span className={styles.groupLabel}>{t("Main gateway")}</span>
-              {workspace.map((item) => (
-                <PageLink key={item.path} item={item} current={pageMatches(item, pathname)} />
-              ))}
-              <PageLink item={services[0]} label="Services" current={service && "location"} />
-              {serviceNav}
-              {admin && (
-                <div className={styles.adminGate}>
-                  <PageLink item={{ ...models, icon: SlidersHorizontal }} label="Management" current={managed && "location"} />
-                </div>
-              )}
-            </nav>
-            {managed && <ManagementNavigation pathname={pathname} mobile={false} />}
-          </div>
-          {tools}
-        </>}
+        {!mobile && (
+          <>
+            {finder}
+            <div className={styles.navigation} ref={navigation}>
+              <nav className={styles.workspace} aria-label={t("Console navigation")}>
+                <span className={styles.groupLabel}>{t("Main gateway")}</span>
+                {workspace.map((item) => (
+                  <PageLink key={item.path} item={item} current={pageMatches(item, pathname)} />
+                ))}
+                <PageLink item={services[0]} label="Services" current={service && "location"} />
+                {serviceNav}
+                {admin && (
+                  <div className={styles.adminGate}>
+                    <PageLink
+                      item={{ ...models, icon: SlidersHorizontal }}
+                      label="Management"
+                      current={managed && "location"}
+                    />
+                  </div>
+                )}
+              </nav>
+              {managed && <ManagementNavigation pathname={pathname} mobile={false} />}
+            </div>
+            {tools}
+          </>
+        )}
       </div>
       {mobile && (
         <nav className={styles.dock} aria-label={t("Mobile navigation")}>

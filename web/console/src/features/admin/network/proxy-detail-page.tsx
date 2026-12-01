@@ -17,12 +17,7 @@ import { StringListField } from "@/components/shared/string-list-field";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useCreateProxy, useProxy, useTestProxy, useUpdateProxy } from "@/features/admin/api";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
-import type {
-  ProxyCreateInput,
-  ProxyInput,
-  ProxyTestInput,
-  ProxyTestResponse,
-} from "@/api/types";
+import type { ProxyCreateInput, ProxyInput, ProxyTestInput, ProxyTestResponse } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { formatBoolean, formatDurationMs } from "@/lib/formatters";
 
@@ -132,10 +127,7 @@ export function ProxyDetailPage() {
       setTestResult(null);
       if (error instanceof ApiError && error.code === "proxy_test_invalid_configuration") {
         toast.error(t("The proxy settings are invalid."));
-      } else if (
-        error instanceof ApiError &&
-        error.code === "proxy_test_credentials_required"
-      ) {
+      } else if (error instanceof ApiError && error.code === "proxy_test_credentials_required") {
         toast.error(t("Re-enter credentials before testing a changed proxy endpoint."));
       } else if (error instanceof ApiError && error.code === "proxy_test_rate_limited") {
         toast.error(t("ip-api.com rate limit reached. Try again after the reset window."));
@@ -236,10 +228,20 @@ export function ProxyDetailPage() {
         <Card>
           <CardHeader>
             <CardTitle>{isNew ? t("Create proxy") : t("Edit proxy")}</CardTitle>
-            {!isNew && <CardDescription>{t("Leave credential fields blank to keep current values.")}</CardDescription>}
+            {!isNew && (
+              <CardDescription>
+                {t("Leave credential fields blank to keep current values.")}
+              </CardDescription>
+            )}
           </CardHeader>
           <CardContent>
-            <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit();
+              }}
+            >
               <FieldGroup className="grid gap-5 xl:grid-cols-2">
                 <Field data-invalid={Boolean(fieldError("name"))}>
                   <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
@@ -260,7 +262,9 @@ export function ProxyDetailPage() {
                     placeholder="https://proxy.example:1080"
                     aria-invalid={Boolean(fieldError("proxy_url"))}
                   />
-                  {fieldError("proxy_url") ? <FieldError>{fieldError("proxy_url")}</FieldError> : null}
+                  {fieldError("proxy_url") ? (
+                    <FieldError>{fieldError("proxy_url")}</FieldError>
+                  ) : null}
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="username">{t("Username")}</FieldLabel>
@@ -306,10 +310,7 @@ export function ProxyDetailPage() {
                 </AlertDescription>
               </Alert>
               <div className="flex flex-wrap gap-2 self-start">
-                <Button
-                  type="submit"
-                  disabled={submitting || testProxy.isPending}
-                >
+                <Button type="submit" disabled={submitting || testProxy.isPending}>
                   {submitting ? <Spinner data-icon="inline-start" /> : null}
                   {isNew ? t("Create proxy") : t("Save proxy")}
                 </Button>
@@ -338,16 +339,16 @@ function ProxyTestResultCard({ result }: { result: ProxyTestResponse }) {
       result.city,
       result.district,
       result.region_name,
-      result.country_code ? `${result.country ?? ""} (${result.country_code})`.trim() : result.country,
+      result.country_code
+        ? `${result.country ?? ""} (${result.country_code})`.trim()
+        : result.country,
     ]) || "—";
   const coordinates =
     result.latitude !== null && result.longitude !== null
       ? `${result.latitude}, ${result.longitude}`
       : "—";
-  const timezone = joinPresent([
-    result.timezone,
-    formatUtcOffset(result.utc_offset_seconds),
-  ]) || "—";
+  const timezone =
+    joinPresent([result.timezone, formatUtcOffset(result.utc_offset_seconds)]) || "—";
   const autonomousSystem =
     joinPresent([result.autonomous_system, result.autonomous_system_name]) || "—";
   const providerQuota =

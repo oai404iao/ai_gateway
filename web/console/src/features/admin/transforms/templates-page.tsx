@@ -32,9 +32,7 @@ export function ConfigTemplatesPage() {
           key: "format",
           header: t("API format"),
           render: (template) =>
-            template.api_format === null
-              ? t("All formats")
-              : apiFormatLabel(template.api_format),
+            template.api_format === null ? t("All formats") : apiFormatLabel(template.api_format),
         },
         {
           key: "enabled",

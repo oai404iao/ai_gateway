@@ -23,9 +23,15 @@ async function prepare(page: Page) {
   }
   await page.route(`**/console/v1/routing/operation-rules/${OPERATION_RULE.id}`, (route) => {
     switch (route.request().method()) {
-      case "GET": return route.fulfill({ headers: { ETag: `"${OPERATION_RULE.updated_at}"` }, json: OPERATION_RULE });
-      case "PUT": return route.fulfill({ json: { id: OPERATION_RULE.id, correlation_id: MODEL.id } });
-      default: throw new Error(`Unexpected operation rule request: ${route.request().method()}`);
+      case "GET":
+        return route.fulfill({
+          headers: { ETag: `"${OPERATION_RULE.updated_at}"` },
+          json: OPERATION_RULE,
+        });
+      case "PUT":
+        return route.fulfill({ json: { id: OPERATION_RULE.id, correlation_id: MODEL.id } });
+      default:
+        throw new Error(`Unexpected operation rule request: ${route.request().method()}`);
     }
   });
   await page.goto("/login");
@@ -35,16 +41,21 @@ async function prepare(page: Page) {
   await expect(page).toHaveURL("/");
 }
 
-test("opening a priced model's operation graph and editing its weight preserves the candidate and ETag", async ({ page }) => {
+test("opening a priced model's operation graph and editing its weight preserves the candidate and ETag", async ({
+  page,
+}) => {
   await prepare(page);
   await page.goto("/admin/routing/operation-rules");
   await page.getByText(MODEL.display_name, { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/operation-rules/${OPERATION_RULE.id}\\?returnTo=`));
-  await expect(page.getByRole("combobox", { name: "Upstream model for tier 1 row 1" }))
-    .toHaveValue(OPERATION_RULE.routing_tiers[0].candidates[0].upstream_model);
+  await expect(page.getByRole("combobox", { name: "Upstream model for tier 1 row 1" })).toHaveValue(
+    OPERATION_RULE.routing_tiers[0].candidates[0].upstream_model,
+  );
   await page.getByRole("spinbutton", { name: "Weight for tier 1 row 1" }).fill("7");
-  const pending = page.waitForRequest((request) =>
-    request.method() === "PUT" && request.url().endsWith(`/operation-rules/${OPERATION_RULE.id}`));
+  const pending = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" && request.url().endsWith(`/operation-rules/${OPERATION_RULE.id}`),
+  );
   await page.getByRole("button", { name: "Save operation rule" }).click();
   const request = await pending;
   expect(request.headers()["if-match"]).toBe(`"${OPERATION_RULE.updated_at}"`);
@@ -63,9 +74,11 @@ test("capability candidates can be searched, replaced and saved on mobile", asyn
     settings: { ...CHANNEL_CAPABILITY.settings, available_models: ["wire-backup"] },
   };
   await page.route("**/console/v1/routing/logical-channels", (route) =>
-    route.fulfill({ json: [LOGICAL_CHANNEL, backup] }));
+    route.fulfill({ json: [LOGICAL_CHANNEL, backup] }),
+  );
   await page.route("**/console/v1/routing/capabilities", (route) =>
-    route.fulfill({ json: [CHANNEL_CAPABILITY, capability] }));
+    route.fulfill({ json: [CHANNEL_CAPABILITY, capability] }),
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/admin/routing/operation-rules/${OPERATION_RULE.id}`);
   await page.getByRole("button", { name: "Add record", exact: true }).click();
@@ -75,11 +88,15 @@ test("capability candidates can be searched, replaced and saved on mobile", asyn
   await page.getByRole("option", { name: "wire-backup", exact: true }).click();
   await page.getByRole("spinbutton", { name: "Weight for tier 1 row 2" }).fill("7");
   await page.getByRole("button", { name: "Remove tier 1 row 1" }).click();
-  const pending = page.waitForRequest((request) =>
-    request.method() === "PUT" && request.url().endsWith(`/operation-rules/${OPERATION_RULE.id}`));
+  const pending = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" && request.url().endsWith(`/operation-rules/${OPERATION_RULE.id}`),
+  );
   await page.getByRole("button", { name: "Save operation rule" }).click();
   expect((await pending).postDataJSON().routing_tiers[0].candidates).toEqual([
     { capability_id: capability.id, upstream_model: "wire-backup", weight: 7 },
   ]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
 });

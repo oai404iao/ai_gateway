@@ -59,7 +59,9 @@ describe("useConfigurationDraft", () => {
 
     await user.click(screen.getByRole("button", { name: "Save and leave" }));
     expect(await screen.findByText("Next page")).toBeInTheDocument();
-    expect(screen.queryByRole("alertdialog", { name: "Discard unsaved changes?" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).not.toBeInTheDocument();
   });
 
   it("re-enables navigation blocking when externalDirty transitions back to true", async () => {
@@ -70,6 +72,8 @@ describe("useConfigurationDraft", () => {
     await user.click(screen.getByRole("button", { name: "Edit again" }));
     await user.click(screen.getByRole("button", { name: "Leave" }));
 
-    expect(await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).toBeInTheDocument();
   });
 });

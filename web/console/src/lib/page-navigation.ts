@@ -1,18 +1,25 @@
 import { useLocation, useSearchParams } from "react-router";
 
 export function safeReturnPath(value: string | null, fallback: string): string {
-  if (!value?.startsWith("/") || value.startsWith("//") ||
-    [...value].some((character) => character === "\\" || character.charCodeAt(0) <= 0x20)) {
+  if (
+    !value?.startsWith("/") ||
+    value.startsWith("//") ||
+    [...value].some((character) => character === "\\" || character.charCodeAt(0) <= 0x20)
+  ) {
     return fallback;
   }
   try {
     const base = new URL("https://console.invalid");
     const parsed = new URL(value, base);
     const allowed = fallback.startsWith("/admin/") ? "/admin/" : "/api-keys";
-    if (parsed.origin !== base.origin ||
-      !(parsed.pathname === allowed || parsed.pathname.startsWith(
-        allowed.endsWith("/") ? allowed : `${allowed}/`,
-      ))) return fallback;
+    if (
+      parsed.origin !== base.origin ||
+      !(
+        parsed.pathname === allowed ||
+        parsed.pathname.startsWith(allowed.endsWith("/") ? allowed : `${allowed}/`)
+      )
+    )
+      return fallback;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return fallback;
@@ -44,8 +51,14 @@ export function usePageOrigin(): string {
 
 export function returnPathLabel(path: string): string {
   const url = new URL(path, "https://console.invalid");
-  if (url.pathname === "/admin/models") return url.searchParams.get("view") === "prices" ? "Back to price sync" : "Back to client models";
-  if (url.pathname === "/admin/routing/channels") return url.searchParams.get("view") === "groups" ? "Back to channel groups" : "Back to channels";
+  if (url.pathname === "/admin/models")
+    return url.searchParams.get("view") === "prices"
+      ? "Back to price sync"
+      : "Back to client models";
+  if (url.pathname === "/admin/routing/channels")
+    return url.searchParams.get("view") === "groups"
+      ? "Back to channel groups"
+      : "Back to channels";
   const parents = [
     ["/admin/routing/logical-channels", "Back to channels", "Back to channel"],
     ["/admin/routing/groups", "Back to channel groups", "Back to channel group"],
@@ -57,7 +70,11 @@ export function returnPathLabel(path: string): string {
     ["/admin/users", "Back to users", "Back to user"],
     ["/admin/user-groups", "Back to user groups", "Back to user group"],
     ["/admin/api-key-policies", "Back to API key policies", "Back to API key policy"],
-    ["/admin/registration-invitation-codes", "Back to registration codes", "Back to registration code"],
+    [
+      "/admin/registration-invitation-codes",
+      "Back to registration codes",
+      "Back to registration code",
+    ],
     ["/admin/network/proxies", "Back to proxies", "Back to proxy"],
     ["/admin/transforms/templates", "Back to templates", "Back to template"],
     ["/api-keys", "Back to API keys", "Back to API key"],

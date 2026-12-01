@@ -66,11 +66,17 @@ const unhandledConsoleRequests: string[] = [];
  */
 export const handlers = [
   http.get("/console/v1/plugins", () => HttpResponse.json([BUILT_IN_PLUGIN, PLUGIN])),
-  http.get("/console/v1/plugins/:id/settings", () => HttpResponse.json(PLUGIN_SETTINGS, { headers: { ETag: '"plugin-3"' } })),
-  http.get("/console/v1/plugins/:id", ({ params }) => HttpResponse.json(
-    params.id === "general" ? BUILT_IN_PLUGIN : PLUGIN, { headers: { ETag: '"plugin-3"' } },
-  )),
-  http.post("/console/v1/plugins/reauth", () => HttpResponse.json({ token: "plugin-test-authorization", expires_at: "2099-01-01T00:00:00Z" })),
+  http.get("/console/v1/plugins/:id/settings", () =>
+    HttpResponse.json(PLUGIN_SETTINGS, { headers: { ETag: '"plugin-3"' } }),
+  ),
+  http.get("/console/v1/plugins/:id", ({ params }) =>
+    HttpResponse.json(params.id === "general" ? BUILT_IN_PLUGIN : PLUGIN, {
+      headers: { ETag: '"plugin-3"' },
+    }),
+  ),
+  http.post("/console/v1/plugins/reauth", () =>
+    HttpResponse.json({ token: "plugin-test-authorization", expires_at: "2099-01-01T00:00:00Z" }),
+  ),
   http.get("/console/v1/plugins/jobs/:id", () => HttpResponse.json(PLUGIN_JOB)),
   http.get("/console/v1/system/connectors", () => HttpResponse.json(CONNECTOR_PLUGINS)),
   http.post("/console/v1/auth/refresh", () =>
@@ -105,12 +111,7 @@ export const handlers = [
   http.post("/console/v1/me/password", () => new HttpResponse(null, { status: 204 })),
 
   http.get("/console/v1/me/sessions", () =>
-    HttpResponse.json([
-      ACTIVE_SESSION,
-      OTHER_ACTIVE_SESSION,
-      REVOKED_SESSION,
-      EXPIRED_SESSION,
-    ]),
+    HttpResponse.json([ACTIVE_SESSION, OTHER_ACTIVE_SESSION, REVOKED_SESSION, EXPIRED_SESSION]),
   ),
   http.delete("/console/v1/me/sessions", () => new HttpResponse(null, { status: 204 })),
   http.delete("/console/v1/me/sessions/:id", () => new HttpResponse(null, { status: 204 })),
@@ -124,9 +125,7 @@ export const handlers = [
     );
     return HttpResponse.json({ items, next_cursor: null, total: items.length });
   }),
-  http.get("/console/v1/me/codex-quotas", () =>
-    HttpResponse.json([OWN_CODEX_QUOTA]),
-  ),
+  http.get("/console/v1/me/codex-quotas", () => HttpResponse.json([OWN_CODEX_QUOTA])),
   http.get("/console/v1/me/codex-quotas/:id/windows", () =>
     HttpResponse.json(OWN_CODEX_QUOTA_HISTORY),
   ),
@@ -176,9 +175,7 @@ export const handlers = [
       { status: 201 },
     ),
   ),
-  http.get("/console/v1/user-groups", () =>
-    HttpResponse.json([DEFAULT_USER_GROUP, USER_GROUP]),
-  ),
+  http.get("/console/v1/user-groups", () => HttpResponse.json([DEFAULT_USER_GROUP, USER_GROUP])),
   http.get("/console/v1/user-groups/:id", () =>
     HttpResponse.json(USER_GROUP, {
       headers: { ETag: `"${USER_GROUP.updated_at}"` },
@@ -236,13 +233,18 @@ export const handlers = [
     }),
   ),
   http.get("/console/v1/routing/accesses", () => HttpResponse.json([UPSTREAM_ACCESS])),
-  http.get("/console/v1/routing/accesses/:id", () => HttpResponse.json(
-    UPSTREAM_ACCESS, { headers: { ETag: `"${UPSTREAM_ACCESS.updated_at}"` } },
-  )),
-  http.get("/console/v1/routing/upstream-credentials", () => HttpResponse.json([UPSTREAM_CREDENTIAL])),
+  http.get("/console/v1/routing/accesses/:id", () =>
+    HttpResponse.json(UPSTREAM_ACCESS, { headers: { ETag: `"${UPSTREAM_ACCESS.updated_at}"` } }),
+  ),
+  http.get("/console/v1/routing/upstream-credentials", () =>
+    HttpResponse.json([UPSTREAM_CREDENTIAL]),
+  ),
   http.get("/console/v1/routing/upstream-credentials/codex", () => HttpResponse.json([])),
   http.get(`/console/v1/routing/upstream-credentials/${UPSTREAM_CREDENTIAL.id}`, () =>
-    HttpResponse.json(UPSTREAM_CREDENTIAL_DETAIL, { headers: { ETag: `"${UPSTREAM_CREDENTIAL.updated_at}"` } })),
+    HttpResponse.json(UPSTREAM_CREDENTIAL_DETAIL, {
+      headers: { ETag: `"${UPSTREAM_CREDENTIAL.updated_at}"` },
+    }),
+  ),
   http.post("/console/v1/routing/channels/models/discover", () =>
     HttpResponse.json({ models: CHANNEL_CAPABILITY.settings.available_models }),
   ),
@@ -252,18 +254,14 @@ export const handlers = [
       headers: { ETag: `"${PROXY.updated_at}"` },
     }),
   ),
-  http.post("/console/v1/network/proxies/test", () =>
-    HttpResponse.json(PROXY_TEST_RESULT),
-  ),
+  http.post("/console/v1/network/proxies/test", () => HttpResponse.json(PROXY_TEST_RESULT)),
   http.get("/console/v1/transforms/templates", () => HttpResponse.json([CONFIG_TEMPLATE])),
   http.get("/console/v1/transforms/templates/:id", () =>
     HttpResponse.json(CONFIG_TEMPLATE_DETAIL, {
       headers: { ETag: `"${CONFIG_TEMPLATE.updated_at}"` },
     }),
   ),
-  http.get("/console/v1/request-logs", () =>
-    HttpResponse.json({ items: [], next_cursor: null }),
-  ),
+  http.get("/console/v1/request-logs", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("/console/v1/me/request-logs", () =>
     HttpResponse.json({ items: [], next_cursor: null }),
   ),
@@ -274,12 +272,8 @@ export const handlers = [
   http.get("/console/v1/statistics/costs/summary", () =>
     HttpResponse.json(OWN_COST_STATISTICS_REPORT.summary),
   ),
-  http.get("/console/v1/statistics/costs", () =>
-    HttpResponse.json(OWN_COST_STATISTICS_REPORT),
-  ),
-  http.get("/console/v1/system/statistics/costs", () =>
-    HttpResponse.json(COST_STATISTICS_REPORT),
-  ),
+  http.get("/console/v1/statistics/costs", () => HttpResponse.json(OWN_COST_STATISTICS_REPORT)),
+  http.get("/console/v1/system/statistics/costs", () => HttpResponse.json(COST_STATISTICS_REPORT)),
   http.get("/console/v1/statistics/spend-leaderboard", () =>
     HttpResponse.json(SPEND_LEADERBOARD_REPORT),
   ),
@@ -293,9 +287,7 @@ export const handlers = [
       cache: SESSION_AFFINITY_CACHE_REPORT,
     }),
   ),
-  http.get("/console/v1/audit-logs", () =>
-    HttpResponse.json({ items: [], next_cursor: null }),
-  ),
+  http.get("/console/v1/audit-logs", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("/console/v1/system/settings", () =>
     HttpResponse.json(SYSTEM_SETTINGS, {
       headers: { ETag: `"${SYSTEM_SETTINGS.updated_at}"` },
@@ -314,26 +306,20 @@ export const handlers = [
       headers: { ETag: `"${ROUTING_GROUP.updated_at}"` },
     }),
   ),
-  http.get("/console/v1/routing/logical-channels", () =>
-    HttpResponse.json([LOGICAL_CHANNEL]),
-  ),
+  http.get("/console/v1/routing/logical-channels", () => HttpResponse.json([LOGICAL_CHANNEL])),
   http.get("/console/v1/routing/logical-channels/:id", () =>
     HttpResponse.json(LOGICAL_CHANNEL, {
       headers: { ETag: `"${LOGICAL_CHANNEL.updated_at}"` },
     }),
   ),
-  http.get("/console/v1/routing/capabilities", () =>
-    HttpResponse.json([CHANNEL_CAPABILITY]),
-  ),
+  http.get("/console/v1/routing/capabilities", () => HttpResponse.json([CHANNEL_CAPABILITY])),
   http.get("/console/v1/routing/capabilities/:id", () =>
     HttpResponse.json(CHANNEL_CAPABILITY, {
       headers: { ETag: `"${CHANNEL_CAPABILITY.updated_at}"` },
     }),
   ),
   http.get("/console/v1/routing/profiles", () => HttpResponse.json([ROUTING_PROFILE])),
-  http.get("/console/v1/routing/operation-rules", () =>
-    HttpResponse.json([OPERATION_RULE]),
-  ),
+  http.get("/console/v1/routing/operation-rules", () => HttpResponse.json([OPERATION_RULE])),
   http.get("/console/v1/routing/operation-rules/:id", () =>
     HttpResponse.json(OPERATION_RULE, {
       headers: { ETag: `"${OPERATION_RULE.updated_at}"` },
@@ -355,7 +341,8 @@ afterEach(() => {
   server.resetHandlers();
   clearSession();
   const unhandled = unhandledConsoleRequests.splice(0);
-  if (unhandled.length > 0) throw new Error(`Unhandled Console API requests:\n${unhandled.join("\n")}`);
+  if (unhandled.length > 0)
+    throw new Error(`Unhandled Console API requests:\n${unhandled.join("\n")}`);
 });
 afterAll(() => server.close());
 

@@ -18,8 +18,14 @@ const LIMITS = [25, 50, 100] as const;
 function objectLabel(log: AuditLogView): string {
   for (const snapshot of [log.after_redacted, log.before_redacted]) {
     if (!snapshot || typeof snapshot !== "object") continue;
-    if ("display_name" in snapshot && typeof snapshot.display_name === "string" && snapshot.display_name.trim()) return snapshot.display_name;
-    if ("name" in snapshot && typeof snapshot.name === "string" && snapshot.name.trim()) return snapshot.name;
+    if (
+      "display_name" in snapshot &&
+      typeof snapshot.display_name === "string" &&
+      snapshot.display_name.trim()
+    )
+      return snapshot.display_name;
+    if ("name" in snapshot && typeof snapshot.name === "string" && snapshot.name.trim())
+      return snapshot.name;
   }
   return log.object_type;
 }
@@ -45,33 +51,53 @@ export function AuditLogsPage() {
   const handleSearchChange = (value: string) => {
     resetCursor();
     setSearch(value);
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (value) next.set("q", value); else next.delete("q");
-      return next;
-    }, { replace: true });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value) next.set("q", value);
+        else next.delete("q");
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   const handlePageSizeChange = (nextLimit: number) => {
     resetCursor();
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (nextLimit === 50) next.delete("limit"); else next.set("limit", String(nextLimit));
-      return next;
-    }, { replace: true });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (nextLimit === 50) next.delete("limit");
+        else next.set("limit", String(nextLimit));
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   const columns: Column<AuditLogView>[] = [
     {
-      key: "occurred", basis: 7.5,
+      key: "occurred",
+      basis: 7.5,
       header: t("Occurred"),
       render: (log) => formatDateTime(log.occurred_at),
     },
-    { key: "action", basis: 7, header: t("Action"), render: (log) => <span className="font-mono text-xs">{log.action}</span> },
-    { key: "object", basis: 9, header: t("Object"), render: objectLabel },
-    { key: "actor", basis: 4, header: t("Actor"), render: (log) => log.actor_role ?? log.actor_type },
     {
-      key: "correlation", basis: 5.5,
+      key: "action",
+      basis: 7,
+      header: t("Action"),
+      render: (log) => <span className="font-mono text-xs">{log.action}</span>,
+    },
+    { key: "object", basis: 9, header: t("Object"), render: objectLabel },
+    {
+      key: "actor",
+      basis: 4,
+      header: t("Actor"),
+      render: (log) => log.actor_role ?? log.actor_type,
+    },
+    {
+      key: "correlation",
+      basis: 5.5,
       header: t("Correlation"),
       render: (log) => (log.correlation_id ? log.correlation_id.slice(0, 8) : "—"),
     },
@@ -80,33 +106,44 @@ export function AuditLogsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title="Audit Logs" />
-          <AsyncResource
-            isLoading={isLoading}
-            isPlaceholderData={isPlaceholderData}
-            error={error}
-            isEmpty={rows.length === 0 && !trimmedSearch}
-            emptyTitle="No audit events"
-          >
-            <ResourceDirectory
-              columns={columns}
-              rows={rows}
-              rowKey={(log) => log.id}
-              rowName={(log) => `${log.action} · ${objectLabel(log)}`}
-              searchText={(log) => [log.action, objectLabel(log), log.object_type, log.object_id, log.actor_role, log.actor_user_id, log.correlation_id].join(" ")}
-              server={{
-                search,
-                onSearchChange: handleSearchChange,
-                page: cursorPagination.page,
-                pageSize: limit,
-                pageSizeOptions: LIMITS,
-                onPageSizeChange: handlePageSizeChange,
-                hasPrevious: cursorPagination.hasPrevious,
-                hasNext: Boolean(data?.next_cursor),
-                onPrevious: cursorPagination.goPrevious,
-                onNext: () => cursorPagination.goNext(data?.next_cursor),
-                isFetching,
-              }}
-              renderProperties={(selected) => <dl className="mt-3 grid gap-3 border-t pt-3">
+      <AsyncResource
+        isLoading={isLoading}
+        isPlaceholderData={isPlaceholderData}
+        error={error}
+        isEmpty={rows.length === 0 && !trimmedSearch}
+        emptyTitle="No audit events"
+      >
+        <ResourceDirectory
+          columns={columns}
+          rows={rows}
+          rowKey={(log) => log.id}
+          rowName={(log) => `${log.action} · ${objectLabel(log)}`}
+          searchText={(log) =>
+            [
+              log.action,
+              objectLabel(log),
+              log.object_type,
+              log.object_id,
+              log.actor_role,
+              log.actor_user_id,
+              log.correlation_id,
+            ].join(" ")
+          }
+          server={{
+            search,
+            onSearchChange: handleSearchChange,
+            page: cursorPagination.page,
+            pageSize: limit,
+            pageSizeOptions: LIMITS,
+            onPageSizeChange: handlePageSizeChange,
+            hasPrevious: cursorPagination.hasPrevious,
+            hasNext: Boolean(data?.next_cursor),
+            onPrevious: cursorPagination.goPrevious,
+            onNext: () => cursorPagination.goNext(data?.next_cursor),
+            isFetching,
+          }}
+          renderProperties={(selected) => (
+            <dl className="mt-3 grid gap-3 border-t pt-3">
               <DetailField label="Occurred" value={formatDateTime(selected.occurred_at)} />
               <DetailField label="Event ID" value={selected.id} mono />
               <DetailField label="Object type" value={selected.object_type} />
@@ -115,10 +152,18 @@ export function AuditLogsPage() {
               <DetailField label="Actor id" value={selected.actor_user_id ?? "—"} mono />
               <DetailField label="Correlation" value={selected.correlation_id ?? "—"} mono />
               <DetailField label="Reason" value={selected.reason ?? "—"} />
-              <DetailField label="Before (redacted)" value={<JsonViewer value={selected.before_redacted} />} />
-              <DetailField label="After (redacted)" value={<JsonViewer value={selected.after_redacted} />} />
-            </dl>} />
-          </AsyncResource>
+              <DetailField
+                label="Before (redacted)"
+                value={<JsonViewer value={selected.before_redacted} />}
+              />
+              <DetailField
+                label="After (redacted)"
+                value={<JsonViewer value={selected.after_redacted} />}
+              />
+            </dl>
+          )}
+        />
+      </AsyncResource>
     </div>
   );
 }

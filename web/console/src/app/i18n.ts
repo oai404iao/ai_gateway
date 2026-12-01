@@ -65,10 +65,7 @@ export function setCurrentLocale(locale: ConsoleLocale): void {
   activeStore.getState().setLocale(locale);
 }
 
-export function translate(
-  key: I18nKey,
-  values: Record<string, string | number> = {},
-): string {
+export function translate(key: I18nKey, values: Record<string, string | number> = {}): string {
   return translateFor(currentLocale(), key, values);
 }
 

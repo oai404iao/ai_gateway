@@ -85,7 +85,12 @@ export function AdminDetailShell({
                   {detailCard}
                 </aside>
               </div>
-            ) : <>{editCard}{detailCard}</>}
+            ) : (
+              <>
+                {editCard}
+                {detailCard}
+              </>
+            )}
             {actionBar}
             {dangerZone ? (
               <>

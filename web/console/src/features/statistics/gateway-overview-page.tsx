@@ -10,7 +10,14 @@ import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useOwnRequestLogs } from "@/features/request-logs/api";
@@ -39,21 +46,30 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
   const { t, locale } = useI18n();
   const rows = useMemo(() => [...report.models].sort(byRequestVolume), [report.models]);
   if (!rows.length)
-    return (
-      <EmptyState title={t("No requests matched the selected filter.")} className="py-6" />
-    );
+    return <EmptyState title={t("No requests matched the selected filter.")} className="py-6" />;
   return (
     <Table className="tabular-nums">
       <TableHeader>
         <TableRow>
-          {["Requested model", "Request share", "Requests", "Success rate", "Total tokens", "Total cost"].map((h) => (
-            <TableHead key={h} className={h === "Requested model" ? undefined : "text-right"}>{t(h)}</TableHead>
+          {[
+            "Requested model",
+            "Request share",
+            "Requests",
+            "Success rate",
+            "Total tokens",
+            "Total cost",
+          ].map((h) => (
+            <TableHead key={h} className={h === "Requested model" ? undefined : "text-right"}>
+              {t(h)}
+            </TableHead>
           ))}
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.slice(0, 10).map((row, i) => {
-          const share = report.summary.request_count ? row.request_count / report.summary.request_count : 0;
+          const share = report.summary.request_count
+            ? row.request_count / report.summary.request_count
+            : 0;
           const color = `var(--chart-${Math.min(i + 1, 4)})`;
           return (
             <TableRow key={modelIdentity(row)}>
@@ -61,13 +77,13 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
                 <Link
                   className="inline-flex max-w-64 items-center gap-2 font-medium underline-offset-4 hover:underline"
                   title={t("Related requests for {model}", { model: row.model })}
-                  aria-label={t("Related requests for {model}", { model: `${row.model} · ${apiFormatLabel(row.api_format)}` })}
+                  aria-label={t("Related requests for {model}", {
+                    model: `${row.model} · ${apiFormatLabel(row.api_format)}`,
+                  })}
                   to={ownLogsLink(bounds, { model: row.model, api_format: row.api_format })}
                 >
                   <i className="size-2 shrink-0 rounded-full" style={{ background: color }} />
-                  <span className="truncate">
-                    {row.model}
-                  </span>
+                  <span className="truncate">{row.model}</span>
                   <ArrowUpRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
                 </Link>
                 <span className="block pl-4 text-xs text-muted-foreground">
@@ -76,7 +92,10 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
               </TableCell>
               <TableCell className="text-right">
                 <span className="inline-flex items-center gap-2">
-                  <i aria-hidden className="hidden h-1 w-16 overflow-hidden rounded-full bg-muted sm:block">
+                  <i
+                    aria-hidden
+                    className="hidden h-1 w-16 overflow-hidden rounded-full bg-muted sm:block"
+                  >
                     <span
                       className="block h-full"
                       style={{ width: `${share * 100}%`, background: color }}
@@ -85,13 +104,13 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
                   {formatPercentRatio(share, { locale })}
                 </span>
               </TableCell>
-              <TableCell className="text-right">{formatInteger(row.request_count, locale)}</TableCell>
+              <TableCell className="text-right">
+                {formatInteger(row.request_count, locale)}
+              </TableCell>
               <TableCell className="text-right">
                 {formatPercentRatio(row.success_rate, { locale })}
               </TableCell>
-              <TableCell className="text-right">
-                {formatTokens(row.total_tokens)}
-              </TableCell>
+              <TableCell className="text-right">{formatTokens(row.total_tokens)}</TableCell>
               <TableCell className="text-right">{formatUsd(row.cost_amount)}</TableCell>
             </TableRow>
           );
@@ -140,12 +159,21 @@ function RequestLedger({ bounds, failed }: { bounds: UsageBounds; failed: boolea
       <Table className="tabular-nums">
         <TableHeader>
           <TableRow>
-            {["Time", "Requested model", "Outcome", "Duration", "Total tokens", "Total cost"].map((h) => (
-              <TableHead key={h} className={["Duration", "Total tokens", "Total cost"].includes(h) ? "text-right" : undefined}>
-                {t(h)}
-                {h === "Time" && " · UTC"}
-              </TableHead>
-            ))}
+            {["Time", "Requested model", "Outcome", "Duration", "Total tokens", "Total cost"].map(
+              (h) => (
+                <TableHead
+                  key={h}
+                  className={
+                    ["Duration", "Total tokens", "Total cost"].includes(h)
+                      ? "text-right"
+                      : undefined
+                  }
+                >
+                  {t(h)}
+                  {h === "Time" && " · UTC"}
+                </TableHead>
+              ),
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -164,7 +192,9 @@ function RequestLedger({ bounds, failed }: { bounds: UsageBounds; failed: boolea
               <TableCell>
                 <StatusBadge value={row.outcome} />
               </TableCell>
-              <TableCell className="text-right">{formatDurationMs(row.total_duration_ms)}</TableCell>
+              <TableCell className="text-right">
+                {formatDurationMs(row.total_duration_ms)}
+              </TableCell>
               <TableCell className="text-right">
                 {row.input_tokens === null || row.output_tokens === null
                   ? "—"
@@ -206,7 +236,9 @@ export function GatewayOverviewPage() {
         title="Gateway overview"
         actions={
           <>
-            <span className="self-center text-xs text-muted-foreground">{t("Personal usage")} · {range} UTC</span>
+            <span className="self-center text-xs text-muted-foreground">
+              {t("Personal usage")} · {range} UTC
+            </span>
             <ToggleGroup
               variant="outline"
               size="sm"
@@ -258,7 +290,10 @@ export function GatewayOverviewPage() {
         }}
       >
         <CardHeader className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-2 border-b py-2.5">
-          <TabsList className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto" aria-label={t("Usage details")}>
+          <TabsList
+            className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto"
+            aria-label={t("Usage details")}
+          >
             <TabsTrigger value="models">{t("Model distribution")}</TabsTrigger>
             <TabsTrigger value="recent">{t("Recent requests")}</TabsTrigger>
             <TabsTrigger value="failed">{t("Failed requests")}</TabsTrigger>
