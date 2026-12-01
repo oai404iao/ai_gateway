@@ -65,15 +65,22 @@ async function signIn(page: Page) {
 
 async function expectUnobscured(control: Locator) {
   await expect(control).toBeInViewport({ ratio: 1 });
-  await expect.poll(() => control.evaluate((element) => {
-    const { x, y, width, height } = element.getBoundingClientRect();
-    return [1, height / 2, height - 1].every((offset) =>
-      element.contains(document.elementFromPoint(x + width / 2, y + offset)),
-    );
-  })).toBe(true);
+  await expect
+    .poll(() =>
+      control.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [1, height / 2, height - 1].every((offset) =>
+          element.contains(document.elementFromPoint(x + width / 2, y + offset)),
+        );
+      }),
+    )
+    .toBe(true);
 }
 
-test("mobile can save base pricing from the first screen without opening the calculator", async ({ page, baseURL }) => {
+test("mobile can save base pricing from the first screen without opening the calculator", async ({
+  page,
+  baseURL,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => {
     localStorage.setItem("ai-gateway-console.locale", "zh-CN");
@@ -87,7 +94,10 @@ test("mobile can save base pricing from the first screen without opening the cal
   const price = page.getByLabel(/^输入单价/);
   await expect(price).toHaveValue(E2E_MODEL.input_unit_price);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "倍率计算器" })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "倍率计算器" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   await expect(page.getByLabel(/^计算倍率/)).toBeHidden();
   await expectUnobscured(price);
   await expect(save).toBeDisabled();
@@ -98,7 +108,9 @@ test("mobile can save base pricing from the first screen without opening the cal
   await save.click();
   await expect(page).toHaveURL(new URL(workspace, baseURL).href);
   await expect(page.getByRole("heading", { name: E2E_MODEL.display_name })).toBeVisible();
-  const selected = page.getByRole("group", { name: "操作路由", exact: true }).getByRole("button", { pressed: true });
+  const selected = page
+    .getByRole("group", { name: "操作路由", exact: true })
+    .getByRole("button", { pressed: true });
   await expect(selected).toHaveCount(1);
   await expect(selected).toHaveAccessibleName(/Chat Completions/);
   expect(writes).toHaveLength(1);
@@ -108,7 +120,10 @@ test("mobile can save base pricing from the first screen without opening the cal
   });
 });
 
-test("calculator scratch is local until explicitly filled and pricing discard and leave still protect the draft", async ({ page, baseURL }) => {
+test("calculator scratch is local until explicitly filled and pricing discard and leave still protect the draft", async ({
+  page,
+  baseURL,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const writes = await mockPricing(page, baseURL!);
   await signIn(page);
@@ -151,7 +166,10 @@ test("calculator scratch is local until explicitly filled and pricing discard an
   expect(writes[0].input.input_unit_price).toBe("0.2");
 });
 
-test("short viewport exposes the first validation error, final UTC window and the same save action", async ({ page, baseURL }) => {
+test("short viewport exposes the first validation error, final UTC window and the same save action", async ({
+  page,
+  baseURL,
+}) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await page.emulateMedia({ colorScheme: "dark" });
   const writes = await mockPricing(page, baseURL!, 3);

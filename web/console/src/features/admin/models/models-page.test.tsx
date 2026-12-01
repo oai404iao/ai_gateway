@@ -29,10 +29,19 @@ describe("ModelsPage", () => {
     [1_000_000_000, "1B"],
   ])("shows base prices per %i tokens as %s in the list and details", async (tokens, unit) => {
     seedAuthenticatedSession();
-    server.use(http.get("/console/v1/models", () => HttpResponse.json([{
-      ...MODEL, price_unit_tokens: tokens, input_unit_price: "0.123",
-      cached_input_unit_price: "0.000000001", output_unit_price: "0.456",
-    }])));
+    server.use(
+      http.get("/console/v1/models", () =>
+        HttpResponse.json([
+          {
+            ...MODEL,
+            price_unit_tokens: tokens,
+            input_unit_price: "0.123",
+            cached_input_unit_price: "0.000000001",
+            output_unit_price: "0.456",
+          },
+        ]),
+      ),
+    );
     const user = userEvent.setup();
     renderAppAt("/admin/models");
     const model = await screen.findByRole("button", { name: new RegExp(MODEL.display_name) });
@@ -44,19 +53,24 @@ describe("ModelsPage", () => {
     expect(within(model).getByText("<0.00001")).toBeInTheDocument();
     expect(within(model).getByText("0.456")).toBeInTheDocument();
     await user.click(model);
-    expect(within(screen.getByRole("region", { name: "Operation routing" }))
-      .getByText(`Base prices · USD / ${unit} tokens`)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "Operation routing" })).getByText(
+        `Base prices · USD / ${unit} tokens`,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("edits an operation in the selected model's right-hand panel with If-Match", async () => {
     seedAuthenticatedSession();
     let input: OperationRuleInput | undefined;
     let ifMatch: string | null = null;
-    server.use(http.put("/console/v1/routing/operation-rules/:id", async ({ request }) => {
-      input = await request.json() as OperationRuleInput;
-      ifMatch = request.headers.get("If-Match");
-      return HttpResponse.json({ id: OPERATION_RULE.id });
-    }));
+    server.use(
+      http.put("/console/v1/routing/operation-rules/:id", async ({ request }) => {
+        input = (await request.json()) as OperationRuleInput;
+        ifMatch = request.headers.get("If-Match");
+        return HttpResponse.json({ id: OPERATION_RULE.id });
+      }),
+    );
     const user = userEvent.setup();
     renderAppAt(`/admin/models?model=${MODEL.id}&rule=${OPERATION_RULE.id}`);
     const panel = await screen.findByRole("region", { name: "Operation routing" });
@@ -73,9 +87,11 @@ describe("ModelsPage", () => {
     let created: OperationRuleInput | undefined;
     server.use(
       http.get("/console/v1/routing/profiles", () =>
-        HttpResponse.json(profileCreated ? [ROUTING_PROFILE] : [])),
+        HttpResponse.json(profileCreated ? [ROUTING_PROFILE] : []),
+      ),
       http.get("/console/v1/routing/operation-rules", () =>
-        HttpResponse.json(created ? [{ ...OPERATION_RULE, ...created }] : [])),
+        HttpResponse.json(created ? [{ ...OPERATION_RULE, ...created }] : []),
+      ),
       http.post("/console/v1/routing/profiles", async ({ request }) => {
         expect(await request.json()).toEqual({ model_id: MODEL.id });
         profileCreated = true;
@@ -83,7 +99,7 @@ describe("ModelsPage", () => {
       }),
       http.post("/console/v1/routing/operation-rules", async ({ request }) => {
         expect(profileCreated).toBe(true);
-        created = await request.json() as OperationRuleInput;
+        created = (await request.json()) as OperationRuleInput;
         return HttpResponse.json({ id: OPERATION_RULE.id }, { status: 201 });
       }),
     );
@@ -91,13 +107,17 @@ describe("ModelsPage", () => {
     renderAppAt(`/admin/models?model=${MODEL.id}`);
     await user.click(await screen.findByRole("button", { name: "Add operation" }));
     await user.click(await screen.findByRole("button", { name: "Create operation rule" }));
-    await waitFor(() => expect(created).toMatchObject({
-      model_routing_profile_id: ROUTING_PROFILE.id,
-      operation: "responses",
-      enabled: false,
-      routing_tiers: [],
-    }));
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get("rule")).toBe(OPERATION_RULE.id));
+    await waitFor(() =>
+      expect(created).toMatchObject({
+        model_routing_profile_id: ROUTING_PROFILE.id,
+        operation: "responses",
+        enabled: false,
+        routing_tiers: [],
+      }),
+    );
+    await waitFor(() =>
+      expect(new URLSearchParams(window.location.search).get("rule")).toBe(OPERATION_RULE.id),
+    );
     expect(window.location.pathname).toBe("/admin/models");
   });
 
@@ -115,7 +135,8 @@ describe("ModelsPage", () => {
     let saves = 0;
     server.use(
       http.get("/console/v1/routing/operation-rules", () =>
-        HttpResponse.json(saves ? [OPERATION_RULE] : [])),
+        HttpResponse.json(saves ? [OPERATION_RULE] : []),
+      ),
       http.post("/console/v1/routing/operation-rules", () => {
         saves += 1;
         return HttpResponse.json({ error: "conflict" }, { status: 409 });
@@ -127,11 +148,17 @@ describe("ModelsPage", () => {
     await user.click(enabled);
     await user.click(enabled);
     await user.click(screen.getByRole("button", { name: "Create operation rule" }));
-    expect(await screen.findByText("This rule was changed elsewhere. Reloading.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Create operation rule" })).toBeEnabled());
+    expect(
+      await screen.findByText("This rule was changed elsewhere. Reloading."),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Create operation rule" })).toBeEnabled(),
+    );
     expect(screen.getByRole("combobox", { name: "Operation" })).toHaveTextContent("Responses");
     await user.click(screen.getByRole("button", { name: "Create operation rule" }));
-    expect(await screen.findByText("This operation is already configured. Choose another operation.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("This operation is already configured. Choose another operation."),
+    ).toBeInTheDocument();
     expect(saves).toBe(1);
   });
 });

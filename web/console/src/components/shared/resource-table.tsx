@@ -67,10 +67,8 @@ export function ResourceTable<T>({
 }: ResourceTableProps<T>) {
   const paginationEnabled = pagination !== false;
   const paginationOptions = pagination === false ? undefined : pagination;
-  const pageSizeOptions =
-    paginationOptions?.pageSizeOptions ?? DEFAULT_PAGE_SIZE_OPTIONS;
-  const defaultPageSize =
-    paginationOptions?.defaultPageSize ?? DEFAULT_PAGE_SIZE;
+  const pageSizeOptions = paginationOptions?.pageSizeOptions ?? DEFAULT_PAGE_SIZE_OPTIONS;
+  const defaultPageSize = paginationOptions?.defaultPageSize ?? DEFAULT_PAGE_SIZE;
   const [localPage, setLocalPage] = useState(1);
   const [localPageSize, setLocalPageSize] = useState(defaultPageSize);
   const page = paginationOptions?.page ?? localPage;
@@ -78,8 +76,7 @@ export function ResourceTable<T>({
   const setPage = paginationOptions?.onPageChange ?? setLocalPage;
   const setPageSize = paginationOptions?.onPageSizeChange ?? setLocalPageSize;
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
-  const showPagination =
-    paginationEnabled && rows.length > Math.min(...pageSizeOptions);
+  const showPagination = paginationEnabled && rows.length > Math.min(...pageSizeOptions);
 
   useEffect(() => {
     if (rows.length > 0 && page > pageCount) setPage(pageCount);
@@ -108,20 +105,40 @@ export function ResourceTable<T>({
   if (rows.length === 0 && empty) {
     return <div>{empty}</div>;
   }
-  const proportional = columns.length > 0 && columns.every(column => column.basis !== undefined);
-  const cellClass = (column: Column<T>) => cn(proportional && !column.pinned && "whitespace-normal wrap-anywhere", column.className);
-  const dataBasis = columns.reduce((sum, column) => sum + (column.pinned ? 0 : column.basis ?? 0), 0);
-  const minWidth = columns.reduce((sum, column) => sum + (column.basis ?? 0), rowActionLabel ? ROW_ACTION_WIDTH : 0);
+  const proportional = columns.length > 0 && columns.every((column) => column.basis !== undefined);
+  const cellClass = (column: Column<T>) =>
+    cn(proportional && !column.pinned && "whitespace-normal wrap-anywhere", column.className);
+  const dataBasis = columns.reduce(
+    (sum, column) => sum + (column.pinned ? 0 : (column.basis ?? 0)),
+    0,
+  );
+  const minWidth = columns.reduce(
+    (sum, column) => sum + (column.basis ?? 0),
+    rowActionLabel ? ROW_ACTION_WIDTH : 0,
+  );
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {renderToolbar?.(visibleRows)}
       <div className="min-w-0 overflow-clip rounded-md border bg-card">
-        <Table className={cn(proportional && "table-fixed")} style={proportional ? { minWidth: `${minWidth}rem` } : undefined}>
-          {proportional && <colgroup>
-            {columns.map(column => <col key={column.key} style={{ width: column.pinned
-              ? `${column.basis}rem` : `${100 * column.basis! / dataBasis}%` }} />)}
-            {rowActionLabel && <col style={{ width: `${ROW_ACTION_WIDTH}rem` }} />}
-          </colgroup>}
+        <Table
+          className={cn(proportional && "table-fixed")}
+          style={proportional ? { minWidth: `${minWidth}rem` } : undefined}
+        >
+          {proportional && (
+            <colgroup>
+              {columns.map((column) => (
+                <col
+                  key={column.key}
+                  style={{
+                    width: column.pinned
+                      ? `${column.basis}rem`
+                      : `${(100 * column.basis!) / dataBasis}%`,
+                  }}
+                />
+              ))}
+              {rowActionLabel && <col style={{ width: `${ROW_ACTION_WIDTH}rem` }} />}
+            </colgroup>
+          )}
           <TableHeader>
             <TableRow>
               {columns.map((column) => (
@@ -129,7 +146,11 @@ export function ResourceTable<T>({
                   {column.header}
                 </TableHead>
               ))}
-              {rowActionLabel ? <TableHead pinned className="w-11"><span className="sr-only">{rowActionLabel}</span></TableHead> : null}
+              {rowActionLabel ? (
+                <TableHead pinned className="w-11">
+                  <span className="sr-only">{rowActionLabel}</span>
+                </TableHead>
+              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -137,10 +158,15 @@ export function ResourceTable<T>({
               <Fragment key={group.key}>
                 {group.label ? (
                   <TableRow>
-                    <TableCell colSpan={columns.length + (rowActionLabel ? 1 : 0)} className="bg-muted/50">
+                    <TableCell
+                      colSpan={columns.length + (rowActionLabel ? 1 : 0)}
+                      className="bg-muted/50"
+                    >
                       <span className="flex items-center gap-2 font-medium">
                         {group.label}
-                        <Badge variant="secondary">{rows.filter((row) => groupBy?.(row) === group.key).length}</Badge>
+                        <Badge variant="secondary">
+                          {rows.filter((row) => groupBy?.(row) === group.key).length}
+                        </Badge>
                       </span>
                     </TableCell>
                   </TableRow>
@@ -152,8 +178,7 @@ export function ResourceTable<T>({
                     onClick={
                       onRowClick
                         ? (event) => {
-                            const target =
-                              event.target instanceof Element ? event.target : null;
+                            const target = event.target instanceof Element ? event.target : null;
                             const interactiveTarget = target?.closest(
                               "a, button, input, select, textarea, [role=button], [role=checkbox], [role=switch], [contenteditable=true], [data-row-click-ignore]",
                             );
@@ -169,17 +194,32 @@ export function ResourceTable<T>({
                     }
                   >
                     {columns.map((column) => (
-                      <TableCell key={column.key} pinned={column.pinned} className={cellClass(column)}>
+                      <TableCell
+                        key={column.key}
+                        pinned={column.pinned}
+                        className={cellClass(column)}
+                      >
                         {rowHref && column.key === linkColumnKey ? (
-                          <Link to={rowHref(row)} className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                          <Link
+                            to={rowHref(row)}
+                            className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                          >
                             {column.render(row)}
                           </Link>
-                        ) : column.render(row)}
+                        ) : (
+                          column.render(row)
+                        )}
                       </TableCell>
                     ))}
                     {rowActionLabel ? (
                       <TableCell pinned>
-                        <Button variant="ghost" size="icon-sm" aria-label={rowActionLabel} title={rowActionLabel} onClick={() => onRowClick?.(row)}>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={rowActionLabel}
+                          title={rowActionLabel}
+                          onClick={() => onRowClick?.(row)}
+                        >
                           <PanelRightOpen />
                         </Button>
                       </TableCell>

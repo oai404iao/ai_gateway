@@ -12,19 +12,33 @@ import type { UpstreamAccessInput } from "@/api/types";
 function renderAt(id: string) {
   seedAuthenticatedSession();
   window.history.replaceState({}, "", `/admin/routing/accesses/${id}`);
-  render(<AppProviders><BrowserRouter><AppRouter /></BrowserRouter></AppProviders>);
+  render(
+    <AppProviders>
+      <BrowserRouter>
+        <AppRouter />
+      </BrowserRouter>
+    </AppProviders>,
+  );
 }
 
 describe("upstream accesses", () => {
   it("selects a registered external provider without changing authentication or topology", async () => {
     let submitted: UpstreamAccessInput | undefined;
     server.use(
-      http.get("/console/v1/system/connectors", () => HttpResponse.json([
-        ...CONNECTOR_PLUGINS,
-        { id: "acme", version: "2.0.0", abi_version: 1, built_in: false, operations: ["responses"] },
-      ])),
+      http.get("/console/v1/system/connectors", () =>
+        HttpResponse.json([
+          ...CONNECTOR_PLUGINS,
+          {
+            id: "acme",
+            version: "2.0.0",
+            abi_version: 1,
+            built_in: false,
+            operations: ["responses"],
+          },
+        ]),
+      ),
       http.post("/console/v1/routing/accesses", async ({ request }) => {
-        submitted = await request.json() as UpstreamAccessInput;
+        submitted = (await request.json()) as UpstreamAccessInput;
         return HttpResponse.json({ id: UPSTREAM_ACCESS.id }, { status: 201 });
       }),
     );
@@ -41,31 +55,41 @@ describe("upstream accesses", () => {
   });
   it("creates a disabled access without reselecting seeded selects or adding credentials", async () => {
     let submitted: UpstreamAccessInput | undefined;
-    server.use(http.post("/console/v1/routing/accesses", async ({ request }) => {
-      submitted = await request.json() as UpstreamAccessInput;
-      return HttpResponse.json({ id: UPSTREAM_ACCESS.id }, { status: 201 });
-    }));
+    server.use(
+      http.post("/console/v1/routing/accesses", async ({ request }) => {
+        submitted = (await request.json()) as UpstreamAccessInput;
+        return HttpResponse.json({ id: UPSTREAM_ACCESS.id }, { status: 201 });
+      }),
+    );
     const user = userEvent.setup();
     renderAt("new");
     await user.type(await screen.findByLabelText("Name"), "Independent access");
     await user.type(screen.getByLabelText("Base URL"), "https://api.example.test");
     await user.click(screen.getByRole("button", { name: "Save access" }));
-    await waitFor(() => expect(submitted).toEqual({
-      name: "Independent access", connector_kind: "general",
-      base_url: "https://api.example.test", proxy_id: null,
-      connect_timeout_ms: null, response_header_timeout_ms: null,
-      stream_idle_timeout_ms: null, enabled: false,
-    }));
+    await waitFor(() =>
+      expect(submitted).toEqual({
+        name: "Independent access",
+        connector_kind: "general",
+        base_url: "https://api.example.test",
+        proxy_id: null,
+        connect_timeout_ms: null,
+        response_header_timeout_ms: null,
+        stream_idle_timeout_ms: null,
+        enabled: false,
+      }),
+    );
   });
 
   it("preserves loaded network settings and sends If-Match without touching select fields", async () => {
     let submitted: UpstreamAccessInput | undefined;
     let ifMatch: string | null = null;
-    server.use(http.put("/console/v1/routing/accesses/:id", async ({ request }) => {
-      submitted = await request.json() as UpstreamAccessInput;
-      ifMatch = request.headers.get("if-match");
-      return HttpResponse.json({ id: UPSTREAM_ACCESS.id });
-    }));
+    server.use(
+      http.put("/console/v1/routing/accesses/:id", async ({ request }) => {
+        submitted = (await request.json()) as UpstreamAccessInput;
+        ifMatch = request.headers.get("if-match");
+        return HttpResponse.json({ id: UPSTREAM_ACCESS.id });
+      }),
+    );
     const user = userEvent.setup();
     renderAt(UPSTREAM_ACCESS.id);
     await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue(UPSTREAM_ACCESS.name));
@@ -79,7 +103,11 @@ describe("upstream accesses", () => {
 
   it("reloads conflicts and blocks non-positive timeout input", async () => {
     const writes: { ifMatch: string | null; name: string }[] = [];
-    const editedElsewhere = { ...UPSTREAM_ACCESS, name: "New upstream access", updated_at: "2026-08-02T00:00:00Z" };
+    const editedElsewhere = {
+      ...UPSTREAM_ACCESS,
+      name: "New upstream access",
+      updated_at: "2026-08-02T00:00:00Z",
+    };
     const path = `/console/v1/routing/accesses/${UPSTREAM_ACCESS.id}`;
     server.use(
       http.get(path, () => {
@@ -87,7 +115,7 @@ describe("upstream accesses", () => {
         return HttpResponse.json(current, { headers: { ETag: `"${current.updated_at}"` } });
       }),
       http.put(path, async ({ request }) => {
-        const { name } = await request.json() as UpstreamAccessInput;
+        const { name } = (await request.json()) as UpstreamAccessInput;
         const ifMatch = request.headers.get("if-match");
         writes.push({ ifMatch, name });
         return ifMatch === `"${editedElsewhere.updated_at}"`
@@ -103,11 +131,18 @@ describe("upstream accesses", () => {
     expect(writes).toEqual([]);
     await user.clear(screen.getByLabelText("Connect timeout (ms)"));
     await user.click(screen.getByRole("button", { name: "Save access" }));
-    expect(await screen.findByText("This access was changed elsewhere. Reloading.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("This access was changed elsewhere. Reloading."),
+    ).toBeInTheDocument();
     expect(await screen.findByDisplayValue(editedElsewhere.name)).toBeVisible();
-    expect(writes).toEqual([{ ifMatch: `"${UPSTREAM_ACCESS.updated_at}"`, name: UPSTREAM_ACCESS.name }]);
+    expect(writes).toEqual([
+      { ifMatch: `"${UPSTREAM_ACCESS.updated_at}"`, name: UPSTREAM_ACCESS.name },
+    ]);
     await user.click(screen.getByRole("button", { name: "Save access" }));
     await waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[1]).toEqual({ ifMatch: `"${editedElsewhere.updated_at}"`, name: editedElsewhere.name });
+    expect(writes[1]).toEqual({
+      ifMatch: `"${editedElsewhere.updated_at}"`,
+      name: editedElsewhere.name,
+    });
   });
 });

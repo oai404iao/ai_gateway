@@ -1,11 +1,6 @@
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { useI18n } from "@/app/i18n";
 
 interface DecimalFieldProps {

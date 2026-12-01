@@ -34,9 +34,7 @@ async function managementPage(page: Page, destination: string, ...groups: string
 }
 
 test.describe("Console SPA smoke", () => {
-  test("management opens the model workspace and its price sync tab", async ({
-    page,
-  }) => {
+  test("management opens the model workspace and its price sync tab", async ({ page }) => {
     await mockConsoleApi(page);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto("/login");
@@ -50,7 +48,9 @@ test.describe("Console SPA smoke", () => {
       page.getByRole("heading", { name: "Model configuration", level: 1 }),
     ).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-    await expect(page.getByRole("navigation", { name: "Model routing configuration" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Model routing configuration" })).toHaveCount(
+      0,
+    );
     await page.getByRole("tab", { name: "Price sync" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   });
@@ -72,12 +72,14 @@ test.describe("Console SPA smoke", () => {
     });
     await expect(pricingAction).toBeVisible();
     await pricingAction.click();
-    await expect(page).toHaveURL(
-      new RegExp(`/admin/models/${E2E_MODEL.id}/pricing\\?returnTo=`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/admin/models/${E2E_MODEL.id}/pricing\\?returnTo=`));
 
     const basePrices = page.getByText("Base prices", { exact: true });
-    const calculator = page.getByRole("heading", { name: "Multiplier calculator", exact: true, level: 2 });
+    const calculator = page.getByRole("heading", {
+      name: "Multiplier calculator",
+      exact: true,
+      level: 2,
+    });
     await expect(basePrices).toBeVisible();
     await expect(calculator).toBeVisible();
     const baseBox = await basePrices.boundingBox();
@@ -94,14 +96,10 @@ test.describe("Console SPA smoke", () => {
       "aria-pressed",
       "false",
     );
-    await expect(
-      page.getByRole("button", { name: /save model pricing/i }),
-    ).toBeDisabled();
+    await expect(page.getByRole("button", { name: /save model pricing/i })).toBeDisabled();
   });
 
-  test("an administrator permanently deletes a pricing model", async ({
-    page,
-  }) => {
+  test("an administrator permanently deletes a pricing model", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -113,17 +111,13 @@ test.describe("Console SPA smoke", () => {
     const dialog = page.getByRole("alertdialog", {
       name: "Delete client model?",
     });
-    await expect(
-      dialog.getByText(/clears scheduled test pricing references/i),
-    ).toBeVisible();
+    await expect(dialog.getByText(/clears scheduled test pricing references/i)).toBeVisible();
     const deleteRequest = page.waitForRequest(
       (request) =>
         request.url().endsWith(`/console/v1/models/${E2E_MODEL.id}`) &&
         request.method() === "DELETE",
     );
-    await dialog
-      .getByRole("button", { name: "Delete client model" })
-      .click();
+    await dialog.getByRole("button", { name: "Delete client model" }).click();
 
     const request = await deleteRequest;
     expect(request.headers()["if-match"]).toBe(`"${E2E_MODEL.updated_at}"`);
@@ -131,9 +125,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByText("Client model deleted")).toBeVisible();
   });
 
-  test("sign-in opens the overview with profile in the account menu", async ({
-    page,
-  }) => {
+  test("sign-in opens the overview with profile in the account menu", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
 
@@ -165,12 +157,8 @@ test.describe("Console SPA smoke", () => {
 
     await expect(page).toHaveURL(/\/change-password/);
     await expect(page.getByText("Set a new password")).toBeVisible();
-    await page
-      .getByLabel("New password", { exact: true })
-      .fill("new-permanent-password");
-    await page
-      .getByLabel("Confirm new password", { exact: true })
-      .fill("new-permanent-password");
+    await page.getByLabel("New password", { exact: true }).fill("new-permanent-password");
+    await page.getByLabel("Confirm new password", { exact: true }).fill("new-permanent-password");
 
     const requestPromise = page.waitForRequest(
       (request) =>
@@ -183,15 +171,21 @@ test.describe("Console SPA smoke", () => {
     });
 
     await expect(page).toHaveURL("/");
-    await expect(topNav(page).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    await expect(topNav(page).getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   test("a protected deep link redirects to login when refresh is unauthorized", async ({
     page,
   }) => {
     await mockConsoleApi(page);
-    const refresh = page.waitForResponse((response) =>
-      response.url().endsWith("/console/v1/auth/refresh") && response.request().method() === "POST");
+    const refresh = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/console/v1/auth/refresh") &&
+        response.request().method() === "POST",
+    );
     await page.goto("/admin/users");
     expect((await refresh).status()).toBe(401);
     await expect(page).toHaveURL(/\/login/);
@@ -209,8 +203,7 @@ test.describe("Console SPA smoke", () => {
 
     const requestPromise = page.waitForRequest(
       (request) =>
-        request.url().endsWith("/console/v1/auth/register") &&
-        request.method() === "POST",
+        request.url().endsWith("/console/v1/auth/register") && request.method() === "POST",
     );
     await page.getByRole("button", { name: "Create account" }).click();
     const request = await requestPromise;
@@ -239,11 +232,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("button", { name: "登录" })).toBeVisible();
     await expect(page.getByLabel("邮箱")).toBeVisible();
     await expect
-      .poll(() =>
-        page.evaluate(() =>
-          window.localStorage.getItem("ai-gateway-console.locale"),
-        ),
-      )
+      .poll(() => page.evaluate(() => window.localStorage.getItem("ai-gateway-console.locale")))
       .toBe("zh-CN");
 
     await page.reload();
@@ -262,9 +251,22 @@ test.describe("Console SPA smoke", () => {
       "https://api.e2e.example.test/v1",
     );
     const keyValue = page.getByLabel("API key value");
-    await expect.poll(() => keyValue.evaluate((input: HTMLInputElement) => input.value === "sk-••••••••••••••••••••••••")).toBe(true);
+    await expect
+      .poll(() =>
+        keyValue.evaluate(
+          (input: HTMLInputElement) => input.value === "sk-••••••••••••••••••••••••",
+        ),
+      )
+      .toBe(true);
     await page.getByRole("button", { name: "Show full API key" }).click();
-    await expect.poll(() => keyValue.evaluate((input: HTMLInputElement, secret) => input.value === secret, E2E_API_KEY_SECRET)).toBe(true);
+    await expect
+      .poll(() =>
+        keyValue.evaluate(
+          (input: HTMLInputElement, secret) => input.value === secret,
+          E2E_API_KEY_SECRET,
+        ),
+      )
+      .toBe(true);
   });
 
   test("a user can permanently delete an API key", async ({ page }) => {
@@ -283,10 +285,7 @@ test.describe("Console SPA smoke", () => {
         request.url().endsWith(`/console/v1/me/api-keys/${E2E_API_KEY.id}`) &&
         request.method() === "DELETE",
     );
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Delete API key" })
-      .click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete API key" }).click();
     const request = await deleteRequest;
     expect(request.headers()["if-match"]).toBe(`"${E2E_API_KEY.updated_at}"`);
     await expect(page).toHaveURL(/\/api-keys$/);
@@ -303,18 +302,15 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("button", { name: /sign in/i }).click();
     await page.goto(`/admin/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}`);
 
-    await expect(
-      page.getByRole("button", { name: "Delete channel" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Delete channel" })).toBeVisible();
     await page.getByRole("button", { name: "Delete channel" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Delete this logical channel?" });
     await expect(dialog).toContainText("Shared accesses and credentials are kept.");
 
     const deleteRequest = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          `/console/v1/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}`,
-        ) && request.method() === "DELETE",
+        request.url().endsWith(`/console/v1/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}`) &&
+        request.method() === "DELETE",
     );
     await dialog.getByRole("button", { name: "Confirm" }).click();
     const request = await deleteRequest;
@@ -334,9 +330,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("link", { name: "Codex quotas", exact: true }).click();
 
     await expect(page).toHaveURL(/\/codex-quotas/);
-    await expect(
-      page.getByRole("heading", { name: "Codex quotas" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Codex quotas" })).toBeVisible();
     await expect(page.getByRole("cell", { name: "Codex account", exact: true })).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText(E2E_CODEX_CREDENTIAL_ID);
     await expect(page.getByText("96%")).toBeVisible();
@@ -344,28 +338,35 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByText("24.5 USD")).toBeVisible();
     await expect(page.getByText("4.94792 USD")).toBeVisible();
     await expect(page.getByText("204.16667 USD")).toBeVisible();
-    for (const [name, value] of [["Primary window", "96"], ["Secondary window", "12"]] as const) {
+    for (const [name, value] of [
+      ["Primary window", "96"],
+      ["Secondary window", "12"],
+    ] as const) {
       const bar = page.getByRole("progressbar", { name });
       await expect(bar).toHaveAttribute("aria-valuenow", value);
       const cell = page.getByRole("cell").filter({ has: bar });
-      expect(await cell.evaluate(el => {
-        const box = el.getBoundingClientRect();
-        const contents = document.createRange();
-        contents.selectNodeContents(el);
-        return Array.from(contents.getClientRects()).every(rect => rect.top >= box.top && rect.bottom <= box.bottom);
-      }), `${name} contents fit vertically in their cell`).toBe(true);
+      expect(
+        await cell.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const contents = document.createRange();
+          contents.selectNodeContents(el);
+          return Array.from(contents.getClientRects()).every(
+            (rect) => rect.top >= box.top && rect.bottom <= box.bottom,
+          );
+        }),
+        `${name} contents fit vertically in their cell`,
+      ).toBe(true);
     }
     await expect(page.getByText("Personal Plus")).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /refresh quota/i }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /reset quota/i }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /refresh quota/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /reset quota/i })).toHaveCount(0);
 
-    const loadedHistory = page.waitForResponse(response =>
-      new URL(response.url()).pathname === `/console/v1/me/codex-quotas/${E2E_CODEX_CREDENTIAL_ID}/windows` &&
-      response.request().method() === "GET");
+    const loadedHistory = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          `/console/v1/me/codex-quotas/${E2E_CODEX_CREDENTIAL_ID}/windows` &&
+        response.request().method() === "GET",
+    );
     await page
       .getByRole("button", {
         name: "View quota history for Codex account",
@@ -383,9 +384,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("button", { name: "View costs" })).toHaveCount(0);
   });
 
-  test("administrators grant Codex quota visibility through user groups", async ({
-    page,
-  }) => {
+  test("administrators grant Codex quota visibility through user groups", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -405,9 +404,8 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("switch", { name: "Filter Fast mode" }).click();
     const update = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          `/console/v1/user-groups/${E2E_ADMIN_USER_GROUP_ID}`,
-        ) && request.method() === "PUT",
+        request.url().endsWith(`/console/v1/user-groups/${E2E_ADMIN_USER_GROUP_ID}`) &&
+        request.method() === "PUT",
     );
     await page.getByRole("button", { name: "Save user group" }).click();
     expect((await update).postDataJSON()).toEqual({
@@ -434,13 +432,10 @@ test.describe("Console SPA smoke", () => {
 
     const requestPromise = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          "/console/v1/me/sessions/00000000-0000-0000-0000-0000000000e2",
-        ) && request.method() === "DELETE",
+        request.url().endsWith("/console/v1/me/sessions/00000000-0000-0000-0000-0000000000e2") &&
+        request.method() === "DELETE",
     );
-    await page
-      .getByRole("button", { name: "Sign out Firefox 128 · Windows" })
-      .click();
+    await page.getByRole("button", { name: "Sign out Firefox 128 · Windows" }).click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Sign out", exact: true })
@@ -457,9 +452,7 @@ test.describe("Console SPA smoke", () => {
     await expect(firefox.getByText("Revoked session", { exact: true })).toBeVisible();
   });
 
-  test("users can enable Responses WebSocket in personal settings", async ({
-    page,
-  }) => {
+  test("users can enable Responses WebSocket in personal settings", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -475,9 +468,7 @@ test.describe("Console SPA smoke", () => {
     await toggle.click();
 
     const requestPromise = page.waitForRequest(
-      (request) =>
-        request.url().endsWith("/console/v1/me/settings") &&
-        request.method() === "PUT",
+      (request) => request.url().endsWith("/console/v1/me/settings") && request.method() === "PUT",
     );
     await page.getByRole("button", { name: "Save personal settings" }).click();
     const request = await requestPromise;
@@ -485,9 +476,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByText("Personal settings saved.")).toBeVisible();
   });
 
-  test("administrators can test a proxy draft and inspect its egress IP", async ({
-    page,
-  }) => {
+  test("administrators can test a proxy draft and inspect its egress IP", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -505,8 +494,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel("Password").fill("proxy-password");
     const requestPromise = page.waitForRequest(
       (request) =>
-        request.url().endsWith("/console/v1/network/proxies/test") &&
-        request.method() === "POST",
+        request.url().endsWith("/console/v1/network/proxies/test") && request.method() === "POST",
     );
     await page.getByRole("button", { name: "Test proxy" }).click();
     const request = await requestPromise;
@@ -521,7 +509,9 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByText("E2E ISP")).toBeVisible();
   });
 
-  test("system settings categories remain isolated and deep-linked on desktop and mobile", async ({ page }) => {
+  test("system settings categories remain isolated and deep-linked on desktop and mobile", async ({
+    page,
+  }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -535,8 +525,9 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("link", { name: "MCP Servers" })).toHaveCount(0);
 
     await page.getByLabel("Connect timeout (seconds)").fill("12");
-    const saved = page.waitForRequest((request) =>
-      request.url().endsWith("/console/v1/system/settings") && request.method() === "PUT",
+    const saved = page.waitForRequest(
+      (request) =>
+        request.url().endsWith("/console/v1/system/settings") && request.method() === "PUT",
     );
     await page.getByRole("button", { name: "Save system settings" }).click();
     const request = await saved;
@@ -549,14 +540,20 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("heading", { level: 1, name: "API hosts" })).toBeVisible();
     await expect(page.getByLabel("Connect timeout (seconds)")).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole("link", { name: "API hosts", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link", { name: "API hosts", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
 
     await page.setViewportSize({ width: 390, height: 844 });
     const management = page.getByRole("navigation", { name: "Management navigation" });
     const mobileTree = management.getByRole("button", { name: "Browse management pages" });
     await expect(mobileTree).toHaveAttribute("aria-expanded", "false");
     await mobileTree.click();
-    await expect(management.getByRole("link", { name: "API hosts", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(management.getByRole("link", { name: "API hosts", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await management.getByRole("link", { name: "Runtime maintenance", exact: true }).click();
     await expect(mobileTree).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("button", { name: "Reload now" })).toBeVisible();
@@ -564,9 +561,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("dialog")).toBeHidden();
   });
 
-  test("administrators browse logical identities and edit canonical groups", async ({
-    page,
-  }) => {
+  test("administrators browse logical identities and edit canonical groups", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -580,35 +575,38 @@ test.describe("Console SPA smoke", () => {
 
     await expect(page).toHaveURL(/\/admin\/routing\/channels$/);
     await expect(page.getByRole("heading", { name: "Logical channels" })).toBeVisible();
-    await expect(page.getByRole("row").filter({
-      has: page.getByRole("cell", { name: "Personal Plus", exact: true }),
-    })).toHaveCount(1);
+    await expect(
+      page.getByRole("row").filter({
+        has: page.getByRole("cell", { name: "Personal Plus", exact: true }),
+      }),
+    ).toHaveCount(1);
     await page.goto(`/admin/routing/groups/${E2E_ROUTING_GROUP_ID}`);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Standard group");
     const disableRequest = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          `/console/v1/routing/groups/${E2E_ROUTING_GROUP_ID}`,
-        ) && request.method() === "PUT",
+        request.url().endsWith(`/console/v1/routing/groups/${E2E_ROUTING_GROUP_ID}`) &&
+        request.method() === "PUT",
     );
     await page.getByRole("switch", { name: "Enabled", exact: true }).click();
     await page.getByRole("button", { name: "Save group" }).click();
     const disable = await disableRequest;
-    expect(disable.headers()["if-match"]).toBe(
-      '"2026-01-02T00:00:00Z"',
-    );
+    expect(disable.headers()["if-match"]).toBe('"2026-01-02T00:00:00Z"');
     expect(disable.postDataJSON()).toEqual({
       name: "Standard group",
       enabled: false,
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("button", { name: "Save group" })).toBeVisible();
-    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(1);
   });
 
-  test("administrators can inspect and batch-update a Codex OAuth credential", async ({
-    page,
-  }) => {
+  test("administrators can inspect and batch-update a Codex OAuth credential", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -622,12 +620,8 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("tab", { name: "Codex", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/routing\/upstream-credentials\?connector=codex$/);
 
-    await expect(
-      page.getByRole("heading", { name: "Upstream credentials" }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Connect account" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Upstream credentials" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect account" })).toBeVisible();
     await expect(page.getByText("Personal Plus")).toBeVisible();
     await expect(page.getByText("96% used")).toBeVisible();
     await expect(page.getByText("4.75 USD")).toBeVisible();
@@ -680,9 +674,11 @@ test.describe("Console SPA smoke", () => {
 
     const refresh = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/refresh`,
-        ) && request.method() === "POST",
+        request
+          .url()
+          .endsWith(
+            `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/refresh`,
+          ) && request.method() === "POST",
     );
     await quotaButton.click();
     await refresh;
@@ -690,25 +686,22 @@ test.describe("Console SPA smoke", () => {
 
     const reset = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/reset`,
-        ) && request.method() === "POST",
+        request
+          .url()
+          .endsWith(
+            `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/reset`,
+          ) && request.method() === "POST",
     );
     await resetButton.click();
     await page.getByRole("button", { name: "Consume reset credit" }).click();
     await reset;
-    await expect(
-      page.getByText("OpenAI reset credit consumed. 2 windows reset."),
-    ).toBeVisible();
+    await expect(page.getByText("OpenAI reset credit consumed. 2 windows reset.")).toBeVisible();
 
-    await page
-      .getByRole("checkbox", { name: "Select Personal Plus" })
-      .click();
+    await page.getByRole("checkbox", { name: "Select Personal Plus" }).click();
     const batch = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          "/console/v1/routing/upstream-credentials/codex/batch",
-        ) && request.method() === "POST",
+        request.url().endsWith("/console/v1/routing/upstream-credentials/codex/batch") &&
+        request.method() === "POST",
     );
     await page.getByRole("button", { name: "Disable" }).click();
     expect((await batch).postDataJSON()).toEqual({
@@ -741,9 +734,7 @@ test.describe("Console SPA smoke", () => {
     await topNav(page).getByRole("link", { name: "Services" }).click();
 
     await expect(page).toHaveURL(/\/channel-group-status/);
-    await expect(
-      page.getByRole("heading", { name: "Channel group status" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Channel group status" })).toBeVisible();
     await expect(page.getByText("Model overview")).toBeVisible();
   });
 
@@ -760,30 +751,33 @@ test.describe("Console SPA smoke", () => {
     await expect(page).toHaveURL(/\/statistics/);
     await page.getByRole("tab", { name: "Personal usage" }).click();
     await expect(page.getByText("Request activity", { exact: true })).toBeVisible();
-    await expect(
-      page.getByLabel("6 requests on Jul 27, 2026"),
-    ).toBeVisible();
+    await expect(page.getByLabel("6 requests on Jul 27, 2026")).toBeVisible();
 
     await page.getByRole("tab", { name: "Cost statistics" }).click();
-    await expect(page.getByRole("group", { name: "Chart metric" }).getByRole("button", { name: /^Total cost/ })).toBeVisible();
+    await expect(
+      page
+        .getByRole("group", { name: "Chart metric" })
+        .getByRole("button", { name: /^Total cost/ }),
+    ).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Channel" })).toHaveCount(0);
     await expect(page.getByText("Channel details", { exact: true })).toHaveCount(0);
 
     await managementPage(page, "Cost statistics", "Operations");
     await expect(page).toHaveURL(/\/admin\/cost-statistics/);
-    await expect(
-      page.getByRole("heading", { name: "Cost statistics" }),
-    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Cost statistics" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Channel" })).toBeVisible();
     await expect(page.getByText("Channel details", { exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Codex credential" })).toHaveCount(0);
     await page.getByRole("combobox", { name: "Channel" }).click();
     await page.getByRole("option", { name: "Standard group · Upstream A", exact: true }).click();
-    const filteredCost = page.waitForRequest(req => {
+    const filteredCost = page.waitForRequest((req) => {
       const url = new URL(req.url());
-      return url.pathname === "/console/v1/system/statistics/costs" && url.searchParams.get("channel_id") === E2E_STANDARD_CHANNEL_ID;
+      return (
+        url.pathname === "/console/v1/system/statistics/costs" &&
+        url.searchParams.get("channel_id") === E2E_STANDARD_CHANNEL_ID
+      );
     });
-    await page.getByRole("button", {name: "Apply"}).click();
+    await page.getByRole("button", { name: "Apply" }).click();
     await filteredCost;
 
     await page.getByRole("link", { name: "System load" }).click();
@@ -804,9 +798,7 @@ test.describe("Console SPA smoke", () => {
 
     await topNav(page).getByRole("link", { name: "Request logs" }).click();
     await expect(page).toHaveURL(/\/usage\/request-logs/);
-    await expect(
-      page.getByRole("columnheader", { name: "Started" }),
-    ).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Started" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Channel group" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Channel", exact: true })).toHaveCount(0);
     await expect(page.getByRole("columnheader", { name: "User", exact: true })).toHaveCount(0);
@@ -821,10 +813,7 @@ test.describe("Console SPA smoke", () => {
     const waitForPersonalLogQuery = () =>
       page.waitForRequest((request) => {
         const url = new URL(request.url());
-        return (
-          url.pathname === "/console/v1/me/request-logs" &&
-          request.method() === "GET"
-        );
+        return url.pathname === "/console/v1/me/request-logs" && request.method() === "GET";
       });
     const applyFilters = page.getByRole("button", { name: "Apply" });
     const filterToggle = page.getByRole("button", { name: /^Filters \(/ });
@@ -842,58 +831,57 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("option", { name: "Responses", exact: true }).click();
     const operationQuery = waitForPersonalLogQuery();
     await applyFilters.click();
-    expect(
-      new URL((await operationQuery).url()).searchParams.get("api_operation"),
-    ).toBe("responses");
+    expect(new URL((await operationQuery).url()).searchParams.get("api_operation")).toBe(
+      "responses",
+    );
 
     await page.getByRole("cell", { name: "gateway-e2e-model" }).click();
     const personalDetail = page.getByRole("complementary", { name: "Request log" });
     await expect(personalDetail).toBeVisible();
-    await expect(
-      personalDetail.locator("dt").filter({ hasText: "Completed" }),
-    ).toBeVisible();
+    await expect(personalDetail.locator("dt").filter({ hasText: "Completed" })).toBeVisible();
     await expect(personalDetail.getByText("Channel group", { exact: true })).toBeVisible();
     await expect(personalDetail.getByText("Channel", { exact: true })).toHaveCount(0);
     await expect(personalDetail.getByText("User", { exact: true })).toHaveCount(0);
-    await expect(
-      personalDetail.getByText("Responses", { exact: true }),
-    ).toBeVisible();
+    await expect(personalDetail.getByText("Responses", { exact: true })).toBeVisible();
     await personalDetail.getByRole("button", { name: "Close inspector" }).click();
     await expect(personalDetail).toBeHidden();
 
     await managementPage(page, "Global request logs", "Operations");
     await expect(page).toHaveURL(/\/admin\/request-logs/);
-    await expect(
-      page.getByRole("columnheader", { name: "User", exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "User", exact: true })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Channel", exact: true })).toBeVisible();
     const channelName = E2E_SYSTEM_REQUEST_LOG.channel_name;
-    const channel = page.getByRole("cell", { name: channelName }).getByText(channelName, { exact: true });
+    const channel = page
+      .getByRole("cell", { name: channelName })
+      .getByText(channelName, { exact: true });
     await expect(channel).toBeVisible();
-    await expect.poll(() => channel.evaluate((element) => {
-      const style = getComputedStyle(element);
-      return element.scrollWidth > element.clientWidth
-        && style.overflowX === "hidden" && style.textOverflow === "ellipsis";
-    })).toBe(true);
+    await expect
+      .poll(() =>
+        channel.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return (
+            element.scrollWidth > element.clientWidth &&
+            style.overflowX === "hidden" &&
+            style.textOverflow === "ellipsis"
+          );
+        }),
+      )
+      .toBe(true);
     await channel.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     await expect(channel).toBeFocused();
-    await expect(page.getByText(channelName, { exact: true }).filter({ visible: true })).toHaveCount(2);
+    await expect(
+      page.getByText(channelName, { exact: true }).filter({ visible: true }),
+    ).toHaveCount(2);
     await channel.blur();
     await expect(page.getByRole("cell", { name: "Batch User" })).toBeVisible();
     await page.getByRole("cell", { name: "gateway-e2e-model" }).click();
     const systemDetail = page.getByRole("complementary", { name: "Request log" });
     await expect(systemDetail).toBeVisible();
-    await expect(
-      systemDetail.locator("dt").filter({ hasText: "Completed" }),
-    ).toBeVisible();
-    await expect(
-      systemDetail.getByText(channelName, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      systemDetail.getByText("Batch User", { exact: true }),
-    ).toBeVisible();
+    await expect(systemDetail.locator("dt").filter({ hasText: "Completed" })).toBeVisible();
+    await expect(systemDetail.getByText(channelName, { exact: true })).toBeVisible();
+    await expect(systemDetail.getByText("Batch User", { exact: true })).toBeVisible();
     await expect(
       page.getByText("00000000-0000-0000-0000-000000000022", {
         exact: true,
@@ -906,9 +894,7 @@ test.describe("Console SPA smoke", () => {
     ).toHaveCount(0);
   });
 
-  test("regular users can read the spend leaderboard in rank order", async ({
-    page,
-  }) => {
+  test("regular users can read the spend leaderboard in rank order", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("batch-user@example.test");
@@ -919,7 +905,11 @@ test.describe("Console SPA smoke", () => {
 
     await expect(page).toHaveURL(/\/leaderboard/);
     const rankings = page.getByRole("table", { name: "User rankings" });
-    await expect(rankings.locator("tbody tr")).toHaveText([/Ada Lovelace.*721\.95 USD/, /Diego Rivera.*602\.12 USD/, /Lin Qiao.*385\.12 USD/]);
+    await expect(rankings.locator("tbody tr")).toHaveText([
+      /Ada Lovelace.*721\.95 USD/,
+      /Diego Rivera.*602\.12 USD/,
+      /Lin Qiao.*385\.12 USD/,
+    ]);
     await expect(rankings.getByText("37.8%", { exact: true })).toBeInViewport();
     await expect(page.getByText("1,912.06 USD")).toBeInViewport();
   });
@@ -935,43 +925,32 @@ test.describe("Console SPA smoke", () => {
 
     await page.getByLabel(/^name$/i).fill("browser key");
     await expect(page.getByText("API Key Policy targets", { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole("checkbox", { name: "upstream-a (chat-primary)" }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("checkbox", { name: "images-disabled" }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "upstream-a (chat-primary)" })).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: "images-disabled" })).toHaveCount(0);
     const showDisabled = page.getByRole("checkbox", {
       name: /Show disabled targets/,
     });
     await expect(showDisabled).toBeEnabled();
     await showDisabled.click();
-    await expect(
-      page.getByRole("checkbox", { name: "images-disabled" }),
-    ).toHaveAttribute("aria-disabled", "true");
-    await page
-      .getByRole("button", { name: "Show individual channels (2)" })
-      .click();
-    await expect(
-      page.getByRole("checkbox", { name: "upstream-a (chat-primary)" }),
-    ).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "images-disabled" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await page.getByRole("button", { name: "Show individual channels (2)" }).click();
+    await expect(page.getByRole("checkbox", { name: "upstream-a (chat-primary)" })).toBeVisible();
     await expect(
       page.getByRole("checkbox", {
         name: "images-disabled-upstream (images-disabled)",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    await page
-      .getByRole("checkbox", { name: "chat-primary", exact: true })
-      .check();
+    await page.getByRole("checkbox", { name: "chat-primary", exact: true }).check();
     await page.getByRole("checkbox", { name: "upstream-a (chat-primary)" }).check();
     await page.getByLabel("Requests / minute").fill("45");
     await page.getByLabel("Max concurrent requests").fill("3");
     await page.getByLabel("Quota limit amount").fill("12.50");
 
     const requestPromise = page.waitForRequest(
-      (request) =>
-        request.url().endsWith("/console/v1/me/api-keys") &&
-        request.method() === "POST",
+      (request) => request.url().endsWith("/console/v1/me/api-keys") && request.method() === "POST",
     );
     await page.getByRole("button", { name: "Create key" }).click();
     const request = await requestPromise;
@@ -1003,9 +982,7 @@ test.describe("Console SPA smoke", () => {
     await dialog.getByLabel("Balance amount").fill("5");
 
     const requestPromise = page.waitForRequest(
-      (request) =>
-        request.url().endsWith("/console/v1/users/batch") &&
-        request.method() === "POST",
+      (request) => request.url().endsWith("/console/v1/users/batch") && request.method() === "POST",
     );
     await dialog.getByRole("button", { name: "Update users" }).click();
     const request = await requestPromise;
@@ -1026,16 +1003,16 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByText("Updated 1 users.")).toBeVisible();
   });
 
-  test("administrators manage a user's personal WebSocket setting", async ({
-    page,
-  }) => {
+  test("administrators manage a user's personal WebSocket setting", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
     await managementPage(page, "Users", "Members and access");
-    await page.getByRole("button", { name: `Inspect ${E2E_USER.display_name}`, exact: true }).click();
+    await page
+      .getByRole("button", { name: `Inspect ${E2E_USER.display_name}`, exact: true })
+      .click();
     const properties = page.getByRole("complementary", { name: E2E_USER.display_name });
     await expect(properties.getByText("Default Users", { exact: true })).toBeVisible();
     await expect(properties.getByText("default", { exact: true })).toBeVisible();
@@ -1052,22 +1029,17 @@ test.describe("Console SPA smoke", () => {
     await websocket.click();
     const requestPromise = page.waitForRequest(
       (request) =>
-        request.url().endsWith(
-          "/console/v1/users/00000000-0000-0000-0000-000000000090",
-        ) && request.method() === "PATCH",
+        request.url().endsWith("/console/v1/users/00000000-0000-0000-0000-000000000090") &&
+        request.method() === "PATCH",
     );
-    await page
-      .getByRole("button", { name: "Save personal settings" })
-      .click();
+    await page.getByRole("button", { name: "Save personal settings" }).click();
     expect((await requestPromise).postDataJSON()).toEqual({
       websocket_enabled: true,
     });
     await expect(page.getByText("Personal settings updated")).toBeVisible();
   });
 
-  test("administrators create reusable registration invitation codes", async ({
-    page,
-  }) => {
+  test("administrators create reusable registration invitation codes", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -1098,9 +1070,7 @@ test.describe("Console SPA smoke", () => {
       initial_balance_amount: "25",
     });
     await expect(
-      page
-        .getByRole("dialog")
-        .getByRole("textbox", { name: "Registration invitation code" }),
+      page.getByRole("dialog").getByRole("textbox", { name: "Registration invitation code" }),
     ).toHaveValue("COMMUNITY-ACCESS-2026");
   });
 });

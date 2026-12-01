@@ -1,9 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/api/client";
-import type {
-  SpendLeaderboardPeriod,
-  SpendLeaderboardReport,
-} from "@/api/types";
+import type { SpendLeaderboardPeriod, SpendLeaderboardReport } from "@/api/types";
 
 export interface SpendLeaderboardFilters {
   period: SpendLeaderboardPeriod;

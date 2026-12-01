@@ -54,14 +54,7 @@ export interface CodexImportParseResult {
 
 const MAX_CREDENTIALS = 500;
 const MAX_PROXIES = 500;
-const PROXY_PROTOCOLS = new Set([
-  "http:",
-  "https:",
-  "socks4:",
-  "socks4a:",
-  "socks5:",
-  "socks5h:",
-]);
+const PROXY_PROTOCOLS = new Set(["http:", "https:", "socks4:", "socks4a:", "socks5:", "socks5h:"]);
 
 type JsonRecord = Record<string, unknown>;
 
@@ -100,12 +93,7 @@ export function parseCodexImportDocuments(
       result.errors.push(`${document.name}: JSON parsing failed.`);
       return;
     }
-    parseValue(
-      value,
-      document.name,
-      `document-${documentIndex + 1}`,
-      result,
-    );
+    parseValue(value, document.name, `document-${documentIndex + 1}`, result);
   });
 
   if (result.credentials.length > MAX_CREDENTIALS) {
@@ -156,7 +144,9 @@ function parseNativeBundle(
   result: ParseAccumulator,
 ): void {
   if (payload.version !== 3) {
-    result.errors.push(translate("{name}: Use a version 3 ai-gateway export.", { name: sourceName }));
+    result.errors.push(
+      translate("{name}: Use a version 3 ai-gateway export.", { name: sourceName }),
+    );
     return;
   }
   if (!Array.isArray(payload.credentials)) {
@@ -196,13 +186,7 @@ function parseSub2ApiBundle(
   documentKey: string,
   result: ParseAccumulator,
 ): void {
-  const proxyKeyMap = parseProxyArray(
-    payload.proxies,
-    sourceName,
-    documentKey,
-    "sub2api",
-    result,
-  );
+  const proxyKeyMap = parseProxyArray(payload.proxies, sourceName, documentKey, "sub2api", result);
   const accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
   let accepted = 0;
   accounts.forEach((value, index) => {
@@ -245,9 +229,7 @@ function parsePortableCredential(
 ): void {
   const providerType = stringValue(value.type).toLowerCase();
   const source =
-    providerType === "codex" || hasCredentialMaterial(value)
-      ? preferredSource
-      : "generic";
+    providerType === "codex" || hasCredentialMaterial(value) ? preferredSource : "generic";
   if (!hasCredentialMaterial(value)) {
     result.errors.push(`${sourceName}: No Codex token fields were found.`);
     return;
@@ -295,8 +277,7 @@ function parseProxyArray(
       return;
     }
     const rawKey =
-      firstString(proxyValue, [["proxy_key"], ["proxyKey"], ["id"]]) ||
-      `proxy-${index + 1}`;
+      firstString(proxyValue, [["proxy_key"], ["proxyKey"], ["id"]]) || `proxy-${index + 1}`;
     const sourceKey = `${documentKey}-proxy-${rawKey}`;
     const proxy = normalizeProxy({
       value: proxyValue,
@@ -329,13 +310,9 @@ function normalizeProxy({
   const port = numberValue(value.port);
   const assembledUrl =
     protocol && host && port !== null ? `${protocol}://${formatHost(host)}:${port}` : "";
-  const parsed = parseProxyUrl(
-    firstString(value, [["proxy_url"], ["proxyUrl"]]) || assembledUrl,
-  );
-  const username =
-    firstString(value, [["username"]]) || parsed.username;
-  const password =
-    firstString(value, [["password"]]) || parsed.password;
+  const parsed = parseProxyUrl(firstString(value, [["proxy_url"], ["proxyUrl"]]) || assembledUrl);
+  const username = firstString(value, [["username"]]) || parsed.username;
+  const password = firstString(value, [["password"]]) || parsed.password;
   const errors = parsed.error ? [parsed.error] : [];
   const status = stringValue(value.status).toLowerCase();
   return {
@@ -348,10 +325,7 @@ function normalizeProxy({
     username: username || null,
     password: password || null,
     no_proxy_hosts: stringArray(value.no_proxy_hosts),
-    enabled: booleanValue(
-      value.enabled,
-      status !== "inactive" && status !== "disabled",
-    ),
+    enabled: booleanValue(value.enabled, status !== "inactive" && status !== "disabled"),
     existing_proxy_id: "",
     errors,
   };
@@ -392,9 +366,7 @@ function normalizeCredential({
     ["idToken"],
   ]);
   const claims = decodeJwtClaims(idToken || accessToken);
-  const email =
-    firstString(value, [["email"], ["user", "email"]]) ||
-    claimEmail(claims);
+  const email = firstString(value, [["email"], ["user", "email"]]) || claimEmail(claims);
   const accountId =
     firstString(value, [
       ["tokens", "account_id"],
@@ -503,34 +475,23 @@ function markDuplicateCredentials(credentials: CodexCredentialImportDraft[]): vo
   credentials.forEach((credential, index) => {
     const key =
       credential.account_id && credential.user_id
-        ? JSON.stringify([
-            "member",
-            credential.account_id,
-            credential.user_id,
-          ])
+        ? JSON.stringify(["member", credential.account_id, credential.user_id])
         : credential.account_id && credential.email
-          ? JSON.stringify([
-              "email",
-              credential.account_id,
-              credential.email.toLowerCase(),
-            ])
+          ? JSON.stringify(["email", credential.account_id, credential.email.toLowerCase()])
           : credential.user_id
             ? JSON.stringify(["personal", credential.user_id])
-          : credential.refresh_token
-            ? `refresh:${credential.refresh_token}`
-            : credential.access_token
-              ? `access:${credential.access_token}`
-              : "";
+            : credential.refresh_token
+              ? `refresh:${credential.refresh_token}`
+              : credential.access_token
+                ? `access:${credential.access_token}`
+                : "";
     if (!key) return;
     const prior = seen.get(key);
     if (prior === undefined) {
       seen.set(key, index);
       return;
     }
-    credential.errors = [
-      ...credential.errors,
-      `Duplicate of import row ${prior + 1}.`,
-    ];
+    credential.errors = [...credential.errors, `Duplicate of import row ${prior + 1}.`];
     credential.selected = false;
   });
 }
@@ -585,17 +546,12 @@ function decodeJwtClaims(token: string): JsonRecord | null {
 
 function claimEmail(claims: JsonRecord | null): string {
   if (!claims) return "";
-  return firstString(claims, [
-    ["email"],
-    ["https://api.openai.com/profile", "email"],
-  ]);
+  return firstString(claims, [["email"], ["https://api.openai.com/profile", "email"]]);
 }
 
 function claimAccountId(claims: JsonRecord | null): string {
   if (!claims) return "";
-  return firstString(claims, [
-    ["https://api.openai.com/auth", "chatgpt_account_id"],
-  ]);
+  return firstString(claims, [["https://api.openai.com/auth", "chatgpt_account_id"]]);
 }
 
 function claimUserId(claims: JsonRecord | null): string {
@@ -610,16 +566,12 @@ function claimUserId(claims: JsonRecord | null): string {
 function boundedPercentString(value: unknown, fallback: string): string | null {
   if (value === undefined || value === null || value === "") return fallback;
   const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 100
-    ? String(parsed)
-    : null;
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= 100 ? String(parsed) : null;
 }
 
 function stringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => stringValue(item))
-    .filter((item) => Boolean(item));
+  return value.map((item) => stringValue(item)).filter((item) => Boolean(item));
 }
 
 function booleanValue(value: unknown, fallback: boolean): boolean {

@@ -14,7 +14,14 @@ interface PageHeaderProps {
   embedded?: boolean;
 }
 
-export function PageHeader({ title, description, actions, backTo, backLabel, embedded = false }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  description,
+  actions,
+  backTo,
+  backLabel,
+  embedded = false,
+}: PageHeaderProps) {
   const { t } = useI18n();
   const Heading = embedded ? "h2" : "h1";
   return (
@@ -26,15 +33,19 @@ export function PageHeader({ title, description, actions, backTo, backLabel, emb
       ) : null}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <Heading className={embedded ? "break-words text-lg font-semibold tracking-tight" : "break-words text-[clamp(1.375rem,2.2vw,1.75rem)] leading-tight font-semibold tracking-tight"}>{t(title)}</Heading>
-          {description ? (
-            <p className="text-sm text-muted-foreground">{t(description)}</p>
-          ) : null}
+          <Heading
+            className={
+              embedded
+                ? "break-words text-lg font-semibold tracking-tight"
+                : "break-words text-[clamp(1.375rem,2.2vw,1.75rem)] leading-tight font-semibold tracking-tight"
+            }
+          >
+            {t(title)}
+          </Heading>
+          {description ? <p className="text-sm text-muted-foreground">{t(description)}</p> : null}
         </div>
         {actions ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {actions}
-          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>
         ) : null}
       </div>
     </div>

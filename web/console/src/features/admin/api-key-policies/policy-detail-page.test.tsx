@@ -43,12 +43,8 @@ describe("ApiKeyPolicyDetailPage", () => {
     expect(
       screen.queryByRole("checkbox", { name: new RegExp(`^${CHANNEL.name}`, "i") }),
     ).not.toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: /show individual channels/i }),
-    );
-    await user.click(
-      screen.getByRole("checkbox", { name: new RegExp(`^${CHANNEL.name}`, "i") }),
-    );
+    await user.click(screen.getByRole("button", { name: /show individual channels/i }));
+    await user.click(screen.getByRole("checkbox", { name: new RegExp(`^${CHANNEL.name}`, "i") }));
     await user.click(screen.getByRole("button", { name: /create policy/i }));
 
     await waitFor(() => {

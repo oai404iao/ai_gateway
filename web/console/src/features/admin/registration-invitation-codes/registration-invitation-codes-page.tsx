@@ -1,10 +1,7 @@
 import type { RegistrationInvitationCodeView } from "@/api/types";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
-import {
-  useRegistrationInvitationCodes,
-  useUserGroups,
-} from "@/features/admin/api";
+import { useRegistrationInvitationCodes, useUserGroups } from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
 import { formatExpiry, formatRelative } from "@/lib/dates";
 import { formatUsd } from "@/lib/formatters";

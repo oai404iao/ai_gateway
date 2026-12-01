@@ -1,7 +1,4 @@
-import type {
-  AdminRequestLogQuery,
-  RequestLogPage,
-} from "@/api/types";
+import type { AdminRequestLogQuery, RequestLogPage } from "@/api/types";
 import { dateTimeLocalToIso, formatDateTimeLocalInput } from "@/lib/dates";
 import { API_FORMATS, API_OPERATIONS } from "@/lib/permissions";
 
@@ -71,24 +68,28 @@ export function readFilters(search: string, system: boolean): AdminRequestLogQue
   };
   const instant = (key: string) => {
     const value = params.get(key);
-    if (!value || !/(?:Z|[+-]\d\d:\d\d)$/i.test(value) || !Number.isFinite(Date.parse(value))) return undefined;
+    if (!value || !/(?:Z|[+-]\d\d:\d\d)$/i.test(value) || !Number.isFinite(Date.parse(value)))
+      return undefined;
     return value;
   };
   return {
-    limit: LIMITS.find(v => String(v) === params.get("limit")) ?? 50,
-    user_id: system ? identifier("user_id") : undefined, api_key_id: identifier("api_key_id"),
+    limit: LIMITS.find((v) => String(v) === params.get("limit")) ?? 50,
+    user_id: system ? identifier("user_id") : undefined,
+    api_key_id: identifier("api_key_id"),
     model: params.get("model")?.trim() || undefined,
-    api_format: API_FORMATS.find(v => v === params.get("api_format")),
-    api_operation: API_OPERATIONS.find(v => v === params.get("api_operation")),
-    outcome: OUTCOMES.find(v => v === params.get("outcome")),
-    started_after: instant("started_after"), started_before: instant("started_before"),
-    billed: params.get("billed") === "true" ? true : params.get("billed") === "false" ? false : undefined,
+    api_format: API_FORMATS.find((v) => v === params.get("api_format")),
+    api_operation: API_OPERATIONS.find((v) => v === params.get("api_operation")),
+    outcome: OUTCOMES.find((v) => v === params.get("outcome")),
+    started_after: instant("started_after"),
+    started_before: instant("started_before"),
+    billed:
+      params.get("billed") === "true" ? true : params.get("billed") === "false" ? false : undefined,
   };
 }
 
 export function filterDraft(query: AdminRequestLogQuery): RequestLogFilterDraft {
   return {
-    limit: LIMITS.find(value => value === query.limit) ?? 50,
+    limit: LIMITS.find((value) => value === query.limit) ?? 50,
     user_id: query.user_id ?? "",
     api_key_id: query.api_key_id ?? "",
     model: query.model ?? "",
@@ -112,7 +113,6 @@ export function optionalText(value: string): string | undefined {
   const trimmed = value.trim();
   return trimmed || undefined;
 }
-
 
 export function toQuery(draft: RequestLogFilterDraft): AdminRequestLogQuery {
   return {

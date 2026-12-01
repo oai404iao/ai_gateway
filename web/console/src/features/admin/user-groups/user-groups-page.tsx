@@ -11,12 +11,16 @@ export function UserGroupsPage() {
   const { t } = useI18n();
 
   const policyName = (id: string | null) =>
-    id ? policies.data?.find((policy) => policy.id === id)?.name ?? t("Unavailable") : t("None");
+    id ? (policies.data?.find((policy) => policy.id === id)?.name ?? t("Unavailable")) : t("None");
 
   return (
     <AdminListPage
       title={t("User Groups")}
-      query={{ data: groups.data, isLoading: groups.isLoading || policies.isLoading, error: groups.error ?? policies.error }}
+      query={{
+        data: groups.data,
+        isLoading: groups.isLoading || policies.isLoading,
+        error: groups.error ?? policies.error,
+      }}
       rowKey={(group) => group.id}
       rowName={(group) => group.name}
       detailPath={(group) => `/admin/user-groups/${group.id}`}
@@ -30,9 +34,11 @@ export function UserGroupsPage() {
             <span className="flex items-center gap-2">
               <span className="font-medium">{group.name}</span>
               {group.system_role ? (
-                <Badge variant="secondary">{t("Default for {role}", {
-                  role: roleLabel(group.system_role),
-                })}</Badge>
+                <Badge variant="secondary">
+                  {t("Default for {role}", {
+                    role: roleLabel(group.system_role),
+                  })}
+                </Badge>
               ) : null}
             </span>
           ),

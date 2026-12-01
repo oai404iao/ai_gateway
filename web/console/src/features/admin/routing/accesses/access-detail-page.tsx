@@ -10,15 +10,29 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
-import { useCreateUpstreamAccess, useProxies, useUpdateUpstreamAccess, useUpstreamAccess } from "@/features/admin/api";
+import {
+  useCreateUpstreamAccess,
+  useProxies,
+  useUpdateUpstreamAccess,
+  useUpstreamAccess,
+} from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
 import { useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { useConnectorPlugins } from "@/features/admin/connectors/api";
 
-const timeout = z.string().regex(/^(?:[1-9][0-9]*)?$/)
+const timeout = z
+  .string()
+  .regex(/^(?:[1-9][0-9]*)?$/)
   .refine((value) => value === "" || Number(value) <= 2147483647);
 const schema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -32,8 +46,13 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 const defaults: FormValues = {
-  name: "", connector_kind: "general", base_url: "", proxy_id: "__none__",
-  connect_timeout_ms: "", response_header_timeout_ms: "", stream_idle_timeout_ms: "",
+  name: "",
+  connector_kind: "general",
+  base_url: "",
+  proxy_id: "__none__",
+  connect_timeout_ms: "",
+  response_header_timeout_ms: "",
+  stream_idle_timeout_ms: "",
   enabled: false,
 };
 const timeoutFields = [
@@ -41,7 +60,7 @@ const timeoutFields = [
   ["response_header_timeout_ms", "Response header timeout (ms)"],
   ["stream_idle_timeout_ms", "Stream idle timeout (ms)"],
 ] as const;
-const optionalTimeout = (value: string) => value === "" ? null : Number(value);
+const optionalTimeout = (value: string) => (value === "" ? null : Number(value));
 
 export function AccessDetailPage() {
   const { id = "" } = useParams();
@@ -57,7 +76,10 @@ export function AccessDetailPage() {
   const access = query.data?.data;
   const connector = connectors.data?.find((item) => item.id === form.watch("connector_kind"));
   const busy = create.isPending || update.isPending;
-  const { navigate, navigationGuard, markSaved } = useConfigurationDraft(busy, form.formState.isDirty);
+  const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
+    busy,
+    form.formState.isDirty,
+  );
   const baselineRef = useRef<typeof query.data>(undefined);
   useEffect(() => {
     baselineRef.current = undefined;
@@ -68,8 +90,11 @@ export function AccessDetailPage() {
       baselineRef.current = query.data;
       const loaded = query.data.data;
       form.reset({
-        name: loaded.name, connector_kind: loaded.connector_kind, base_url: loaded.base_url,
-        proxy_id: loaded.proxy_id ?? "__none__", enabled: loaded.enabled,
+        name: loaded.name,
+        connector_kind: loaded.connector_kind,
+        base_url: loaded.base_url,
+        proxy_id: loaded.proxy_id ?? "__none__",
+        enabled: loaded.enabled,
         connect_timeout_ms: loaded.connect_timeout_ms?.toString() ?? "",
         response_header_timeout_ms: loaded.response_header_timeout_ms?.toString() ?? "",
         stream_idle_timeout_ms: loaded.stream_idle_timeout_ms?.toString() ?? "",
@@ -78,7 +103,9 @@ export function AccessDetailPage() {
   }, [query.data, form, form.formState.isDirty]);
   const submit = form.handleSubmit(async (values) => {
     const input = {
-      name: values.name, connector_kind: values.connector_kind, base_url: values.base_url,
+      name: values.name,
+      connector_kind: values.connector_kind,
+      base_url: values.base_url,
       proxy_id: values.proxy_id === "__none__" ? null : values.proxy_id,
       connect_timeout_ms: optionalTimeout(values.connect_timeout_ms),
       response_header_timeout_ms: optionalTimeout(values.response_header_timeout_ms),
@@ -105,72 +132,140 @@ export function AccessDetailPage() {
       }
     }
   });
-  return <AdminDetailShell
-    title={isNew ? t("New access") : access?.name ?? t("Upstream access")}
-    description={isNew ? undefined : t("All channels using this access share its network settings. Each credential must allow the Base URL.")}
-    backPath={returnTo}
-    isLoading={!isNew && query.isLoading} error={query.error}
-    hasData={isNew || Boolean(access)} navigationGuard={navigationGuard}
-    editCard={<Card>
-      <CardHeader>
-        <CardTitle>{t("Access settings")}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={submit} className="flex flex-col gap-5">
-          <FieldGroup>
-            <Field data-invalid={Boolean(form.formState.errors.name)}>
-              <FieldLabel htmlFor="access-name">{t("Name")}</FieldLabel>
-              <Input id="access-name" {...form.register("name")} aria-invalid={Boolean(form.formState.errors.name)} />
-              <FieldError errors={[form.formState.errors.name]} />
-            </Field>
-            <Field data-disabled={!isNew}>
-              <FieldLabel htmlFor="access-connector">{t("Connector")}</FieldLabel>
-              <Select value={form.watch("connector_kind")} disabled={!isNew}
-                onValueChange={(value) => form.setValue("connector_kind", value as FormValues["connector_kind"], { shouldDirty: true })}>
-                <SelectTrigger id="access-connector"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectGroup>
-                  {connectors.data?.map((item) => <SelectItem key={item.id} value={item.id}>
-                    {item.id === "general" ? t("General") : item.id === "codex" ? "Codex" : item.id}
-                  </SelectItem>)}
-                </SelectGroup></SelectContent>
-              </Select>
-              <FieldDescription>{connector
-                ? `${connector.id} · ${connector.version} · ${connector.built_in ? t("Built in") : t("Native plugin")}`
-                : t("Connector registry unavailable.")}</FieldDescription>
-            </Field>
-            <Field data-invalid={Boolean(form.formState.errors.base_url)}>
-              <FieldLabel htmlFor="access-url">Base URL</FieldLabel>
-              <Input id="access-url" {...form.register("base_url")} aria-invalid={Boolean(form.formState.errors.base_url)} />
-              <FieldError errors={[form.formState.errors.base_url]} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="access-proxy">{t("Proxy")}</FieldLabel>
-              <Select value={form.watch("proxy_id")} onValueChange={(value) => {
-                if (value !== null) form.setValue("proxy_id", value, { shouldDirty: true });
-              }}>
-                <SelectTrigger id="access-proxy"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectGroup>
-                  <SelectItem value="__none__">{t("No proxy")}</SelectItem>
-                  {proxies.data?.map((proxy) => <SelectItem key={proxy.id} value={proxy.id} disabled={!proxy.enabled}>{proxy.name}</SelectItem>)}
-                </SelectGroup></SelectContent>
-              </Select>
-              {proxies.error ? <FieldDescription>{t("Could not load proxies.")}</FieldDescription> : null}
-            </Field>
-            {timeoutFields.map(([field, label]) => <Field key={field} data-invalid={Boolean(form.formState.errors[field])}>
-              <FieldLabel htmlFor={`access-${field}`}>{t(label)}</FieldLabel>
-              <Input id={`access-${field}`} inputMode="numeric" {...form.register(field)} aria-invalid={Boolean(form.formState.errors[field])} />
-              <FieldDescription>{t("Leave blank to use the operation default.")}</FieldDescription>
-              <FieldError errors={[form.formState.errors[field]]} />
-            </Field>)}
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="access-enabled">{t("Enabled")}</FieldLabel>
-              <Switch id="access-enabled" checked={form.watch("enabled")}
-                onCheckedChange={(value) => form.setValue("enabled", value, { shouldDirty: true })} />
-            </Field>
-          </FieldGroup>
-          <Button type="submit" disabled={busy || !connector}>{t("Save access")}</Button>
-        </form>
-      </CardContent>
-    </Card>}
-  />;
+  return (
+    <AdminDetailShell
+      title={isNew ? t("New access") : (access?.name ?? t("Upstream access"))}
+      description={
+        isNew
+          ? undefined
+          : t(
+              "All channels using this access share its network settings. Each credential must allow the Base URL.",
+            )
+      }
+      backPath={returnTo}
+      isLoading={!isNew && query.isLoading}
+      error={query.error}
+      hasData={isNew || Boolean(access)}
+      navigationGuard={navigationGuard}
+      editCard={
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("Access settings")}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={submit} className="flex flex-col gap-5">
+              <FieldGroup>
+                <Field data-invalid={Boolean(form.formState.errors.name)}>
+                  <FieldLabel htmlFor="access-name">{t("Name")}</FieldLabel>
+                  <Input
+                    id="access-name"
+                    {...form.register("name")}
+                    aria-invalid={Boolean(form.formState.errors.name)}
+                  />
+                  <FieldError errors={[form.formState.errors.name]} />
+                </Field>
+                <Field data-disabled={!isNew}>
+                  <FieldLabel htmlFor="access-connector">{t("Connector")}</FieldLabel>
+                  <Select
+                    value={form.watch("connector_kind")}
+                    disabled={!isNew}
+                    onValueChange={(value) =>
+                      form.setValue("connector_kind", value as FormValues["connector_kind"], {
+                        shouldDirty: true,
+                      })
+                    }
+                  >
+                    <SelectTrigger id="access-connector">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {connectors.data?.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.id === "general"
+                              ? t("General")
+                              : item.id === "codex"
+                                ? "Codex"
+                                : item.id}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>
+                    {connector
+                      ? `${connector.id} · ${connector.version} · ${connector.built_in ? t("Built in") : t("Native plugin")}`
+                      : t("Connector registry unavailable.")}
+                  </FieldDescription>
+                </Field>
+                <Field data-invalid={Boolean(form.formState.errors.base_url)}>
+                  <FieldLabel htmlFor="access-url">Base URL</FieldLabel>
+                  <Input
+                    id="access-url"
+                    {...form.register("base_url")}
+                    aria-invalid={Boolean(form.formState.errors.base_url)}
+                  />
+                  <FieldError errors={[form.formState.errors.base_url]} />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="access-proxy">{t("Proxy")}</FieldLabel>
+                  <Select
+                    value={form.watch("proxy_id")}
+                    onValueChange={(value) => {
+                      if (value !== null) form.setValue("proxy_id", value, { shouldDirty: true });
+                    }}
+                  >
+                    <SelectTrigger id="access-proxy">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="__none__">{t("No proxy")}</SelectItem>
+                        {proxies.data?.map((proxy) => (
+                          <SelectItem key={proxy.id} value={proxy.id} disabled={!proxy.enabled}>
+                            {proxy.name}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  {proxies.error ? (
+                    <FieldDescription>{t("Could not load proxies.")}</FieldDescription>
+                  ) : null}
+                </Field>
+                {timeoutFields.map(([field, label]) => (
+                  <Field key={field} data-invalid={Boolean(form.formState.errors[field])}>
+                    <FieldLabel htmlFor={`access-${field}`}>{t(label)}</FieldLabel>
+                    <Input
+                      id={`access-${field}`}
+                      inputMode="numeric"
+                      {...form.register(field)}
+                      aria-invalid={Boolean(form.formState.errors[field])}
+                    />
+                    <FieldDescription>
+                      {t("Leave blank to use the operation default.")}
+                    </FieldDescription>
+                    <FieldError errors={[form.formState.errors[field]]} />
+                  </Field>
+                ))}
+                <Field orientation="horizontal">
+                  <FieldLabel htmlFor="access-enabled">{t("Enabled")}</FieldLabel>
+                  <Switch
+                    id="access-enabled"
+                    checked={form.watch("enabled")}
+                    onCheckedChange={(value) =>
+                      form.setValue("enabled", value, { shouldDirty: true })
+                    }
+                  />
+                </Field>
+              </FieldGroup>
+              <Button type="submit" disabled={busy || !connector}>
+                {t("Save access")}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      }
+    />
+  );
 }

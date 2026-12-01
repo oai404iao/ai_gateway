@@ -1,12 +1,5 @@
 import { useMemo, useState } from "react";
-import {
-  FileJson,
-  Pencil,
-  RotateCcw,
-  Trash2,
-  Upload,
-  WandSparkles,
-} from "lucide-react";
+import { FileJson, Pencil, RotateCcw, Trash2, Upload, WandSparkles } from "lucide-react";
 import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { toast } from "sonner";
@@ -18,21 +11,9 @@ import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -43,12 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useProxies } from "@/features/admin/api";
 import {
@@ -80,22 +56,17 @@ export default function CodexImportPage() {
   const proxiesQuery = useProxies();
   const importCredential = useImportCodexCredential();
   const [jsonText, setJsonText] = useState("");
-  const [uploadedDocuments, setUploadedDocuments] = useState<
-    CodexImportDocument[]
-  >([]);
-  const [credentials, setCredentials] = useState<
-    CodexCredentialImportDraft[]
-  >([]);
-  const [importedProxies, setImportedProxies] = useState<
-    ImportedProxyDraft[]
-  >([]);
+  const [uploadedDocuments, setUploadedDocuments] = useState<CodexImportDocument[]>([]);
+  const [credentials, setCredentials] = useState<CodexCredentialImportDraft[]>([]);
+  const [importedProxies, setImportedProxies] = useState<ImportedProxyDraft[]>([]);
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [bulkProxyId, setBulkProxyId] = useState(NO_PROXY);
   const [importing, setImporting] = useState(false);
   const [sourceDirty, setSourceDirty] = useState(false);
   const { navigationGuard } = useConfigurationDraft(
-    importing, sourceDirty || credentials.some((credential) => credential.status !== "imported"),
+    importing,
+    sourceDirty || credentials.some((credential) => credential.status !== "imported"),
   );
 
   const proxies = proxiesQuery.data ?? [];
@@ -104,32 +75,19 @@ export default function CodexImportPage() {
     [proxiesQuery.data],
   );
   const mappedImportedProxyIds = useMemo(
-    () =>
-      new Set(
-        importedProxies
-          .map((proxy) => proxy.existing_proxy_id)
-          .filter(Boolean),
-      ),
+    () => new Set(importedProxies.map((proxy) => proxy.existing_proxy_id).filter(Boolean)),
     [importedProxies],
   );
   const validProxyIds = useMemo(
-    () =>
-      new Set([
-        ...enabledProxies.map((proxy) => proxy.id),
-        ...mappedImportedProxyIds,
-      ]),
+    () => new Set([...enabledProxies.map((proxy) => proxy.id), ...mappedImportedProxyIds]),
     [enabledProxies, mappedImportedProxyIds],
   );
   const selected = credentials.filter((credential) => credential.selected);
   const ready = selected.filter(
     (credential) => credentialErrors(credential, validProxyIds).length === 0,
   );
-  const importedCount = credentials.filter(
-    (credential) => credential.status === "imported",
-  ).length;
-  const failedCount = credentials.filter(
-    (credential) => credential.status === "failed",
-  ).length;
+  const importedCount = credentials.filter((credential) => credential.status === "imported").length;
+  const failedCount = credentials.filter((credential) => credential.status === "failed").length;
   const editing = credentials.find((credential) => credential.id === editingId);
 
   const parseDocuments = () => {
@@ -150,18 +108,13 @@ export default function CodexImportPage() {
       existing_proxy_id: matchExistingProxy(proxy, proxies)?.id ?? "",
     }));
     const mappedBySource = new Map(
-      matchedProxies.map((proxy) => [
-        proxy.source_key,
-        proxy.existing_proxy_id,
-      ]),
+      matchedProxies.map((proxy) => [proxy.source_key, proxy.existing_proxy_id]),
     );
     setImportedProxies(matchedProxies);
     setCredentials(
       parsed.credentials.map((credential) => ({
         ...credential,
-        proxy_id:
-          mappedBySource.get(credential.source_proxy_key) ??
-          credential.proxy_id,
+        proxy_id: mappedBySource.get(credential.source_proxy_key) ?? credential.proxy_id,
       })),
     );
     setParseErrors(parsed.errors);
@@ -182,9 +135,7 @@ export default function CodexImportPage() {
     const selectedFiles = Array.from(files).slice(0, MAX_FILES);
     const oversized = selectedFiles.find((file) => file.size > MAX_FILE_BYTES);
     if (oversized) {
-      toast.error(
-        t("{name} exceeds the 5 MiB file limit.", { name: oversized.name }),
-      );
+      toast.error(t("{name} exceeds the 5 MiB file limit.", { name: oversized.name }));
       return;
     }
     const documents = await Promise.all(
@@ -197,24 +148,18 @@ export default function CodexImportPage() {
     setSourceDirty(true);
   };
 
-  const patchCredential = (
-    id: string,
-    patch: Partial<CodexCredentialImportDraft>,
-  ) => {
+  const patchCredential = (id: string, patch: Partial<CodexCredentialImportDraft>) => {
     setCredentials((current) =>
       current.map((credential) =>
         credential.id === id
           ? {
               ...credential,
               ...patch,
-              status: patch.status ?? (
-                credential.status === "imported"
-                  ? credential.status
-                  : "pending"),
-              result_message: patch.result_message ?? (
-                credential.status === "imported"
-                  ? credential.result_message
-                  : ""),
+              status:
+                patch.status ?? (credential.status === "imported" ? credential.status : "pending"),
+              result_message:
+                patch.result_message ??
+                (credential.status === "imported" ? credential.result_message : ""),
             }
           : credential,
       ),
@@ -224,9 +169,7 @@ export default function CodexImportPage() {
   const assignImportedProxy = (sourceKey: string, proxyId: string) => {
     setImportedProxies((current) =>
       current.map((proxy) =>
-        proxy.source_key === sourceKey
-          ? { ...proxy, existing_proxy_id: proxyId }
-          : proxy,
+        proxy.source_key === sourceKey ? { ...proxy, existing_proxy_id: proxyId } : proxy,
       ),
     );
     setCredentials((current) =>
@@ -265,8 +208,7 @@ export default function CodexImportPage() {
 
   const runImport = async () => {
     const targets = credentials.filter(
-      (credential) =>
-        credential.selected && credential.status !== "imported",
+      (credential) => credential.selected && credential.status !== "imported",
     );
     if (targets.length === 0) {
       toast.error(t("Select at least one pending credential."));
@@ -316,9 +258,7 @@ export default function CodexImportPage() {
     }
     setImporting(false);
     if (failed === 0) {
-      toast.success(
-        t("Imported {count} Codex credentials.", { count: success }),
-      );
+      toast.success(t("Imported {count} Codex credentials.", { count: success }));
     } else {
       toast.warning(
         t("Import finished: {success} succeeded and {failed} failed.", {
@@ -351,10 +291,7 @@ export default function CodexImportPage() {
               variant="outline"
               onClick={clearSensitiveDrafts}
               disabled={
-                importing &&
-                credentials.some(
-                  (credential) => credential.status === "importing",
-                )
+                importing && credentials.some((credential) => credential.status === "importing")
               }
             >
               <RotateCcw data-icon="inline-start" />
@@ -380,7 +317,9 @@ export default function CodexImportPage() {
         <CardHeader>
           <CardTitle>{t("1. Load JSON")}</CardTitle>
           <CardDescription>
-            {t("Use a credential or array (including CLIProxyAPI), an ai-gateway v3 export, or a Sub2API export.")}
+            {t(
+              "Use a credential or array (including CLIProxyAPI), an ai-gateway v3 export, or a Sub2API export.",
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -392,15 +331,15 @@ export default function CodexImportPage() {
             <TabsContent value="paste">
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="codex-import-json">
-                    {t("Credential JSON")}
-                  </FieldLabel>
+                  <FieldLabel htmlFor="codex-import-json">{t("Credential JSON")}</FieldLabel>
                   <Textarea
                     id="codex-import-json"
                     value={jsonText}
                     onChange={(event) => {
                       setJsonText(event.target.value);
-                      setSourceDirty(Boolean(event.target.value.trim() || uploadedDocuments.length));
+                      setSourceDirty(
+                        Boolean(event.target.value.trim() || uploadedDocuments.length),
+                      );
                     }}
                     rows={12}
                     spellCheck={false}
@@ -413,9 +352,7 @@ export default function CodexImportPage() {
             <TabsContent value="files">
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="codex-import-files">
-                    {t("JSON files")}
-                  </FieldLabel>
+                  <FieldLabel htmlFor="codex-import-files">{t("JSON files")}</FieldLabel>
                   <Input
                     id="codex-import-files"
                     type="file"
@@ -423,9 +360,7 @@ export default function CodexImportPage() {
                     multiple
                     onChange={(event) => void chooseFiles(event.target.files)}
                   />
-                  <FieldDescription>
-                    {t("Up to 20 files, 5 MiB each.")}
-                  </FieldDescription>
+                  <FieldDescription>{t("Up to 20 files, 5 MiB each.")}</FieldDescription>
                 </Field>
                 {uploadedDocuments.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
@@ -478,16 +413,12 @@ export default function CodexImportPage() {
         onProxyDeleted={(proxyId) => {
           setCredentials((current) =>
             current.map((credential) =>
-              credential.proxy_id === proxyId
-                ? { ...credential, proxy_id: "" }
-                : credential,
+              credential.proxy_id === proxyId ? { ...credential, proxy_id: "" } : credential,
             ),
           );
           setImportedProxies((current) =>
             current.map((proxy) =>
-              proxy.existing_proxy_id === proxyId
-                ? { ...proxy, existing_proxy_id: "" }
-                : proxy,
+              proxy.existing_proxy_id === proxyId ? { ...proxy, existing_proxy_id: "" } : proxy,
             ),
           );
         }}
@@ -510,10 +441,7 @@ export default function CodexImportPage() {
               <div className="flex flex-wrap items-end gap-3">
                 <Field className="min-w-56">
                   <FieldLabel>{t("Bulk proxy assignment")}</FieldLabel>
-                  <Select
-                    value={bulkProxyId}
-                    onValueChange={setBulkProxyId}
-                  >
+                  <Select value={bulkProxyId} onValueChange={setBulkProxyId}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -538,203 +466,196 @@ export default function CodexImportPage() {
               </div>
 
               <ResourceTable
-                columns={[
-                  {
-                    key: "select",
-                    header: (
-                      <Checkbox
-                        aria-label={t("Select all credentials")}
-                        checked={
-                          credentials.length > 0 &&
-                          credentials.every((credential) => credential.selected)
-                        }
-                        onCheckedChange={(checked) =>
-                          setCredentials((current) =>
-                            current.map((credential) => ({
-                              ...credential,
-                              selected: Boolean(checked),
-                            })),
-                          )
-                        }
-                      />
-                    ),
-                    className: "align-top",
-                    render: (credential) => {
-                      const index = credentials.indexOf(credential);
-                      return (
+                columns={
+                  [
+                    {
+                      key: "select",
+                      header: (
                         <Checkbox
-                          aria-label={t("Select credential {number}", {
-                            number: index + 1,
-                          })}
-                          checked={credential.selected}
-                          disabled={credential.status === "imported"}
+                          aria-label={t("Select all credentials")}
+                          checked={
+                            credentials.length > 0 &&
+                            credentials.every((credential) => credential.selected)
+                          }
                           onCheckedChange={(checked) =>
-                            patchCredential(credential.id, {
-                              selected: Boolean(checked),
-                            })
+                            setCredentials((current) =>
+                              current.map((credential) => ({
+                                ...credential,
+                                selected: Boolean(checked),
+                              })),
+                            )
                           }
                         />
-                      );
-                    },
-                  },
-                  {
-                    key: "credential",
-                    header: t("Credential"),
-                    className: "min-w-72 align-top",
-                    render: (credential) => {
-                      const index = credentials.indexOf(credential);
-                      const errors = credentialErrors(credential, validProxyIds);
-                      const warnings = credentialWarnings(credential, importedProxies);
-                      return (
-                        <>
-                          <Input
-                            aria-label={t("Label for credential {number}", {
+                      ),
+                      className: "align-top",
+                      render: (credential) => {
+                        const index = credentials.indexOf(credential);
+                        return (
+                          <Checkbox
+                            aria-label={t("Select credential {number}", {
                               number: index + 1,
                             })}
-                            value={credential.label}
-                            onChange={(event) =>
+                            checked={credential.selected}
+                            disabled={credential.status === "imported"}
+                            onCheckedChange={(checked) =>
                               patchCredential(credential.id, {
-                                label: event.target.value,
+                                selected: Boolean(checked),
                               })
                             }
                           />
-                          <div className="mt-2 flex flex-wrap gap-1">
-                            <Badge variant="outline">
-                              {credential.source}
-                            </Badge>
-                            {credential.email ? (
-                              <Badge variant="secondary">
-                                {credential.email}
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <CodexAccountIdentity accountId={credential.account_id} userId={credential.user_id} />
-                          {errors.map((error) => (
-                            <FieldError
-                              className="mt-1 text-xs"
-                              key={error}
-                            >
-                              {t(error)}
-                            </FieldError>
-                          ))}
-                          {warnings.map((warning) => (
-                            <p
-                              className="mt-1 text-xs text-warning-foreground"
-                              key={warning}
-                            >
-                              {t(warning)}
-                            </p>
-                          ))}
-                        </>
-                      );
+                        );
+                      },
                     },
-                  },
-                  {
-                    key: "proxy",
-                    header: t("Proxy"),
-                    className: "min-w-56 align-top",
-                    render: (credential) => (
-                      <Select
-                        value={credential.proxy_id || NO_PROXY}
-                        onValueChange={(value) =>
-                          patchCredential(credential.id, {
-                            proxy_id: value === NO_PROXY ? "" : value,
-                          })
-                        }
-                      >
-                        <SelectTrigger
-                          aria-label={t("Proxy for {label}", {
-                            label: credential.label,
-                          })}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value={NO_PROXY}>
-                              {t("Direct")}
-                            </SelectItem>
-                            {enabledProxies.map((proxy) => (
-                              <SelectItem key={proxy.id} value={proxy.id}>
-                                {proxy.name}
-                              </SelectItem>
+                    {
+                      key: "credential",
+                      header: t("Credential"),
+                      className: "min-w-72 align-top",
+                      render: (credential) => {
+                        const index = credentials.indexOf(credential);
+                        const errors = credentialErrors(credential, validProxyIds);
+                        const warnings = credentialWarnings(credential, importedProxies);
+                        return (
+                          <>
+                            <Input
+                              aria-label={t("Label for credential {number}", {
+                                number: index + 1,
+                              })}
+                              value={credential.label}
+                              onChange={(event) =>
+                                patchCredential(credential.id, {
+                                  label: event.target.value,
+                                })
+                              }
+                            />
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              <Badge variant="outline">{credential.source}</Badge>
+                              {credential.email ? (
+                                <Badge variant="secondary">{credential.email}</Badge>
+                              ) : null}
+                            </div>
+                            <CodexAccountIdentity
+                              accountId={credential.account_id}
+                              userId={credential.user_id}
+                            />
+                            {errors.map((error) => (
+                              <FieldError className="mt-1 text-xs" key={error}>
+                                {t(error)}
+                              </FieldError>
                             ))}
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                    ),
-                  },
-                  {
-                    key: "threshold",
-                    header: t("Threshold"),
-                    className: "min-w-28 align-top",
-                    render: (credential) => (
-                      <Input
-                        aria-label={t("Threshold for {label}", {
-                          label: credential.label,
-                        })}
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={credential.quota_threshold_percent}
-                        onChange={(event) =>
-                          patchCredential(credential.id, {
-                            quota_threshold_percent: event.target.value,
-                          })
-                        }
-                      />
-                    ),
-                  },
-                  {
-                    key: "status",
-                    header: t("Status"),
-                    className: "align-top",
-                    render: (credential) => (
-                      <>
-                        <ImportStatusBadge credential={credential} />
-                        {credential.result_message ? (
-                          <p className="mt-2 max-w-48 text-xs text-muted-foreground">
-                            {credential.result_message}
-                          </p>
-                        ) : null}
-                      </>
-                    ),
-                  },
-                  {
-                    key: "actions",
-                    header: t("Actions"),
-                    pinned: true,
-                    className: "align-top",
-                    render: (credential) => (
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t("Edit tokens for {label}", {
-                            label: credential.label,
-                          })}
-                          onClick={() => setEditingId(credential.id)}
-                        >
-                          <Pencil />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t("Remove {label}", {
-                            label: credential.label,
-                          })}
-                          onClick={() =>
-                            setCredentials((current) =>
-                              current.filter((item) => item.id !== credential.id),
-                            )
+                            {warnings.map((warning) => (
+                              <p className="mt-1 text-xs text-warning-foreground" key={warning}>
+                                {t(warning)}
+                              </p>
+                            ))}
+                          </>
+                        );
+                      },
+                    },
+                    {
+                      key: "proxy",
+                      header: t("Proxy"),
+                      className: "min-w-56 align-top",
+                      render: (credential) => (
+                        <Select
+                          value={credential.proxy_id || NO_PROXY}
+                          onValueChange={(value) =>
+                            patchCredential(credential.id, {
+                              proxy_id: value === NO_PROXY ? "" : value,
+                            })
                           }
                         >
-                          <Trash2 />
-                        </Button>
-                      </div>
-                    ),
-                  },
-                ] satisfies Column<CodexCredentialImportDraft>[]}
+                          <SelectTrigger
+                            aria-label={t("Proxy for {label}", {
+                              label: credential.label,
+                            })}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              <SelectItem value={NO_PROXY}>{t("Direct")}</SelectItem>
+                              {enabledProxies.map((proxy) => (
+                                <SelectItem key={proxy.id} value={proxy.id}>
+                                  {proxy.name}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      ),
+                    },
+                    {
+                      key: "threshold",
+                      header: t("Threshold"),
+                      className: "min-w-28 align-top",
+                      render: (credential) => (
+                        <Input
+                          aria-label={t("Threshold for {label}", {
+                            label: credential.label,
+                          })}
+                          type="number"
+                          min={1}
+                          max={100}
+                          value={credential.quota_threshold_percent}
+                          onChange={(event) =>
+                            patchCredential(credential.id, {
+                              quota_threshold_percent: event.target.value,
+                            })
+                          }
+                        />
+                      ),
+                    },
+                    {
+                      key: "status",
+                      header: t("Status"),
+                      className: "align-top",
+                      render: (credential) => (
+                        <>
+                          <ImportStatusBadge credential={credential} />
+                          {credential.result_message ? (
+                            <p className="mt-2 max-w-48 text-xs text-muted-foreground">
+                              {credential.result_message}
+                            </p>
+                          ) : null}
+                        </>
+                      ),
+                    },
+                    {
+                      key: "actions",
+                      header: t("Actions"),
+                      pinned: true,
+                      className: "align-top",
+                      render: (credential) => (
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("Edit tokens for {label}", {
+                              label: credential.label,
+                            })}
+                            onClick={() => setEditingId(credential.id)}
+                          >
+                            <Pencil />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={t("Remove {label}", {
+                              label: credential.label,
+                            })}
+                            onClick={() =>
+                              setCredentials((current) =>
+                                current.filter((item) => item.id !== credential.id),
+                              )
+                            }
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      ),
+                    },
+                  ] satisfies Column<CodexCredentialImportDraft>[]
+                }
                 rows={credentials}
                 rowKey={(credential) => credential.id}
                 pagination={false}
@@ -747,10 +668,7 @@ export default function CodexImportPage() {
                     selected: selected.length,
                   })}
                 </p>
-                <Button
-                  onClick={() => void runImport()}
-                  disabled={importing || ready.length === 0}
-                >
+                <Button onClick={() => void runImport()} disabled={importing || ready.length === 0}>
                   {importing ? <Spinner data-icon="inline-start" /> : null}
                   <Upload data-icon="inline-start" />
                   {t("Validate and import selected")}

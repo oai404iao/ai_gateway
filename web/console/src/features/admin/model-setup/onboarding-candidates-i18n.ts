@@ -6,7 +6,8 @@ export const onboardingCandidatesZhCN: Record<string, string> = {
   "Credential unavailable": "凭证不可用",
   "Capability disabled": "接口能力已停用",
   "No channel capabilities": "暂无渠道接口能力",
-  "Configure a channel capability before adding routing candidates.": "请先配置渠道接口能力，再添加路由候选。",
+  "Configure a channel capability before adding routing candidates.":
+    "请先配置渠道接口能力，再添加路由候选。",
   "Rule stays enabled": "保留已启用的规则",
   "Rule stays disabled": "规则将保持停用",
   "Create enabled rule": "将创建并启用规则",
@@ -15,7 +16,7 @@ export const onboardingCandidatesZhCN: Record<string, string> = {
   "Already in this tier · weight {weight}": "此层已有该候选 · 权重 {weight}",
   "Exact name not registered": "未登记同名模型",
   "Not registered": "尚未登记",
-  "Registered": "已登记",
+  Registered: "已登记",
   "Register and route {model}": "登记并路由 {model}",
   "Add route": "添加路由候选",
   "Upstream model for {name}": "{name} 的上游模型",

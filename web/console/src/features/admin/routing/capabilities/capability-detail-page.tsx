@@ -13,13 +13,7 @@ import { ChannelModelPickerDialog } from "@/features/admin/routing/channels/chan
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { TransformDocumentEditor } from "@/features/admin/transforms/transform-document-editor";
@@ -45,11 +39,7 @@ import {
   useUpstreamAccesses,
 } from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
-import {
-  API_OPERATIONS,
-  REQUEST_COMPRESSIONS,
-  apiOperationLabel,
-} from "@/lib/permissions";
+import { API_OPERATIONS, REQUEST_COMPRESSIONS, apiOperationLabel } from "@/lib/permissions";
 import type {
   ApiOperation,
   CapabilitySettings,
@@ -89,14 +79,10 @@ const schema = z.object({
   available_models: z.array(z.string()),
   request_compression: z.enum(["default", "zstd"]),
   test_model: z.string(),
-  test_pricing_model_id: z
-    .string()
-    .refine((value) => value === "" || UUID.test(value), "invalid"),
+  test_pricing_model_id: z.string().refine((value) => value === "" || UUID.test(value), "invalid"),
   auto_disable_allowed: z.boolean(),
   status_statistics_enabled: z.boolean(),
-  config_template_id: z
-    .string()
-    .refine((value) => value === "" || UUID.test(value), "invalid"),
+  config_template_id: z.string().refine((value) => value === "" || UUID.test(value), "invalid"),
   override_document: z.string().refine(isJson, "invalid JSON"),
   billing_multiplier: z.string().regex(/^\d+(?:\.\d+)?$/),
 });
@@ -117,7 +103,11 @@ const defaults: FormValues = {
   billing_multiplier: "1",
 };
 
-export function CapabilityDetailPage({ capabilityId, channelId, embedded = false }: {
+export function CapabilityDetailPage({
+  capabilityId,
+  channelId,
+  embedded = false,
+}: {
   capabilityId?: string;
   channelId?: string;
   embedded?: boolean;
@@ -144,7 +134,10 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { ...defaults, channel_id: channelId ?? params.get("channel") ?? defaults.channel_id },
+    defaultValues: {
+      ...defaults,
+      channel_id: channelId ?? params.get("channel") ?? defaults.channel_id,
+    },
   });
   const capability = query.data?.data;
   const probePriceId = form.watch("test_pricing_model_id");
@@ -165,10 +158,7 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
   const closePath = embedded
     ? `/admin/routing/logical-channels/${channelId}?${closeParams}`
     : returnTo;
-  const channelNames = useMemo(
-    () => resourceLabels(channels.data ?? []),
-    [channels.data],
-  );
+  const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
 
   const discoverModels = async () => {
     if (!selectedChannel || !selectedAccess || transformError) return;
@@ -178,8 +168,15 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
       return;
     }
     try {
-      await discover.mutateAsync(modelDiscoveryInput(selectedChannel, selectedAccess,
-        values.operation, values.config_template_id || null, JSON.parse(values.override_document)));
+      await discover.mutateAsync(
+        modelDiscoveryInput(
+          selectedChannel,
+          selectedAccess,
+          values.operation,
+          values.config_template_id || null,
+          JSON.parse(values.override_document),
+        ),
+      );
       setPickingModels(true);
     } catch (error) {
       toast.error(t(controlPlaneMutationErrorMessage(error)));
@@ -238,10 +235,13 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
       if (isNew) {
         const result = await create.mutateAsync(input);
         draft.markSaved();
-        draft.navigate(withReturnTo(
-          `/admin/routing/logical-channels/${values.channel_id}?view=capabilities&capability=${result.id}`,
-          embedded ? origin : returnTo,
-        ), { replace: true });
+        draft.navigate(
+          withReturnTo(
+            `/admin/routing/logical-channels/${values.channel_id}?view=capabilities&capability=${result.id}`,
+            embedded ? origin : returnTo,
+          ),
+          { replace: true },
+        );
       } else {
         await update.mutateAsync({ input, ifMatch: query.etag });
       }
@@ -287,10 +287,19 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
   const deleteAction = isNew ? undefined : (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        {t("Deleting this capability removes its routing candidates and disables rules left without candidates.")}
+        {t(
+          "Deleting this capability removes its routing candidates and disables rules left without candidates.",
+        )}
       </p>
-      <Button type="button" variant="destructive" className="self-start" disabled={busy}
-        onClick={() => setConfirmingDelete(true)}>{t("Delete capability")}</Button>
+      <Button
+        type="button"
+        variant="destructive"
+        className="self-start"
+        disabled={busy}
+        onClick={() => setConfirmingDelete(true)}
+      >
+        {t("Delete capability")}
+      </Button>
     </div>
   );
   const wrongChannel = Boolean(channelId && capability && capability.channel_id !== channelId);
@@ -302,7 +311,9 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
         title={isNew ? t("New capability") : t("Channel capability")}
         backPath={returnTo}
         isLoading={!isNew && query.isLoading}
-        error={wrongChannel ? new Error(t("This capability belongs to another channel.")) : query.error}
+        error={
+          wrongChannel ? new Error(t("This capability belongs to another channel.")) : query.error
+        }
         hasData={!wrongChannel && (isNew || Boolean(capability))}
         navigationGuard={draft.navigationGuard}
         editCard={
@@ -310,7 +321,9 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
             <CardHeader>
               <CardTitle>{t("Capability settings")}</CardTitle>
               <CardDescription>
-                {t("Configure routing separately for each operation. Channel access covers all its capabilities.")}
+                {t(
+                  "Configure routing separately for each operation. Channel access covers all its capabilities.",
+                )}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -319,7 +332,11 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                   <AlertTitle>{t("Automatically disabled")}</AlertTitle>
                   <AlertDescription>
                     <p>{capability.auto_disable_reason}</p>
-                    <Button variant="outline" disabled={busy} onClick={() => setConfirmingRecovery(true)}>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setConfirmingRecovery(true)}
+                    >
                       {t("Recover capability")}
                     </Button>
                   </AlertDescription>
@@ -327,7 +344,10 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
               )}
               <form onSubmit={submit} className="flex flex-col gap-5">
                 <FieldGroup>
-                  <Field data-disabled={!isNew || Boolean(channelId)} data-invalid={Boolean(form.formState.errors.channel_id)}>
+                  <Field
+                    data-disabled={!isNew || Boolean(channelId)}
+                    data-invalid={Boolean(form.formState.errors.channel_id)}
+                  >
                     <FieldLabel htmlFor="capability-channel">{t("Logical channel")}</FieldLabel>
                     <Select
                       disabled={!isNew || Boolean(channelId)}
@@ -371,7 +391,9 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          {API_OPERATIONS.filter((operation) => connector?.operations.includes(operation)).map((operation) => (
+                          {API_OPERATIONS.filter((operation) =>
+                            connector?.operations.includes(operation),
+                          ).map((operation) => (
                             <SelectItem key={operation} value={operation}>
                               {apiOperationLabel(operation)}
                             </SelectItem>
@@ -379,7 +401,11 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                         </SelectGroup>
                       </SelectContent>
                     </Select>
-                    {!operationSupported && <FieldDescription>{t("The connector does not support this operation.")}</FieldDescription>}
+                    {!operationSupported && (
+                      <FieldDescription>
+                        {t("The connector does not support this operation.")}
+                      </FieldDescription>
+                    )}
                   </Field>
                   <details className="rounded-lg border p-4">
                     <summary className="cursor-pointer text-sm font-medium">
@@ -387,10 +413,14 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                     </summary>
                     <FieldGroup className="mt-4">
                       <FieldDescription>
-                        {t("Transforms apply only to this channel operation. Template rules run before these overrides.")}
+                        {t(
+                          "Transforms apply only to this channel operation. Template rules run before these overrides.",
+                        )}
                       </FieldDescription>
                       <Field>
-                        <FieldLabel htmlFor="capability-template">{t("Config template")}</FieldLabel>
+                        <FieldLabel htmlFor="capability-template">
+                          {t("Config template")}
+                        </FieldLabel>
                         <Select
                           value={form.watch("config_template_id") || NONE}
                           onValueChange={(value) =>
@@ -416,7 +446,9 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                       </Field>
                       <TransformDocumentEditor
                         value={form.watch("override_document")}
-                        onChange={(value) => form.setValue("override_document", value, { shouldDirty: true })}
+                        onChange={(value) =>
+                          form.setValue("override_document", value, { shouldDirty: true })
+                        }
                         operation={form.watch("operation")}
                         onVisualValidationChange={setTransformError}
                       />
@@ -433,16 +465,23 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                     }
                   />
                   {selectedAccess && supportsModelDiscovery(selectedAccess) && (
-                    <Button type="button" variant="outline" disabled={discover.isPending || Boolean(transformError)}
-                      onClick={() => void discoverModels()}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={discover.isPending || Boolean(transformError)}
+                      onClick={() => void discoverModels()}
+                    >
                       {t("Fetch models")}
                     </Button>
                   )}
                   <ChannelModelPickerDialog
-                    open={pickingModels} onOpenChange={setPickingModels}
+                    open={pickingModels}
+                    onOpenChange={setPickingModels}
                     models={discover.data?.models ?? []}
                     currentModels={form.watch("available_models")}
-                    onApply={(models) => form.setValue("available_models", models, { shouldDirty: true })}
+                    onApply={(models) =>
+                      form.setValue("available_models", models, { shouldDirty: true })
+                    }
                   />
                   <Field>
                     <FieldLabel htmlFor="capability-compression">
@@ -524,24 +563,43 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                       aria-invalid={Boolean(form.formState.errors.test_model)}
                     />
                   </Field>
-                  <Field
-                    data-invalid={Boolean(form.formState.errors.test_pricing_model_id)}
-                  >
+                  <Field data-invalid={Boolean(form.formState.errors.test_pricing_model_id)}>
                     <FieldLabel htmlFor="capability-test-price">
                       {t("Probe pricing model")}
                     </FieldLabel>
-                    <Select value={probePriceId || NONE} disabled={!pricingModels.data}
-                      onValueChange={(value) => form.setValue("test_pricing_model_id", value === NONE ? "" : value, { shouldDirty: true })}>
-                      <SelectTrigger id="capability-test-price" aria-invalid={Boolean(form.formState.errors.test_pricing_model_id)}><SelectValue /></SelectTrigger>
-                      <SelectContent><SelectGroup>
-                        <SelectItem value={NONE}>{t("None")}</SelectItem>
-                        {probePriceId && !pricingModels.data?.some((model) => model.id === probePriceId) && <SelectItem value={probePriceId} disabled>
-                          {pricingModels.isLoading ? t("Loading…") : `${t("Unavailable")} · ${probePriceId}`}
-                        </SelectItem>}
-                        {pricingModels.data?.map((model) => <SelectItem key={model.id} value={model.id}>
-                          {modelLabel(model.display_name, model.source_model_id)}
-                        </SelectItem>)}
-                      </SelectGroup></SelectContent>
+                    <Select
+                      value={probePriceId || NONE}
+                      disabled={!pricingModels.data}
+                      onValueChange={(value) =>
+                        form.setValue("test_pricing_model_id", value === NONE ? "" : value, {
+                          shouldDirty: true,
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        id="capability-test-price"
+                        aria-invalid={Boolean(form.formState.errors.test_pricing_model_id)}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value={NONE}>{t("None")}</SelectItem>
+                          {probePriceId &&
+                            !pricingModels.data?.some((model) => model.id === probePriceId) && (
+                              <SelectItem value={probePriceId} disabled>
+                                {pricingModels.isLoading
+                                  ? t("Loading…")
+                                  : `${t("Unavailable")} · ${probePriceId}`}
+                              </SelectItem>
+                            )}
+                          {pricingModels.data?.map((model) => (
+                            <SelectItem key={model.id} value={model.id}>
+                              {modelLabel(model.display_name, model.source_model_id)}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
                     </Select>
                     {pricingModels.error && <ErrorAlert error={pricingModels.error} />}
                     <FieldDescription>
@@ -550,7 +608,10 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
                     <FieldError errors={[form.formState.errors.test_pricing_model_id]} />
                   </Field>
                 </FieldGroup>
-                <Button type="submit" disabled={busy || !operationSupported || Boolean(transformError)}>
+                <Button
+                  type="submit"
+                  disabled={busy || !operationSupported || Boolean(transformError)}
+                >
                   {t("Save capability")}
                 </Button>
               </form>
@@ -564,7 +625,9 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
         open={confirmingDelete}
         onOpenChange={setConfirmingDelete}
         title={t("Delete this capability?")}
-        description={t("This deletes the capability and all routing candidates referencing it. Empty route rules are disabled. Channel authorization and billing history are preserved.")}
+        description={t(
+          "This deletes the capability and all routing candidates referencing it. Empty route rules are disabled. Channel authorization and billing history are preserved.",
+        )}
         destructive
         confirmDisabled={busy}
         onConfirm={confirmDelete}
@@ -573,7 +636,9 @@ export function CapabilityDetailPage({ capabilityId, channelId, embedded = false
         open={confirmingRecovery}
         onOpenChange={setConfirmingRecovery}
         title={t("Recover capability")}
-        description={t("Clear automatic-disable state without changing the explicit enabled setting or API key grants.")}
+        description={t(
+          "Clear automatic-disable state without changing the explicit enabled setting or API key grants.",
+        )}
         confirmLabel={t("Recover")}
         onConfirm={confirmRecovery}
         confirmDisabled={recover.isPending}

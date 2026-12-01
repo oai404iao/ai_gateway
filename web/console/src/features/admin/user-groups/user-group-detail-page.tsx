@@ -9,13 +9,7 @@ import { ApiError } from "@/api/errors";
 import type { UserGroupInput } from "@/api/types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Field,
   FieldContent,
@@ -103,10 +97,8 @@ export function UserGroupDetailPage() {
       setState({
         name: detail.data.data.name,
         description: detail.data.data.description ?? "",
-        default_api_key_policy_id:
-          detail.data.data.default_api_key_policy_id ?? "",
-        visible_codex_quota_group_ids:
-          detail.data.data.visible_codex_quota_group_ids,
+        default_api_key_policy_id: detail.data.data.default_api_key_policy_id ?? "",
+        visible_codex_quota_group_ids: detail.data.data.visible_codex_quota_group_ids,
         filter_fast_mode: detail.data.data.filter_fast_mode,
       });
     }
@@ -118,13 +110,12 @@ export function UserGroupDetailPage() {
     setState((current) => ({ ...current, ...partial }));
   };
   const fieldError = (path: string) => {
-    const message = validation?.issues.find((issue) => issue.path.join(".") === path)
-      ?.message;
+    const message = validation?.issues.find((issue) => issue.path.join(".") === path)?.message;
     return message ? t(message) : undefined;
   };
   const policyName = group?.default_api_key_policy_id
-    ? policies.data?.find((policy) => policy.id === group.default_api_key_policy_id)
-        ?.name ?? t("Unavailable")
+    ? (policies.data?.find((policy) => policy.id === group.default_api_key_policy_id)?.name ??
+      t("Unavailable"))
     : t("None");
 
   const submit = async () => {
@@ -137,10 +128,8 @@ export function UserGroupDetailPage() {
     const input: UserGroupInput = {
       name: parsed.data.name,
       description: parsed.data.description || null,
-      default_api_key_policy_id:
-        parsed.data.default_api_key_policy_id || null,
-      visible_codex_quota_group_ids:
-        parsed.data.visible_codex_quota_group_ids,
+      default_api_key_policy_id: parsed.data.default_api_key_policy_id || null,
+      visible_codex_quota_group_ids: parsed.data.visible_codex_quota_group_ids,
       filter_fast_mode: parsed.data.filter_fast_mode,
     };
     try {
@@ -186,9 +175,13 @@ export function UserGroupDetailPage() {
   const codexGroups = (channelGroups.data ?? []).filter(
     (candidate) =>
       state.visible_codex_quota_group_ids.includes(candidate.id) ||
-      channels.data?.some((channel) => channel.group_id === candidate.id &&
-        accesses.data?.some((access) => access.id === channel.access_id &&
-          access.connector_kind === "codex")),
+      channels.data?.some(
+        (channel) =>
+          channel.group_id === candidate.id &&
+          accesses.data?.some(
+            (access) => access.id === channel.access_id && access.connector_kind === "codex",
+          ),
+      ),
   );
   const toggleCodexGroup = (groupId: string) => {
     const selected = state.visible_codex_quota_group_ids.includes(groupId);
@@ -206,30 +199,40 @@ export function UserGroupDetailPage() {
         backPath={returnTo}
         navigationGuard={draft.navigationGuard}
         isLoading={
-          detail.isLoading || policies.isLoading || channelGroups.isLoading ||
-          channels.isLoading || accesses.isLoading
+          detail.isLoading ||
+          policies.isLoading ||
+          channelGroups.isLoading ||
+          channels.isLoading ||
+          accesses.isLoading
         }
-        error={detail.error ?? policies.error ?? channelGroups.error ?? channels.error ?? accesses.error}
+        error={
+          detail.error ?? policies.error ?? channelGroups.error ?? channels.error ?? accesses.error
+        }
         hasData={isNew || Boolean(group)}
         detailCard={
           !isNew && group ? (
             <Card>
               <CardHeader>
                 <CardTitle>{t("User group")}</CardTitle>
-                {group.system_role && <CardDescription>
-                  {t("Protected default group for {role} accounts.", { role: roleLabel(group.system_role) })}
-                </CardDescription>}
+                {group.system_role && (
+                  <CardDescription>
+                    {t("Protected default group for {role} accounts.", {
+                      role: roleLabel(group.system_role),
+                    })}
+                  </CardDescription>
+                )}
               </CardHeader>
               <CardContent>
                 <dl className="grid grid-cols-1 gap-4">
                   <DetailField label={t("Members")} value={group.member_count} />
-                  <DetailField
-                    label={t("Default API key policy")}
-                    value={policyName}
-                  />
+                  <DetailField label={t("Default API key policy")} value={policyName} />
                   <DetailField
                     label={t("Visible Codex quota groups")}
-                    value={<span className="tabular-nums">{formatInteger(group.visible_codex_quota_group_ids.length)}</span>}
+                    value={
+                      <span className="tabular-nums">
+                        {formatInteger(group.visible_codex_quota_group_ids.length)}
+                      </span>
+                    }
                   />
                   <DetailField
                     label={t("Fast mode filtering")}
@@ -244,37 +247,33 @@ export function UserGroupDetailPage() {
           <div className="flex flex-col gap-6">
             <Card>
               <CardHeader>
-                <CardTitle>
-                  {isNew ? t("Create user group") : t("Edit user group")}
-                </CardTitle>
+                <CardTitle>{isNew ? t("Create user group") : t("Edit user group")}</CardTitle>
               </CardHeader>
               <CardContent>
-                <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+                <form
+                  className="flex flex-col gap-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submit();
+                  }}
+                >
                   <FieldGroup>
                     <Field data-invalid={Boolean(fieldError("name"))}>
-                      <FieldLabel htmlFor="user_group_name">
-                        {t("Name")}
-                      </FieldLabel>
+                      <FieldLabel htmlFor="user_group_name">{t("Name")}</FieldLabel>
                       <Input
                         id="user_group_name"
                         value={state.name}
                         onChange={(event) => patch({ name: event.target.value })}
                         aria-invalid={Boolean(fieldError("name"))}
                       />
-                      {fieldError("name") ? (
-                        <FieldError>{fieldError("name")}</FieldError>
-                      ) : null}
+                      {fieldError("name") ? <FieldError>{fieldError("name")}</FieldError> : null}
                     </Field>
                     <Field data-invalid={Boolean(fieldError("description"))}>
-                      <FieldLabel htmlFor="user_group_description">
-                        {t("Description")}
-                      </FieldLabel>
+                      <FieldLabel htmlFor="user_group_description">{t("Description")}</FieldLabel>
                       <Textarea
                         id="user_group_description"
                         value={state.description}
-                        onChange={(event) =>
-                          patch({ description: event.target.value })
-                        }
+                        onChange={(event) => patch({ description: event.target.value })}
                         aria-invalid={Boolean(fieldError("description"))}
                       />
                       <FieldDescription>
@@ -292,8 +291,7 @@ export function UserGroupDetailPage() {
                         value={state.default_api_key_policy_id || "__none__"}
                         onValueChange={(value) =>
                           patch({
-                            default_api_key_policy_id:
-                              value === "__none__" ? "" : value,
+                            default_api_key_policy_id: value === "__none__" ? "" : value,
                           })
                         }
                       >
@@ -306,8 +304,7 @@ export function UserGroupDetailPage() {
                             {policies.data
                               ?.filter(
                                 (policy) =>
-                                  policy.enabled ||
-                                  policy.id === state.default_api_key_policy_id,
+                                  policy.enabled || policy.id === state.default_api_key_policy_id,
                               )
                               .map((policy) => (
                                 <SelectItem key={policy.id} value={policy.id}>
@@ -335,15 +332,11 @@ export function UserGroupDetailPage() {
                       <Switch
                         id="user_group_filter_fast_mode"
                         checked={state.filter_fast_mode}
-                        onCheckedChange={(checked) =>
-                          patch({ filter_fast_mode: Boolean(checked) })
-                        }
+                        onCheckedChange={(checked) => patch({ filter_fast_mode: Boolean(checked) })}
                       />
                     </Field>
                     <FieldSet>
-                      <FieldLegend variant="label">
-                        {t("Visible Codex quota groups")}
-                      </FieldLegend>
+                      <FieldLegend variant="label">{t("Visible Codex quota groups")}</FieldLegend>
                       <FieldDescription>
                         {t(
                           "Members can view quota windows and subscription tiers, but not credential names.",
@@ -354,9 +347,7 @@ export function UserGroupDetailPage() {
                           <Field key={candidate.id} orientation="horizontal">
                             <Checkbox
                               id={`visible_codex_quota_group_${candidate.id}`}
-                              checked={state.visible_codex_quota_group_ids.includes(
-                                candidate.id,
-                              )}
+                              checked={state.visible_codex_quota_group_ids.includes(candidate.id)}
                               onCheckedChange={() => toggleCodexGroup(candidate.id)}
                             />
                             <FieldContent>
@@ -377,11 +368,7 @@ export function UserGroupDetailPage() {
                       </FieldGroup>
                     </FieldSet>
                   </FieldGroup>
-                  <Button
-                    type="submit"
-                    className="self-start"
-                    disabled={pending}
-                  >
+                  <Button type="submit" className="self-start" disabled={pending}>
                     {create.isPending || update.isPending ? (
                       <Spinner data-icon="inline-start" />
                     ) : null}
@@ -390,49 +377,43 @@ export function UserGroupDetailPage() {
                 </form>
               </CardContent>
             </Card>
-
           </div>
         }
-      dangerZone={
-        !isNew && group ? (
-          <div className="flex flex-col items-start gap-4">
-            {group.system_role ? (
-              <Alert>
-                <AlertTitle>{t("Protected default group")}</AlertTitle>
-                <AlertDescription>
-                  {t("Built-in default groups cannot be deleted.")}
-                </AlertDescription>
-              </Alert>
-            ) : (
-              <>
-                {group.member_count > 0 ? (
-                  <Alert>
-                    <AlertTitle>{t("Members will be reassigned")}</AlertTitle>
-                    <AlertDescription>
-                      {t(
-                        "{count} members will move to the built-in group matching their role.",
-                        {
+        dangerZone={
+          !isNew && group ? (
+            <div className="flex flex-col items-start gap-4">
+              {group.system_role ? (
+                <Alert>
+                  <AlertTitle>{t("Protected default group")}</AlertTitle>
+                  <AlertDescription>
+                    {t("Built-in default groups cannot be deleted.")}
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <>
+                  {group.member_count > 0 ? (
+                    <Alert>
+                      <AlertTitle>{t("Members will be reassigned")}</AlertTitle>
+                      <AlertDescription>
+                        {t("{count} members will move to the built-in group matching their role.", {
                           count: group.member_count,
-                        },
-                      )}
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-                <Button
-                  variant="destructive"
-                  disabled={pending}
-                  onClick={() => setDeleteOpen(true)}
-                >
-                  {remove.isPending ? (
-                    <Spinner data-icon="inline-start" />
+                        })}
+                      </AlertDescription>
+                    </Alert>
                   ) : null}
-                  {t("Delete user group")}
-                </Button>
-              </>
-            )}
-          </div>
-        ) : undefined
-      }
+                  <Button
+                    variant="destructive"
+                    disabled={pending}
+                    onClick={() => setDeleteOpen(true)}
+                  >
+                    {remove.isPending ? <Spinner data-icon="inline-start" /> : null}
+                    {t("Delete user group")}
+                  </Button>
+                </>
+              )}
+            </div>
+          ) : undefined
+        }
       />
       <ConfirmDialog
         open={deleteOpen}

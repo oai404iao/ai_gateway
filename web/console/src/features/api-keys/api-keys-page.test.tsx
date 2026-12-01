@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useQueryClient } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
@@ -8,7 +16,13 @@ import { BrowserRouter } from "react-router";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
 import { server, seedAuthenticatedSession } from "@/test/msw";
-import { API_KEY_OPTIONS, CHANNEL, CHANNEL_GROUP, NEW_API_KEY_SECRET, OWN_API_KEY } from "@/test/fixtures";
+import {
+  API_KEY_OPTIONS,
+  CHANNEL,
+  CHANNEL_GROUP,
+  NEW_API_KEY_SECRET,
+  OWN_API_KEY,
+} from "@/test/fixtures";
 import type { ApiKeyView, SelfApiKeyCreateInput, SelfApiKeyUpdateInput } from "@/api/types";
 
 function TestApp({ children }: PropsWithChildren) {
@@ -33,7 +47,9 @@ function keyResponse(key: ApiKeyView, version: string) {
 
 const saveButton = () => screen.getByRole("button", { name: "Save changes" });
 async function findReloadButton() {
-  return within(await screen.findByRole("alert")).findByRole("button", { name: "Load latest version" });
+  return within(await screen.findByRole("alert")).findByRole("button", {
+    name: "Load latest version",
+  });
 }
 
 async function openConflictedKey(readLatest: () => Response, draftName?: string) {
@@ -47,7 +63,7 @@ async function openConflictedKey(readLatest: () => Response, draftName?: string)
     http.put(endpoint, async ({ request }) => {
       writes.push({
         etag: request.headers.get("if-match"),
-        input: await request.json() as SelfApiKeyUpdateInput,
+        input: (await request.json()) as SelfApiKeyUpdateInput,
       });
       return HttpResponse.json({ error: "conflict" }, { status: 409 });
     }),
@@ -85,28 +101,33 @@ describe("ApiKeysPage", () => {
     const user = userEvent.setup();
     renderAppAt("/api-keys");
     await screen.findByText(OWN_API_KEY.name);
-    await user.click(screen.getByRole("button", {name: /^Revoked/}));
+    await user.click(screen.getByRole("button", { name: /^Revoked/ }));
     expect(await screen.findByText("No matching API keys")).toBeVisible();
-    await user.click(screen.getByRole("button", {name: /^All/}));
-    await user.type(screen.getByRole("searchbox", {name:"Filter key names"}), "not-in-inventory");
+    await user.click(screen.getByRole("button", { name: /^All/ }));
+    await user.type(
+      screen.getByRole("searchbox", { name: "Filter key names" }),
+      "not-in-inventory",
+    );
     expect(await screen.findByText("No matching API keys")).toBeVisible();
-    await user.clear(screen.getByRole("searchbox", {name:"Filter key names"}));
+    await user.clear(screen.getByRole("searchbox", { name: "Filter key names" }));
     await screen.findByText(OWN_API_KEY.name);
-    await user.click(screen.getByRole("button", {name:`Actions for ${OWN_API_KEY.name}`}));
-    await user.click(await screen.findByRole("menuitem", {name:"Edit"}));
-    const editor = within(await screen.findByRole("dialog", {name:"Edit API key"}));
+    await user.click(screen.getByRole("button", { name: `Actions for ${OWN_API_KEY.name}` }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const editor = within(await screen.findByRole("dialog", { name: "Edit API key" }));
     expect(editor.getByLabelText("Name")).toHaveValue(OWN_API_KEY.name);
     await user.type(editor.getByLabelText("Name"), " draft");
     await user.keyboard("{Escape}");
-    const guard = within(await screen.findByRole("alertdialog", {name:"Discard unsaved changes?"}));
-    await user.click(guard.getByRole("button", {name:"Cancel"}));
+    const guard = within(
+      await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    );
+    await user.click(guard.getByRole("button", { name: "Cancel" }));
     expect(editor.getByLabelText("Name")).toHaveValue(`${OWN_API_KEY.name} draft`);
   });
 
   it("opens the creation sheet from a direct link without creating a key", async () => {
     seedAuthenticatedSession();
     renderAppAt("/api-keys?create=1");
-    expect(await screen.findByRole("dialog", {name:"New API key"})).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "New API key" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(new URLSearchParams(window.location.search).has("create")).toBe(false);
@@ -114,22 +135,38 @@ describe("ApiKeysPage", () => {
   it("distinguishes same-named logical channel grants in different groups", async () => {
     seedAuthenticatedSession();
     const channels = ["one", "two"].map((suffix) => ({
-      id: `channel-${suffix}`, channel_group_id: `group-${suffix}`, channel_group_name: `Group ${suffix}`,
-      channel_group_enabled: true, name: "Primary", enabled: true, auto_disabled: false,
+      id: `channel-${suffix}`,
+      channel_group_id: `group-${suffix}`,
+      channel_group_name: `Group ${suffix}`,
+      channel_group_enabled: true,
+      name: "Primary",
+      enabled: true,
+      auto_disabled: false,
       api_formats: ["open_ai_responses"],
     }));
     server.use(
-      http.get("/console/v1/me/api-keys", () => HttpResponse.json({
-        items: [{
-          ...OWN_API_KEY, allowed_group_ids: [], allowed_channel_ids: channels.map((channel) => channel.id),
-        }],
-        next_cursor: null,
-        total: 1,
-      })),
-      http.get("/console/v1/me/api-key-options", () => HttpResponse.json({
-        policy_id: null, policy_name: null, policy_enabled: false,
-        groups: [], channels,
-      })),
+      http.get("/console/v1/me/api-keys", () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...OWN_API_KEY,
+              allowed_group_ids: [],
+              allowed_channel_ids: channels.map((channel) => channel.id),
+            },
+          ],
+          next_cursor: null,
+          total: 1,
+        }),
+      ),
+      http.get("/console/v1/me/api-key-options", () =>
+        HttpResponse.json({
+          policy_id: null,
+          policy_name: null,
+          policy_enabled: false,
+          groups: [],
+          channels,
+        }),
+      ),
     );
     renderAppAt("/api-keys");
     expect(await screen.findByText("Primary (Group one), Primary (Group two)")).toBeInTheDocument();
@@ -146,7 +183,9 @@ describe("ApiKeysPage", () => {
     expect(screen.queryByRole("columnheader", { name: "Formats" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /new api key/i }));
-    const nameField = await within(await screen.findByRole("dialog", { name: "New API key" })).findByLabelText(/^name$/i);
+    const nameField = await within(
+      await screen.findByRole("dialog", { name: "New API key" }),
+    ).findByLabelText(/^name$/i);
     await user.type(nameField, "spec key");
     await user.click(
       screen.getByRole("checkbox", { name: new RegExp(`^${CHANNEL_GROUP.name}`, "i") }),
@@ -159,10 +198,14 @@ describe("ApiKeysPage", () => {
 
   it("offers explicitly permitted empty groups without inferring a group from a permitted channel", async () => {
     seedAuthenticatedSession();
-    server.use(http.get("/console/v1/me/api-key-options", () => HttpResponse.json({
-      ...API_KEY_OPTIONS,
-      groups: [{ id: "empty", name: "Empty group", enabled: true, api_formats: [] }],
-    })));
+    server.use(
+      http.get("/console/v1/me/api-key-options", () =>
+        HttpResponse.json({
+          ...API_KEY_OPTIONS,
+          groups: [{ id: "empty", name: "Empty group", enabled: true, api_formats: [] }],
+        }),
+      ),
+    );
     const user = userEvent.setup();
     renderAppAt("/api-keys?create=1");
     const group = await screen.findByRole("checkbox", { name: "Empty group" });
@@ -170,7 +213,9 @@ describe("ApiKeysPage", () => {
     expect(group).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: CHANNEL_GROUP.name })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Show individual channels/ }));
-    expect(screen.getByRole("checkbox", { name: `${CHANNEL.name} (${CHANNEL_GROUP.name})` })).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", { name: `${CHANNEL.name} (${CHANNEL_GROUP.name})` }),
+    ).toBeVisible();
   });
 
   it("masks, reveals, and copies the complete API key", async () => {
@@ -185,7 +230,7 @@ describe("ApiKeysPage", () => {
     expect(value.value === NEW_API_KEY_SECRET).toBe(true);
 
     await user.click(screen.getByRole("button", { name: /copy api key/i }));
-    expect(await navigator.clipboard.readText() === NEW_API_KEY_SECRET).toBe(true);
+    expect((await navigator.clipboard.readText()) === NEW_API_KEY_SECRET).toBe(true);
   });
 
   it("shows and copies administrator-configured API hosts", async () => {
@@ -247,10 +292,7 @@ describe("ApiKeysPage", () => {
     seedAuthenticatedSession();
     server.use(
       http.post("/console/v1/me/api-keys", () =>
-        HttpResponse.json(
-          { error: "default_api_key_policy_required" },
-          { status: 422 },
-        ),
+        HttpResponse.json({ error: "default_api_key_policy_required" }, { status: 422 }),
       ),
     );
     const user = userEvent.setup();
@@ -276,7 +318,8 @@ describe("ApiKeysPage", () => {
     let submitted = false;
     server.use(
       http.get("/console/v1/me/api-key-options", () =>
-        HttpResponse.json({ error: code }, { status: 422 })),
+        HttpResponse.json({ error: code }, { status: 422 }),
+      ),
       http.post("/console/v1/me/api-keys", () => {
         submitted = true;
         return HttpResponse.json({}, { status: 201 });
@@ -338,9 +381,13 @@ describe("ApiKeysPage", () => {
 
   it("keeps the conflicted draft on cancel or read failure and permits another reload", async () => {
     let fail = true;
-    const { user, writes, reload } = await openConflictedKey(() => fail
-      ? HttpResponse.json({ error: "unavailable" }, { status: 503 })
-      : keyResponse({ ...OWN_API_KEY, name: "recovered" }, "v2"), "my draft");
+    const { user, writes, reload } = await openConflictedKey(
+      () =>
+        fail
+          ? HttpResponse.json({ error: "unavailable" }, { status: 503 })
+          : keyResponse({ ...OWN_API_KEY, name: "recovered" }, "v2"),
+      "my draft",
+    );
 
     const confirm = await discardDialog(user);
     await user.click(confirm.getByRole("button", { name: "Cancel" }));
@@ -348,7 +395,9 @@ describe("ApiKeysPage", () => {
     expect(reload).not.toHaveBeenCalled();
 
     await confirmDiscard(user);
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/could not be loaded/i));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/could not be loaded/i),
+    );
     expect(reload).toHaveBeenCalledTimes(1);
     expect(await findReloadButton()).toBeEnabled();
     expect(screen.getByLabelText("Name")).toHaveValue("my draft");
@@ -365,7 +414,9 @@ describe("ApiKeysPage", () => {
   it("keeps a dirty draft paired with its original ETag during background refetch", async () => {
     seedAuthenticatedSession();
     const endpoint = `/console/v1/me/api-keys/${OWN_API_KEY.id}`;
-    const remoteRead = vi.fn(() => keyResponse({ ...OWN_API_KEY, name: "remote rename", requests_per_minute: 99 }, "v2"));
+    const remoteRead = vi.fn(() =>
+      keyResponse({ ...OWN_API_KEY, name: "remote rename", requests_per_minute: 99 }, "v2"),
+    );
     const writes: (string | null)[] = [];
     server.use(
       http.get(endpoint, () => keyResponse(OWN_API_KEY, "v1"), { once: true }),
@@ -400,14 +451,23 @@ describe("ApiKeysPage", () => {
   it("replaces all fields and the write version together, including after a second conflict", async () => {
     const localExpiry = "2099-08-01T12:00";
     const remoteFields: SelfApiKeyUpdateInput = {
-      name: "remote rename", status: "disabled", expires_at: new Date(`${localExpiry}:42.125`).toISOString(),
-      allowed_group_ids: [], allowed_channel_ids: [CHANNEL.id], requests_per_minute: 81,
-      max_concurrent_requests: 7, quota_limit_amount: "123.45",
+      name: "remote rename",
+      status: "disabled",
+      expires_at: new Date(`${localExpiry}:42.125`).toISOString(),
+      allowed_group_ids: [],
+      allowed_channel_ids: [CHANNEL.id],
+      requests_per_minute: 81,
+      max_concurrent_requests: 7,
+      quota_limit_amount: "123.45",
     };
     let revoked = false;
-    const { user, writes, reload } = await openConflictedKey(() => revoked
-      ? keyResponse({ ...OWN_API_KEY, status: "revoked" }, "v3")
-      : keyResponse({ ...OWN_API_KEY, ...remoteFields }, "v2"), "old local edit");
+    const { user, writes, reload } = await openConflictedKey(
+      () =>
+        revoked
+          ? keyResponse({ ...OWN_API_KEY, status: "revoked" }, "v3")
+          : keyResponse({ ...OWN_API_KEY, ...remoteFields }, "v2"),
+      "old local edit",
+    );
 
     await confirmDiscard(user);
     const name = await screen.findByDisplayValue(remoteFields.name);
@@ -418,7 +478,9 @@ describe("ApiKeysPage", () => {
     expect(screen.getByLabelText("Quota limit amount")).toHaveValue("123.45");
     expect(screen.getByRole("checkbox", { name: CHANNEL_GROUP.name })).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: /show individual channels/i }));
-    expect(screen.getByRole("checkbox", { name: `${CHANNEL.name} (${CHANNEL_GROUP.name})` })).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: `${CHANNEL.name} (${CHANNEL_GROUP.name})` }),
+    ).toBeChecked();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(writes).toHaveLength(1);
 
@@ -441,14 +503,23 @@ describe("ApiKeysPage", () => {
 
   it("removes the stale editor and key controls when the reload returns 404", async () => {
     const { user, writes, reload } = await openConflictedKey(() =>
-      HttpResponse.json({ error: "not_found" }, { status: 404 }));
+      HttpResponse.json({ error: "not_found" }, { status: 404 }),
+    );
 
     await user.click(await findReloadButton());
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/no longer available/i));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/no longer available/i),
+    );
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText("API key value")).not.toBeInTheDocument();
-    for (const name of ["Save changes", "Show full API key", "Copy API key", "Revoke API key", "Delete API key"]) {
+    for (const name of [
+      "Save changes",
+      "Show full API key",
+      "Copy API key",
+      "Revoke API key",
+      "Delete API key",
+    ]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
     expect(writes).toHaveLength(1);

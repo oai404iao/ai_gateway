@@ -69,7 +69,9 @@ describe("SessionsPage", () => {
     await user.click(within(dialog).getByRole("button", { name: /^sign out$/i }));
 
     expect(await screen.findByText("Other devices signed out")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("button", { name: /sign out firefox/i })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /sign out firefox/i })).not.toBeInTheDocument(),
+    );
     expect(screen.getByRole("button", { name: "Sign out this device" })).toBeEnabled();
     expect(screen.getByText("Safari 18 · macOS")).toBeVisible();
     expect(screen.getByRole("button", { name: "Sign out other devices" })).toBeDisabled();
@@ -123,12 +125,8 @@ describe("SessionsPage", () => {
 
   it("renders the empty state when there are no sessions", async () => {
     seedAuthenticatedSession();
-    server.use(
-      http.get("/console/v1/me/sessions", () => HttpResponse.json([])),
-    );
+    server.use(http.get("/console/v1/me/sessions", () => HttpResponse.json([])));
     renderAppAt("/account/sessions");
-    expect(
-      await screen.findByText("No login sessions", {}, { timeout: 3000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No login sessions", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 });

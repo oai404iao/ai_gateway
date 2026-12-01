@@ -30,10 +30,21 @@ async function renderAppAt(path: string) {
 describe("RequestLogsView", () => {
   it("compacts usage in the table but keeps the exact token breakdown available", async () => {
     seedUserSession();
-    server.use(http.get("/console/v1/me/request-logs", () => HttpResponse.json({
-      items: [{ ...REQUEST_LOG, input_tokens: 1_234_569, cached_input_tokens: 2, cost_amount: "0.0000008" }],
-      next_cursor: null,
-    })));
+    server.use(
+      http.get("/console/v1/me/request-logs", () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...REQUEST_LOG,
+              input_tokens: 1_234_569,
+              cached_input_tokens: 2,
+              cost_amount: "0.0000008",
+            },
+          ],
+          next_cursor: null,
+        }),
+      ),
+    );
     await renderAppAt("/usage/request-logs");
     expect(await screen.findByLabelText("Uncached input: 1,234,567")).toHaveTextContent("1.23M");
     expect(screen.getByText("<0.00001 USD")).toBeVisible();
@@ -46,10 +57,13 @@ describe("RequestLogsView", () => {
     const log = { ...REQUEST_LOG, upstream_model: "upstream-only" };
     const adminCatalogRequests: string[] = [];
     server.use(
-      http.get(/\/console\/v1\/(?:models|routing\/profiles|routing\/operation-rules)$/, ({ request }) => {
-        adminCatalogRequests.push(request.url);
-        return HttpResponse.json([]);
-      }),
+      http.get(
+        /\/console\/v1\/(?:models|routing\/profiles|routing\/operation-rules)$/,
+        ({ request }) => {
+          adminCatalogRequests.push(request.url);
+          return HttpResponse.json([]);
+        },
+      ),
       http.get("/console/v1/model-options", () => HttpResponse.json([catalogOnlyModel])),
       http.get("/console/v1/me/request-logs", ({ request }) => {
         queries.push(new URL(request.url).searchParams);
@@ -61,9 +75,7 @@ describe("RequestLogsView", () => {
     await renderAppAt("/usage/request-logs");
 
     await screen.findByRole("columnheader", { name: "Started" });
-    expect(
-      screen.getAllByRole("columnheader").map((header) => header.textContent),
-    ).toEqual([
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Started",
       "Model",
       "Operation / protocol",
@@ -102,7 +114,9 @@ describe("RequestLogsView", () => {
     );
 
     const model = screen.getByRole("combobox", { name: "Requested model" });
-    expect(model).toHaveAccessibleDescription("Choose a priced model or enter the exact model ID from the request.");
+    expect(model).toHaveAccessibleDescription(
+      "Choose a priced model or enter the exact model ID from the request.",
+    );
     await user.click(model);
     const catalogOption = await screen.findByRole("option", { name: catalogOnlyModel });
     expect(screen.queryByRole("option", { name: log.client_model })).not.toBeInTheDocument();
@@ -111,9 +125,7 @@ describe("RequestLogsView", () => {
 
     const operation = screen.getByRole("combobox", { name: "Operation" });
     await user.click(operation);
-    await user.click(
-      await screen.findByRole("option", { name: "Chat Completions" }),
-    );
+    await user.click(await screen.findByRole("option", { name: "Chat Completions" }));
     await user.click(screen.getByRole("button", { name: "Apply" }));
 
     await waitFor(() => {
@@ -149,7 +161,9 @@ describe("RequestLogsView", () => {
     await renderAppAt("/usage/request-logs");
 
     await screen.findByText(REQUEST_LOG.client_model);
-    expect(screen.getByRole("cell", { name: /Requested & upstream:/ })).toHaveTextContent(REQUEST_LOG.client_model);
+    expect(screen.getByRole("cell", { name: /Requested & upstream:/ })).toHaveTextContent(
+      REQUEST_LOG.client_model,
+    );
     expect(screen.queryByLabelText(/Reasoning effort:/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Fast mode")).not.toBeInTheDocument();
   });
@@ -170,9 +184,7 @@ describe("RequestLogsView", () => {
     await renderAppAt("/admin/request-logs");
 
     await screen.findByRole("columnheader", { name: "Started" });
-    expect(
-      screen.getAllByRole("columnheader").map((header) => header.textContent),
-    ).toEqual([
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Started",
       "Model",
       "Operation / protocol",
@@ -187,9 +199,7 @@ describe("RequestLogsView", () => {
     ]);
     expect(screen.getByText(CHANNEL_GROUP.name)).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: CHANNEL.name })).toBeInTheDocument();
-    expect(
-      screen.getByRole("cell", { name: CONTROL_PLANE_USER.display_name }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: CONTROL_PLANE_USER.display_name })).toBeInTheDocument();
     expect(screen.queryByText(CHANNEL.id)).not.toBeInTheDocument();
     expect(screen.queryByText(CONTROL_PLANE_USER.id)).not.toBeInTheDocument();
 
@@ -230,12 +240,9 @@ describe("RequestLogsView", () => {
 
   it("shows the full long routing name in a tooltip on keyboard focus", async () => {
     seedAuthenticatedSession();
-    const longGroupName =
-      "channel-group-name-that-is-long-enough-to-overflow-the-column";
-    const longChannelName =
-      "channel-name-that-is-long-enough-to-overflow-the-column";
-    const longUserName =
-      "user-name-that-is-long-enough-to-overflow-the-column";
+    const longGroupName = "channel-group-name-that-is-long-enough-to-overflow-the-column";
+    const longChannelName = "channel-name-that-is-long-enough-to-overflow-the-column";
+    const longUserName = "user-name-that-is-long-enough-to-overflow-the-column";
     server.use(
       http.get("/console/v1/request-logs", () =>
         HttpResponse.json({
@@ -287,7 +294,7 @@ describe("RequestLogsView", () => {
       channel_name: CHANNEL.name,
       outcome: "failed",
       response_status_code: 200,
-          ttft_ms: 100,
+      ttft_ms: 100,
       total_duration_ms: 1_000,
       input_tokens: 12,
       cached_input_tokens: 2,
@@ -301,7 +308,9 @@ describe("RequestLogsView", () => {
     } as const;
     let detailRequests = 0;
     server.use(
-      http.get("/console/v1/request-logs", () => HttpResponse.json({ items: [log], next_cursor: null })),
+      http.get("/console/v1/request-logs", () =>
+        HttpResponse.json({ items: [log], next_cursor: null }),
+      ),
       http.get("/console/v1/request-logs/:id", ({ params }) => {
         expect(params.id).toBe(log.id);
         detailRequests += 1;
@@ -317,7 +326,9 @@ describe("RequestLogsView", () => {
     await user.click(model);
     expect(await screen.findByLabelText("Request ID")).toHaveTextContent(log.id);
     await screen.findByText("Completed", { selector: "dt" });
-    const detailModel = within(screen.getByRole("complementary", { name: "Request log" })).getByText("Model", { selector: "dt" }).parentElement;
+    const detailModel = within(
+      screen.getByRole("complementary", { name: "Request log" }),
+    ).getByText("Model", { selector: "dt" }).parentElement;
     expect(detailModel).toHaveTextContent(`Requested model: ${log.client_model}`);
     expect(detailModel).toHaveTextContent(`Upstream model: ${log.upstream_model}`);
     expect([...document.querySelectorAll("dt")].map((label) => label.textContent)).toEqual([
@@ -337,9 +348,7 @@ describe("RequestLogsView", () => {
       "Error detail",
       "Completed",
     ]);
-    expect(
-      await screen.findByText("provider_error", { selector: "dd" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("provider_error", { selector: "dd" })).toBeInTheDocument();
     expect(await screen.findByText("Responses", { selector: "dd" })).toBeInTheDocument();
     expect(await screen.findByText("WebSocket", { selector: "dd" })).toBeInTheDocument();
     const channelLabel = await screen.findByText("Channel", { selector: "dt" });
@@ -366,7 +375,9 @@ describe("RequestLogsView", () => {
       client_model: "search-model",
     } as const;
     server.use(
-      http.get("/console/v1/request-logs", () => HttpResponse.json({ items: [log], next_cursor: null })),
+      http.get("/console/v1/request-logs", () =>
+        HttpResponse.json({ items: [log], next_cursor: null }),
+      ),
       http.get("/console/v1/request-logs/:id", () => HttpResponse.json(log)),
     );
 
@@ -391,18 +402,14 @@ describe("RequestLogsView", () => {
       http.get("/console/v1/me/request-logs", () =>
         HttpResponse.json({ items: [ownLog], next_cursor: null }),
       ),
-      http.get("/console/v1/me/request-logs/:id", () =>
-        HttpResponse.json(ownLog),
-      ),
+      http.get("/console/v1/me/request-logs/:id", () => HttpResponse.json(ownLog)),
     );
 
     const user = userEvent.setup();
     await renderAppAt("/usage/request-logs");
 
     await screen.findByRole("columnheader", { name: "Started" });
-    expect(
-      screen.getAllByRole("columnheader").map((header) => header.textContent),
-    ).toEqual([
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Started",
       "Model",
       "Operation / protocol",
@@ -450,7 +457,9 @@ describe("RequestLogsView", () => {
       const log = { ...REQUEST_LOG, upstream_model: "mobile-wire" };
       const unknown = { ...log, id: "f1111111-2222-4333-8444-555555555555", upstream_model: null };
       server.use(
-        http.get("/console/v1/me/request-logs", () => HttpResponse.json({ items: [log, unknown], next_cursor: null })),
+        http.get("/console/v1/me/request-logs", () =>
+          HttpResponse.json({ items: [log, unknown], next_cursor: null }),
+        ),
         http.get(`/console/v1/me/request-logs/${unknown.id}`, () => HttpResponse.json(unknown)),
       );
       await renderAppAt("/usage/request-logs");
@@ -476,13 +485,22 @@ describe("RequestLogsView", () => {
         listQuery = new URL(request.url).searchParams;
         return HttpResponse.json({ items: [], next_cursor: null });
       }),
-      http.get(`/console/v1/me/request-logs/${REQUEST_LOG.id}`, () => HttpResponse.json(REQUEST_LOG)),
+      http.get(`/console/v1/me/request-logs/${REQUEST_LOG.id}`, () =>
+        HttpResponse.json(REQUEST_LOG),
+      ),
     );
-    await renderAppAt(`/usage/request-logs?${new URLSearchParams({ id: REQUEST_LOG.id, model: "report-model", started_before: end, api_format: "open_ai_responses", user_id: CONTROL_PLANE_USER.id })}`);
+    await renderAppAt(
+      `/usage/request-logs?${new URLSearchParams({ id: REQUEST_LOG.id, model: "report-model", started_before: end, api_format: "open_ai_responses", user_id: CONTROL_PLANE_USER.id })}`,
+    );
     const detail = within(await screen.findByRole("complementary", { name: "Request log" }));
     expect(await detail.findByText(REQUEST_LOG.client_model)).toBeVisible();
-    expect(Object.fromEntries(listQuery!)).toEqual({limit: "50", model: "report-model", started_before: end, api_format: "open_ai_responses"});
-    await userEvent.click(detail.getByRole("button", {name: "Close inspector"}));
+    expect(Object.fromEntries(listQuery!)).toEqual({
+      limit: "50",
+      model: "report-model",
+      started_before: end,
+      api_format: "open_ai_responses",
+    });
+    await userEvent.click(detail.getByRole("button", { name: "Close inspector" }));
     expect(new URLSearchParams(window.location.search).get("id")).toBeNull();
   });
 
@@ -526,7 +544,9 @@ describe("RequestLogsView", () => {
         apiKeysRequests += 1;
         return HttpResponse.json({ items: [ADMIN_API_KEY], next_cursor: null, total: 1 });
       }),
-      http.get("/console/v1/request-logs", () => HttpResponse.json({ items: [REQUEST_LOG], next_cursor: null })),
+      http.get("/console/v1/request-logs", () =>
+        HttpResponse.json({ items: [REQUEST_LOG], next_cursor: null }),
+      ),
     );
 
     const user = userEvent.setup();
@@ -535,16 +555,23 @@ describe("RequestLogsView", () => {
     expect(usersRequests).toBe(0);
     expect(apiKeysRequests).toBe(0);
 
-    server.use(
-      http.get("/console/v1/request-logs", () => failedPending),
-    );
+    server.use(http.get("/console/v1/request-logs", () => failedPending));
     await user.click(screen.getByRole("button", { name: "Failed" }));
     expect(screen.getByText(REQUEST_LOG.client_model)).toBeVisible();
 
-    resolveFailed(HttpResponse.json({
-      items: [{ ...REQUEST_LOG, id: "e1111111-2222-4333-8444-555555555555", client_model: "failed-model", outcome: "failed" }],
-      next_cursor: null,
-    }));
+    resolveFailed(
+      HttpResponse.json({
+        items: [
+          {
+            ...REQUEST_LOG,
+            id: "e1111111-2222-4333-8444-555555555555",
+            client_model: "failed-model",
+            outcome: "failed",
+          },
+        ],
+        next_cursor: null,
+      }),
+    );
     expect(await screen.findByText("failed-model")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Filters (1)" }));

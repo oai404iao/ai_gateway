@@ -38,47 +38,38 @@ const apiHostsSchema = z
       .trim()
       .min(1, "API host cannot be blank.")
       .max(2048, "API host must be at most 2048 characters.")
-      .refine(
-        (value) => {
-          try {
-            const url = new URL(value);
-            return (
-              (url.protocol === "http:" || url.protocol === "https:") &&
-              Boolean(url.hostname) &&
-              !url.username &&
-              !url.password &&
-              !url.search &&
-              !url.hash
-            );
-          } catch {
-            return false;
-          }
-        },
-        "Enter a valid HTTP(S) API host.",
-      ),
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          return (
+            (url.protocol === "http:" || url.protocol === "https:") &&
+            Boolean(url.hostname) &&
+            !url.username &&
+            !url.password &&
+            !url.search &&
+            !url.hash
+          );
+        } catch {
+          return false;
+        }
+      }, "Enter a valid HTTP(S) API host."),
   )
   .max(32, "Configure at most 32 API hosts.")
-  .refine(
-    (hosts) => {
-      const normalizedHosts = hosts.map((host) => {
-        try {
-          return new URL(host).toString();
-        } catch {
-          return host;
-        }
-      });
-      return new Set(normalizedHosts).size === hosts.length;
-    },
-    "API hosts must be unique.",
-  );
+  .refine((hosts) => {
+    const normalizedHosts = hosts.map((host) => {
+      try {
+        return new URL(host).toString();
+      } catch {
+        return host;
+      }
+    });
+    return new Set(normalizedHosts).size === hosts.length;
+  }, "API hosts must be unique.");
 
 const upstreamSchema = z
   .object({
     connect_timeout_seconds: z.number().int().min(1, "Enter a positive number of seconds."),
-    response_header_timeout_seconds: z
-      .number()
-      .int()
-      .min(1, "Enter a positive number of seconds."),
+    response_header_timeout_seconds: z.number().int().min(1, "Enter a positive number of seconds."),
     images_response_header_timeout_seconds: z
       .number()
       .int()
@@ -132,10 +123,7 @@ const requestRetrySchema = z.object({
 });
 
 const passiveHealthSchema = z.object({
-  connection_failure_threshold: z
-    .number()
-    .int()
-    .min(1, "Enter a positive failure threshold."),
+  connection_failure_threshold: z.number().int().min(1, "Enter a positive failure threshold."),
   cooldown_seconds: z.number().int().min(1, "Enter a positive number of seconds."),
 });
 
@@ -150,7 +138,8 @@ const automaticDisableSchema = z.object({
   error_message_keywords: z
     .array(z.string().trim().min(1, "Keyword cannot be blank.").max(200))
     .refine(
-      (keywords) => new Set(keywords.map((keyword) => keyword.toLocaleLowerCase())).size === keywords.length,
+      (keywords) =>
+        new Set(keywords.map((keyword) => keyword.toLocaleLowerCase())).size === keywords.length,
       "Error keywords must be unique.",
     ),
 });
@@ -179,9 +168,7 @@ const sessionAffinitySchema = z.object({
       z.object({
         name: z.string().trim().min(1).max(64),
         enabled: z.boolean(),
-        api_formats: z
-          .array(z.enum(["open_ai_chat_completions", "open_ai_responses"]))
-          .min(1),
+        api_formats: z.array(z.enum(["open_ai_chat_completions", "open_ai_responses"])).min(1),
         model_regex: z.array(z.string().min(1).max(256)).max(8),
         key_sources: z
           .array(
@@ -205,8 +192,7 @@ const sessionAffinitySchema = z.object({
     .max(64)
     .refine(
       (rules) =>
-        new Set(rules.map((rule) => rule.name.trim().toLocaleLowerCase())).size ===
-        rules.length,
+        new Set(rules.map((rule) => rule.name.trim().toLocaleLowerCase())).size === rules.length,
       "Rule names must be unique.",
     ),
 });
@@ -287,7 +273,6 @@ export function sectionSettingsSchema(section: SettingsSection) {
 }
 
 export type SystemSettingsValues = z.infer<typeof systemSettingsSchema>;
-
 
 export type SystemSettingsVersion = { data: SystemSettings; etag: string };
 

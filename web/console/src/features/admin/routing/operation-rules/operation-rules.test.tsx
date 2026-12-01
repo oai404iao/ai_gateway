@@ -8,7 +8,13 @@ import { AppProviders } from "@/app/providers";
 import { I18nProvider } from "@/app/i18n-provider";
 import { AppRouter } from "@/app/router";
 import { server, seedAuthenticatedSession } from "@/test/msw";
-import { OPERATION_RULE, ROUTING_PROFILE, MODEL, CHANNEL_CAPABILITY, LOGICAL_CHANNEL } from "@/test/fixtures";
+import {
+  OPERATION_RULE,
+  ROUTING_PROFILE,
+  MODEL,
+  CHANNEL_CAPABILITY,
+  LOGICAL_CHANNEL,
+} from "@/test/fixtures";
 import { OperationRuleTierEditor } from "./operation-rule-tier-editor";
 import type { OperationTierInput } from "@/api/types";
 
@@ -30,12 +36,28 @@ describe("operation rules", () => {
     function Editor() {
       const [tiers, setTiers] = useState<OperationTierInput[]>([
         { ...OPERATION_RULE.routing_tiers[0], priority: 4 },
-        { ...OPERATION_RULE.routing_tiers[0], priority: 0, candidates: [candidate, { ...candidate, upstream_model: "gpt-5-mini", weight: 3 }] },
+        {
+          ...OPERATION_RULE.routing_tiers[0],
+          priority: 0,
+          candidates: [candidate, { ...candidate, upstream_model: "gpt-5-mini", weight: 3 }],
+        },
       ]);
-      return <OperationRuleTierEditor value={tiers} capabilities={[CHANNEL_CAPABILITY]} channelNames={new Map([[LOGICAL_CHANNEL.id, LOGICAL_CHANNEL.name]])} onChange={setTiers} errorFor={() => undefined} />;
+      return (
+        <OperationRuleTierEditor
+          value={tiers}
+          capabilities={[CHANNEL_CAPABILITY]}
+          channelNames={new Map([[LOGICAL_CHANNEL.id, LOGICAL_CHANNEL.name]])}
+          onChange={setTiers}
+          errorFor={() => undefined}
+        />
+      );
     }
     const user = userEvent.setup();
-    render(<I18nProvider><Editor /></I18nProvider>);
+    render(
+      <I18nProvider>
+        <Editor />
+      </I18nProvider>,
+    );
     const graph = within(screen.getByRole("region", { name: "Allocation path" }));
     expect(graph.getAllByRole("button")[0]).toHaveAccessibleName("Inspect tier 2");
     expect(graph.getByRole("button", { name: "Inspect tier 2" })).toHaveTextContent("75%");
@@ -44,7 +66,10 @@ describe("operation rules", () => {
     fireEvent.change(screen.getByLabelText("Weight for tier 2 row 1"), { target: { value: "3" } });
     expect(graph.getAllByText("50%")).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "Add routing tier" }));
-    expect(graph.getByRole("button", { name: "Inspect tier 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(graph.getByRole("button", { name: "Inspect tier 3" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(screen.getByLabelText("Priority")).toHaveValue(1);
   });
 
@@ -55,7 +80,8 @@ describe("operation rules", () => {
     let ruleInput: unknown;
     server.use(
       http.get("/console/v1/routing/profiles", () =>
-        HttpResponse.json(profileCreated ? [ROUTING_PROFILE] : [])),
+        HttpResponse.json(profileCreated ? [ROUTING_PROFILE] : []),
+      ),
       http.post("/console/v1/routing/profiles", async ({ request }) => {
         profileInput = await request.json();
         profileCreated = true;
@@ -69,15 +95,23 @@ describe("operation rules", () => {
     const user = userEvent.setup();
     renderAt("/admin/routing/operation-rules/new");
     await user.click(await screen.findByLabelText("Create profile for pricing model"));
-    await user.click(screen.getByRole("option", { name: `${MODEL.display_name} (${MODEL.source_model_id})` }));
+    await user.click(
+      screen.getByRole("option", { name: `${MODEL.display_name} (${MODEL.source_model_id})` }),
+    );
     await user.click(screen.getByRole("button", { name: "Create routing profile" }));
-    await waitFor(() => expect(screen.getByLabelText("Model routing profile")).toHaveTextContent(MODEL.display_name));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Model routing profile")).toHaveTextContent(MODEL.display_name),
+    );
     expect(profileInput).toEqual({ model_id: MODEL.id });
     expect(ruleInput).toBeUndefined();
     await user.click(screen.getByRole("button", { name: "Create operation rule" }));
-    await waitFor(() => expect(ruleInput).toEqual({
-      model_routing_profile_id: ROUTING_PROFILE.id, operation: "responses",
-      enabled: false, routing_tiers: [],
-    }));
+    await waitFor(() =>
+      expect(ruleInput).toEqual({
+        model_routing_profile_id: ROUTING_PROFILE.id,
+        operation: "responses",
+        enabled: false,
+        routing_tiers: [],
+      }),
+    );
   });
 });

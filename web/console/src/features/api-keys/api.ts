@@ -1,4 +1,10 @@
-import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { apiGet, apiGetDetail, apiPost, apiPut, apiSend, buildQuery } from "@/api/client";
 import type {
   ApiHostsView,
@@ -33,10 +39,7 @@ export function ownApiKeysQueryOptions(
   });
 }
 
-export function useOwnApiKeys(
-  params: OwnApiKeyListQuery = {},
-  options?: { enabled?: boolean },
-) {
+export function useOwnApiKeys(params: OwnApiKeyListQuery = {}, options?: { enabled?: boolean }) {
   return useQuery(ownApiKeysQueryOptions(params, options));
 }
 
@@ -72,8 +75,7 @@ export function useOwnApiKey(id: string) {
 export function useCreateOwnApiKey() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: SelfApiKeyCreateInput) =>
-      apiPost<MutationResponse>("/me/api-keys", input),
+    mutationFn: (input: SelfApiKeyCreateInput) => apiPost<MutationResponse>("/me/api-keys", input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: LIST_KEY });
     },

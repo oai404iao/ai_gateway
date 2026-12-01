@@ -8,7 +8,14 @@ import { NavigationLink } from "@/components/shared/navigation-link";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -39,9 +46,11 @@ function ModelPrices({ model, compact = false }: { model: ControlPlaneModel; com
   const tokens = formatPricingTokens(model.price_unit_tokens);
   return (
     <span className="flex w-full flex-col gap-1 text-xs">
-      <span>{compact ? t("{currency} / {tokens} tokens", { currency: "USD", tokens }) : t(
-        "Base prices · {currency} / {tokens} tokens", { currency: "USD", tokens },
-      )}</span>
+      <span>
+        {compact
+          ? t("{currency} / {tokens} tokens", { currency: "USD", tokens })
+          : t("Base prices · {currency} / {tokens} tokens", { currency: "USD", tokens })}
+      </span>
       <span className="grid grid-cols-3 gap-2">
         {priceColumns.map(([label, field]) => (
           <span key={field} className="flex min-w-0 flex-col gap-1">
@@ -72,17 +81,21 @@ export function ModelsPage() {
   const groups = groupModelsByProvider(models.data ?? [], t("Unspecified provider"))
     .map(({ provider, models }) => ({
       provider,
-      models: provider.toLowerCase().includes(query) ? models : models.filter((model) =>
-        [model.display_name, model.source_model_id].some((value) => value.toLowerCase().includes(query)),
-      ),
+      models: provider.toLowerCase().includes(query)
+        ? models
+        : models.filter((model) =>
+            [model.display_name, model.source_model_id].some((value) =>
+              value.toLowerCase().includes(query),
+            ),
+          ),
     }))
     .filter((group) => group.models.length > 0);
   const visibleIds = groups.flatMap((group) => group.models.map((model) => model.id));
   const modelId = params.get("model");
   const selected = models.data?.find((model) => model.id === modelId);
   const profile = profiles.data?.find((item) => item.model_id === selected?.id);
-  const modelRules = (rules.data ?? []).filter((rule) =>
-    profile && rule.model_routing_profile_id === profile.id,
+  const modelRules = (rules.data ?? []).filter(
+    (rule) => profile && rule.model_routing_profile_id === profile.id,
   );
   const ruleId = params.get("rule");
   const selectedRule = modelRules.find((rule) => rule.id === ruleId);
@@ -111,15 +124,17 @@ export function ModelsPage() {
       }
     } else if (previous || position.current?.listKey === locationKey) {
       const saved = position.current;
-      const returnToRow = saved && (saved.listKey === locationKey ||
-        (saved.modelId === previous && saved.search === search));
+      const returnToRow =
+        saved &&
+        (saved.listKey === locationKey || (saved.modelId === previous && saved.search === search));
       const row = returnToRow && document.getElementById(`${idPrefix}-${saved.modelId}`);
       if (row && saved) {
         window.scrollTo(0, saved.scrollY);
         row.focus({ preventScroll: true });
         const bounds = row.getBoundingClientRect();
         const top = parseFloat(getComputedStyle(row).scrollMarginTop);
-        if (bounds.top < top || bounds.bottom > window.innerHeight) row.scrollIntoView({ block: "nearest" });
+        if (bounds.top < top || bounds.bottom > window.innerHeight)
+          row.scrollIntoView({ block: "nearest" });
       } else {
         searchInput.current?.focus();
         setMissingRow(Boolean(returnToRow));
@@ -134,10 +149,11 @@ export function ModelsPage() {
       else next.set(key, value);
     }
     if (next.toString() === params.toString()) return;
-    const directory = next.has("model") ? (
-      modelId ? history && { ...history, steps: history.steps + (replace ? 0 : 1) } :
-        { listKey: locationKey, steps: 1 }
-    ) : undefined;
+    const directory = next.has("model")
+      ? modelId
+        ? history && { ...history, steps: history.steps + (replace ? 0 : 1) }
+        : { listKey: locationKey, steps: 1 }
+      : undefined;
     setParams(next, { replace, preventScrollReset: true, state: directory ? { directory } : null });
   };
   const setSearch = (q: string) => {
@@ -163,20 +179,28 @@ export function ModelsPage() {
         title={t("Model configuration")}
         actions={
           <>
-            <NavigationLink to={withReturnTo("/admin/models/new", origin)} variant="outline">{t("New client model")}</NavigationLink>
+            <NavigationLink to={withReturnTo("/admin/models/new", origin)} variant="outline">
+              {t("New client model")}
+            </NavigationLink>
             <NavigationLink to="/admin/models/onboarding" variant="default" size="default">
-              <Plus data-icon="inline-start" />{t("Onboard model")}
+              <Plus data-icon="inline-start" />
+              {t("Onboard model")}
             </NavigationLink>
           </>
         }
       />
-      <Tabs value={view} className="min-h-0 flex-1"
-        onValueChange={(value) => updateParams({ view: String(value) })}>
+      <Tabs
+        value={view}
+        className="min-h-0 flex-1"
+        onValueChange={(value) => updateParams({ view: String(value) })}
+      >
         <TabsList className="shrink-0">
           <TabsTrigger value="models">{t("Client models")}</TabsTrigger>
           <TabsTrigger value="prices">{t("Price sync")}</TabsTrigger>
         </TabsList>
-        <TabsContent value="prices"><CatalogPage embedded /></TabsContent>
+        <TabsContent value="prices">
+          <CatalogPage embedded />
+        </TabsContent>
         <TabsContent value="models" className="flex min-h-0 flex-col gap-3">
           {hasLists && listError && <ErrorAlert error={listError} />}
           <AsyncResource
@@ -184,37 +208,72 @@ export function ModelsPage() {
             error={hasLists ? null : listError}
           >
             <div className={styles.workspace}>
-              <Card variant="section" className={cn("min-h-0 min-w-0", styles.directory)} data-detail-open={modelId ? "" : undefined}>
+              <Card
+                variant="section"
+                className={cn("min-h-0 min-w-0", styles.directory)}
+                data-detail-open={modelId ? "" : undefined}
+              >
                 <CardHeader>
                   <CardTitle>{t("Client models")}</CardTitle>
-                  <Input ref={searchInput} type="search" value={search}
+                  <Input
+                    ref={searchInput}
+                    type="search"
+                    value={search}
                     aria-label={t("Search name, model ID, or provider")}
                     placeholder={t("Search name, model ID, or provider")}
-                    onChange={(event) => setSearch(event.target.value)} />
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
                   <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground">
-                    <span role="status">{missingRow ? t("The previous model is no longer in the results.") :
-                      t("Models found: {count}", { count: visibleIds.length })}</span>
-                    {search && <Button variant="ghost" size="xs" onClick={() => {
-                      setSearch("");
-                      searchInput.current?.focus();
-                    }}>{t("Clear search")}</Button>}
+                    <span role="status">
+                      {missingRow
+                        ? t("The previous model is no longer in the results.")
+                        : t("Models found: {count}", { count: visibleIds.length })}
+                    </span>
+                    {search && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => {
+                          setSearch("");
+                          searchInput.current?.focus();
+                        }}
+                      >
+                        {t("Clear search")}
+                      </Button>
+                    )}
                   </div>
-                  {visibleIds.length > 0 && <div aria-hidden="true" className="grid grid-cols-3 gap-2 border-t px-2 pt-2 text-xs text-muted-foreground">
-                    {priceColumns.map(([label]) => <span key={label}>{t(label)}</span>)}
-                  </div>}
+                  {visibleIds.length > 0 && (
+                    <div
+                      aria-hidden="true"
+                      className="grid grid-cols-3 gap-2 border-t px-2 pt-2 text-xs text-muted-foreground"
+                    >
+                      {priceColumns.map(([label]) => (
+                        <span key={label}>{t(label)}</span>
+                      ))}
+                    </div>
+                  )}
                 </CardHeader>
                 <CardContent className={cn("flex flex-col gap-3", styles.results)}>
-                  {!models.data?.length ? <EmptyState title={t("No client models yet")} /> :
-                    visibleIds.length === 0 && <EmptyState title={t("No matching models")} />}
-                  <p id={`${idPrefix}-keyboard`} className="sr-only">{t("Use the arrow keys to move between models.")}</p>
+                  {!models.data?.length ? (
+                    <EmptyState title={t("No client models yet")} />
+                  ) : (
+                    visibleIds.length === 0 && <EmptyState title={t("No matching models")} />
+                  )}
+                  <p id={`${idPrefix}-keyboard`} className="sr-only">
+                    {t("Use the arrow keys to move between models.")}
+                  </p>
                   {groups.map((group) => (
                     <section key={group.provider} className="flex flex-col gap-1">
-                      <h2 className="wrap-anywhere px-2 text-sm font-medium text-muted-foreground">{group.provider}</h2>
+                      <h2 className="wrap-anywhere px-2 text-sm font-medium text-muted-foreground">
+                        {group.provider}
+                      </h2>
                       {group.models.map((model) => {
                         const current = selected?.id === model.id;
                         const rowId = `${idPrefix}-${model.id}`;
                         return (
-                          <Button key={model.id} id={rowId}
+                          <Button
+                            key={model.id}
+                            id={rowId}
                             variant={current ? "secondary" : "ghost"}
                             className={cn("h-auto justify-start px-2 py-1.5", styles.row)}
                             tabIndex={tabStop === model.id ? 0 : -1}
@@ -223,25 +282,46 @@ export function ModelsPage() {
                             onFocus={() => setFocusId(model.id)}
                             onKeyDown={(event) => {
                               const index = visibleIds.indexOf(model.id);
-                              const next = event.key === "ArrowUp" ? index - 1 :
-                                event.key === "ArrowDown" ? index + 1 :
-                                event.key === "Home" ? 0 : event.key === "End" ? visibleIds.length - 1 : null;
+                              const next =
+                                event.key === "ArrowUp"
+                                  ? index - 1
+                                  : event.key === "ArrowDown"
+                                    ? index + 1
+                                    : event.key === "Home"
+                                      ? 0
+                                      : event.key === "End"
+                                        ? visibleIds.length - 1
+                                        : null;
                               if (next === null) return;
                               event.preventDefault();
-                              if (visibleIds[next]) document.getElementById(`${idPrefix}-${visibleIds[next]}`)?.focus();
+                              if (visibleIds[next])
+                                document.getElementById(`${idPrefix}-${visibleIds[next]}`)?.focus();
                             }}
                             onClick={() => {
                               if (current) return;
-                              if (!modelId) position.current = { listKey: locationKey, modelId: model.id, search, scrollY: window.scrollY };
+                              if (!modelId)
+                                position.current = {
+                                  listKey: locationKey,
+                                  modelId: model.id,
+                                  search,
+                                  scrollY: window.scrollY,
+                                };
                               updateParams({ model: model.id, rule: null });
-                            }}>
+                            }}
+                          >
                             <span className="flex w-full min-w-0 flex-col items-start gap-0.5 whitespace-normal text-left">
-                              <span className="flex w-full items-start gap-1"><span className="grow wrap-anywhere">{model.display_name}</span>
+                              <span className="flex w-full items-start gap-1">
+                                <span className="grow wrap-anywhere">{model.display_name}</span>
                                 {current && <Check className="shrink-0" aria-hidden="true" />}
                               </span>
-                              {model.source_model_id !== model.display_name && <span className="max-w-full truncate font-mono text-xs text-muted-foreground" title={model.source_model_id}>
-                                {model.source_model_id}
-                              </span>}
+                              {model.source_model_id !== model.display_name && (
+                                <span
+                                  className="max-w-full truncate font-mono text-xs text-muted-foreground"
+                                  title={model.source_model_id}
+                                >
+                                  {model.source_model_id}
+                                </span>
+                              )}
                               <ModelPrices model={model} compact />
                             </span>
                           </Button>
@@ -251,59 +331,113 @@ export function ModelsPage() {
                   ))}
                 </CardContent>
                 <CardFooter className={cn("shrink-0", styles.jump)}>
-                  <Button variant="outline" size="sm" disabled={!selected} onClick={focusDetail} className="w-full">
-                    {t("Go to selected model configuration")}<ArrowRight data-icon="inline-end" />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!selected}
+                    onClick={focusDetail}
+                    className="w-full"
+                  >
+                    {t("Go to selected model configuration")}
+                    <ArrowRight data-icon="inline-end" />
                   </Button>
                 </CardFooter>
               </Card>
-              <section ref={detail} data-detail-open={modelId ? "" : undefined}
+              <section
+                ref={detail}
+                data-detail-open={modelId ? "" : undefined}
                 className={cn("flex min-w-0 flex-col gap-4", styles.detail)}
-                aria-label={t("Operation routing")}>
-                {modelId && <Button ref={back} variant="outline" className={cn("self-start", selected && styles.back)}
-                  onClick={returnToDirectory}>
-                  <ArrowLeft data-icon="inline-start" />{t("Back to client models")}
-                </Button>}
+                aria-label={t("Operation routing")}
+              >
+                {modelId && (
+                  <Button
+                    ref={back}
+                    variant="outline"
+                    className={cn("self-start", selected && styles.back)}
+                    onClick={returnToDirectory}
+                  >
+                    <ArrowLeft data-icon="inline-start" />
+                    {t("Back to client models")}
+                  </Button>
+                )}
                 {selected ? (
                   <>
                     <Card variant="section" className="shrink-0">
                       <CardHeader>
                         <div className="flex flex-wrap items-start gap-2">
-                          <h2 ref={heading} tabIndex={-1} className="min-w-0 wrap-anywhere text-lg font-semibold tracking-tight">{selected.display_name}</h2>
+                          <h2
+                            ref={heading}
+                            tabIndex={-1}
+                            className="min-w-0 wrap-anywhere text-lg font-semibold tracking-tight"
+                          >
+                            {selected.display_name}
+                          </h2>
                           <StatusBadge value={selected.enabled} />
                         </div>
-                        {selected.source_model_id !== selected.display_name && <CardDescription className="wrap-anywhere font-mono">{selected.source_model_id}</CardDescription>}
+                        {selected.source_model_id !== selected.display_name && (
+                          <CardDescription className="wrap-anywhere font-mono">
+                            {selected.source_model_id}
+                          </CardDescription>
+                        )}
                       </CardHeader>
                       <CardContent className="flex flex-col gap-4">
                         <div className="flex flex-wrap items-center gap-2">
                           <NavigationLink to={withReturnTo(`/admin/models/${selected.id}`, origin)}>
-                            <Settings2 data-icon="inline-start" />{t("Edit model")}
+                            <Settings2 data-icon="inline-start" />
+                            {t("Edit model")}
                           </NavigationLink>
-                          <NavigationLink to={withReturnTo(`/admin/models/${selected.id}/pricing`, origin)}>
-                            <Calculator data-icon="inline-start" />{t("Configure pricing")}
+                          <NavigationLink
+                            to={withReturnTo(`/admin/models/${selected.id}/pricing`, origin)}
+                          >
+                            <Calculator data-icon="inline-start" />
+                            {t("Configure pricing")}
                           </NavigationLink>
-                          <NavigationLink variant="ghost" to={adminPath("/admin/models/new", { copyFrom: selected.id, returnTo: origin })}>
-                            <Copy data-icon="inline-start" />{t("Copy model")}
+                          <NavigationLink
+                            variant="ghost"
+                            to={adminPath("/admin/models/new", {
+                              copyFrom: selected.id,
+                              returnTo: origin,
+                            })}
+                          >
+                            <Copy data-icon="inline-start" />
+                            {t("Copy model")}
                           </NavigationLink>
                         </div>
                         <ModelPrices model={selected} />
                       </CardContent>
                     </Card>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
-                      {modelRules.length ? <ToggleGroup value={selectedRule ? [selectedRule.id] : []} variant="outline"
-                        className="flex-wrap" aria-label={t("Operation routing")}
-                        onValueChange={(values) => updateParams({ rule: values[0] ?? null })}>
-                        {modelRules.map((rule) => (
-                          <ToggleGroupItem key={rule.id} value={rule.id}>
-                            {apiOperationLabel(rule.operation)}
-                            <StatusBadge value={rule.enabled} />
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup> : !adding && <EmptyState title={t("No operations configured yet.")} className="py-4" />}
-                      <Button variant="outline" disabled={adding || modelRules.length >= API_OPERATIONS.length}
-                        onClick={() => updateParams({ rule: "new" })}>
-                        <Plus data-icon="inline-start" />{t("Add operation")}
+                      {modelRules.length ? (
+                        <ToggleGroup
+                          value={selectedRule ? [selectedRule.id] : []}
+                          variant="outline"
+                          className="flex-wrap"
+                          aria-label={t("Operation routing")}
+                          onValueChange={(values) => updateParams({ rule: values[0] ?? null })}
+                        >
+                          {modelRules.map((rule) => (
+                            <ToggleGroupItem key={rule.id} value={rule.id}>
+                              {apiOperationLabel(rule.operation)}
+                              <StatusBadge value={rule.enabled} />
+                            </ToggleGroupItem>
+                          ))}
+                        </ToggleGroup>
+                      ) : (
+                        !adding && (
+                          <EmptyState title={t("No operations configured yet.")} className="py-4" />
+                        )
+                      )}
+                      <Button
+                        variant="outline"
+                        disabled={adding || modelRules.length >= API_OPERATIONS.length}
+                        onClick={() => updateParams({ rule: "new" })}
+                      >
+                        <Plus data-icon="inline-start" />
+                        {t("Add operation")}
                       </Button>
-                      <NavigationLink to={`/admin/models/${selected.id}/onboarding`}>{t("Bulk configure routes")}</NavigationLink>
+                      <NavigationLink to={`/admin/models/${selected.id}/onboarding`}>
+                        {t("Bulk configure routes")}
+                      </NavigationLink>
                     </div>
                     {selectedRule || adding ? (
                       <div className="shrink-0">
@@ -315,11 +449,17 @@ export function ModelsPage() {
                           onCreated={(id) => updateParams({ rule: id }, true)}
                         />
                       </div>
-                    ) : modelRules.length > 0 && <EmptyState title={t("Choose an operation")} />}
+                    ) : (
+                      modelRules.length > 0 && <EmptyState title={t("Choose an operation")} />
+                    )}
                   </>
                 ) : modelId ? (
-                  <h2 ref={heading} tabIndex={-1} className="text-base font-medium">{t("This client model is no longer available.")}</h2>
-                ) : <EmptyState title={t("Select a client model")} />}
+                  <h2 ref={heading} tabIndex={-1} className="text-base font-medium">
+                    {t("This client model is no longer available.")}
+                  </h2>
+                ) : (
+                  <EmptyState title={t("Select a client model")} />
+                )}
               </section>
             </div>
           </AsyncResource>

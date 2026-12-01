@@ -107,6 +107,7 @@ jobs:
             pnpm-${{ runner.os }}-${{ runner.arch }}-
       - run: pnpm --dir web/console install --frozen-lockfile
       - run: pnpm --dir web/console generate:api:check
+      - run: pnpm --dir web/console format:check
       - run: pnpm --dir web/console typecheck
       - run: pnpm --dir web/console lint
       - run: pnpm --dir web/console test --maxWorkers=2

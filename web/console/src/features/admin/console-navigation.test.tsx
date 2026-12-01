@@ -12,7 +12,11 @@ import { seedAuthenticatedSession, server } from "@/test/msw";
 function renderAt(path: string) {
   seedAuthenticatedSession();
   window.history.replaceState({}, "", path);
-  render(<AppProviders><AppRouterProvider /></AppProviders>);
+  render(
+    <AppProviders>
+      <AppRouterProvider />
+    </AppProviders>,
+  );
 }
 
 describe("Console navigation contracts", () => {
@@ -24,15 +28,22 @@ describe("Console navigation contracts", () => {
     expect(await screen.findByRole("heading", { level: 1, name: title })).toBeInTheDocument();
     expect(await screen.findByRole("tab", { name: tab, selected: true })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.queryByRole("navigation", { name: "Model routing configuration" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("navigation", { name: "Model routing configuration" }),
+    ).not.toBeInTheDocument();
   });
 
   it("returns to the filtered list and page through an accessible identity link", async () => {
     const rows = Array.from({ length: 20 }, (_, i) => ({
-      ...LOGICAL_CHANNEL, id: `channel-${i}`, name: `Channel ${i}`,
+      ...LOGICAL_CHANNEL,
+      id: `channel-${i}`,
+      name: `Channel ${i}`,
     }));
-    server.use(http.get("/console/v1/routing/logical-channels", () =>
-      HttpResponse.json([...rows, LOGICAL_CHANNEL])));
+    server.use(
+      http.get("/console/v1/routing/logical-channels", () =>
+        HttpResponse.json([...rows, LOGICAL_CHANNEL]),
+      ),
+    );
     const origin = `/admin/routing/channels?group=${ROUTING_GROUP.id}&page=2`;
     renderAt(origin);
     const user = userEvent.setup();
@@ -65,7 +76,10 @@ describe("Console navigation contracts", () => {
 
     await user.click(screen.getByRole("link", { name: "Users" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Users" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Members and access" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Members and access" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 
   it("recovers the main ErrorBoundary on route change while keeping shell navigation intact", async () => {
@@ -94,7 +108,9 @@ describe("Console navigation contracts", () => {
       expect(homeLink).toBeVisible();
 
       await user.click(homeLink);
-      expect(await screen.findByRole("heading", { level: 1, name: "Recovered overview" })).toBeVisible();
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Recovered overview" }),
+      ).toBeVisible();
       expect(screen.queryByText("boom")).not.toBeInTheDocument();
     } finally {
       consoleError.mockRestore();

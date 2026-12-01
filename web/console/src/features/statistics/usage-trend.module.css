@@ -6,8 +6,8 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-start;
-  gap: .5rem;
-  padding: clamp(.625rem, 1.65vw, 1.25rem);
+  gap: 0.5rem;
+  padding: clamp(0.625rem, 1.65vw, 1.25rem);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--card);
@@ -16,14 +16,18 @@
   white-space: normal;
   transition-property: color, background-color, border-color;
 }
-.metric:hover { border-color: var(--ring); }
-.metric[aria-pressed="true"] { background: var(--card); }
+.metric:hover {
+  border-color: var(--ring);
+}
+.metric[aria-pressed="true"] {
+  background: var(--card);
+}
 .label {
   display: flex;
   align-items: center;
-  gap: .4rem;
+  gap: 0.4rem;
   min-height: 1.25rem;
-  font-size: .8125rem;
+  font-size: 0.8125rem;
   line-height: 1.25;
   color: var(--muted-foreground);
 }
@@ -40,22 +44,22 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .25rem .4rem;
+  gap: 0.25rem 0.4rem;
   margin-top: auto;
-  padding-top: .25rem;
-  font-size: .75rem;
+  padding-top: 0.25rem;
+  font-size: 0.75rem;
   line-height: 1.3;
   font-weight: 400;
   color: var(--muted-foreground);
 }
 .delta {
   border-radius: var(--radius-sm);
-  padding-inline: .32rem;
+  padding-inline: 0.32rem;
   font-variant-numeric: tabular-nums;
 }
 .indicator {
   position: absolute;
-  inset-inline-start: clamp(.625rem, 1.65vw, 1.25rem);
+  inset-inline-start: clamp(0.625rem, 1.65vw, 1.25rem);
   bottom: 0;
   width: 1.75rem;
   height: 3px;
@@ -64,7 +68,14 @@
   pointer-events: none;
 }
 @media (max-width: 767px) {
-  .label { font-size: .75rem; }
-  .label svg { display: none; }
-  .comparison { flex-direction: column; align-items: flex-start; }
+  .label {
+    font-size: 0.75rem;
+  }
+  .label svg {
+    display: none;
+  }
+  .comparison {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }

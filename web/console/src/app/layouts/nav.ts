@@ -55,7 +55,11 @@ export const models = {
   related: ["/admin/routing/operation-rules"],
 };
 export const users = { label: "Users", path: "/admin/users", icon: Users };
-export const globalLogs = { label: "Global request logs", path: "/admin/request-logs", icon: ListTree };
+export const globalLogs = {
+  label: "Global request logs",
+  path: "/admin/request-logs",
+  icon: ListTree,
+};
 export const audit = { label: "Audit Logs", path: "/admin/audit-logs", icon: ShieldCheck };
 export interface NavGroup {
   label: string;
@@ -74,9 +78,17 @@ export const managementGroups: NavGroup[] = [
         label: "Channel configuration",
         path: "/admin/routing/channels",
         icon: Boxes,
-        related: ["/admin/routing/groups", "/admin/routing/logical-channels", "/admin/routing/capabilities"],
+        related: [
+          "/admin/routing/groups",
+          "/admin/routing/logical-channels",
+          "/admin/routing/capabilities",
+        ],
       },
-      { label: "Upstream credentials", path: "/admin/routing/upstream-credentials", icon: KeyRound },
+      {
+        label: "Upstream credentials",
+        path: "/admin/routing/upstream-credentials",
+        icon: KeyRound,
+      },
       { label: "Proxies", path: "/admin/network/proxies", icon: Network },
       { label: "Templates", path: "/admin/transforms/templates", icon: FileText },
     ],
@@ -86,7 +98,11 @@ export const managementGroups: NavGroup[] = [
     items: [
       users,
       { label: "User Groups", path: "/admin/user-groups", icon: UsersRound },
-      { label: "Registration Codes", path: "/admin/registration-invitation-codes", icon: TicketCheck },
+      {
+        label: "Registration Codes",
+        path: "/admin/registration-invitation-codes",
+        icon: TicketCheck,
+      },
       { label: "API Key Policies", path: "/admin/api-key-policies", icon: SlidersHorizontal },
     ],
   },
@@ -110,7 +126,9 @@ export const managementGroups: NavGroup[] = [
   },
 ];
 export function pageMatches(item: NavItem, path: string) {
-  return [item.path, ...(item.related ?? [])].some((base) => path === base || path.startsWith(`${base}/`));
+  return [item.path, ...(item.related ?? [])].some(
+    (base) => path === base || path.startsWith(`${base}/`),
+  );
 }
 
 export function navPages(
@@ -118,7 +136,9 @@ export function navPages(
   parents: string[] = [],
 ): { item: NavItem; parents: string[] }[] {
   return items.flatMap((entry) =>
-    "items" in entry ? navPages(entry.items, [...parents, entry.label]) : [{ item: entry, parents }],
+    "items" in entry
+      ? navPages(entry.items, [...parents, entry.label])
+      : [{ item: entry, parents }],
   );
 }
 

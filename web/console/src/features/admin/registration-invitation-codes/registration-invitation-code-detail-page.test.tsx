@@ -26,23 +26,17 @@ describe("RegistrationInvitationCodeDetailPage", () => {
     let submitted: RegistrationInvitationCodeUpdateInput | undefined;
     let ifMatch: string | null = null;
     server.use(
-      http.put(
-        "/console/v1/registration-invitation-codes/:id",
-        async ({ request }) => {
-          submitted =
-            (await request.json()) as RegistrationInvitationCodeUpdateInput;
-          ifMatch = request.headers.get("If-Match");
-          return HttpResponse.json({
-            id: REGISTRATION_INVITATION_CODE.id,
-            correlation_id: "00000000-0000-0000-0000-0000000000c4",
-          });
-        },
-      ),
+      http.put("/console/v1/registration-invitation-codes/:id", async ({ request }) => {
+        submitted = (await request.json()) as RegistrationInvitationCodeUpdateInput;
+        ifMatch = request.headers.get("If-Match");
+        return HttpResponse.json({
+          id: REGISTRATION_INVITATION_CODE.id,
+          correlation_id: "00000000-0000-0000-0000-0000000000c4",
+        });
+      }),
     );
     const user = userEvent.setup();
-    renderAppAt(
-      `/admin/registration-invitation-codes/${REGISTRATION_INVITATION_CODE.id}`,
-    );
+    renderAppAt(`/admin/registration-invitation-codes/${REGISTRATION_INVITATION_CODE.id}`);
 
     const name = await screen.findByLabelText("Name");
     await user.clear(name);

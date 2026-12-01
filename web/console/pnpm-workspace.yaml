@@ -2,7 +2,7 @@ allowBuilds:
   msw: true
 # Required so shadcn's MCP tooling can select the patched Hono 2.x line.
 minimumReleaseAgeExclude:
-  - '@modelcontextprotocol/sdk@1.30.0'
+  - "@modelcontextprotocol/sdk@1.30.0"
 # Keep vulnerable transitive releases out until their parent ranges catch up.
 overrides:
   "@hono/node-server": 2.0.12

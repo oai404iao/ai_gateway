@@ -26,13 +26,7 @@ import {
 } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 
-type BadgeVariant =
-  | "default"
-  | "secondary"
-  | "destructive"
-  | "success"
-  | "warning"
-  | "info";
+type BadgeVariant = "default" | "secondary" | "destructive" | "success" | "warning" | "info";
 
 function pressureStatus(value: number | null): {
   label: string;
@@ -105,9 +99,7 @@ function QueueRow({
           <Badge variant={status.variant}>{t(status.label)}</Badge>
         </div>
       </div>
-      {queue.utilization_percent !== null ? (
-        <Progress value={queue.utilization_percent} />
-      ) : null}
+      {queue.utilization_percent !== null ? <Progress value={queue.utilization_percent} /> : null}
     </div>
   );
 }
@@ -132,13 +124,7 @@ function BacklogRow({
   );
 }
 
-function PoolRow({
-  label,
-  pool,
-}: {
-  label: string;
-  pool: SystemDatabasePoolLoad;
-}) {
+function PoolRow({ label, pool }: { label: string; pool: SystemDatabasePoolLoad }) {
   const { t } = useI18n();
   const status = pressureStatus(pool.utilization_percent);
   return (
@@ -155,9 +141,7 @@ function PoolRow({
         </div>
         <Badge variant={status.variant}>{t(status.label)}</Badge>
       </div>
-      {pool.utilization_percent !== null ? (
-        <Progress value={pool.utilization_percent} />
-      ) : null}
+      {pool.utilization_percent !== null ? <Progress value={pool.utilization_percent} /> : null}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
         <span>
           {t("Open")}: {formatInteger(pool.size)}
@@ -226,7 +210,11 @@ export function SystemLoadPanel() {
               disabled={query.isPending || refreshing}
               onClick={() => void handleRefresh()}
             >
-              {refreshing ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
+              {refreshing ? (
+                <Spinner data-icon="inline-start" />
+              ) : (
+                <RefreshCw data-icon="inline-start" />
+              )}
               {t("Refresh")}
             </Button>
           </CardAction>
@@ -252,252 +240,254 @@ export function SystemLoadPanel() {
 
       {data ? (
         <>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-              <MetricCard
-                title={t("Host CPU")}
-                value={formatPercentValue(data.host.cpu_usage_percent)}
-                description={t("{count} logical CPUs · load {one} / {five} / {fifteen}", {
-                  count: formatInteger(data.host.logical_cpu_count),
-                  one: formatNumber(data.host.load_average_1m),
-                  five: formatNumber(data.host.load_average_5m),
-                  fifteen: formatNumber(data.host.load_average_15m),
-                })}
-                percent={data.host.cpu_usage_percent}
-              />
-              <MetricCard
-                title={t("Host memory")}
-                value={formatPercentValue(data.host.memory_usage_percent)}
-                description={`${formatBytes(data.host.memory_used_bytes)} / ${formatBytes(
-                  data.host.memory_total_bytes,
-                )}`}
-                percent={data.host.memory_usage_percent}
-              />
-              <MetricCard
-                title={t("Gateway CPU")}
-                value={formatPercentValue(data.process.cpu_usage_percent)}
-                description={t("Share of total host CPU capacity.")}
-                percent={data.process.cpu_usage_percent}
-              />
-              <MetricCard
-                title={t("Gateway memory")}
-                value={formatBytes(data.process.resident_memory_bytes)}
-                description={t("{percent} of host memory (RSS).", {
-                  percent: formatPercentValue(data.process.resident_memory_percent),
-                })}
-                percent={data.process.resident_memory_percent}
-              />
-              <MetricCard
-                title={t("In-flight requests")}
-                value={formatInteger(data.runtime.in_flight_requests)}
-                description={t("{routing} routed upstream · {window} in RPM windows", {
-                  routing: formatInteger(data.runtime.routing_in_flight_requests),
-                  window: formatInteger(data.runtime.requests_in_current_windows),
-                })}
-                status={{ label: "Live", variant: "info" }}
-              />
-              <MetricCard
-                title={t("WebSocket sessions")}
-                value={formatInteger(data.websocket.active_downstream_sessions)}
-                description={t("{idle} idle upstream · {leased} leased", {
-                  idle: formatInteger(data.websocket.idle_upstream_connections),
-                  leased: formatInteger(data.websocket.leased_upstream_connections),
-                })}
-                status={{
-                  label: data.websocket.enabled ? "Enabled" : "Disabled",
-                  variant: data.websocket.enabled ? "success" : "secondary",
-                }}
-              />
-            </div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+            <MetricCard
+              title={t("Host CPU")}
+              value={formatPercentValue(data.host.cpu_usage_percent)}
+              description={t("{count} logical CPUs · load {one} / {five} / {fifteen}", {
+                count: formatInteger(data.host.logical_cpu_count),
+                one: formatNumber(data.host.load_average_1m),
+                five: formatNumber(data.host.load_average_5m),
+                fifteen: formatNumber(data.host.load_average_15m),
+              })}
+              percent={data.host.cpu_usage_percent}
+            />
+            <MetricCard
+              title={t("Host memory")}
+              value={formatPercentValue(data.host.memory_usage_percent)}
+              description={`${formatBytes(data.host.memory_used_bytes)} / ${formatBytes(
+                data.host.memory_total_bytes,
+              )}`}
+              percent={data.host.memory_usage_percent}
+            />
+            <MetricCard
+              title={t("Gateway CPU")}
+              value={formatPercentValue(data.process.cpu_usage_percent)}
+              description={t("Share of total host CPU capacity.")}
+              percent={data.process.cpu_usage_percent}
+            />
+            <MetricCard
+              title={t("Gateway memory")}
+              value={formatBytes(data.process.resident_memory_bytes)}
+              description={t("{percent} of host memory (RSS).", {
+                percent: formatPercentValue(data.process.resident_memory_percent),
+              })}
+              percent={data.process.resident_memory_percent}
+            />
+            <MetricCard
+              title={t("In-flight requests")}
+              value={formatInteger(data.runtime.in_flight_requests)}
+              description={t("{routing} routed upstream · {window} in RPM windows", {
+                routing: formatInteger(data.runtime.routing_in_flight_requests),
+                window: formatInteger(data.runtime.requests_in_current_windows),
+              })}
+              status={{ label: "Live", variant: "info" }}
+            />
+            <MetricCard
+              title={t("WebSocket sessions")}
+              value={formatInteger(data.websocket.active_downstream_sessions)}
+              description={t("{idle} idle upstream · {leased} leased", {
+                idle: formatInteger(data.websocket.idle_upstream_connections),
+                leased: formatInteger(data.websocket.leased_upstream_connections),
+              })}
+              status={{
+                label: data.websocket.enabled ? "Enabled" : "Disabled",
+                variant: data.websocket.enabled ? "success" : "secondary",
+              }}
+            />
+          </div>
 
-            <div className="grid gap-6 xl:grid-cols-2">
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("Bounded queues")}</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  {queues.map((item, index) => (
-                    <Fragment key={item.label}>
-                      {index > 0 ? <Separator /> : null}
-                      <QueueRow {...item} />
-                    </Fragment>
-                  ))}
-                </CardContent>
-              </Card>
+          <div className="grid gap-6 xl:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("Bounded queues")}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                {queues.map((item, index) => (
+                  <Fragment key={item.label}>
+                    {index > 0 ? <Separator /> : null}
+                    <QueueRow {...item} />
+                  </Fragment>
+                ))}
+              </CardContent>
+            </Card>
 
-              <Card className="xl:col-span-2">
-                <CardHeader>
-                  <CardTitle>{t("Responses WebSocket pool")}</CardTitle>
-                  <CardAction>
-                    <Badge variant={data.websocket.enabled ? "success" : "secondary"}>
-                      {t(data.websocket.enabled ? "Enabled" : "Disabled")}
-                    </Badge>
-                  </CardAction>
-                </CardHeader>
-                <CardContent className="grid gap-4 md:grid-cols-2">
-                  <div className="flex flex-col gap-4">
+            <Card className="xl:col-span-2">
+              <CardHeader>
+                <CardTitle>{t("Responses WebSocket pool")}</CardTitle>
+                <CardAction>
+                  <Badge variant={data.websocket.enabled ? "success" : "secondary"}>
+                    {t(data.websocket.enabled ? "Enabled" : "Disabled")}
+                  </Badge>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="grid gap-4 md:grid-cols-2">
+                <div className="flex flex-col gap-4">
+                  <BacklogRow
+                    label={t("Active downstream sessions")}
+                    value={formatInteger(data.websocket.active_downstream_sessions)}
+                  />
+                  <Separator />
+                  <BacklogRow
+                    label={t("Leased upstream connections")}
+                    value={formatInteger(data.websocket.leased_upstream_connections)}
+                  />
+                  <Separator />
+                  <div className="flex flex-col gap-2">
                     <BacklogRow
-                      label={t("Active downstream sessions")}
-                      value={formatInteger(data.websocket.active_downstream_sessions)}
+                      label={t("Idle upstream pool")}
+                      value={`${formatInteger(data.websocket.idle_upstream_connections)} / ${formatInteger(data.websocket.pool_capacity)}`}
+                      description={t("Clean upstream connections available for exact-key reuse.")}
                     />
-                    <Separator />
-                    <BacklogRow
-                      label={t("Leased upstream connections")}
-                      value={formatInteger(data.websocket.leased_upstream_connections)}
-                    />
-                    <Separator />
-                    <div className="flex flex-col gap-2">
-                      <BacklogRow
-                        label={t("Idle upstream pool")}
-                        value={`${formatInteger(data.websocket.idle_upstream_connections)} / ${formatInteger(data.websocket.pool_capacity)}`}
-                        description={t("Clean upstream connections available for exact-key reuse.")}
-                      />
-                      {data.websocket.idle_pool_utilization_percent !== null ? (
-                        <Progress value={data.websocket.idle_pool_utilization_percent} />
-                      ) : null}
+                    {data.websocket.idle_pool_utilization_percent !== null ? (
+                      <Progress value={data.websocket.idle_pool_utilization_percent} />
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-4">
+                  <BacklogRow
+                    label={t("Pool hits / misses")}
+                    value={`${formatInteger(data.websocket.pool_hits_total)} / ${formatInteger(data.websocket.pool_misses_total)}`}
+                    description={t("Cumulative exact-key reuse lookups for this process.")}
+                  />
+                  <Separator />
+                  <BacklogRow
+                    label={t("Discarded connections")}
+                    value={formatInteger(data.websocket.pool_discarded_total)}
+                    description={t(
+                      "Closed, expired, replaced, or otherwise non-reusable connections.",
+                    )}
+                  />
+                  <Separator />
+                  <BacklogRow
+                    label={t("Pool policy")}
+                    value={`${formatAgeSeconds(data.websocket.idle_timeout_seconds)} / ${formatAgeSeconds(
+                      data.websocket.max_connection_age_seconds,
+                    )}`}
+                    description={t("Idle timeout / maximum connection age.")}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("Request-log durability")}</CardTitle>
+                <CardAction>
+                  <Badge variant={pipelineFailures > 0 ? "destructive" : "success"}>
+                    {t(pipelineFailures > 0 ? "Failures recorded" : "No failures")}
+                  </Badge>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <BacklogRow
+                  label={t("Spool pending")}
+                  value={formatBytes(data.request_log.spool_pending_bytes)}
+                  description={t("Durable bytes not yet committed to ingress.")}
+                />
+                <Separator />
+                <BacklogRow
+                  label={t("Ingress backlog")}
+                  value={formatInteger(data.request_log.ingress_backlog_rows_estimate)}
+                  description={t("Estimated rows · oldest {age}", {
+                    age: formatAgeSeconds(data.request_log.ingress_oldest_age_seconds),
+                  })}
+                />
+                <Separator />
+                <BacklogRow
+                  label={t("Settlement backlog")}
+                  value={formatInteger(data.request_log.settlement_backlog_rows)}
+                  description={t("Billable rows · oldest {age}", {
+                    age: formatAgeSeconds(data.request_log.settlement_oldest_age_seconds),
+                  })}
+                />
+                <Separator />
+                <BacklogRow
+                  label={t("Pipeline failures")}
+                  value={formatInteger(pipelineFailures)}
+                  description={t("Cumulative spool, ingress, projection, and settlement failures.")}
+                />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("Runtime state")}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <dl className="grid gap-4 sm:grid-cols-2">
+                  {[
+                    [t("Tracked API keys"), data.runtime.tracked_api_keys],
+                    [t("Tracked channels"), data.runtime.tracked_channels],
+                    [t("Cooling down"), data.runtime.cooling_down_channels],
+                    [t("Half-open"), data.runtime.half_open_channels],
+                    [t("Affinity entries"), data.runtime.session_affinity_entries],
+                    [t("Open file descriptors"), data.process.open_file_descriptors],
+                    [t("Threads"), data.process.threads],
+                  ].map(([label, value]) => (
+                    <div key={String(label)} className="flex items-center justify-between gap-3">
+                      <dt className="text-sm text-muted-foreground">{label}</dt>
+                      <dd className="font-medium tabular-nums">
+                        {formatInteger(typeof value === "number" ? value : null)}
+                      </dd>
                     </div>
-                  </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
 
-                  <div className="flex flex-col gap-4">
-                    <BacklogRow
-                      label={t("Pool hits / misses")}
-                      value={`${formatInteger(data.websocket.pool_hits_total)} / ${formatInteger(data.websocket.pool_misses_total)}`}
-                      description={t("Cumulative exact-key reuse lookups for this process.")}
-                    />
-                    <Separator />
-                    <BacklogRow
-                      label={t("Discarded connections")}
-                      value={formatInteger(data.websocket.pool_discarded_total)}
-                      description={t("Closed, expired, replaced, or otherwise non-reusable connections.")}
-                    />
-                    <Separator />
-                    <BacklogRow
-                      label={t("Pool policy")}
-                      value={`${formatAgeSeconds(data.websocket.idle_timeout_seconds)} / ${formatAgeSeconds(
-                        data.websocket.max_connection_age_seconds,
-                      )}`}
-                      description={t("Idle timeout / maximum connection age.")}
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-
+            {data.image_body_spool ? (
               <Card>
                 <CardHeader>
-                  <CardTitle>{t("Request-log durability")}</CardTitle>
+                  <CardTitle>{t("Images edit body spool")}</CardTitle>
                   <CardAction>
-                    <Badge variant={pipelineFailures > 0 ? "destructive" : "success"}>
-                      {t(pipelineFailures > 0 ? "Failures recorded" : "No failures")}
+                    <Badge variant={imageSpoolFailures > 0 ? "destructive" : "success"}>
+                      {t(imageSpoolFailures > 0 ? "Failures recorded" : "No failures")}
                     </Badge>
                   </CardAction>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                   <BacklogRow
-                    label={t("Spool pending")}
-                    value={formatBytes(data.request_log.spool_pending_bytes)}
-                    description={t("Durable bytes not yet committed to ingress.")}
-                  />
-                  <Separator />
-                  <BacklogRow
-                    label={t("Ingress backlog")}
-                    value={formatInteger(data.request_log.ingress_backlog_rows_estimate)}
-                    description={t("Estimated rows · oldest {age}", {
-                      age: formatAgeSeconds(data.request_log.ingress_oldest_age_seconds),
+                    label={t("Active temporary files")}
+                    value={formatInteger(data.image_body_spool.active_files)}
+                    description={t("{bytes} currently held by in-flight edits.", {
+                      bytes: formatBytes(data.image_body_spool.active_bytes),
                     })}
                   />
                   <Separator />
                   <BacklogRow
-                    label={t("Settlement backlog")}
-                    value={formatInteger(data.request_log.settlement_backlog_rows)}
-                    description={t("Billable rows · oldest {age}", {
-                      age: formatAgeSeconds(data.request_log.settlement_oldest_age_seconds),
+                    label={t("Available spool capacity")}
+                    value={formatBytes(data.image_body_spool.available_bytes)}
+                  />
+                  <Separator />
+                  <BacklogRow
+                    label={t("Cumulative spooled bodies")}
+                    value={formatInteger(data.image_body_spool.spooled_total)}
+                    description={t("{bytes} written since this process started.", {
+                      bytes: formatBytes(data.image_body_spool.spooled_bytes_total),
                     })}
                   />
                   <Separator />
                   <BacklogRow
-                    label={t("Pipeline failures")}
-                    value={formatInteger(pipelineFailures)}
-                    description={t("Cumulative spool, ingress, projection, and settlement failures.")}
+                    label={t("Spool storage failures")}
+                    value={formatInteger(imageSpoolFailures)}
                   />
                 </CardContent>
               </Card>
+            ) : null}
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("Runtime state")}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <dl className="grid gap-4 sm:grid-cols-2">
-                    {[
-                      [t("Tracked API keys"), data.runtime.tracked_api_keys],
-                      [t("Tracked channels"), data.runtime.tracked_channels],
-                      [t("Cooling down"), data.runtime.cooling_down_channels],
-                      [t("Half-open"), data.runtime.half_open_channels],
-                      [t("Affinity entries"), data.runtime.session_affinity_entries],
-                      [t("Open file descriptors"), data.process.open_file_descriptors],
-                      [t("Threads"), data.process.threads],
-                    ].map(([label, value]) => (
-                      <div key={String(label)} className="flex items-center justify-between gap-3">
-                        <dt className="text-sm text-muted-foreground">{label}</dt>
-                        <dd className="font-medium tabular-nums">
-                          {formatInteger(typeof value === "number" ? value : null)}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </CardContent>
-              </Card>
-
-              {data.image_body_spool ? (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{t("Images edit body spool")}</CardTitle>
-                    <CardAction>
-                      <Badge variant={imageSpoolFailures > 0 ? "destructive" : "success"}>
-                        {t(imageSpoolFailures > 0 ? "Failures recorded" : "No failures")}
-                      </Badge>
-                    </CardAction>
-                  </CardHeader>
-                  <CardContent className="flex flex-col gap-4">
-                    <BacklogRow
-                      label={t("Active temporary files")}
-                      value={formatInteger(data.image_body_spool.active_files)}
-                      description={t("{bytes} currently held by in-flight edits.", {
-                        bytes: formatBytes(data.image_body_spool.active_bytes),
-                      })}
-                    />
-                    <Separator />
-                    <BacklogRow
-                      label={t("Available spool capacity")}
-                      value={formatBytes(data.image_body_spool.available_bytes)}
-                    />
-                    <Separator />
-                    <BacklogRow
-                      label={t("Cumulative spooled bodies")}
-                      value={formatInteger(data.image_body_spool.spooled_total)}
-                      description={t("{bytes} written since this process started.", {
-                        bytes: formatBytes(data.image_body_spool.spooled_bytes_total),
-                      })}
-                    />
-                    <Separator />
-                    <BacklogRow
-                      label={t("Spool storage failures")}
-                      value={formatInteger(imageSpoolFailures)}
-                    />
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("Database pools")}</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  <PoolRow label={t("Control plane")} pool={data.database.control_plane} />
-                  <Separator />
-                  <PoolRow label={t("Request log database")} pool={data.database.request_log} />
-                </CardContent>
-              </Card>
-            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("Database pools")}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <PoolRow label={t("Control plane")} pool={data.database.control_plane} />
+                <Separator />
+                <PoolRow label={t("Request log database")} pool={data.database.request_log} />
+              </CardContent>
+            </Card>
+          </div>
         </>
       ) : null}
     </div>

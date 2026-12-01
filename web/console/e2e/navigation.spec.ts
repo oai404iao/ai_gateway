@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { E2E_ROUTING_GROUP_ID, E2E_STANDARD_CHANNEL_ID, E2E_USER, mockConsoleApi } from "./mock-api";
+import {
+  E2E_ROUTING_GROUP_ID,
+  E2E_STANDARD_CHANNEL_ID,
+  E2E_USER,
+  mockConsoleApi,
+} from "./mock-api";
 
 async function login(page: Page, email = "admin@example.com") {
   await mockConsoleApi(page);
@@ -18,9 +23,17 @@ test("an untouched account page can navigate without a discard prompt", async ({
   await page.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByLabel("Current password", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("navigation", { name: "Console navigation" }).getByRole("link", { name: "Management" }).click();
-  await page.getByRole("navigation", { name: "Management navigation" }).getByRole("link", { name: "Channel configuration" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Channel configuration" })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Console navigation" })
+    .getByRole("link", { name: "Management" })
+    .click();
+  await page
+    .getByRole("navigation", { name: "Management navigation" })
+    .getByRole("link", { name: "Channel configuration" })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Channel configuration" }),
+  ).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
@@ -33,10 +46,12 @@ test("API key actions stay at the table edge while the data columns scroll", asy
   const viewport = table.locator("..");
   await expect(action).toBeInViewport({ ratio: 1 });
   const before = (await action.boundingBox())!;
-  expect(await viewport.evaluate(el => {
-    el.scrollLeft = el.scrollWidth;
-    return el.scrollLeft;
-  })).toBeGreaterThan(0);
+  expect(
+    await viewport.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft;
+    }),
+  ).toBeGreaterThan(0);
   const after = (await action.boundingBox())!;
   expect(Math.abs(after.x - before.x)).toBeLessThan(1);
   await action.click();
@@ -44,25 +59,36 @@ test("API key actions stay at the table edge while the data columns scroll", asy
   await page.keyboard.press("Escape");
   await expect(action).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect.poll(() => viewport.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(() => viewport.evaluate((el) => el.scrollWidth - el.clientWidth))
+    .toBeLessThanOrEqual(1);
 });
 
 for (const admin of [false, true]) {
-  test(`${admin ? "admins" : "members"} land on their own overview with role-scoped navigation`, async ({ page }) => {
+  test(`${admin ? "admins" : "members"} land on their own overview with role-scoped navigation`, async ({
+    page,
+  }) => {
     const reads = new Set<string>();
-    page.on("request", req => {
+    page.on("request", (req) => {
       const path = new URL(req.url()).pathname;
-      if (req.method() === "GET" && path.startsWith("/console/v1/")) reads.add(path.slice("/console/v1".length));
+      if (req.method() === "GET" && path.startsWith("/console/v1/"))
+        reads.add(path.slice("/console/v1".length));
     });
     await login(page, admin ? "admin@example.com" : E2E_USER.email);
     const nav = page.getByRole("navigation", { name: "Console navigation" });
     for (const [name, href] of [
-      ["Overview", "/"], ["Usage", "/statistics"], ["Request logs", "/usage/request-logs"],
-      ["API keys", "/api-keys"], ["Services", "/channel-group-status"],
+      ["Overview", "/"],
+      ["Usage", "/statistics"],
+      ["Request logs", "/usage/request-logs"],
+      ["API keys", "/api-keys"],
+      ["Services", "/channel-group-status"],
     ]) {
       await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     }
-    await expect(nav.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(page.getByRole("heading", { level: 1, name: "Gateway overview" })).toBeVisible();
     const interval = page.getByRole("link", { name: "Interval logs" });
     const latestInterval = await interval.getAttribute("href");
@@ -83,7 +109,8 @@ for (const admin of [false, true]) {
     const manage = nav.getByRole("link", { name: "Management" });
     const finder = page.getByRole("dialog", { name: "Find page" });
     const managementBand = page.getByRole("region", { name: "Gateway management" });
-    if (admin) await expect(managementBand.getByRole("link", { name: "Global request logs" })).toBeVisible();
+    if (admin)
+      await expect(managementBand.getByRole("link", { name: "Global request logs" })).toBeVisible();
     else await expect(managementBand).toHaveCount(0);
     if (admin) await page.keyboard.press("Control+k");
     else await page.getByRole("button", { name: "Find page" }).click();
@@ -104,20 +131,32 @@ for (const admin of [false, true]) {
         await page.goto(path);
         await expect(page).toHaveURL(path);
         await expect(page.getByText("Access denied", { exact: true })).toBeVisible();
-        await expect(page.getByRole("link", { name: "Back to overview" })).toHaveAttribute("href", "/");
-        await expect(page.getByRole("navigation", { name: "Management navigation" })).toHaveCount(0);
+        await expect(page.getByRole("link", { name: "Back to overview" })).toHaveAttribute(
+          "href",
+          "/",
+        );
+        await expect(page.getByRole("navigation", { name: "Management navigation" })).toHaveCount(
+          0,
+        );
       }
       await page.getByRole("link", { name: "Back to overview" }).click();
       await expect(page).toHaveURL("/");
       await expect(nav.getByRole("link", { name: "Overview" })).toBeVisible();
-      expect([...reads].filter(path => !path.startsWith("/me") && !path.startsWith("/statistics/"))).toEqual([]);
+      expect(
+        [...reads].filter((path) => !path.startsWith("/me") && !path.startsWith("/statistics/")),
+      ).toEqual([]);
     }
   });
 }
 
-test("management groups disclose destinations and deep links restore the active settings branch", async ({ page }) => {
+test("management groups disclose destinations and deep links restore the active settings branch", async ({
+  page,
+}) => {
   await login(page);
-  await page.getByRole("navigation", { name: "Console navigation" }).getByRole("link", { name: "Management" }).click();
+  await page
+    .getByRole("navigation", { name: "Console navigation" })
+    .getByRole("link", { name: "Management" })
+    .click();
   const nav = page.getByRole("navigation", { name: "Management navigation" });
   const group = (name: string) => nav.getByRole("button", { name, exact: true });
   const leaf = (name: string) => nav.getByRole("link", { name, exact: true });
@@ -160,12 +199,18 @@ test("management groups disclose destinations and deep links restore the active 
   await expect(leaf("API hosts")).toHaveAttribute("aria-current", "page");
 });
 
-test("mobile bottom navigation provides direct core routes and searches other pages", async ({ page }) => {
+test("mobile bottom navigation provides direct core routes and searches other pages", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, E2E_USER.email);
   const nav = page.getByRole("navigation", { name: "Mobile navigation" });
   await expect(page.getByRole("navigation", { name: "Console navigation" })).toBeHidden();
-  for (const [name, href] of [["Request logs", "/usage/request-logs"], ["API keys", "/api-keys"], ["Overview", "/"]]) {
+  for (const [name, href] of [
+    ["Request logs", "/usage/request-logs"],
+    ["API keys", "/api-keys"],
+    ["Overview", "/"],
+  ]) {
     const link = nav.getByRole("link", { name, exact: true });
     await expect(link).toBeInViewport({ ratio: 1 });
     await link.click();
@@ -181,14 +226,17 @@ test("mobile bottom navigation provides direct core routes and searches other pa
   await expect(page.getByRole("heading", { name: "Spend leaderboard", level: 1 })).toBeVisible();
 });
 
-test("a short desktop rail reveals the selected settings page without moving focus out of content", async ({ page }) => {
+test("a short desktop rail reveals the selected settings page without moving focus out of content", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 960, height: 480 });
   await login(page);
   await page.getByRole("button", { name: "Find page" }).click();
   const finder = page.getByRole("dialog", { name: "Find page" });
   await finder.getByRole("combobox").fill("Upstream timeouts");
   await page.keyboard.press("Enter");
-  const active = page.getByRole("navigation", { name: "Management navigation" })
+  const active = page
+    .getByRole("navigation", { name: "Management navigation" })
     .getByRole("link", { name: "Upstream timeouts", exact: true });
   await expect(active).toHaveAttribute("aria-current", "page");
   await expect(active).toBeInViewport({ ratio: 0.99 });
@@ -197,7 +245,9 @@ test("a short desktop rail reveals the selected settings page without moving foc
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
-test("a narrow overview keeps skip navigation, interval text and all three detail tabs reachable", async ({ page }) => {
+test("a narrow overview keeps skip navigation, interval text and all three detail tabs reachable", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 320, height: 684 });
   await login(page);
   await page.goto("/");
@@ -212,25 +262,39 @@ test("a narrow overview keeps skip navigation, interval text and all three detai
 
   const time = page.getByRole("region", { name: "Usage trends" }).locator("time");
   await time.scrollIntoViewIfNeeded();
-  expect(await time.evaluate(el => {
-    const r = el.getBoundingClientRect();
-    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
-  })).toBe(true);
+  expect(
+    await time.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+    }),
+  ).toBe(true);
   await tabs.getByRole("tab", { name: "Model distribution" }).focus();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
-  await expect(tabs.getByRole("tab", { name: "Failed requests" })).toHaveAttribute("aria-selected", "true");
-  expect(await tabs.evaluate(el => el.scrollHeight === el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true);
+  await expect(tabs.getByRole("tab", { name: "Failed requests" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(
+    await tabs.evaluate(
+      (el) => el.scrollHeight === el.clientHeight && el.scrollWidth === el.clientWidth,
+    ),
+  ).toBe(true);
 });
 
-test("opening a theme menu does not lock the overview's management shortcuts below the fold", async ({ page }) => {
+test("opening a theme menu does not lock the overview's management shortcuts below the fold", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1552, height: 860 });
   await login(page);
   await expect(page.getByRole("tabpanel").getByRole("table")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.getByRole("button", { name: "Toggle theme" }).click();
   await expect(page.getByRole("menuitemradio", { name: "Dark", exact: true })).toBeVisible();
-  const shortcut = page.getByRole("region", { name: "Gateway management" }).getByRole("link").last();
+  const shortcut = page
+    .getByRole("region", { name: "Gateway management" })
+    .getByRole("link")
+    .last();
   await page.mouse.move(900, 700);
   await page.mouse.wheel(0, 900);
   await expect(shortcut).toBeInViewport({ ratio: 1 });
@@ -260,7 +324,9 @@ test("browser Back, tabs and parent links share the same draft protection", asyn
   await expect(page).toHaveURL(new RegExp(`${origin.replace("?", "\\?")}$`));
 });
 
-test("nested capability editing has one parent link and no competing batch editor", async ({ page }) => {
+test("nested capability editing has one parent link and no competing batch editor", async ({
+  page,
+}) => {
   await login(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const origin = `/admin/routing/channels?group=${E2E_ROUTING_GROUP_ID}`;
@@ -272,21 +338,31 @@ test("nested capability editing has one parent link and no competing batch edito
   await expect(page.getByRole("link", { name: /^Back to/ })).toHaveCount(1);
   await expect(page.getByRole("button", { name: /Batch edit capabilities/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Delete channel" })).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
+    .toBeLessThanOrEqual(1);
   await page.getByRole("link", { name: "Back to capabilities" }).click();
   await expect(page.getByRole("button", { name: /Batch edit capabilities/ })).toBeVisible();
   await page.getByRole("link", { name: "Back to channels" }).click();
   await expect(page).toHaveURL(new RegExp(`${origin.replace("?", "\\?")}$`));
 });
 
-test("direct detail entry has a safe parent and channel list deep links apply filters", async ({ page }) => {
+test("direct detail entry has a safe parent and channel list deep links apply filters", async ({
+  page,
+}) => {
   await login(page);
-  await page.goto(`/admin/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}?returnTo=%2F%2Fevil.test`);
-  await expect(page.getByRole("link", { name: "Back to channels" }))
-    .toHaveAttribute("href", "/admin/routing/channels");
+  await page.goto(
+    `/admin/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}?returnTo=%2F%2Fevil.test`,
+  );
+  await expect(page.getByRole("link", { name: "Back to channels" })).toHaveAttribute(
+    "href",
+    "/admin/routing/channels",
+  );
   await page.getByRole("link", { name: "Back to channels" }).click();
   await page.goto(`/admin/routing/channels?group=${E2E_ROUTING_GROUP_ID}`);
-  await expect(page).toHaveURL(new RegExp(`/admin/routing/channels\\?group=${E2E_ROUTING_GROUP_ID}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/admin/routing/channels\\?group=${E2E_ROUTING_GROUP_ID}$`),
+  );
   await expect(page.getByRole("link", { name: "Upstream A", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Personal Plus", exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);

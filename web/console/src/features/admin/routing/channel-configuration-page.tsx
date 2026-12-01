@@ -15,20 +15,32 @@ export function ChannelConfigurationPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t("Channel configuration")}
-        actions={<NavigationLink to={withReturnTo("/admin/routing/capabilities", origin)}>{t("All channel capabilities")}</NavigationLink>}
+      <PageHeader
+        title={t("Channel configuration")}
+        actions={
+          <NavigationLink to={withReturnTo("/admin/routing/capabilities", origin)}>
+            {t("All channel capabilities")}
+          </NavigationLink>
+        }
       />
-      <Tabs value={view} onValueChange={(value) => setParams((current) => {
-        const next = new URLSearchParams(current);
-        next.set("view", String(value));
-        next.delete("page");
-        return next;
-      })}>
+      <Tabs
+        value={view}
+        onValueChange={(value) =>
+          setParams((current) => {
+            const next = new URLSearchParams(current);
+            next.set("view", String(value));
+            next.delete("page");
+            return next;
+          })
+        }
+      >
         <TabsList>
           <TabsTrigger value="channels">{t("Logical channels")}</TabsTrigger>
           <TabsTrigger value="groups">{t("Group configuration")}</TabsTrigger>
         </TabsList>
-        <TabsContent value="groups"><GroupsPage embedded /></TabsContent>
+        <TabsContent value="groups">
+          <GroupsPage embedded />
+        </TabsContent>
         <TabsContent value="channels" className="flex flex-col gap-6">
           <LogicalChannelsPage embedded />
         </TabsContent>

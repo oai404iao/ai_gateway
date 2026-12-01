@@ -5,11 +5,7 @@ export interface SessionDevice {
   kind: SessionDeviceKind;
 }
 
-function versionLabel(
-  userAgent: string,
-  expression: RegExp,
-  name: string,
-): string | null {
+function versionLabel(userAgent: string, expression: RegExp, name: string): string | null {
   const match = userAgent.match(expression);
   return match ? `${name} ${match[1]}` : null;
 }
@@ -58,8 +54,6 @@ export function describeSessionDevice(
   const browser = browserLabel(userAgent);
   const platform = platformLabel(userAgent);
   const label =
-    browser && platform
-      ? `${browser} · ${platform}`
-      : browser ?? platform ?? unknownLabel;
+    browser && platform ? `${browser} · ${platform}` : (browser ?? platform ?? unknownLabel);
   return { label, kind: deviceKind(userAgent) };
 }

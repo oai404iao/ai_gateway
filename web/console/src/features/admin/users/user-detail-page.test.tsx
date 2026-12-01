@@ -139,13 +139,9 @@ describe("UserDetailPage", () => {
     expect(await screen.findByText("Invitation recovery available")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /reissue invitation/i }));
     const confirmation = await screen.findByRole("alertdialog");
-    await user.click(
-      within(confirmation).getByRole("button", { name: /reissue invitation/i }),
-    );
+    await user.click(within(confirmation).getByRole("button", { name: /reissue invitation/i }));
 
-    expect(
-      await screen.findByDisplayValue("replacement-invitation-token"),
-    ).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("replacement-invitation-token")).toBeInTheDocument();
     expect(reissued).toBe(true);
   });
 
@@ -226,9 +222,7 @@ describe("UserDetailPage", () => {
     const user = userEvent.setup();
     renderAppAt(`/admin/users/${managedUser.id}`);
 
-    await user.click(
-      await screen.findByRole("button", { name: "Generate temporary password" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Generate temporary password" }));
     const confirmation = await screen.findByRole("alertdialog");
     await user.type(
       within(confirmation).getByLabelText("Your current password"),
@@ -243,8 +237,6 @@ describe("UserDetailPage", () => {
     await waitFor(() => {
       expect(submitted).toEqual({ current_password: "administrator-password" });
     });
-    expect(
-      await screen.findByDisplayValue("AGW-generated-temporary-password"),
-    ).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("AGW-generated-temporary-password")).toBeInTheDocument();
   });
 });

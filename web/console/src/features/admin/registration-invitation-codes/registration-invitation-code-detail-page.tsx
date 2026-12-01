@@ -16,13 +16,7 @@ import { useI18n } from "@/app/i18n";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -34,10 +28,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import {
-  DecimalField,
-  NullableNumberField,
-} from "@/components/shared/decimal-field";
+import { DecimalField, NullableNumberField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
 import { SecretOnceDialog } from "@/components/shared/secret-once-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -128,11 +119,7 @@ export function RegistrationInvitationCodeDetailPage() {
         });
       }
     }
-    if (
-      value.max_uses !== null &&
-      detail.data &&
-      value.max_uses < detail.data.data.used_count
-    ) {
+    if (value.max_uses !== null && detail.data && value.max_uses < detail.data.data.used_count) {
       context.addIssue({
         code: "custom",
         path: ["max_uses"],
@@ -182,8 +169,7 @@ export function RegistrationInvitationCodeDetailPage() {
   const code = detail.data?.data;
   const status = code ? codeStatus(code) : null;
   const groupName = code
-    ? groups.data?.find((group) => group.id === code.user_group_id)?.name ??
-      t("Unavailable")
+    ? (groups.data?.find((group) => group.id === code.user_group_id)?.name ?? t("Unavailable"))
     : "";
   const pending = create.isPending || update.isPending;
   const draft = useConfigurationDraft(pending, form.formState.isDirty);
@@ -237,7 +223,7 @@ export function RegistrationInvitationCodeDetailPage() {
   return (
     <>
       <AdminDetailShell
-        title={isNew ? t("New registration code") : code?.name ?? t("Registration code")}
+        title={isNew ? t("New registration code") : (code?.name ?? t("Registration code"))}
         backPath={returnTo}
         navigationGuard={draft.navigationGuard}
         isLoading={detail.isLoading || groups.isLoading}
@@ -275,10 +261,7 @@ export function RegistrationInvitationCodeDetailPage() {
                     value={formatUsd(code.initial_balance_amount)}
                   />
                   <DetailField label={t("Expires")} value={formatExpiry(code.expires_at)} />
-                  <DetailField
-                    label={t("Last used")}
-                    value={formatDateTime(code.last_used_at)}
-                  />
+                  <DetailField label={t("Last used")} value={formatDateTime(code.last_used_at)} />
                 </dl>
               </CardContent>
             </Card>
@@ -290,9 +273,7 @@ export function RegistrationInvitationCodeDetailPage() {
               <CardTitle>
                 {isNew ? t("Create registration code") : t("Edit registration code")}
               </CardTitle>
-              <CardDescription>
-                {t("Changes apply only to future registrations.")}
-              </CardDescription>
+              <CardDescription>{t("Changes apply only to future registrations.")}</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={submit} className="flex flex-col gap-4">
@@ -304,9 +285,7 @@ export function RegistrationInvitationCodeDetailPage() {
                       aria-invalid={Boolean(fieldError("name"))}
                       {...form.register("name")}
                     />
-                    {fieldError("name") ? (
-                      <FieldError>{fieldError("name")}</FieldError>
-                    ) : null}
+                    {fieldError("name") ? <FieldError>{fieldError("name")}</FieldError> : null}
                   </Field>
 
                   {isNew ? (
@@ -333,9 +312,7 @@ export function RegistrationInvitationCodeDetailPage() {
                     <Alert>
                       <AlertTitle>{t("Invitation code is immutable")}</AlertTitle>
                       <AlertDescription>
-                        {t(
-                          "To replace this code, create a new one and disable this one.",
-                        )}
+                        {t("To replace this code, create a new one and disable this one.")}
                       </AlertDescription>
                     </Alert>
                   )}
@@ -345,9 +322,7 @@ export function RegistrationInvitationCodeDetailPage() {
                     name="user_group_id"
                     render={({ field, fieldState }) => (
                       <Field data-invalid={fieldState.invalid}>
-                        <FieldLabel htmlFor="registration_code_group">
-                          {t("User group")}
-                        </FieldLabel>
+                        <FieldLabel htmlFor="registration_code_group">{t("User group")}</FieldLabel>
                         <Select value={field.value} onValueChange={field.onChange}>
                           <SelectTrigger
                             id="registration_code_group"
@@ -381,15 +356,9 @@ export function RegistrationInvitationCodeDetailPage() {
                         label={t("Initial balance")}
                         value={field.value}
                         onChange={field.onChange}
-                        error={
-                          fieldState.error?.message
-                            ? t(fieldState.error.message)
-                            : undefined
-                        }
+                        error={fieldState.error?.message ? t(fieldState.error.message) : undefined}
                         required
-                        description={t(
-                          "Non-negative USD balance assigned to each future account.",
-                        )}
+                        description={t("Non-negative USD balance assigned to each future account.")}
                       />
                     )}
                   />
@@ -403,20 +372,14 @@ export function RegistrationInvitationCodeDetailPage() {
                         label={t("Maximum uses")}
                         value={field.value}
                         onChange={field.onChange}
-                        error={
-                          fieldState.error?.message
-                            ? t(fieldState.error.message)
-                            : undefined
-                        }
+                        error={fieldState.error?.message ? t(fieldState.error.message) : undefined}
                         description={t("Leave blank for unlimited registrations.")}
                       />
                     )}
                   />
 
                   <Field data-invalid={Boolean(fieldError("expires_at"))}>
-                    <FieldLabel htmlFor="registration_code_expires_at">
-                      {t("Expires")}
-                    </FieldLabel>
+                    <FieldLabel htmlFor="registration_code_expires_at">{t("Expires")}</FieldLabel>
                     <Input
                       id="registration_code_expires_at"
                       type="datetime-local"
@@ -436,9 +399,7 @@ export function RegistrationInvitationCodeDetailPage() {
                     name="enabled"
                     render={({ field }) => (
                       <Field orientation="horizontal">
-                        <FieldLabel htmlFor="registration_code_enabled">
-                          {t("Enabled")}
-                        </FieldLabel>
+                        <FieldLabel htmlFor="registration_code_enabled">{t("Enabled")}</FieldLabel>
                         <Switch
                           id="registration_code_enabled"
                           checked={field.value}
@@ -463,9 +424,12 @@ export function RegistrationInvitationCodeDetailPage() {
           if (open) return;
           setCreatedSecret(null);
           if (createdId) {
-            draft.navigate(withReturnTo(`/admin/registration-invitation-codes/${createdId}`, returnTo), {
-              replace: true,
-            });
+            draft.navigate(
+              withReturnTo(`/admin/registration-invitation-codes/${createdId}`, returnTo),
+              {
+                replace: true,
+              },
+            );
           }
         }}
         title={t("Registration invitation code")}

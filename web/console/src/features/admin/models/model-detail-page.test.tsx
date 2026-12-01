@@ -36,9 +36,7 @@ describe("ModelDetailPage", () => {
       expect(window.location.pathname).toBe("/admin/models/new");
     });
     expect(await screen.findByLabelText("Client model id")).toHaveValue("");
-    expect(screen.getByLabelText("Display name")).toHaveValue(
-      `${MODEL.display_name} copy`,
-    );
+    expect(screen.getByLabelText("Display name")).toHaveValue(`${MODEL.display_name} copy`);
   });
 
   it("loads and submits the model-level advanced billing policy", async () => {
@@ -77,14 +75,10 @@ describe("ModelDetailPage", () => {
 
     expect(await screen.findByLabelText("Client model id")).toBeDisabled();
     expect(
-      screen.getByText(
-        "The client model ID cannot change after a model rule is created.",
-      ),
+      screen.getByText("The client model ID cannot change after a model rule is created."),
     ).toBeInTheDocument();
     const editor = await screen.findByLabelText(/advanced billing/i);
-    expect(
-      screen.getByRole("link", { name: /configure pricing/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /configure pricing/i })).toBeInTheDocument();
     fireEvent.change(editor, { target: { value: JSON.stringify(advancedBilling) } });
     await user.click(screen.getByRole("button", { name: /save client model/i }));
 
@@ -98,10 +92,12 @@ describe("ModelDetailPage", () => {
   it.each([{}, { provider: "example" }])("sends an explicit source payload %j", async (payload) => {
     seedAuthenticatedSession();
     let submitted: ModelInput | undefined;
-    server.use(http.put(`/console/v1/models/${MODEL.id}`, async ({ request }) => {
-      submitted = await request.json() as ModelInput;
-      return HttpResponse.json({ id: MODEL.id, correlation_id: MODEL.id });
-    }));
+    server.use(
+      http.put(`/console/v1/models/${MODEL.id}`, async ({ request }) => {
+        submitted = (await request.json()) as ModelInput;
+        return HttpResponse.json({ id: MODEL.id, correlation_id: MODEL.id });
+      }),
+    );
     const user = userEvent.setup();
     renderAppAt(`/admin/models/${MODEL.id}`);
     const source = await screen.findByLabelText("Source payload (JSON, optional)");
@@ -114,18 +110,23 @@ describe("ModelDetailPage", () => {
   it("keeps a stale draft through cancel and failed reload, then saves against the confirmed revision", async () => {
     seedAuthenticatedSession();
     const path = `/console/v1/models/${MODEL.id}`;
-    const latest = { ...MODEL, display_name: "Changed elsewhere", updated_at: "2026-08-02T00:00:00Z" };
+    const latest = {
+      ...MODEL,
+      display_name: "Changed elsewhere",
+      updated_at: "2026-08-02T00:00:00Z",
+    };
     let failReload = true;
     const writes: { etag: string | null; body: ModelInput }[] = [];
     server.use(
       http.get(path, () => {
-        if (writes.length && failReload) return HttpResponse.json({ error: "unavailable" }, { status: 503 });
+        if (writes.length && failReload)
+          return HttpResponse.json({ error: "unavailable" }, { status: 503 });
         const model = writes.length ? latest : MODEL;
         return HttpResponse.json(model, { headers: { ETag: `"${model.updated_at}"` } });
       }),
       http.put(path, async ({ request }) => {
         const etag = request.headers.get("if-match");
-        writes.push({ etag, body: await request.json() as ModelInput });
+        writes.push({ etag, body: (await request.json()) as ModelInput });
         return etag === `"${latest.updated_at}"`
           ? HttpResponse.json({ id: MODEL.id, correlation_id: MODEL.id })
           : HttpResponse.json({ error: "conflict" }, { status: 409 });
@@ -141,21 +142,32 @@ describe("ModelDetailPage", () => {
     expect(save).toBeDisabled();
     expect(name).toHaveValue("Local draft");
     await user.click(reload);
-    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }),
+    );
     expect(name).toHaveValue("Local draft");
     await user.click(reload);
-    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard changes" }));
-    expect(await screen.findByText("The latest version could not be loaded. Your draft has been kept.")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard changes" }),
+    );
+    expect(
+      await screen.findByText("The latest version could not be loaded. Your draft has been kept."),
+    ).toBeVisible();
     expect(name).toHaveValue("Local draft");
     expect(save).toBeDisabled();
     failReload = false;
     await user.click(reload);
-    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard changes" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: "Discard changes" }),
+    );
     await waitFor(() => expect(name).toHaveValue("Changed elsewhere"));
     fireEvent.change(name, { target: { value: "Reviewed" } });
     await user.click(save);
-    await waitFor(() => expect(writes.map(({ etag, body }) => [etag, body.display_name])).toEqual([
-      [`"${MODEL.updated_at}"`, "Local draft"], [`"${latest.updated_at}"`, "Reviewed"],
-    ]));
+    await waitFor(() =>
+      expect(writes.map(({ etag, body }) => [etag, body.display_name])).toEqual([
+        [`"${MODEL.updated_at}"`, "Local draft"],
+        [`"${latest.updated_at}"`, "Reviewed"],
+      ]),
+    );
   });
 });

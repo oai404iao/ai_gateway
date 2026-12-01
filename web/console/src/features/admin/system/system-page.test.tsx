@@ -40,13 +40,17 @@ describe("SystemPage", () => {
     expect(changes).toHaveTextContent("Connect timeout (seconds)");
     expect(changes).toHaveTextContent("10 → 12");
     await user.click(menu().getByRole("link", { name: "API hosts" }));
-    expect(await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).toBeInTheDocument();
     expect(timeout).toHaveValue(12);
     await user.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Codex" })).not.toBeInTheDocument();
     await user.click(menu().getByRole("link", { name: "Upstream timeouts" }));
-    expect(await screen.findByLabelText("Connect timeout (seconds)")).toHaveValue(SYSTEM_SETTINGS.upstream.connect_timeout_seconds);
+    expect(await screen.findByLabelText("Connect timeout (seconds)")).toHaveValue(
+      SYSTEM_SETTINGS.upstream.connect_timeout_seconds,
+    );
   });
 
   it("reloads the complete settings and ETag after an edit conflict", async () => {
@@ -63,14 +67,20 @@ describe("SystemPage", () => {
       http.get("/console/v1/system/settings", () => {
         const changed = writes.length > 0;
         return HttpResponse.json(
-          { ...(changed ? latest : original), updated_at: changed ? "2026-02-01T00:00:00Z" : oldVersion },
+          {
+            ...(changed ? latest : original),
+            updated_at: changed ? "2026-02-01T00:00:00Z" : oldVersion,
+          },
           { headers: { ETag: changed ? '"new-version"' : '"old-version"' } },
         );
       }),
       http.put("/console/v1/system/settings", async ({ request }) => {
         writes.push({ etag: request.headers.get("if-match"), body: await request.json() });
         if (writes.length === 1) {
-          return HttpResponse.json({ error: "conflict", message: "Changed elsewhere" }, { status: 409 });
+          return HttpResponse.json(
+            { error: "conflict", message: "Changed elsewhere" },
+            { status: 409 },
+          );
         }
         return HttpResponse.json({ id: "settings", correlation_id: "settings-updated" });
       }),
@@ -82,11 +92,15 @@ describe("SystemPage", () => {
     await user.type(timeout, "12");
     const save = screen.getByRole("button", { name: "Save system settings" });
     await user.click(save);
-    expect(await screen.findByText("System settings changed elsewhere. Your draft was not saved.")).toBeInTheDocument();
-    expect(writes).toEqual([{
-      etag: '"old-version"',
-      body: { ...original, upstream: { ...original.upstream, connect_timeout_seconds: 12 } },
-    }]);
+    expect(
+      await screen.findByText("System settings changed elsewhere. Your draft was not saved."),
+    ).toBeInTheDocument();
+    expect(writes).toEqual([
+      {
+        etag: '"old-version"',
+        body: { ...original, upstream: { ...original.upstream, connect_timeout_seconds: 12 } },
+      },
+    ]);
     expect(timeout).toHaveValue(12);
     expect(save).toBeDisabled();
 
@@ -133,7 +147,9 @@ describe("SystemPage", () => {
     await user.click(screen.getByRole("button", { name: /save system settings/i }));
 
     expect(received).toEqual({
-      ...Object.fromEntries(Object.entries(SYSTEM_SETTINGS).filter(([key]) => key !== "updated_at")),
+      ...Object.fromEntries(
+        Object.entries(SYSTEM_SETTINGS).filter(([key]) => key !== "updated_at"),
+      ),
       upstream: { ...SYSTEM_SETTINGS.upstream, connect_timeout_seconds: 12 },
     });
     expect(screen.queryByLabelText("Codex originator")).not.toBeInTheDocument();
@@ -147,9 +163,7 @@ describe("SystemPage", () => {
     const user = userEvent.setup();
     renderApp();
 
-    const responseHeaderTimeout = await screen.findByLabelText(
-      "Response header timeout (seconds)",
-    );
+    const responseHeaderTimeout = await screen.findByLabelText("Response header timeout (seconds)");
     await user.clear(responseHeaderTimeout);
     await user.type(responseHeaderTimeout, "10");
     await user.click(screen.getByRole("button", { name: /save system settings/i }));
@@ -158,7 +172,6 @@ describe("SystemPage", () => {
       await screen.findByText("Response header timeout must exceed connect timeout."),
     ).toBeInTheDocument();
   });
-
 
   it("requires the Images response-header timeout to exceed the connect timeout", async () => {
     seedAuthenticatedSession();
@@ -190,9 +203,7 @@ describe("SystemPage", () => {
     await user.click(screen.getByRole("button", { name: /save system settings/i }));
 
     expect(
-      await screen.findByText(
-        "Web search response header timeout must exceed connect timeout.",
-      ),
+      await screen.findByText("Web search response header timeout must exceed connect timeout."),
     ).toBeInTheDocument();
   });
 
@@ -215,7 +226,9 @@ describe("SystemPage", () => {
     seedAuthenticatedSession();
     let received: SystemSettingsInput | undefined;
     let releaseResponse!: () => void;
-    const responsePending = new Promise<void>((resolve) => { releaseResponse = resolve; });
+    const responsePending = new Promise<void>((resolve) => {
+      releaseResponse = resolve;
+    });
     server.use(
       http.put("/console/v1/system/settings", async ({ request }) => {
         received = (await request.json()) as SystemSettingsInput;
@@ -229,21 +242,15 @@ describe("SystemPage", () => {
     const user = userEvent.setup();
     renderApp("reliability");
 
-    const statuses = await screen.findByLabelText(
-      "Retryable upstream status codes",
-    );
+    const statuses = await screen.findByLabelText("Retryable upstream status codes");
     await user.clear(statuses);
     await user.type(statuses, "429, 502");
-    await user.click(
-      screen.getByRole("button", { name: /save system settings/i }),
-    );
+    await user.click(screen.getByRole("button", { name: /save system settings/i }));
 
     const retry = screen.getByRole("switch", { name: "Enable automatic retry" });
     try {
       await waitFor(() =>
-        expect(received?.request_retry.retryable_status_codes).toEqual([
-          429, 502,
-        ]),
+        expect(received?.request_retry.retryable_status_codes).toEqual([429, 502]),
       );
       expect(statuses).toBeDisabled();
       expect(retry).toHaveAttribute("aria-disabled", "true");
@@ -279,9 +286,7 @@ describe("SystemPage", () => {
                   enabled: true,
                   api_formats: ["open_ai_responses"],
                   model_regex: ["^gpt-.*$"],
-                  key_sources: [
-                    { type: "json_pointer", pointer: "/prompt_cache_key" },
-                  ],
+                  key_sources: [{ type: "json_pointer", pointer: "/prompt_cache_key" }],
                   value_regex: null,
                   ttl_seconds: null,
                 },
@@ -318,9 +323,7 @@ describe("SystemPage", () => {
     const rule = await screen.findByText("codex-responses");
     const row = rule.closest("tr");
     expect(row).not.toBeNull();
-    expect(
-      await within(row as HTMLElement).findByText("3"),
-    ).toBeInTheDocument();
+    expect(await within(row as HTMLElement).findByText("3")).toBeInTheDocument();
 
     await user.click(
       within(row as HTMLElement).getByRole("button", {

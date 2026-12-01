@@ -11,19 +11,29 @@ export function SystemCostStatisticsPage() {
   const [params, setParams] = useSearchParams();
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Cost statistics" actions={<Badge variant="secondary">{t("Global")}</Badge>} />
+      <PageHeader
+        title="Cost statistics"
+        actions={<Badge variant="secondary">{t("Global")}</Badge>}
+      />
       {params.has("codex_credential_id") ? (
         <Alert>
           <AlertTitle>{t("Costs cannot be filtered by credential.")}</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
-            <Button variant="outline" onClick={() => {
-              const next = new URLSearchParams(params);
-              next.delete("codex_credential_id");
-              setParams(next, { replace: true });
-            }}>{t("Remove credential filter")}</Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const next = new URLSearchParams(params);
+                next.delete("codex_credential_id");
+                setParams(next, { replace: true });
+              }}
+            >
+              {t("Remove credential filter")}
+            </Button>
           </AlertDescription>
         </Alert>
-      ) : <CostStatisticsPanel scope="system" />}
+      ) : (
+        <CostStatisticsPanel scope="system" />
+      )}
     </div>
   );
 }

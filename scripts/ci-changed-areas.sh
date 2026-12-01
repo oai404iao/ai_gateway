@@ -18,7 +18,7 @@ while IFS= read -r path; do
     seen=true
 
     case "$path" in
-        .gitignore | .editorconfig)
+        .gitignore | .editorconfig | lefthook.yml)
             docs=true
             ;;
         AGENTS.md | */AGENTS.md)
@@ -51,7 +51,7 @@ while IFS= read -r path; do
         src/* | tests/* | migrations/* | tools/* | crates/*)
             rust=true
             ;;
-        Cargo.toml | Cargo.lock | rust-toolchain.toml)
+        Cargo.toml | Cargo.lock | rust-toolchain.toml | rustfmt.toml | deny.toml)
             rust=true
             image=true
             ;;

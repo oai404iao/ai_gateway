@@ -1,12 +1,6 @@
 import { useMemo, useState } from "react";
 import { resourceLabels } from "@/lib/resource-labels";
-import {
-  Coins,
-  Gauge,
-  Hash,
-  Sparkles,
-  Zap,
-} from "lucide-react";
+import { Coins, Gauge, Hash, Sparkles, Zap } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -48,11 +42,7 @@ import {
 } from "@/components/shared/entity-filter-comboboxes";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { StatusBadge } from "@/components/shared/status-badge";
-import {
-  useAdminApiKey,
-  useRoutingGroups,
-  useLogicalChannels,
-} from "@/features/admin/api";
+import { useAdminApiKey, useRoutingGroups, useLogicalChannels } from "@/features/admin/api";
 import {
   useCostStatistics,
   type CostStatisticsFilters,
@@ -64,12 +54,7 @@ import type {
   StatisticsGranularity,
 } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
-import {
-  formatInteger,
-  formatNumber,
-  formatTokens,
-  formatUsd,
-} from "@/lib/formatters";
+import { formatInteger, formatNumber, formatTokens, formatUsd } from "@/lib/formatters";
 import { apiFormatLabel } from "@/lib/permissions";
 import { useI18n } from "@/app/i18n";
 import { UsageTrend } from "./usage-trend";
@@ -91,16 +76,10 @@ import {
 } from "./cost-statistics-helpers";
 import { SummaryCard } from "./cost-statistics-summary-card";
 
-export function CostStatisticsPanel({
-  scope,
-}: {
-  scope: CostStatisticsScope;
-}) {
+export function CostStatisticsPanel({ scope }: { scope: CostStatisticsScope }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [modelSort, setModelSort] = useState<UsageMetric>("cost_amount");
-  const [initialDraft] = useState(() =>
-    draftFromSearchParams(searchParams, scope),
-  );
+  const [initialDraft] = useState(() => draftFromSearchParams(searchParams, scope));
   const [draft, setDraft] = useState<CostFilterDraft>(initialDraft);
   const [filters, setFilters] = useState<CostStatisticsFilters>(
     () => toFilters(initialDraft) as CostStatisticsFilters,
@@ -132,10 +111,12 @@ export function CostStatisticsPanel({
   const channelGroupNames = new Map(
     (channelGroups.data ?? []).map((group) => [group.id, group.name]),
   );
-  const channelOptions = (channels.data ?? []).map(channel => ({
-    id: channel.id,
-    name: `${channelGroupNames.get(channel.group_id) ?? t("Unavailable channel group")} · ${channel.name}`,
-  })).sort((left, right) => left.name.localeCompare(right.name));
+  const channelOptions = (channels.data ?? [])
+    .map((channel) => ({
+      id: channel.id,
+      name: `${channelGroupNames.get(channel.group_id) ?? t("Unavailable channel group")} · ${channel.name}`,
+    }))
+    .sort((left, right) => left.name.localeCompare(right.name));
   const channelLabels = resourceLabels(channelOptions);
 
   const apply = () => {
@@ -233,14 +214,16 @@ export function CostStatisticsPanel({
   const modelRows = useMemo(() => {
     if (!data) return [];
     return [...data.models].sort((left, right) => {
-      return Number(right[modelSort]) - Number(left[modelSort]) || right.request_count - left.request_count;
+      return (
+        Number(right[modelSort]) - Number(left[modelSort]) ||
+        right.request_count - left.request_count
+      );
     });
   }, [data, modelSort]);
   const channelRows = useMemo(() => {
     if (!data) return [];
     return [...data.channels].sort((left, right) => {
-      const costDelta =
-        numericAmount(right.cost_amount) - numericAmount(left.cost_amount);
+      const costDelta = numericAmount(right.cost_amount) - numericAmount(left.cost_amount);
       return costDelta || right.request_count - left.request_count;
     });
   }, [data]);
@@ -250,15 +233,25 @@ export function CostStatisticsPanel({
     {
       key: "model",
       header: t("Requested model"),
-      render: (model) => isSystemView ? <span className="font-medium">{model.model}</span> : (
-        <Link className="font-medium underline-offset-4 hover:underline" to={ownLogsLink(filters, {
-          model: model.model, api_format: model.api_format,
-          ...(filters.api_key_id ? { api_key_id: filters.api_key_id } : {}),
-        })} title={t("Related requests for {model}", { model: model.model })}
-          aria-label={t("Related requests for {model}", { model: `${model.model} · ${apiFormatLabel(model.api_format)}` })}>
-          {model.model}
-        </Link>
-      ),
+      render: (model) =>
+        isSystemView ? (
+          <span className="font-medium">{model.model}</span>
+        ) : (
+          <Link
+            className="font-medium underline-offset-4 hover:underline"
+            to={ownLogsLink(filters, {
+              model: model.model,
+              api_format: model.api_format,
+              ...(filters.api_key_id ? { api_key_id: filters.api_key_id } : {}),
+            })}
+            title={t("Related requests for {model}", { model: model.model })}
+            aria-label={t("Related requests for {model}", {
+              model: `${model.model} · ${apiFormatLabel(model.api_format)}`,
+            })}
+          >
+            {model.model}
+          </Link>
+        ),
     },
     {
       key: "format",
@@ -305,8 +298,7 @@ export function CostStatisticsPanel({
       key: "cache_rate",
       header: t("Cache rate"),
       className: "text-right tabular-nums",
-      render: (model) =>
-        formatRate(cacheRate(model.input_tokens, model.cached_input_tokens)),
+      render: (model) => formatRate(cacheRate(model.input_tokens, model.cached_input_tokens)),
     },
     {
       key: "cache_write_tokens",
@@ -367,8 +359,7 @@ export function CostStatisticsPanel({
       key: "cache_rate",
       header: t("Cache rate"),
       className: "text-right tabular-nums",
-      render: (channel) =>
-        formatRate(cacheRate(channel.input_tokens, channel.cached_input_tokens)),
+      render: (channel) => formatRate(cacheRate(channel.input_tokens, channel.cached_input_tokens)),
     },
     {
       key: "cache_write_tokens",
@@ -391,186 +382,196 @@ export function CostStatisticsPanel({
   ];
 
   const filterFields = (
-          <FieldGroup className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <Field className="md:col-span-2 xl:col-span-3">
-              <FieldLabel id="statistics-quick-range-label">
-                {t("Quick range")}
-              </FieldLabel>
-              <ToggleGroup
-                value={quickRange ? [quickRange] : []}
-                onValueChange={(values) => {
-                  const value = values[0];
-                  if (value) applyQuickRange(value as QuickRange);
-                }}
-                variant="outline"
-                spacing={0}
-                aria-labelledby="statistics-quick-range-label"
-              >
-                {(
-                  [
-                    ["today", "Today"],
-                    ["this_week", "This week"],
-                    ["this_month", "This month"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <ToggleGroupItem
-                    key={value}
-                    value={value}
-                    aria-label={t(label)}
-                  >
-                    {t(label)}
-                  </ToggleGroupItem>
+    <FieldGroup className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <Field className="md:col-span-2 xl:col-span-3">
+        <FieldLabel id="statistics-quick-range-label">{t("Quick range")}</FieldLabel>
+        <ToggleGroup
+          value={quickRange ? [quickRange] : []}
+          onValueChange={(values) => {
+            const value = values[0];
+            if (value) applyQuickRange(value as QuickRange);
+          }}
+          variant="outline"
+          spacing={0}
+          aria-labelledby="statistics-quick-range-label"
+        >
+          {(
+            [
+              ["today", "Today"],
+              ["this_week", "This week"],
+              ["this_month", "This month"],
+            ] as const
+          ).map(([value, label]) => (
+            <ToggleGroupItem key={value} value={value} aria-label={t(label)}>
+              {t(label)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="statistics_started_after">{t("From")}</FieldLabel>
+        <Input
+          id="statistics_started_after"
+          type="datetime-local"
+          step={1}
+          value={draft.started_after}
+          onChange={(event) => {
+            setQuickRange(null);
+            setDraft((current) => ({
+              ...current,
+              started_after: event.target.value,
+            }));
+          }}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="statistics_started_before">{t("To")}</FieldLabel>
+        <Input
+          id="statistics_started_before"
+          type="datetime-local"
+          step={1}
+          value={draft.started_before}
+          onChange={(event) => {
+            setQuickRange(null);
+            setDraft((current) => ({
+              ...current,
+              started_before: event.target.value,
+            }));
+          }}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>{t("Granularity")}</FieldLabel>
+        <ToggleGroup
+          value={[draft.granularity]}
+          onValueChange={(values) => {
+            const value = values[0];
+            if (value) {
+              setQuickRange(null);
+              setDraft((current) => ({
+                ...current,
+                granularity: value as StatisticsGranularity,
+              }));
+            }
+          }}
+          variant="outline"
+          spacing={0}
+          aria-label={t("Granularity")}
+        >
+          <ToggleGroupItem value="hour" aria-label={t("Hourly")}>
+            {t("Hourly")}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="day" aria-label={t("Daily")}>
+            {t("Daily")}
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+      {isSystemView ? (
+        <Field>
+          <FieldLabel htmlFor="statistics_user">{t("User")}</FieldLabel>
+          <UserFilterCombobox
+            id="statistics_user"
+            ariaLabel={t("User")}
+            value={draft.user_id}
+            onValueChange={(userId) => {
+              setDraft((current) => ({
+                ...current,
+                user_id: userId,
+                api_key_id:
+                  current.api_key_id && (!userId || selectedAdminKey.data?.data.user_id === userId)
+                    ? current.api_key_id
+                    : "",
+              }));
+            }}
+          />
+        </Field>
+      ) : null}
+      <Field>
+        <FieldLabel htmlFor="statistics_api_key">{t("API key")}</FieldLabel>
+        <ApiKeyFilterCombobox
+          id="statistics_api_key"
+          ariaLabel={t("API key")}
+          scope={scope}
+          userId={isSystemView ? draft.user_id : undefined}
+          value={draft.api_key_id}
+          onValueChange={(apiKeyId) =>
+            setDraft((current) => ({
+              ...current,
+              api_key_id: apiKeyId,
+            }))
+          }
+        />
+      </Field>
+      {isSystemView ? (
+        <Field>
+          <FieldLabel htmlFor="statistics_channel">{t("Channel")}</FieldLabel>
+          <Select
+            value={draft.channel_id || "__all__"}
+            onValueChange={(value) =>
+              setDraft((current) => ({
+                ...current,
+                channel_id: value === "__all__" ? "" : value,
+              }))
+            }
+          >
+            <SelectTrigger id="statistics_channel">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="__all__">{t("All channels")}</SelectItem>
+                {draft.channel_id &&
+                  !channelOptions.some((channel) => channel.id === draft.channel_id) && (
+                    <SelectItem value={draft.channel_id} disabled>
+                      {t("Unavailable")}
+                    </SelectItem>
+                  )}
+                {channelOptions.map((channel) => (
+                  <SelectItem key={channel.id} value={channel.id}>
+                    {channelLabels.get(channel.id)}
+                  </SelectItem>
                 ))}
-              </ToggleGroup>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="statistics_started_after">{t("From")}</FieldLabel>
-              <Input
-                id="statistics_started_after"
-                type="datetime-local"
-                step={1}
-                value={draft.started_after}
-                onChange={(event) => {
-                  setQuickRange(null);
-                  setDraft((current) => ({
-                    ...current,
-                    started_after: event.target.value,
-                  }));
-                }}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="statistics_started_before">{t("To")}</FieldLabel>
-              <Input
-                id="statistics_started_before"
-                type="datetime-local"
-                step={1}
-                value={draft.started_before}
-                onChange={(event) => {
-                  setQuickRange(null);
-                  setDraft((current) => ({
-                    ...current,
-                    started_before: event.target.value,
-                  }));
-                }}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>{t("Granularity")}</FieldLabel>
-              <ToggleGroup
-                value={[draft.granularity]}
-                onValueChange={(values) => {
-                  const value = values[0];
-                  if (value) {
-                    setQuickRange(null);
-                    setDraft((current) => ({
-                      ...current,
-                      granularity: value as StatisticsGranularity,
-                    }));
-                  }
-                }}
-                variant="outline"
-                spacing={0}
-                aria-label={t("Granularity")}
-              >
-                <ToggleGroupItem value="hour" aria-label={t("Hourly")}>
-                  {t("Hourly")}
-                </ToggleGroupItem>
-                <ToggleGroupItem value="day" aria-label={t("Daily")}>
-                  {t("Daily")}
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-            {isSystemView ? (
-              <Field>
-                <FieldLabel htmlFor="statistics_user">{t("User")}</FieldLabel>
-                <UserFilterCombobox
-                  id="statistics_user"
-                  ariaLabel={t("User")}
-                  value={draft.user_id}
-                  onValueChange={(userId) => {
-                    setDraft((current) => ({
-                      ...current,
-                      user_id: userId,
-                      api_key_id:
-                        current.api_key_id &&
-                        (!userId || selectedAdminKey.data?.data.user_id === userId)
-                          ? current.api_key_id
-                          : "",
-                    }));
-                  }}
-                />
-              </Field>
-            ) : null}
-            <Field>
-              <FieldLabel htmlFor="statistics_api_key">{t("API key")}</FieldLabel>
-              <ApiKeyFilterCombobox
-                id="statistics_api_key"
-                ariaLabel={t("API key")}
-                scope={scope}
-                userId={isSystemView ? draft.user_id : undefined}
-                value={draft.api_key_id}
-                onValueChange={(apiKeyId) =>
-                  setDraft((current) => ({
-                    ...current,
-                    api_key_id: apiKeyId,
-                  }))
-                }
-              />
-            </Field>
-            {isSystemView ? (
-              <Field>
-                <FieldLabel htmlFor="statistics_channel">{t("Channel")}</FieldLabel>
-                <Select
-                  value={draft.channel_id || "__all__"}
-                  onValueChange={(value) =>
-                    setDraft((current) => ({
-                      ...current,
-                      channel_id: value === "__all__" ? "" : value,
-                    }))
-                  }
-                >
-                  <SelectTrigger id="statistics_channel">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                    <SelectItem value="__all__">{t("All channels")}</SelectItem>
-                    {draft.channel_id && !channelOptions.some(channel => channel.id === draft.channel_id) && <SelectItem value={draft.channel_id} disabled>{t("Unavailable")}</SelectItem>}
-                      {channelOptions.map((channel) => (
-                        <SelectItem key={channel.id} value={channel.id}>
-                          {channelLabels.get(channel.id)}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-            ) : null}
-            <Field className="justify-end">
-              <FieldLabel className="sr-only">{t("Filter actions")}</FieldLabel>
-              <div className="flex gap-2">
-                <Button onClick={apply} disabled={isFetching}>
-                  {isFetching ? <Spinner data-icon="inline-start" /> : null}
-                  {t("Apply")}
-                </Button>
-                <Button variant="outline" onClick={clear}>
-                  {t("Clear")}
-                </Button>
-              </div>
-            </Field>
-          </FieldGroup>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Field>
+      ) : null}
+      <Field className="justify-end">
+        <FieldLabel className="sr-only">{t("Filter actions")}</FieldLabel>
+        <div className="flex gap-2">
+          <Button onClick={apply} disabled={isFetching}>
+            {isFetching ? <Spinner data-icon="inline-start" /> : null}
+            {t("Apply")}
+          </Button>
+          <Button variant="outline" onClick={clear}>
+            {t("Clear")}
+          </Button>
+        </div>
+      </Field>
+    </FieldGroup>
   );
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      {isSystemView ? <Card>
-        <CardHeader><CardTitle>{t("Filters")}</CardTitle></CardHeader>
-        <CardContent>{filterFields}</CardContent>
-      </Card> : <details className="rounded-md border">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-ring">{t("Filters")}<span className="ml-3 text-xs font-normal text-muted-foreground">{formatDateTime(filters.started_after)} – {formatDateTime(filters.started_before)} · {t(filters.granularity === "hour" ? "Hourly" : "Daily")}</span></summary>
-        <div className="px-4 pb-4">{filterFields}</div>
-      </details>}
+      {isSystemView ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("Filters")}</CardTitle>
+          </CardHeader>
+          <CardContent>{filterFields}</CardContent>
+        </Card>
+      ) : (
+        <details className="rounded-md border">
+          <summary className="cursor-pointer px-4 py-3 text-sm font-medium focus-visible:outline-ring">
+            {t("Filters")}
+            <span className="ml-3 text-xs font-normal text-muted-foreground">
+              {formatDateTime(filters.started_after)} – {formatDateTime(filters.started_before)} ·{" "}
+              {t(filters.granularity === "hour" ? "Hourly" : "Daily")}
+            </span>
+          </summary>
+          <div className="px-4 pb-4">{filterFields}</div>
+        </details>
+      )}
 
       <AsyncResource
         isLoading={isLoading}
@@ -589,167 +590,190 @@ export function CostStatisticsPanel({
       >
         {data ? (
           <>
-            {isSystemView ? <><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <SummaryCard
-                title={t("Requests")}
-                value={formatInteger(data.summary.request_count)}
-                description={t("{count} priced requests", {
-                  count: formatInteger(data.summary.priced_request_count),
-                })}
-                icon={Hash}
-              />
-              <SummaryCard
-                title={t("Total cost")}
-                value={
-                  data.summary.priced_request_count > 0 ? (
-                    formatUsd(data.summary.cost_amount)
-                  ) : (
-                    "—"
-                  )
-                }
-                icon={Coins}
-              />
-              <SummaryCard
-                title={t("Total tokens")}
-                value={formatTokens(data.summary.total_tokens)}
-                description={
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-                    <span>
-                      {t("Input tokens")}:{" "}
-                      {formatTokens(data.summary.input_tokens)}
-                    </span>
-                    <span>
-                      {t("Cache hit tokens")}:{" "}
-                      {formatTokens(data.summary.cached_input_tokens)}
-                    </span>
-                    <span>
-                      {t("Cache write tokens")}:{" "}
-                      {formatTokens(data.summary.cache_write_tokens)}
-                    </span>
-                    <span>
-                      {t("Output tokens")}:{" "}
-                      {formatTokens(data.summary.output_tokens)}
-                    </span>
-                    <span className="col-span-2">
-                      {t("Cache rate")}:{" "}
-                      {formatRate(
-                        cacheRate(
-                          data.summary.input_tokens,
-                          data.summary.cached_input_tokens,
-                        ),
-                      )}
-                    </span>
-                  </div>
-                }
-                icon={Sparkles}
-              />
-              <SummaryCard
-                title={t("Average RPM")}
-                value={formatNumber(data.summary.average_rpm)}
-                icon={Gauge}
-              />
-              <SummaryCard
-                title={t("Average TPM")}
-                value={formatTokens(data.summary.average_tpm)}
-                icon={Zap}
-              />
-            </div>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>{t("Cost trend by model")}</CardTitle>
-                <CardDescription>
-                  {t("UTC buckets displayed in your browser's local time.")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {chart.series.length === 0 ? (
-                  <EmptyState
-                    title={t("No priced requests")}
-                    className="py-12"
+            {isSystemView ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                  <SummaryCard
+                    title={t("Requests")}
+                    value={formatInteger(data.summary.request_count)}
+                    description={t("{count} priced requests", {
+                      count: formatInteger(data.summary.priced_request_count),
+                    })}
+                    icon={Hash}
                   />
-                ) : (
-                  <ChartContainer config={chart.config} className="h-80 w-full">
-                    <BarChart accessibilityLayer data={chart.data}>
-                      <CartesianGrid vertical={false} />
-                      <XAxis
-                        dataKey="bucket"
-                        tickLine={false}
-                        axisLine={false}
-                        tickMargin={8}
-                        minTickGap={24}
-                        tickFormatter={(value) => formatDateTime(String(value))}
-                      />
-                      <YAxis
-                        tickLine={false}
-                        axisLine={false}
-                        width="auto"
-                        tickFormatter={(value) => formatUsd(value)}
-                      />
-                      <ChartTooltip
-                        cursor={false}
-                        content={
-                          <ChartTooltipContent
-                            indicator="line"
-                            valueFormatter={formatUsd}
-                            labelFormatter={(value) => formatDateTime(String(value))}
-                          />
-                        }
-                      />
-                      <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
-                      {chart.series.map((item) => (
-                        <Bar
-                          key={item.key}
-                          dataKey={item.key}
-                          stackId="cost"
-                          fill={`var(--color-${item.key})`}
-                          maxBarSize={48}
-                        />
-                      ))}
-                    </BarChart>
-                  </ChartContainer>
-                )}
-              </CardContent>
-            </Card>
+                  <SummaryCard
+                    title={t("Total cost")}
+                    value={
+                      data.summary.priced_request_count > 0
+                        ? formatUsd(data.summary.cost_amount)
+                        : "—"
+                    }
+                    icon={Coins}
+                  />
+                  <SummaryCard
+                    title={t("Total tokens")}
+                    value={formatTokens(data.summary.total_tokens)}
+                    description={
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                        <span>
+                          {t("Input tokens")}: {formatTokens(data.summary.input_tokens)}
+                        </span>
+                        <span>
+                          {t("Cache hit tokens")}: {formatTokens(data.summary.cached_input_tokens)}
+                        </span>
+                        <span>
+                          {t("Cache write tokens")}: {formatTokens(data.summary.cache_write_tokens)}
+                        </span>
+                        <span>
+                          {t("Output tokens")}: {formatTokens(data.summary.output_tokens)}
+                        </span>
+                        <span className="col-span-2">
+                          {t("Cache rate")}:{" "}
+                          {formatRate(
+                            cacheRate(data.summary.input_tokens, data.summary.cached_input_tokens),
+                          )}
+                        </span>
+                      </div>
+                    }
+                    icon={Sparkles}
+                  />
+                  <SummaryCard
+                    title={t("Average RPM")}
+                    value={formatNumber(data.summary.average_rpm)}
+                    icon={Gauge}
+                  />
+                  <SummaryCard
+                    title={t("Average TPM")}
+                    value={formatTokens(data.summary.average_tpm)}
+                    icon={Zap}
+                  />
+                </div>
 
-            </> : <>
-              <UsageTrend key={`${data.started_at}/${data.ended_at}/${data.granularity}/${filters.api_key_id ?? ""}`} report={data} groupByDay={data.granularity === "hour" && data.buckets.length > 48} apiKeyId={filters.api_key_id}/>
-              <dl className="flex flex-wrap gap-x-6 gap-y-3 text-xs tabular-nums">
-                {[
-                  ["Input tokens", formatTokens(data.summary.input_tokens)],
-                  ["Cache hit tokens", formatTokens(data.summary.cached_input_tokens)],
-                  ["Cache write tokens", formatTokens(data.summary.cache_write_tokens)],
-                  ["Cache rate", formatRate(cacheRate(data.summary.input_tokens, data.summary.cached_input_tokens))],
-                  ["Output tokens", formatTokens(data.summary.output_tokens)],
-                  ["Priced requests", formatInteger(data.summary.priced_request_count)],
-                  ["Average RPM", formatNumber(data.summary.average_rpm)],
-                  ["Average TPM", formatTokens(data.summary.average_tpm)],
-                ].map(([label,value]) => <div key={label}><dt className="text-muted-foreground">{t(label)}</dt><dd className="mt-1 font-medium">{value}</dd></div>)}
-              </dl>
-            </>}
+                <Card>
+                  <CardHeader>
+                    <CardTitle>{t("Cost trend by model")}</CardTitle>
+                    <CardDescription>
+                      {t("UTC buckets displayed in your browser's local time.")}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {chart.series.length === 0 ? (
+                      <EmptyState title={t("No priced requests")} className="py-12" />
+                    ) : (
+                      <ChartContainer config={chart.config} className="h-80 w-full">
+                        <BarChart accessibilityLayer data={chart.data}>
+                          <CartesianGrid vertical={false} />
+                          <XAxis
+                            dataKey="bucket"
+                            tickLine={false}
+                            axisLine={false}
+                            tickMargin={8}
+                            minTickGap={24}
+                            tickFormatter={(value) => formatDateTime(String(value))}
+                          />
+                          <YAxis
+                            tickLine={false}
+                            axisLine={false}
+                            width="auto"
+                            tickFormatter={(value) => formatUsd(value)}
+                          />
+                          <ChartTooltip
+                            cursor={false}
+                            content={
+                              <ChartTooltipContent
+                                indicator="line"
+                                valueFormatter={formatUsd}
+                                labelFormatter={(value) => formatDateTime(String(value))}
+                              />
+                            }
+                          />
+                          <ChartLegend content={<ChartLegendContent className="flex-wrap" />} />
+                          {chart.series.map((item) => (
+                            <Bar
+                              key={item.key}
+                              dataKey={item.key}
+                              stackId="cost"
+                              fill={`var(--color-${item.key})`}
+                              maxBarSize={48}
+                            />
+                          ))}
+                        </BarChart>
+                      </ChartContainer>
+                    )}
+                  </CardContent>
+                </Card>
+              </>
+            ) : (
+              <>
+                <UsageTrend
+                  key={`${data.started_at}/${data.ended_at}/${data.granularity}/${filters.api_key_id ?? ""}`}
+                  report={data}
+                  groupByDay={data.granularity === "hour" && data.buckets.length > 48}
+                  apiKeyId={filters.api_key_id}
+                />
+                <dl className="flex flex-wrap gap-x-6 gap-y-3 text-xs tabular-nums">
+                  {[
+                    ["Input tokens", formatTokens(data.summary.input_tokens)],
+                    ["Cache hit tokens", formatTokens(data.summary.cached_input_tokens)],
+                    ["Cache write tokens", formatTokens(data.summary.cache_write_tokens)],
+                    [
+                      "Cache rate",
+                      formatRate(
+                        cacheRate(data.summary.input_tokens, data.summary.cached_input_tokens),
+                      ),
+                    ],
+                    ["Output tokens", formatTokens(data.summary.output_tokens)],
+                    ["Priced requests", formatInteger(data.summary.priced_request_count)],
+                    ["Average RPM", formatNumber(data.summary.average_rpm)],
+                    ["Average TPM", formatTokens(data.summary.average_tpm)],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-muted-foreground">{t(label)}</dt>
+                      <dd className="mt-1 font-medium">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            )}
 
             <Card>
               <CardHeader>
                 <CardTitle>{t("Model cost breakdown")}</CardTitle>
-                {!isSystemView && <CardAction>
-                  <Select value={modelSort} onValueChange={value => {
-                    if (value === "cost_amount" || value === "request_count" || value === "total_tokens") setModelSort(value);
-                  }} items={{cost_amount:t("Total cost"), request_count:t("Requests"), total_tokens:t("Total tokens")}}>
-                    <SelectTrigger aria-label={t("Sort models by")}><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectGroup>
-                      <SelectItem value="cost_amount">{t("Total cost")}</SelectItem>
-                      <SelectItem value="request_count">{t("Requests")}</SelectItem>
-                      <SelectItem value="total_tokens">{t("Total tokens")}</SelectItem>
-                    </SelectGroup></SelectContent>
-                  </Select>
-                </CardAction>}
+                {!isSystemView && (
+                  <CardAction>
+                    <Select
+                      value={modelSort}
+                      onValueChange={(value) => {
+                        if (
+                          value === "cost_amount" ||
+                          value === "request_count" ||
+                          value === "total_tokens"
+                        )
+                          setModelSort(value);
+                      }}
+                      items={{
+                        cost_amount: t("Total cost"),
+                        request_count: t("Requests"),
+                        total_tokens: t("Total tokens"),
+                      }}
+                    >
+                      <SelectTrigger aria-label={t("Sort models by")}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="cost_amount">{t("Total cost")}</SelectItem>
+                          <SelectItem value="request_count">{t("Requests")}</SelectItem>
+                          <SelectItem value="total_tokens">{t("Total tokens")}</SelectItem>
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </CardAction>
+                )}
               </CardHeader>
               <CardContent>
                 {modelRows.length === 0 ? (
-                  <EmptyState
-                    title={t("No requests match these filters")}
-                    className="py-12"
-                  />
+                  <EmptyState title={t("No requests match these filters")} className="py-12" />
                 ) : (
                   <ResourceTable
                     columns={columns}

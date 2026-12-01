@@ -196,15 +196,11 @@ export function formatTokens(
     unit++;
   }
   return (
-    new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(scaled) +
-    tokenUnits[unit]
+    new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(scaled) + tokenUnits[unit]
   );
 }
 
-export function formatTps(
-  value: DecimalInput,
-  locale: ConsoleLocale = currentLocale(),
-): string {
+export function formatTps(value: DecimalInput, locale: ConsoleLocale = currentLocale()): string {
   const parsed = parseFiniteInput(value);
   if (!parsed) return "—";
   return `${formatTokens(parsed.numeric, locale)} tok/s`;

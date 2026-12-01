@@ -13,11 +13,7 @@ interface EditorOptions {
   operation?: ApiOperation;
 }
 
-function EditorHarness({
-  initialValue = "{}",
-  defaultApiFormat,
-  operation,
-}: EditorOptions) {
+function EditorHarness({ initialValue = "{}", defaultApiFormat, operation }: EditorOptions) {
   const [value, setValue] = useState(initialValue);
   const [validation, setValidation] = useState<string | null>(null);
   return (
@@ -145,9 +141,7 @@ describe("TransformDocumentEditor", () => {
       defaultApiFormat: "open_ai_images",
     });
 
-    expect(
-      screen.getByRole("button", { name: "Add streaming response rule" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add streaming response rule" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Add request body rule" }));
     await user.type(screen.getByLabelText("JSON pointer"), "/quality");
     fireEvent.change(screen.getByLabelText("Value (JSON)"), {
@@ -167,25 +161,34 @@ describe("TransformDocumentEditor", () => {
     });
   });
 
-  it.each(["images_edit", "web_search"] as const)("restricts body rules for %s while allowing removal", async (operation) => {
-    const user = userEvent.setup();
-    const api_format = operation === "images_edit" ? "open_ai_images" : "open_ai_responses";
-    const initialValue = JSON.stringify({ version: 1, api_format, request_json: [{ op: "remove", path: "/foo" }] });
-    renderEditor({ operation, initialValue });
+  it.each(["images_edit", "web_search"] as const)(
+    "restricts body rules for %s while allowing removal",
+    async (operation) => {
+      const user = userEvent.setup();
+      const api_format = operation === "images_edit" ? "open_ai_images" : "open_ai_responses";
+      const initialValue = JSON.stringify({
+        version: 1,
+        api_format,
+        request_json: [{ op: "remove", path: "/foo" }],
+      });
+      renderEditor({ operation, initialValue });
 
-    expect(screen.getByTestId("transform-document")).toHaveTextContent(initialValue);
-    expect(screen.getByTestId("transform-validation")).toHaveTextContent("This operation does not support request-body rules.");
-    expect(screen.getByRole("button", { name: "Add request body rule" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add streaming response rule" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Delete rule" }));
-    expect(screen.getByTestId("transform-validation")).toBeEmptyDOMElement();
-    expect(JSON.parse(screen.getByTestId("transform-document").textContent ?? "")).toEqual({});
+      expect(screen.getByTestId("transform-document")).toHaveTextContent(initialValue);
+      expect(screen.getByTestId("transform-validation")).toHaveTextContent(
+        "This operation does not support request-body rules.",
+      );
+      expect(screen.getByRole("button", { name: "Add request body rule" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Add streaming response rule" })).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Delete rule" }));
+      expect(screen.getByTestId("transform-validation")).toBeEmptyDOMElement();
+      expect(JSON.parse(screen.getByTestId("transform-document").textContent ?? "")).toEqual({});
 
-    await user.click(screen.getByRole("tab", { name: "Reference" }));
-    expect(screen.queryByText("Request body example")).not.toBeInTheDocument();
-    expect(screen.queryByText("Streaming response example")).not.toBeInTheDocument();
-    expect(screen.getByText("Request header example")).toBeVisible();
-  });
+      await user.click(screen.getByRole("tab", { name: "Reference" }));
+      expect(screen.queryByText("Request body example")).not.toBeInTheDocument();
+      expect(screen.queryByText("Streaming response example")).not.toBeInTheDocument();
+      expect(screen.getByText("Request header example")).toBeVisible();
+    },
+  );
 
   it("validates raw capability JSON without replacing the input or editing a stale visual document", async () => {
     const user = userEvent.setup();
@@ -195,14 +198,30 @@ describe("TransformDocumentEditor", () => {
     const invalidFormat = JSON.stringify({ version: 1, api_format: "open_ai_chat_completions" });
     fireEvent.change(raw, { target: { value: invalidFormat } });
     expect(raw).toHaveValue(invalidFormat);
-    expect(screen.getByTestId("transform-validation")).toHaveTextContent("The transform's API format must match the operation.");
+    expect(screen.getByTestId("transform-validation")).toHaveTextContent(
+      "The transform's API format must match the operation.",
+    );
 
-    fireEvent.change(raw, { target: { value: JSON.stringify({ version: 1, api_format: "open_ai_responses", sse: [{ event: "response.completed", json: [] }] }) } });
-    expect(screen.getByTestId("transform-validation")).toHaveTextContent("This operation does not support streaming response rules.");
+    fireEvent.change(raw, {
+      target: {
+        value: JSON.stringify({
+          version: 1,
+          api_format: "open_ai_responses",
+          sse: [{ event: "response.completed", json: [] }],
+        }),
+      },
+    });
+    expect(screen.getByTestId("transform-validation")).toHaveTextContent(
+      "This operation does not support streaming response rules.",
+    );
     fireEvent.change(raw, { target: { value: "" } });
-    expect(screen.getByTestId("transform-validation")).toHaveTextContent("Transform JSON is not valid.");
+    expect(screen.getByTestId("transform-validation")).toHaveTextContent(
+      "Transform JSON is not valid.",
+    );
     await user.click(screen.getByRole("tab", { name: "Visual editor" }));
-    expect(screen.queryByRole("button", { name: "Add request header rule" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add request header rule" }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "JSON configuration" }));
     fireEvent.change(screen.getByLabelText("Transform document JSON"), { target: { value: "{}" } });
     expect(screen.getByTestId("transform-validation")).toBeEmptyDOMElement();
@@ -254,7 +273,9 @@ describe("TransformDocumentEditor", () => {
     const exampleTitle = screen.getByText("Array rewrite example");
     const exampleCard = exampleTitle.closest('[data-slot="card"]');
     expect(exampleCard).not.toBeNull();
-    await user.click(within(exampleCard as HTMLElement).getByRole("button", { name: "Apply example" }));
+    await user.click(
+      within(exampleCard as HTMLElement).getByRole("button", { name: "Apply example" }),
+    );
 
     expect(JSON.parse(screen.getByTestId("transform-document").textContent ?? "")).toEqual({
       version: 2,
@@ -283,7 +304,9 @@ describe("TransformDocumentEditor", () => {
     const exampleTitle = screen.getByText("Current-value reference example");
     const exampleCard = exampleTitle.closest('[data-slot="card"]');
     expect(exampleCard).not.toBeNull();
-    await user.click(within(exampleCard as HTMLElement).getByRole("button", { name: "Apply example" }));
+    await user.click(
+      within(exampleCard as HTMLElement).getByRole("button", { name: "Apply example" }),
+    );
 
     expect(JSON.parse(screen.getByTestId("transform-document").textContent ?? "")).toEqual({
       version: 2,
@@ -314,7 +337,9 @@ describe("TransformDocumentEditor", () => {
     const exampleTitle = screen.getByText("Streaming response example");
     const exampleCard = exampleTitle.closest('[data-slot="card"]');
     expect(exampleCard).not.toBeNull();
-    await user.click(within(exampleCard as HTMLElement).getByRole("button", { name: "Apply example" }));
+    await user.click(
+      within(exampleCard as HTMLElement).getByRole("button", { name: "Apply example" }),
+    );
 
     expect(JSON.parse(screen.getByTestId("transform-document").textContent ?? "")).toEqual({
       version: 1,
@@ -332,8 +357,6 @@ describe("TransformDocumentEditor", () => {
         },
       ],
     });
-    expect(screen.getByRole("tab", { name: "Visual editor" })).toHaveAttribute(
-      "data-active",
-    );
+    expect(screen.getByRole("tab", { name: "Visual editor" })).toHaveAttribute("data-active");
   });
 });

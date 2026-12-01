@@ -1,12 +1,6 @@
 import type { ReactNode } from "react";
 
-export function AuthFormPage({
-  title,
-  children,
-}: {
-  title: string;
-  children: ReactNode;
-}) {
+export function AuthFormPage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
       <header className="mb-6 flex flex-col gap-2">

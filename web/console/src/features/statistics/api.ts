@@ -58,7 +58,9 @@ export function ownCostSummaryQueryOptions(
   });
 }
 
-export function useOwnCostSummary(bounds: Pick<CostStatisticsFilters, "started_after" | "started_before">) {
+export function useOwnCostSummary(
+  bounds: Pick<CostStatisticsFilters, "started_after" | "started_before">,
+) {
   return useQuery(ownCostSummaryQueryOptions(bounds));
 }
 
@@ -85,9 +87,6 @@ export function costStatisticsQueryOptions(
   });
 }
 
-export function useCostStatistics(
-  scope: CostStatisticsScope,
-  filters: CostStatisticsFilters,
-) {
+export function useCostStatistics(scope: CostStatisticsScope, filters: CostStatisticsFilters) {
   return useQuery(costStatisticsQueryOptions(scope, filters));
 }

@@ -72,7 +72,9 @@ describe("Router guards", () => {
     );
 
     expect(await screen.findByText("Access denied")).toBeInTheDocument();
-    expect(screen.getByText("Administrator access is required to view this page.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Administrator access is required to view this page."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to overview" })).toHaveAttribute("href", "/");
   });
 });

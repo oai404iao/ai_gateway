@@ -170,10 +170,8 @@ export type RevokeInput = S["RevokeInput"];
 export type SelfApiKeyCreateInput = S["SelfApiKeyCreateInput"];
 export type SelfApiKeyUpdateInput = S["SelfApiKeyUpdateInput"];
 export type InviteUserInput = S["InviteUserInput"];
-export type RegistrationInvitationCodeCreateInput =
-  S["RegistrationInvitationCodeCreateInput"];
-export type RegistrationInvitationCodeUpdateInput =
-  S["RegistrationInvitationCodeUpdateInput"];
+export type RegistrationInvitationCodeCreateInput = S["RegistrationInvitationCodeCreateInput"];
+export type RegistrationInvitationCodeUpdateInput = S["RegistrationInvitationCodeUpdateInput"];
 export type UserUpdateInput = S["UserUpdateInput"];
 export type UserBatchUpdateTarget = S["UserBatchUpdateTarget"];
 export type UserBalanceBatchChange = S["UserBalanceBatchChange"];
@@ -196,8 +194,7 @@ export type CodexOauthCompleteInput = S["CodexOauthCompleteInput"];
 export type CodexCredentialImportInput = S["CodexCredentialImportInput"];
 export type CodexCredentialExportInput = S["CodexCredentialExportInput"];
 export type CodexCredentialUpdateInput = S["CodexCredentialUpdateInput"];
-export type CodexCredentialBatchOperation =
-  S["CodexCredentialBatchOperation"];
+export type CodexCredentialBatchOperation = S["CodexCredentialBatchOperation"];
 export type CodexCredentialBatchTarget = S["CodexCredentialBatchTarget"];
 export type CodexCredentialBatchInput = S["CodexCredentialBatchInput"];
 export type ModelRuleCreateInput = S["ModelRuleCreateInput"];
@@ -209,8 +206,12 @@ export type ConfigTemplateInput = S["ConfigTemplateInput"];
 export type ModelSyncSelection = S["ModelSyncSelection"];
 export type ModelImportRequest = S["ModelImportRequest"];
 export type ModelSyncPreviewRequest = S["ModelSyncPreviewRequest"];
-export type OwnRequestLogQuery = NonNullable<operations["listOwnRequestLogs"]["parameters"]["query"]>;
-export type AdminRequestLogQuery = NonNullable<operations["listAllRequestLogs"]["parameters"]["query"]>;
+export type OwnRequestLogQuery = NonNullable<
+  operations["listOwnRequestLogs"]["parameters"]["query"]
+>;
+export type AdminRequestLogQuery = NonNullable<
+  operations["listAllRequestLogs"]["parameters"]["query"]
+>;
 export type UserListQuery = NonNullable<operations["listUsers"]["parameters"]["query"]>;
 export type AdminApiKeyListQuery = NonNullable<operations["listApiKeys"]["parameters"]["query"]>;
 export type OwnApiKeyListQuery = NonNullable<operations["listOwnApiKeys"]["parameters"]["query"]>;

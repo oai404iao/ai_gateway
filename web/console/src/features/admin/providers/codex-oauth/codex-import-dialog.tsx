@@ -33,10 +33,7 @@ export function CredentialEditorDialog({
 }) {
   const { t } = useI18n();
   return (
-    <Dialog
-      open={Boolean(credential)}
-      onOpenChange={(open) => !open && onClose()}
-    >
+    <Dialog open={Boolean(credential)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("Edit credential secrets")}</DialogTitle>
@@ -49,15 +46,11 @@ export function CredentialEditorDialog({
         {credential ? (
           <FieldGroup>
             <Field orientation="horizontal">
-              <FieldLabel htmlFor="codex-import-enabled">
-                {t("Enabled after import")}
-              </FieldLabel>
+              <FieldLabel htmlFor="codex-import-enabled">{t("Enabled after import")}</FieldLabel>
               <Switch
                 id="codex-import-enabled"
                 checked={credential.enabled}
-                onCheckedChange={(enabled) =>
-                  onChange({ enabled: Boolean(enabled) })
-                }
+                onCheckedChange={(enabled) => onChange({ enabled: Boolean(enabled) })}
               />
             </Field>
             <Field>
@@ -67,9 +60,7 @@ export function CredentialEditorDialog({
               <Input
                 id="codex-import-account-id"
                 value={credential.account_id}
-                onChange={(event) =>
-                  onChange({ account_id: event.target.value })
-                }
+                onChange={(event) => onChange({ account_id: event.target.value })}
               />
             </Field>
             <Field>
@@ -83,35 +74,25 @@ export function CredentialEditorDialog({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="codex-import-id-token">
-                {t("ID token (optional)")}
-              </FieldLabel>
+              <FieldLabel htmlFor="codex-import-id-token">{t("ID token (optional)")}</FieldLabel>
               <Textarea
                 id="codex-import-id-token"
                 value={credential.id_token}
-                onChange={(event) =>
-                  onChange({ id_token: event.target.value })
-                }
+                onChange={(event) => onChange({ id_token: event.target.value })}
                 rows={4}
                 spellCheck={false}
                 className="font-mono text-xs"
               />
               <FieldDescription>
-                {t(
-                  "When omitted, the gateway reads identity claims from the access token.",
-                )}
+                {t("When omitted, the gateway reads identity claims from the access token.")}
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="codex-import-access-token">
-                {t("Access token")}
-              </FieldLabel>
+              <FieldLabel htmlFor="codex-import-access-token">{t("Access token")}</FieldLabel>
               <Textarea
                 id="codex-import-access-token"
                 value={credential.access_token}
-                onChange={(event) =>
-                  onChange({ access_token: event.target.value })
-                }
+                onChange={(event) => onChange({ access_token: event.target.value })}
                 rows={5}
                 spellCheck={false}
                 className="font-mono text-xs"
@@ -122,15 +103,11 @@ export function CredentialEditorDialog({
               ) : null}
             </Field>
             <Field>
-              <FieldLabel htmlFor="codex-import-refresh-token">
-                {t("Refresh token")}
-              </FieldLabel>
+              <FieldLabel htmlFor="codex-import-refresh-token">{t("Refresh token")}</FieldLabel>
               <Textarea
                 id="codex-import-refresh-token"
                 value={credential.refresh_token}
-                onChange={(event) =>
-                  onChange({ refresh_token: event.target.value })
-                }
+                onChange={(event) => onChange({ refresh_token: event.target.value })}
                 rows={5}
                 spellCheck={false}
                 className="font-mono text-xs"
@@ -161,11 +138,7 @@ export function SummaryCard({ label, value }: { label: string; value: number }) 
   );
 }
 
-export function ImportStatusBadge({
-  credential,
-}: {
-  credential: CodexCredentialImportDraft;
-}) {
+export function ImportStatusBadge({ credential }: { credential: CodexCredentialImportDraft }) {
   const { t } = useI18n();
   if (credential.status === "imported") {
     return <Badge variant="success">{t("Imported")}</Badge>;
@@ -183,9 +156,7 @@ export function credentialErrors(
   credential: CodexCredentialImportDraft,
   validProxyIds: Set<string>,
 ): string[] {
-  const errors = credential.errors.filter((error) =>
-    error.startsWith("Duplicate of import row"),
-  );
+  const errors = credential.errors.filter((error) => error.startsWith("Duplicate of import row"));
   const threshold = Number(credential.quota_threshold_percent);
   if (!credential.label.trim()) errors.push("Label is required.");
   if (!credential.access_token.trim()) errors.push("Access token is required.");
@@ -207,13 +178,9 @@ export function credentialWarnings(
   if (
     credential.source_proxy_key &&
     !credential.proxy_id &&
-    importedProxies.some(
-      (proxy) => proxy.source_key === credential.source_proxy_key,
-    )
+    importedProxies.some((proxy) => proxy.source_key === credential.source_proxy_key)
   ) {
-    warnings.push(
-      "The source proxy is not mapped; this credential will use a direct connection.",
-    );
+    warnings.push("The source proxy is not mapped; this credential will use a direct connection.");
   }
   return [...new Set(warnings)];
 }
@@ -224,10 +191,8 @@ export function matchExistingProxy(
 ): ProxyView | undefined {
   return (
     existing.find(
-      (proxy) =>
-        proxy.name === imported.name && proxy.proxy_url === imported.proxy_url,
-    ) ??
-    existing.find((proxy) => proxy.proxy_url === imported.proxy_url)
+      (proxy) => proxy.name === imported.name && proxy.proxy_url === imported.proxy_url,
+    ) ?? existing.find((proxy) => proxy.proxy_url === imported.proxy_url)
   );
 }
 

@@ -8,10 +8,7 @@ import { AccountPage } from "@/features/profile/account-page";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useRevokeOtherSessions, useRevokeSession, useSessions } from "@/features/sessions/api";
-import {
-  describeSessionDevice,
-  type SessionDeviceKind,
-} from "@/features/sessions/session-display";
+import { describeSessionDevice, type SessionDeviceKind } from "@/features/sessions/session-display";
 import type { ConsoleSession } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { formatDateTime } from "@/lib/dates";

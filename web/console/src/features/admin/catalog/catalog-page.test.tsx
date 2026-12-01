@@ -75,16 +75,20 @@ describe("CatalogPage", () => {
     const preview = within(screen.getByRole("table"));
     const columns = preview.getAllByRole("columnheader");
     const cells = within(modelRow).getAllByRole("cell");
-    expect(cells[columns.indexOf(preview.getByRole("columnheader", { name: "Long-context tiers" }))]).toHaveTextContent(/^1$/);
-    expect(cells[columns.indexOf(preview.getByRole("columnheader", { name: "Request multipliers" }))]).toHaveTextContent(/^2$/);
-    await user.click(
-      await screen.findByRole("checkbox", { name: "Select openai/gpt-4o-mini" }),
-    );
+    expect(
+      cells[columns.indexOf(preview.getByRole("columnheader", { name: "Long-context tiers" }))],
+    ).toHaveTextContent(/^1$/);
+    expect(
+      cells[columns.indexOf(preview.getByRole("columnheader", { name: "Request multipliers" }))],
+    ).toHaveTextContent(/^2$/);
+    await user.click(await screen.findByRole("checkbox", { name: "Select openai/gpt-4o-mini" }));
     await user.click(screen.getByRole("button", { name: "Apply selected (1)" }));
 
     await waitFor(() => {
       expect(applied).toEqual({
-        selections: [{ provider_id: "openai", model_id: model.model_id, preview_token: model.preview_token }],
+        selections: [
+          { provider_id: "openai", model_id: model.model_id, preview_token: model.preview_token },
+        ],
       });
     });
   });
@@ -102,13 +106,19 @@ describe("CatalogPage", () => {
         applied.push(await request.json());
         if (applied.length === 1) return HttpResponse.json({ error: "conflict" }, { status: 409 });
         return HttpResponse.json({
-          model_count: 1, imported_count: 0, updated_count: 1,
+          model_count: 1,
+          imported_count: 0,
+          updated_count: 1,
           correlation_id: "00000000-0000-0000-0000-000000000042",
         });
       }),
     );
     const user = userEvent.setup();
-    render(<AppProviders><CatalogPage /></AppProviders>);
+    render(
+      <AppProviders>
+        <CatalogPage />
+      </AppProviders>,
+    );
     const fetchButton = screen.getByRole("button", { name: "Fetch preview" });
     const selectRow = () => screen.findByRole("checkbox", { name: `Select ${model.model_id}` });
     const applySelected = () => screen.getByRole("button", { name: "Apply selected (1)" });
@@ -132,8 +142,18 @@ describe("CatalogPage", () => {
     expect(applied).toHaveLength(1);
     await user.click(refreshed);
     await user.click(applySelected());
-    await waitFor(() => expect(applied).toEqual([model, changed].map((row) => ({
-      selections: [{ provider_id: row.provider_id, model_id: row.model_id, preview_token: row.preview_token }],
-    }))));
+    await waitFor(() =>
+      expect(applied).toEqual(
+        [model, changed].map((row) => ({
+          selections: [
+            {
+              provider_id: row.provider_id,
+              model_id: row.model_id,
+              preview_token: row.preview_token,
+            },
+          ],
+        })),
+      ),
+    );
   });
 });

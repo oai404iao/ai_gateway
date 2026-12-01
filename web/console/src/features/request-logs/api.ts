@@ -19,7 +19,8 @@ function allListKey(filters: AdminRequestLogQuery) {
 export function ownRequestLogsQueryOptions(filters: OwnRequestLogQuery) {
   return queryOptions({
     queryKey: ownListKey(filters),
-    queryFn: ({ signal }) => apiGet<RequestLogPage>(`/me/request-logs${buildQuery(filters)}`, signal),
+    queryFn: ({ signal }) =>
+      apiGet<RequestLogPage>(`/me/request-logs${buildQuery(filters)}`, signal),
     placeholderData: keepPreviousData,
   });
 }

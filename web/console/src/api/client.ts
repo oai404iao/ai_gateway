@@ -1,5 +1,11 @@
 import { ApiError, NetworkError, readApiError } from "@/api/errors";
-import { clearSession, getAccessToken, getSession, sessionScope, setSession } from "@/api/session-store";
+import {
+  clearSession,
+  getAccessToken,
+  getSession,
+  sessionScope,
+  setSession,
+} from "@/api/session-store";
 
 const API_PREFIX = "/console/v1";
 const REFRESH_PATH = `${API_PREFIX}/auth/refresh`;
@@ -41,10 +47,7 @@ async function parseJson(response: Response): Promise<unknown> {
  * Low-level Console fetch with Bearer injection and single-flight refresh.
  * Returns the raw Response so callers can read headers (ETag) when needed.
  */
-export async function consoleFetch(
-  path: string,
-  options: RequestOptions = {},
-): Promise<Response> {
+export async function consoleFetch(path: string, options: RequestOptions = {}): Promise<Response> {
   const url = path.startsWith("http") ? path : `${API_PREFIX}${path}`;
   const scope = sessionScope(getSession().user);
   const init: RequestInit = {
@@ -66,7 +69,11 @@ export async function consoleFetch(
     );
   }
 
-  if (response.status === 401 && !options.skipAuthRetry && scope === sessionScope(getSession().user)) {
+  if (
+    response.status === 401 &&
+    !options.skipAuthRetry &&
+    scope === sessionScope(getSession().user)
+  ) {
     const refreshed = await refreshAccessToken();
     // A shared refresh cookie can now belong to a different account in another tab.
     if (refreshed && scope === sessionScope(getSession().user)) {
@@ -159,7 +166,8 @@ export function buildQuery(params: object): string {
 export function refreshAccessToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
   const original = getSession();
-  const stillCurrent = () => getAccessToken() === original.accessToken && getSession().status === original.status;
+  const stillCurrent = () =>
+    getAccessToken() === original.accessToken && getSession().status === original.status;
   refreshPromise = (async () => {
     try {
       const response = await fetch(REFRESH_PATH, {

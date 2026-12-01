@@ -6,7 +6,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatDurationMs, formatExactTokens, formatTokens, formatTps, formatUsd } from "@/lib/formatters";
+import {
+  formatDurationMs,
+  formatExactTokens,
+  formatTokens,
+  formatTps,
+  formatUsd,
+} from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 function tokenRemainder(
@@ -70,7 +76,12 @@ export function TokenUsage({ log }: { log: RequestLogView }) {
           <span className="truncate">{formatTokens(uncachedInput)}</span>
         </span>
         {log.cached_input_tokens !== null && log.cached_input_tokens > 0 ? (
-          <Badge variant="success" className="max-w-full" aria-label={cachedInputLabel} title={cachedInputLabel}>
+          <Badge
+            variant="success"
+            className="max-w-full"
+            aria-label={cachedInputLabel}
+            title={cachedInputLabel}
+          >
             <span className="truncate">{formatTokens(log.cached_input_tokens)}</span>
           </Badge>
         ) : null}
@@ -85,7 +96,12 @@ export function TokenUsage({ log }: { log: RequestLogView }) {
           <span className="truncate">{formatTokens(log.output_tokens)}</span>
         </span>
         {log.reasoning_tokens !== null && log.reasoning_tokens > 0 ? (
-          <Badge variant="info" className="max-w-full" aria-label={reasoningLabel} title={reasoningLabel}>
+          <Badge
+            variant="info"
+            className="max-w-full"
+            aria-label={reasoningLabel}
+            title={reasoningLabel}
+          >
             <span className="truncate">{formatTokens(log.reasoning_tokens)}</span>
           </Badge>
         ) : null}
@@ -101,16 +117,16 @@ export function reasoningEffortLabel(value: string): string {
 
 export function RequestModel({ log, compact = false }: { log: RequestLogView; compact?: boolean }) {
   const { t } = useI18n();
-  const effort = log.reasoning_effort
-    ? reasoningEffortLabel(log.reasoning_effort)
-    : null;
+  const effort = log.reasoning_effort ? reasoningEffortLabel(log.reasoning_effort) : null;
 
   const sameModel = log.client_model === log.upstream_model;
 
   return (
     <span className="flex min-w-0 flex-col items-start gap-0.5 wrap-anywhere">
       <span className={cn(compact && "line-clamp-2")}>
-        <span className="text-xs text-muted-foreground">{sameModel ? t("Requested & upstream") : t("Requested model")}: </span>
+        <span className="text-xs text-muted-foreground">
+          {sameModel ? t("Requested & upstream") : t("Requested model")}:{" "}
+        </span>
         <span className="font-medium">{log.client_model}</span>
       </span>
       {!sameModel && (
@@ -122,7 +138,12 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
       {effort || log.fast_mode ? (
         <span className="flex max-w-full flex-wrap gap-1.5">
           {effort && (
-            <Badge variant="warning" className="max-w-full" aria-label={`${t("Reasoning effort")}: ${effort}`} title={`${t("Reasoning effort")}: ${effort}`}>
+            <Badge
+              variant="warning"
+              className="max-w-full"
+              aria-label={`${t("Reasoning effort")}: ${effort}`}
+              title={`${t("Reasoning effort")}: ${effort}`}
+            >
               <span className="truncate">{effort}</span>
             </Badge>
           )}
@@ -148,21 +169,13 @@ export function RequestDuration({ log }: { log: RequestLogView }) {
 
   return (
     <span className="flex flex-col gap-0.5 wrap-anywhere tabular-nums">
-      <span
-        className="text-xs text-muted-foreground"
-        aria-label={ttftLabel}
-        title={ttftLabel}
-      >
+      <span className="text-xs text-muted-foreground" aria-label={ttftLabel} title={ttftLabel}>
         {ttft}
       </span>
       <span aria-label={totalLabel} title={totalLabel}>
         {total}
       </span>
-      <span
-        className="text-xs text-muted-foreground"
-        aria-label={tpsLabel}
-        title={tpsLabel}
-      >
+      <span className="text-xs text-muted-foreground" aria-label={tpsLabel} title={tpsLabel}>
         {tps}
       </span>
     </span>
@@ -176,11 +189,7 @@ export function RequestCost({ log }: { log: RequestLogView }) {
     <span className="flex flex-wrap items-center gap-1.5 wrap-anywhere tabular-nums">
       <span>{formatUsd(log.cost_amount)}</span>
       {log.peak_pricing ? (
-        <Badge
-          variant="warning"
-          aria-label={t("Peak pricing")}
-          title={t("Peak pricing")}
-        >
+        <Badge variant="warning" aria-label={t("Peak pricing")} title={t("Peak pricing")}>
           {t("Peak")}
         </Badge>
       ) : null}
@@ -188,29 +197,65 @@ export function RequestCost({ log }: { log: RequestLogView }) {
   );
 }
 
-
-export function Inspector({ mobile, onClose, closeRef, controls, children }: {
-  mobile: boolean; onClose: () => void; closeRef: RefObject<HTMLButtonElement | null>;
-  controls: ReactNode; children: ReactNode;
+export function Inspector({
+  mobile,
+  onClose,
+  closeRef,
+  controls,
+  children,
+}: {
+  mobile: boolean;
+  onClose: () => void;
+  closeRef: RefObject<HTMLButtonElement | null>;
+  controls: ReactNode;
+  children: ReactNode;
 }) {
   const { t } = useI18n();
-  if (mobile) return (
-    <Sheet open onOpenChange={open => { if (!open) onClose(); }}>
-      <SheetContent className="overflow-y-auto data-[side=right]:w-full">
-        <SheetHeader className="border-b pr-12"><SheetTitle>{t("Request log")}</SheetTitle>
-          {controls}</SheetHeader>
-        {children}
-      </SheetContent>
-    </Sheet>
-  );
+  if (mobile)
+    return (
+      <Sheet
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <SheetContent className="overflow-y-auto data-[side=right]:w-full">
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle>{t("Request log")}</SheetTitle>
+            {controls}
+          </SheetHeader>
+          {children}
+        </SheetContent>
+      </Sheet>
+    );
   return (
-    <aside aria-label={t("Request log")} className="order-first min-w-0 self-start border-b bg-background @min-[44rem]:sticky @min-[44rem]:top-3 @min-[44rem]:order-last @min-[44rem]:border-b-0 @min-[44rem]:border-l"
-      onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <aside
+      aria-label={t("Request log")}
+      className="order-first min-w-0 self-start border-b bg-background @min-[44rem]:sticky @min-[44rem]:top-3 @min-[44rem]:order-last @min-[44rem]:border-b-0 @min-[44rem]:border-l"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+    >
       <header className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
-        <PanelRight className="size-4 text-primary" /><h2 className="mr-auto text-sm font-medium">{t("Request inspector")}</h2>
-        {controls}<Button ref={closeRef} variant="ghost" size="icon-sm" aria-label={t("Close inspector")} onClick={onClose}><X /></Button>
+        <PanelRight className="size-4 text-primary" />
+        <h2 className="mr-auto text-sm font-medium">{t("Request inspector")}</h2>
+        {controls}
+        <Button
+          ref={closeRef}
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("Close inspector")}
+          onClick={onClose}
+        >
+          <X />
+        </Button>
       </header>
-      <div className="max-h-[55dvh] overflow-y-auto @min-[44rem]:max-h-[calc(100dvh-6rem)]">{children}</div>
+      <div className="max-h-[55dvh] overflow-y-auto @min-[44rem]:max-h-[calc(100dvh-6rem)]">
+        {children}
+      </div>
     </aside>
   );
 }

@@ -106,10 +106,7 @@ export function StringListField({
             aria-invalid={Boolean(error)}
           />
           <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              disabled={!nextItem || value.includes(nextItem)}
-              onClick={add}
-            >
+            <InputGroupButton disabled={!nextItem || value.includes(nextItem)} onClick={add}>
               <PlusIcon data-icon="inline-start" />
               {addLabel ?? t("Add")}
             </InputGroupButton>

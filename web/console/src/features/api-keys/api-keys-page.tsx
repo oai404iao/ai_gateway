@@ -10,7 +10,13 @@ import { toast } from "sonner";
 import { Check, Copy, Ellipsis, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -85,9 +91,13 @@ function createErrorMessage(error: unknown, t: (key: string) => string): string 
   if (error instanceof ApiError) {
     switch (error.code) {
       case "default_api_key_policy_required":
-        return t("Create an API key policy, then assign it to this user under Administration → Users.");
+        return t(
+          "Create an API key policy, then assign it to this user under Administration → Users.",
+        );
       case "default_api_key_policy_disabled":
-        return t("Your default API key policy is disabled. Ask an administrator to enable or replace it.");
+        return t(
+          "Your default API key policy is disabled. Ask an administrator to enable or replace it.",
+        );
       case "api_key_target_not_allowed":
         return t("One or more selected targets are no longer allowed by your API key policy.");
       default:
@@ -107,11 +117,19 @@ export function ApiKeysPage() {
   const trimmedSearch = debouncedSearch.trim();
   const activeStatus = API_KEY_STATUSES.find((value) => value === params.get("status")) ?? "";
   const sizeParam = Number(params.get("pageSize") ?? 20);
-  const pageSize = API_KEY_PAGE_SIZES.includes(sizeParam as (typeof API_KEY_PAGE_SIZES)[number]) ? sizeParam : 20;
+  const pageSize = API_KEY_PAGE_SIZES.includes(sizeParam as (typeof API_KEY_PAGE_SIZES)[number])
+    ? sizeParam
+    : 20;
   const cursorPagination = useCursorPagination();
   const resetCursor = cursorPagination.reset;
 
-  const { data: keyPage, isLoading, isFetching, isPlaceholderData, error } = useOwnApiKeys({
+  const {
+    data: keyPage,
+    isLoading,
+    isFetching,
+    isPlaceholderData,
+    error,
+  } = useOwnApiKeys({
     limit: pageSize,
     cursor: cursorPagination.cursor,
     q: trimmedSearch || undefined,
@@ -124,22 +142,28 @@ export function ApiKeysPage() {
   const createOpen = params.get("create") === "1";
   const setCreateOpen = (open: boolean) => {
     const next = new URLSearchParams(params);
-    if (open) next.set("create", "1"); else next.delete("create");
+    if (open) next.set("create", "1");
+    else next.delete("create");
     setParams(next, { replace: true, preventScrollReset: true });
   };
   const selectStatus = (status: string) => {
     resetCursor();
     const next = new URLSearchParams(params);
-    if (status) next.set("status", status); else next.delete("status");
+    if (status) next.set("status", status);
+    else next.delete("status");
     setParams(next, { replace: true, preventScrollReset: true });
   };
   const handlePageSizeChange = (nextSize: number) => {
     resetCursor();
-    setParams((current) => {
-      const next = new URLSearchParams(current);
-      if (nextSize === 20) next.delete("pageSize"); else next.set("pageSize", String(nextSize));
-      return next;
-    }, { replace: true });
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (nextSize === 20) next.delete("pageSize");
+        else next.set("pageSize", String(nextSize));
+        return next;
+      },
+      { replace: true },
+    );
   };
   const [submitting, setSubmitting] = useState(false);
   const [copiedHost, setCopiedHost] = useState<string | null>(null);
@@ -244,19 +268,29 @@ export function ApiKeysPage() {
       key: "groups",
       basis: 7,
       header: t("Channel groups"),
-      render: (key) => formatList(key.allowed_group_ids.map((id) =>
-        targetGroups.find((group) => group.id === id)?.name ?? t("Unavailable channel group"))),
+      render: (key) =>
+        formatList(
+          key.allowed_group_ids.map(
+            (id) =>
+              targetGroups.find((group) => group.id === id)?.name ?? t("Unavailable channel group"),
+          ),
+        ),
     },
     {
       key: "channels",
       basis: 8,
       header: t("Logical channels"),
-      render: (key) => formatList(key.allowed_channel_ids.map((id) => {
-        const channel = targetChannels.find((channel) => channel.id === id);
-        if (!channel) return t("Unknown channel");
-        const groupName = channel.channel_group_name ?? targetGroups.find(group => group.id === channel.channel_group_id)?.name;
-        return groupName ? `${channel.name} (${groupName})` : channel.name;
-      })),
+      render: (key) =>
+        formatList(
+          key.allowed_channel_ids.map((id) => {
+            const channel = targetChannels.find((channel) => channel.id === id);
+            if (!channel) return t("Unknown channel");
+            const groupName =
+              channel.channel_group_name ??
+              targetGroups.find((group) => group.id === channel.channel_group_id)?.name;
+            return groupName ? `${channel.name} (${groupName})` : channel.name;
+          }),
+        ),
     },
     {
       key: "permissions",
@@ -277,12 +311,36 @@ export function ApiKeysPage() {
       render: (key) => formatRelative(key.updated_at),
     },
     {
-      key: "actions", header: t("Actions"), pinned: true, basis: 3.75,
-      render: key => <DropdownMenu><DropdownMenuTrigger aria-label={t("Actions for {name}", { name: key.name })} render={<Button variant="ghost" size="icon-sm" />}><Ellipsis /></DropdownMenuTrigger>
-        <DropdownMenuContent align="end" onClick={event => event.stopPropagation()}><DropdownMenuGroup>
-          <DropdownMenuItem onClick={() => navigate(withReturnTo(`/api-keys/${key.id}`, origin))}>{t("View details")}</DropdownMenuItem>
-          {key.status !== "revoked" && <DropdownMenuItem onClick={() => navigate(withReturnTo(`/api-keys/${key.id}?edit=1`, origin))}>{t("Edit")}</DropdownMenuItem>}
-        </DropdownMenuGroup></DropdownMenuContent></DropdownMenu>,
+      key: "actions",
+      header: t("Actions"),
+      pinned: true,
+      basis: 3.75,
+      render: (key) => (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={t("Actions for {name}", { name: key.name })}
+            render={<Button variant="ghost" size="icon-sm" />}
+          >
+            <Ellipsis />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                onClick={() => navigate(withReturnTo(`/api-keys/${key.id}`, origin))}
+              >
+                {t("View details")}
+              </DropdownMenuItem>
+              {key.status !== "revoked" && (
+                <DropdownMenuItem
+                  onClick={() => navigate(withReturnTo(`/api-keys/${key.id}?edit=1`, origin))}
+                >
+                  {t("Edit")}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ),
     },
   ];
 
@@ -312,9 +370,13 @@ export function ApiKeysPage() {
         >
           {(["", ...API_KEY_STATUSES] as const).map((value) => (
             <ToggleGroupItem key={value || "all"} value={value || "all"}>
-              {value ? t(value === "active" ? "Active" : value === "disabled" ? "Disabled" : "Revoked") : t("All")}
+              {value
+                ? t(value === "active" ? "Active" : value === "disabled" ? "Disabled" : "Revoked")
+                : t("All")}
               {value === activeStatus && keyPage?.total != null && (
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">{formatInteger(keyPage.total)}</span>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {formatInteger(keyPage.total)}
+                </span>
               )}
             </ToggleGroupItem>
           ))}
@@ -335,11 +397,30 @@ export function ApiKeysPage() {
           </InputGroupAddon>
         </InputGroup>
         <section aria-label={t("Keys")} className="min-w-0">
-          <AsyncResource isLoading={isLoading} isPlaceholderData={isPlaceholderData} error={error} isEmpty={keys.length === 0}
+          <AsyncResource
+            isLoading={isLoading}
+            isPlaceholderData={isPlaceholderData}
+            error={error}
+            isEmpty={keys.length === 0}
             emptyTitle={t(activeStatus || trimmedSearch ? "No matching API keys" : "No API keys")}
-            emptyDescription={t(activeStatus || trimmedSearch ? "Try another key name or status." : "Create an API key to send requests.")}>
-            <ResourceTable columns={isMobile ? columns.filter(col => ["name", "status", "actions"].includes(col.key)) : columns} rows={keys} rowKey={key => key.id}
-              rowHref={key => withReturnTo(`/api-keys/${key.id}`, origin)} onRowClick={key => navigate(withReturnTo(`/api-keys/${key.id}`, origin))} pagination={false} />
+            emptyDescription={t(
+              activeStatus || trimmedSearch
+                ? "Try another key name or status."
+                : "Create an API key to send requests.",
+            )}
+          >
+            <ResourceTable
+              columns={
+                isMobile
+                  ? columns.filter((col) => ["name", "status", "actions"].includes(col.key))
+                  : columns
+              }
+              rows={keys}
+              rowKey={(key) => key.id}
+              rowHref={(key) => withReturnTo(`/api-keys/${key.id}`, origin)}
+              onRowClick={(key) => navigate(withReturnTo(`/api-keys/${key.id}`, origin))}
+              pagination={false}
+            />
             <CursorPagination
               page={cursorPagination.page}
               pageSize={pageSize}
@@ -364,7 +445,9 @@ export function ApiKeysPage() {
             error={apiHosts.error}
             isEmpty={apiHosts.data?.api_hosts.length === 0}
             emptyTitle={t("No API hosts configured")}
-            emptyDescription={t("Ask an administrator to configure an API host in System settings.")}
+            emptyDescription={t(
+              "Ask an administrator to configure an API host in System settings.",
+            )}
           >
             <div className="flex flex-col gap-2">
               {(apiHosts.data?.api_hosts ?? []).map((apiHost) => (
@@ -448,15 +531,17 @@ export function ApiKeysPage() {
                       shouldDirty: true,
                       shouldValidate: true,
                     });
-                    form.setValue(
-                      "allowed_channel_ids",
-                      allowedChannelIds,
-                      { shouldDirty: true, shouldValidate: true },
-                    );
+                    form.setValue("allowed_channel_ids", allowedChannelIds, {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    });
                   }}
                   legend={t("API Key Policy targets")}
-                  description={options.data?.policy_enabled === false
-                    ? t("Ask an administrator to assign an active API key policy.") : undefined}
+                  description={
+                    options.data?.policy_enabled === false
+                      ? t("Ask an administrator to assign an active API key policy.")
+                      : undefined
+                  }
                   error={targetError ? t(targetError) : undefined}
                 />
               </div>
@@ -511,7 +596,10 @@ export function ApiKeysPage() {
               />
             </FieldGroup>
             <SheetFooter className="sticky bottom-0 flex-row justify-end border-t bg-background px-0">
-              <Button type="submit" disabled={submitting || options.isLoading || Boolean(options.error)}>
+              <Button
+                type="submit"
+                disabled={submitting || options.isLoading || Boolean(options.error)}
+              >
                 {submitting || options.isLoading ? <Spinner data-icon="inline-start" /> : null}
                 {t("Create key")}
               </Button>

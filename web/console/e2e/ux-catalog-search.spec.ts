@@ -27,21 +27,27 @@ async function openPriceSync(page: Page) {
     expect(route.request().method()).toBe("POST");
     const { provider_ids } = route.request().postDataJSON();
     previews.push(provider_ids);
-    return route.fulfill({ json: {
-      fetched_at: "2026-08-24T00:00:00.000Z",
-      models: provider_ids.includes("none") ? [] : catalog,
-      excluded_missing_prices: 0,
-      excluded_invalid_models: 0,
-      excluded_oversized_metadata: 0,
-    } satisfies ModelSyncPreview });
+    return route.fulfill({
+      json: {
+        fetched_at: "2026-08-24T00:00:00.000Z",
+        models: provider_ids.includes("none") ? [] : catalog,
+        excluded_missing_prices: 0,
+        excluded_invalid_models: 0,
+        excluded_oversized_metadata: 0,
+      } satisfies ModelSyncPreview,
+    });
   });
   await page.route("**/console/v1/catalog/models/import", (route) => {
     expect(route.request().method()).toBe("POST");
     applied.push(route.request().postDataJSON().selections);
-    return route.fulfill({ json: {
-      model_count: 2, imported_count: 1, updated_count: 1,
-      correlation_id: "00000000-0000-0000-0000-000000000041",
-    } });
+    return route.fulfill({
+      json: {
+        model_count: 2,
+        imported_count: 1,
+        updated_count: 1,
+        correlation_id: "00000000-0000-0000-0000-000000000041",
+      },
+    });
   });
   await page.goto("/login");
   await page.locator('input[type="email"]').fill("admin@example.com");
@@ -52,12 +58,15 @@ async function openPriceSync(page: Page) {
   return { previews, applied };
 }
 
-test("price sync searches the full preview locally and applies the exact selection across filters", async ({ page }, testInfo) => {
+test("price sync searches the full preview locally and applies the exact selection across filters", async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { previews, applied } = await openPriceSync(page);
   const search = page.getByRole("searchbox", { name: "Search name, model ID, or provider" });
   const fetch = page.getByRole("button", { name: "Fetch preview" });
-  const row = (item: ModelSyncPreviewModel) => page.getByRole("checkbox", { name: `Select ${item.model_id}` });
+  const row = (item: ModelSyncPreviewModel) =>
+    page.getByRole("checkbox", { name: `Select ${item.model_id}` });
   await expect(search).toHaveCount(0);
   await fetch.click();
   await expect(page.getByText("60 catalog models.")).toBeVisible();
@@ -85,7 +94,10 @@ test("price sync searches the full preview locally and applies the exact selecti
   await expect(page.getByText("Selected models outside these results: 1")).toBeVisible();
   await expect(page.getByRole("button", { name: "Apply selected (2)" })).toBeEnabled();
   await search.scrollIntoViewIfNeeded();
-  await testInfo.attach("desktop filtered results", { body: await page.screenshot(), contentType: "image/png" });
+  await testInfo.attach("desktop filtered results", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
   expect(searchRequests).toEqual([]);
   expect(previews).toEqual([[]]);
   expect(applied).toEqual([]);
@@ -95,12 +107,18 @@ test("price sync searches the full preview locally and applies the exact selecti
   await expect(row(catalog[54])).not.toBeChecked();
   await expect(search).toHaveValue("sPEcIaL BiLlInG");
   expect(previews).toEqual([[], []]);
-  expect(applied).toEqual([[catalog[0], catalog[54]].map(({ provider_id, model_id, preview_token }) => ({
-    provider_id, model_id, preview_token,
-  }))]);
+  expect(applied).toEqual([
+    [catalog[0], catalog[54]].map(({ provider_id, model_id, preview_token }) => ({
+      provider_id,
+      model_id,
+      preview_token,
+    })),
+  ]);
 });
 
-test("mobile search can clear zero matches without fetching, and distinguishes an empty preview", async ({ page }, testInfo) => {
+test("mobile search can clear zero matches without fetching, and distinguishes an empty preview", async ({
+  page,
+}, testInfo) => {
   await page.addInitScript(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
   await page.setViewportSize({ width: 390, height: 844 });
   const { previews } = await openPriceSync(page);
@@ -111,7 +129,10 @@ test("mobile search can clear zero matches without fetching, and distinguishes a
   await search.fill("unknown-model");
   await expect(page.getByText("60 个目录模型中有 0 个匹配。")).toBeVisible();
   await expect(page.getByText("没有匹配的模型")).toBeVisible();
-  await testInfo.attach("mobile no matches", { body: await page.screenshot(), contentType: "image/png" });
+  await testInfo.attach("mobile no matches", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "清除搜索" })).toBeFocused();
   await page.keyboard.press("Enter");

@@ -3,10 +3,7 @@ import { parseCodexImportDocuments } from "./codex-import";
 
 function jwt(payload: Record<string, unknown>): string {
   const encode = (value: Record<string, unknown>) =>
-    btoa(JSON.stringify(value))
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/g, "");
+    btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   return `${encode({ alg: "none" })}.${encode(payload)}.signature`;
 }
 
@@ -69,25 +66,28 @@ describe("Codex import parser", () => {
     });
   });
 
-  it.each([undefined, 1, 2, 4, "3"])("rejects native version %s before creating drafts", (version) => {
-    const parsed = parseCodexImportDocuments([
-      {
-        name: "unsupported.json",
-        content: JSON.stringify({
-          type: "ai-gateway-codex-credentials",
-          version,
-          credentials: [{ access_token: "access-token", refresh_token: "refresh-token" }],
-          proxies: [{ proxy_key: "external", proxy_url: "http://proxy.example" }],
-        }),
-      },
-    ]);
+  it.each([undefined, 1, 2, 4, "3"])(
+    "rejects native version %s before creating drafts",
+    (version) => {
+      const parsed = parseCodexImportDocuments([
+        {
+          name: "unsupported.json",
+          content: JSON.stringify({
+            type: "ai-gateway-codex-credentials",
+            version,
+            credentials: [{ access_token: "access-token", refresh_token: "refresh-token" }],
+            proxies: [{ proxy_key: "external", proxy_url: "http://proxy.example" }],
+          }),
+        },
+      ]);
 
-    expect(parsed).toEqual({
-      credentials: [],
-      proxies: [],
-      errors: ["unsupported.json: Use a version 3 ai-gateway export."],
-    });
-  });
+      expect(parsed).toEqual({
+        credentials: [],
+        proxies: [],
+        errors: ["unsupported.json: Use a version 3 ai-gateway export."],
+      });
+    },
+  );
 
   it("accepts a CLIProxyAPI auth file and separates embedded proxy credentials", () => {
     const parsed = parseCodexImportDocuments([
@@ -201,10 +201,7 @@ describe("Codex import parser", () => {
     const parsed = parseCodexImportDocuments([
       {
         name: "personal-free.json",
-        content: JSON.stringify([
-          credential("refresh-free-a"),
-          credential("refresh-free-b"),
-        ]),
+        content: JSON.stringify([credential("refresh-free-a"), credential("refresh-free-b")]),
       },
     ]);
 
@@ -218,9 +215,7 @@ describe("Codex import parser", () => {
       "No workspace account ID was found; personal credentials can omit it.",
     );
     expect(parsed.credentials[1]?.selected).toBe(false);
-    expect(parsed.credentials[1]?.errors).toContain(
-      "Duplicate of import row 1.",
-    );
+    expect(parsed.credentials[1]?.errors).toContain("Duplicate of import row 1.");
   });
 
   it("marks duplicate accounts and unsupported JSON before import", () => {
@@ -246,9 +241,7 @@ describe("Codex import parser", () => {
     expect(parsed.credentials[0]?.selected).toBe(true);
     expect(parsed.credentials[1]?.selected).toBe(false);
     expect(parsed.credentials[1]?.errors).toContain("Duplicate of import row 1.");
-    expect(parsed.errors).toContain(
-      "unsupported.json: No Codex token fields were found.",
-    );
+    expect(parsed.errors).toContain("unsupported.json: No Codex token fields were found.");
   });
 
   it("keeps different Business members in the same workspace importable", () => {

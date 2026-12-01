@@ -23,13 +23,15 @@ function applyTheme(theme: Theme): void {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [store] = useState(() => createStore<ThemeContextValue>((set) => ({
-    theme: (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? "system",
-    setTheme: (theme) => {
-      localStorage.setItem(STORAGE_KEY, theme);
-      set({ theme });
-    },
-  })));
+  const [store] = useState(() =>
+    createStore<ThemeContextValue>((set) => ({
+      theme: (localStorage.getItem(STORAGE_KEY) as Theme | null) ?? "system",
+      setTheme: (theme) => {
+        localStorage.setItem(STORAGE_KEY, theme);
+        set({ theme });
+      },
+    })),
+  );
   const theme = useStore(store, (state) => state.theme);
 
   useEffect(() => {
@@ -41,9 +43,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => media.removeEventListener("change", onChange);
   }, [theme]);
 
-  return (
-    <ThemeContext value={store}>{children}</ThemeContext>
-  );
+  return <ThemeContext value={store}>{children}</ThemeContext>;
 }
 
 export function useTheme(): ThemeContextValue {

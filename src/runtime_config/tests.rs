@@ -1835,3 +1835,98 @@ fn no_proxy_hosts_normalize_and_match_only_the_accepted_grammar() {
         assert!(!rendered.contains(malformed));
     }
 }
+
+#[test]
+fn host_and_compose_config_templates_share_the_same_field_keys() {
+    fn collect_toml_keys(
+        prefix: &str,
+        value: &toml::Value,
+        out: &mut std::collections::BTreeSet<String>,
+    ) {
+        if let Some(table) = value.as_table() {
+            for (key, child) in table {
+                let path = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                match child {
+                    toml::Value::Table(_) => collect_toml_keys(&path, child, out),
+                    toml::Value::Array(items)
+                        if items.iter().all(toml::Value::is_table) && !items.is_empty() =>
+                    {
+                        out.insert(path.clone());
+                        for item in items {
+                            collect_toml_keys(&path, item, out);
+                        }
+                    }
+                    _ => {
+                        out.insert(path);
+                    }
+                }
+            }
+        }
+    }
+
+    fn template_keys(template: &str) -> std::collections::BTreeSet<String> {
+        let mut keys = std::collections::BTreeSet::new();
+        let active: toml::Value = toml::from_str(template).unwrap();
+        collect_toml_keys("", &active, &mut keys);
+
+        let mut current_section = String::new();
+        for line in template.lines() {
+            let trimmed = line.trim();
+            if let Some(header) = trimmed
+                .strip_prefix("[[")
+                .and_then(|s| s.strip_suffix("]]"))
+                .or_else(|| trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')))
+            {
+                current_section = header.trim().to_string();
+                continue;
+            }
+            let Some(comment) = trimmed.strip_prefix('#') else {
+                continue;
+            };
+            let candidate = comment.trim_start();
+            if let Some(header) = candidate
+                .strip_prefix("[[")
+                .and_then(|s| s.strip_suffix("]]"))
+                .or_else(|| {
+                    candidate
+                        .strip_prefix('[')
+                        .and_then(|s| s.strip_suffix(']'))
+                })
+            {
+                if header
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')
+                {
+                    current_section = header.trim().to_string();
+                }
+                continue;
+            }
+            if let Some((raw_key, _)) = candidate.split_once('=') {
+                let key = raw_key.trim();
+                if !key.is_empty()
+                    && key
+                        .chars()
+                        .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_')
+                {
+                    let path = if current_section.is_empty() {
+                        key.to_string()
+                    } else {
+                        format!("{current_section}.{key}")
+                    };
+                    keys.insert(path);
+                }
+            }
+        }
+        keys
+    }
+
+    let host_keys = template_keys(include_str!("../../config.example.toml"));
+    let compose_keys = template_keys(include_str!("../../deploy/compose/config.example.toml"));
+    assert!(host_keys.contains("console.ui_enabled"));
+    assert!(host_keys.contains("auth.signing_key_path"));
+    assert_eq!(host_keys, compose_keys);
+}

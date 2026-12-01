@@ -3,7 +3,11 @@ import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
 import { resolvePath, type To } from "react-router";
 import type { ConsoleUser } from "@/api/types";
 import { ROUTE_CHUNK_LOADERS } from "@/app/route-loaders";
-import { API_KEY_PAGE_SIZES, apiHostsQueryOptions, ownApiKeysQueryOptions } from "@/features/api-keys/api";
+import {
+  API_KEY_PAGE_SIZES,
+  apiHostsQueryOptions,
+  ownApiKeysQueryOptions,
+} from "@/features/api-keys/api";
 import { ownRequestLogsQueryOptions } from "@/features/request-logs/api";
 import { readFilters } from "@/features/request-logs/request-logs-filters";
 import { costStatisticsQueryOptions, ownCostSummaryQueryOptions } from "@/features/statistics/api";
@@ -36,11 +40,7 @@ export function canPrefetchPath(
   return true;
 }
 
-function prefetchPilotQueries(
-  pathname: string,
-  search: string,
-  queryClient: QueryClient,
-): void {
+function prefetchPilotQueries(pathname: string, search: string, queryClient: QueryClient): void {
   if (pathname === "/") {
     const end = overviewEndTimestamp();
     const bounds = overviewWindow(end, "7d");

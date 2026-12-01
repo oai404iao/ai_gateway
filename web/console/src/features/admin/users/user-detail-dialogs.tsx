@@ -62,9 +62,7 @@ export function UserPasswordRecoveryCard({
           <Alert>
             <AlertTitle>{t("Active account required")}</AlertTitle>
             <AlertDescription>
-              {t(
-                "Restore this account to active status before generating a temporary password.",
-              )}
+              {t("Restore this account to active status before generating a temporary password.")}
             </AlertDescription>
           </Alert>
         ) : (
@@ -77,11 +75,7 @@ export function UserPasswordRecoveryCard({
                 )}
               </AlertDescription>
             </Alert>
-            <Button
-              type="button"
-              onClick={onOpenTemporaryPassword}
-              disabled={isPending}
-            >
+            <Button type="button" onClick={onOpenTemporaryPassword} disabled={isPending}>
               {isPending ? <Spinner data-icon="inline-start" /> : null}
               {t(
                 user.password_change_required
@@ -187,9 +181,7 @@ export function UserDetailDialogs({
           </FieldGroup>
         }
         confirmLabel={t(
-          passwordChangeRequired
-            ? "Generate replacement password"
-            : "Generate temporary password",
+          passwordChangeRequired ? "Generate replacement password" : "Generate temporary password",
         )}
         confirmDisabled={adminPassword.length < 12 || issueTemporaryPasswordPending}
         onConfirm={onConfirmTemporaryPassword}

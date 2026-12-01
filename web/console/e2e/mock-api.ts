@@ -1,6 +1,10 @@
 import type { Page, Route } from "@playwright/test";
 import type { ConsoleProfile, ConsoleSession, ConsoleUser, RegisterInput } from "../src/api/types";
-import { CONNECTOR_PLUGINS, OWN_COST_STATISTICS_REPORT, SYSTEM_SETTINGS } from "../src/test/fixtures";
+import {
+  CONNECTOR_PLUGINS,
+  OWN_COST_STATISTICS_REPORT,
+  SYSTEM_SETTINGS,
+} from "../src/test/fixtures";
 
 /**
  * Network-layer Console API mocks for e2e tests. Each handler returns
@@ -113,8 +117,7 @@ export const E2E_USER = {
   updated_at: "2026-01-02T00:00:00.000Z",
 };
 
-export const E2E_ADMIN_USER_GROUP_ID =
-  "00000000-0000-0000-0000-000000000102";
+export const E2E_ADMIN_USER_GROUP_ID = "00000000-0000-0000-0000-000000000102";
 
 const E2E_ADMIN_USER = {
   ...E2E_USER,
@@ -229,8 +232,7 @@ export const E2E_API_KEY = {
   updated_at: "2026-01-03T00:00:00.000Z",
 };
 export const E2E_CODEX_GROUP_ID = "00000000-0000-0000-0000-00000000c001";
-export const E2E_CODEX_CREDENTIAL_ID =
-  "00000000-0000-0000-0000-00000000c002";
+export const E2E_CODEX_CREDENTIAL_ID = "00000000-0000-0000-0000-00000000c002";
 
 export const E2E_STANDARD_CHANNEL_ID = "00000000-0000-0000-0000-000000000030";
 
@@ -335,7 +337,6 @@ const E2E_OPERATION_RULES = [
   },
 ];
 
-
 export const E2E_CODEX_CREDENTIAL = {
   id: E2E_CODEX_CREDENTIAL_ID,
   channel_ids: [E2E_CODEX_CREDENTIAL_ID],
@@ -406,9 +407,7 @@ const E2E_PERSONAL_USAGE = {
   current_streak_days: 4,
   longest_streak_days: 4,
   days: Array.from({ length: 365 }, (_, index) => {
-    const date = new Date(Date.UTC(2025, 6, 28 + index))
-      .toISOString()
-      .slice(0, 10);
+    const date = new Date(Date.UTC(2025, 6, 28 + index)).toISOString().slice(0, 10);
     return {
       date,
       request_count: E2E_PERSONAL_USAGE_COUNTS[date] ?? 0,
@@ -658,8 +657,10 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       // The SPA stores the access token from the response body. This in-memory
       // flag stands in for the HttpOnly refresh cookie after a full reload.
       const input = route.request().postDataJSON() as { email?: string };
-      if (input.email === TEMPORARY_PASSWORD_PROFILE.user.email) session = TEMPORARY_PASSWORD_PROFILE;
-      else if (input.email === E2E_USER.email) session = { user: E2E_USER, access_token: "e2e-user-token" };
+      if (input.email === TEMPORARY_PASSWORD_PROFILE.user.email)
+        session = TEMPORARY_PASSWORD_PROFILE;
+      else if (input.email === E2E_USER.email)
+        session = { user: E2E_USER, access_token: "e2e-user-token" };
       else if (input.email === ADMIN_PROFILE.user.email) session = ADMIN_PROFILE;
       else return route.fulfill({ status: 401, json: { error: "Unauthorized" } });
       authenticated = true;
@@ -667,7 +668,10 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     }
     if (path === "/console/v1/auth/register" && method === "POST") {
       const { email, display_name } = route.request().postDataJSON() as RegisterInput;
-      session = { user: { ...E2E_USER, email, display_name }, access_token: "e2e-registered-user-token" };
+      session = {
+        user: { ...E2E_USER, email, display_name },
+        access_token: "e2e-registered-user-token",
+      };
       authenticated = true;
       return route.fulfill({ json: issuedSession() });
     }
@@ -682,17 +686,17 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         json: { error: "Unauthorized" },
       });
     }
-    if (!authenticated || route.request().headers().authorization !== `Bearer ${session.access_token}`) {
+    if (
+      !authenticated ||
+      route.request().headers().authorization !== `Bearer ${session.access_token}`
+    ) {
       return route.fulfill({ status: 401, json: { error: "Unauthorized" } });
     }
     if (path === "/console/v1/auth/logout" && method === "POST") {
       authenticated = false;
       return route.fulfill({ status: 204 });
     }
-    if (
-      path === "/console/v1/auth/complete-password-reset" &&
-      method === "POST"
-    ) {
+    if (path === "/console/v1/auth/complete-password-reset" && method === "POST") {
       session = RESET_COMPLETED_PROFILE;
       return route.fulfill({ json: issuedSession() });
     }
@@ -757,8 +761,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       });
     }
     if (
-      path ===
-        `/console/v1/me/codex-quotas/${E2E_CODEX_CREDENTIAL_ID}/windows` &&
+      path === `/console/v1/me/codex-quotas/${E2E_CODEX_CREDENTIAL_ID}/windows` &&
       method === "GET"
     ) {
       return route.fulfill({
@@ -792,33 +795,31 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       const rows = !model || model === log.client_model ? [log] : [];
       return route.fulfill({ status: 200, json: paginateMock(rows, url) });
     }
-    if (
-      path === `/console/v1/me/request-logs/${E2E_PERSONAL_REQUEST_LOG.id}` &&
-      method === "GET"
-    ) {
-      return route.fulfill({ status: 200, json: { ...E2E_PERSONAL_REQUEST_LOG, user_id: session.user.id } });
+    if (path === `/console/v1/me/request-logs/${E2E_PERSONAL_REQUEST_LOG.id}` && method === "GET") {
+      return route.fulfill({
+        status: 200,
+        json: { ...E2E_PERSONAL_REQUEST_LOG, user_id: session.user.id },
+      });
     }
     if (path === "/console/v1/users" && method === "GET") {
       const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-      const rows = [E2E_USER, E2E_ADMIN_USER].filter((user) =>
-        !q || [user.display_name, user.email, user.username].some((value) => value?.toLowerCase().includes(q)),
+      const rows = [E2E_USER, E2E_ADMIN_USER].filter(
+        (user) =>
+          !q ||
+          [user.display_name, user.email, user.username].some((value) =>
+            value?.toLowerCase().includes(q),
+          ),
       );
       return route.fulfill({ status: 200, json: paginateMock(rows, url, true) });
     }
-    if (
-      path === `/console/v1/users/${E2E_USER.id}` &&
-      method === "GET"
-    ) {
+    if (path === `/console/v1/users/${E2E_USER.id}` && method === "GET") {
       return route.fulfill({
         status: 200,
         headers: { ETag: `"${E2E_USER.updated_at}"` },
         json: E2E_USER,
       });
     }
-    if (
-      path === `/console/v1/users/${E2E_USER.id}` &&
-      method === "PATCH"
-    ) {
+    if (path === `/console/v1/users/${E2E_USER.id}` && method === "PATCH") {
       return route.fulfill({
         status: 200,
         json: {
@@ -831,13 +832,12 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
       const userId = url.searchParams.get("user_id");
       const status = url.searchParams.get("status");
-      const allKeys = [
-        { ...E2E_API_KEY, user_id: E2E_USER.id, user_name: E2E_USER.display_name },
-      ];
-      const rows = allKeys.filter((key) =>
-        (!userId || key.user_id === userId) &&
-        (!status || key.status === status) &&
-        (!q || key.name.toLowerCase().includes(q)),
+      const allKeys = [{ ...E2E_API_KEY, user_id: E2E_USER.id, user_name: E2E_USER.display_name }];
+      const rows = allKeys.filter(
+        (key) =>
+          (!userId || key.user_id === userId) &&
+          (!status || key.status === status) &&
+          (!q || key.name.toLowerCase().includes(q)),
       );
       return route.fulfill({ status: 200, json: paginateMock(rows, url, true) });
     }
@@ -851,20 +851,14 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     if (path === "/console/v1/user-groups" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_USER_GROUPS });
     }
-    if (
-      path === `/console/v1/user-groups/${E2E_USER_GROUPS[1].id}` &&
-      method === "GET"
-    ) {
+    if (path === `/console/v1/user-groups/${E2E_USER_GROUPS[1].id}` && method === "GET") {
       return route.fulfill({
         status: 200,
         headers: { ETag: `"${E2E_USER_GROUPS[1].updated_at}"` },
         json: E2E_USER_GROUPS[1],
       });
     }
-    if (
-      path === `/console/v1/user-groups/${E2E_USER_GROUPS[1].id}` &&
-      method === "PUT"
-    ) {
+    if (path === `/console/v1/user-groups/${E2E_USER_GROUPS[1].id}` && method === "PUT") {
       return route.fulfill({
         status: 200,
         json: {
@@ -873,16 +867,10 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         },
       });
     }
-    if (
-      path === "/console/v1/registration-invitation-codes" &&
-      method === "GET"
-    ) {
+    if (path === "/console/v1/registration-invitation-codes" && method === "GET") {
       return route.fulfill({ status: 200, json: [E2E_REGISTRATION_CODE] });
     }
-    if (
-      path === "/console/v1/registration-invitation-codes" &&
-      method === "POST"
-    ) {
+    if (path === "/console/v1/registration-invitation-codes" && method === "POST") {
       return route.fulfill({
         status: 201,
         json: {
@@ -893,8 +881,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       });
     }
     if (
-      path ===
-        `/console/v1/registration-invitation-codes/${E2E_REGISTRATION_CODE.id}` &&
+      path === `/console/v1/registration-invitation-codes/${E2E_REGISTRATION_CODE.id}` &&
       method === "GET"
     ) {
       return route.fulfill({
@@ -904,8 +891,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       });
     }
     if (
-      path ===
-        `/console/v1/registration-invitation-codes/${E2E_REGISTRATION_CODE.id}` &&
+      path === `/console/v1/registration-invitation-codes/${E2E_REGISTRATION_CODE.id}` &&
       method === "PUT"
     ) {
       return route.fulfill({
@@ -920,7 +906,12 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       return route.fulfill({ status: 200, json: [E2E_API_KEY_POLICY] });
     }
     if (path === "/console/v1/model-options" && method === "GET") {
-      return route.fulfill({ status: 200, json: [E2E_MODEL, E2E_SEARCH_MODEL, E2E_IMAGE_MODEL].map((model) => model.source_model_id).sort() });
+      return route.fulfill({
+        status: 200,
+        json: [E2E_MODEL, E2E_SEARCH_MODEL, E2E_IMAGE_MODEL]
+          .map((model) => model.source_model_id)
+          .sort(),
+      });
     }
     if (path === "/console/v1/models" && method === "GET") {
       return route.fulfill({
@@ -928,20 +919,14 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         json: [E2E_MODEL, E2E_SEARCH_MODEL, E2E_IMAGE_MODEL],
       });
     }
-    if (
-      path === `/console/v1/models/${E2E_MODEL.id}` &&
-      method === "GET"
-    ) {
+    if (path === `/console/v1/models/${E2E_MODEL.id}` && method === "GET") {
       return route.fulfill({
         status: 200,
         headers: { ETag: `"${E2E_MODEL.updated_at}"` },
         json: E2E_MODEL,
       });
     }
-    if (
-      path === `/console/v1/models/${E2E_MODEL.id}` &&
-      method === "PUT"
-    ) {
+    if (path === `/console/v1/models/${E2E_MODEL.id}` && method === "PUT") {
       return route.fulfill({
         status: 200,
         json: {
@@ -950,10 +935,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         },
       });
     }
-    if (
-      path === `/console/v1/models/${E2E_MODEL.id}` &&
-      method === "DELETE"
-    ) {
+    if (path === `/console/v1/models/${E2E_MODEL.id}` && method === "DELETE") {
       return route.fulfill({
         status: 200,
         json: {
@@ -980,29 +962,22 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     if (path === "/console/v1/me/api-keys" && method === "GET") {
       const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
       const status = url.searchParams.get("status");
-      const rows = [E2E_API_KEY].filter((key) =>
-        (!status || key.status === status) &&
-        (!q || key.name.toLowerCase().includes(q)),
+      const rows = [E2E_API_KEY].filter(
+        (key) => (!status || key.status === status) && (!q || key.name.toLowerCase().includes(q)),
       );
       return route.fulfill({
         status: 200,
         json: paginateMock(rows, url, true),
       });
     }
-    if (
-      path === `/console/v1/me/api-keys/${E2E_API_KEY.id}` &&
-      method === "GET"
-    ) {
+    if (path === `/console/v1/me/api-keys/${E2E_API_KEY.id}` && method === "GET") {
       return route.fulfill({
         status: 200,
         headers: { ETag: `"${E2E_API_KEY.updated_at}"` },
         json: E2E_API_KEY,
       });
     }
-    if (
-      path === `/console/v1/me/api-keys/${E2E_API_KEY.id}` &&
-      method === "DELETE"
-    ) {
+    if (path === `/console/v1/me/api-keys/${E2E_API_KEY.id}` && method === "DELETE") {
       return route.fulfill({
         status: 200,
         json: {
@@ -1017,10 +992,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         json: { api_hosts: ["https://api.e2e.example.test/v1"] },
       });
     }
-    if (
-      path === "/console/v1/statistics/channel-group-status" &&
-      method === "GET"
-    ) {
+    if (path === "/console/v1/statistics/channel-group-status" && method === "GET") {
       return route.fulfill({
         status: 200,
         json: {
@@ -1042,26 +1014,16 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         json: OWN_COST_STATISTICS_REPORT,
       });
     }
-    if (
-      path === "/console/v1/system/statistics/costs" &&
-      method === "GET"
-    ) {
+    if (path === "/console/v1/system/statistics/costs" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_COST_STATISTICS });
     }
-    if (
-      path === "/console/v1/statistics/spend-leaderboard" &&
-      method === "GET"
-    ) {
+    if (path === "/console/v1/statistics/spend-leaderboard" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_SPEND_LEADERBOARD });
     }
     if (path === "/console/v1/system/load" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_SYSTEM_LOAD });
     }
-    if (
-      path ===
-        "/console/v1/routing/upstream-credentials/codex" &&
-      method === "GET"
-    ) {
+    if (path === "/console/v1/routing/upstream-credentials/codex" && method === "GET") {
       return route.fulfill({
         status: 200,
         json: [E2E_CODEX_CREDENTIAL],
@@ -1118,11 +1080,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         },
       });
     }
-    if (
-      path ===
-        "/console/v1/routing/upstream-credentials/codex/batch" &&
-      method === "POST"
-    ) {
+    if (path === "/console/v1/routing/upstream-credentials/codex/batch" && method === "POST") {
       return route.fulfill({
         status: 200,
         json: {
@@ -1132,36 +1090,73 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       });
     }
     if (path === "/console/v1/routing/upstream-credentials" && method === "GET") {
-      return route.fulfill({ status: 200, json: [{
-        id: E2E_CODEX_CREDENTIAL_ID, name: "Personal Plus", connector_kind: "codex",
-        kind: "codex_oauth", header_name: null, allowed_base_urls: ["https://codex.test"],
-        enabled: true, provider_managed: true, channel_ids: [E2E_CODEX_CREDENTIAL_ID],
-        created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
-      }] });
+      return route.fulfill({
+        status: 200,
+        json: [
+          {
+            id: E2E_CODEX_CREDENTIAL_ID,
+            name: "Personal Plus",
+            connector_kind: "codex",
+            kind: "codex_oauth",
+            header_name: null,
+            allowed_base_urls: ["https://codex.test"],
+            enabled: true,
+            provider_managed: true,
+            channel_ids: [E2E_CODEX_CREDENTIAL_ID],
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-02T00:00:00Z",
+          },
+        ],
+      });
     }
     if (path === "/console/v1/routing/accesses" && method === "GET") {
-      return route.fulfill({ status: 200, json: [{
-        id: E2E_LOGICAL_CHANNELS[0].access_id, name: "General access", connector_kind: "general",
-        base_url: "https://upstream.test", proxy_id: null, enabled: true,
-        connect_timeout_ms: null, response_header_timeout_ms: null, stream_idle_timeout_ms: null,
-        revision: "00000000-0000-0000-0000-0000000000a3",
-        created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", deleted_at: null,
-      }, {
-        id: E2E_CODEX_GROUP_ID, name: "Codex access", connector_kind: "codex",
-        base_url: "https://codex.test", proxy_id: null, enabled: true,
-        connect_timeout_ms: null, response_header_timeout_ms: null, stream_idle_timeout_ms: null,
-        revision: "00000000-0000-0000-0000-0000000000a2",
-        created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", deleted_at: null,
-      }] });
+      return route.fulfill({
+        status: 200,
+        json: [
+          {
+            id: E2E_LOGICAL_CHANNELS[0].access_id,
+            name: "General access",
+            connector_kind: "general",
+            base_url: "https://upstream.test",
+            proxy_id: null,
+            enabled: true,
+            connect_timeout_ms: null,
+            response_header_timeout_ms: null,
+            stream_idle_timeout_ms: null,
+            revision: "00000000-0000-0000-0000-0000000000a3",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-02T00:00:00Z",
+            deleted_at: null,
+          },
+          {
+            id: E2E_CODEX_GROUP_ID,
+            name: "Codex access",
+            connector_kind: "codex",
+            base_url: "https://codex.test",
+            proxy_id: null,
+            enabled: true,
+            connect_timeout_ms: null,
+            response_header_timeout_ms: null,
+            stream_idle_timeout_ms: null,
+            revision: "00000000-0000-0000-0000-0000000000a2",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-02T00:00:00Z",
+            deleted_at: null,
+          },
+        ],
+      });
     }
     if (path === "/console/v1/routing/groups" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_ROUTING_GROUPS });
     }
-    const routingGroup = E2E_ROUTING_GROUPS.find((group) =>
-      path === `/console/v1/routing/groups/${group.id}`);
+    const routingGroup = E2E_ROUTING_GROUPS.find(
+      (group) => path === `/console/v1/routing/groups/${group.id}`,
+    );
     if (routingGroup && method === "GET") {
       return route.fulfill({
-        status: 200, headers: { ETag: `"${routingGroup.updated_at}"` }, json: routingGroup,
+        status: 200,
+        headers: { ETag: `"${routingGroup.updated_at}"` },
+        json: routingGroup,
       });
     }
     if (routingGroup && method === "PUT") {
@@ -1184,14 +1179,18 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       path === `/console/v1/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}` &&
       (method === "PUT" || method === "DELETE")
     ) {
-      return route.fulfill({ json: { id: E2E_STANDARD_CHANNEL_ID, correlation_id: "00000000-0000-0000-0000-000000000801" } });
+      return route.fulfill({
+        json: {
+          id: E2E_STANDARD_CHANNEL_ID,
+          correlation_id: "00000000-0000-0000-0000-000000000801",
+        },
+      });
     }
     if (path === "/console/v1/routing/capabilities" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_CHANNEL_CAPABILITIES });
     }
     if (
-      path ===
-        `/console/v1/routing/capabilities/${E2E_CHANNEL_CAPABILITIES[0].id}` &&
+      path === `/console/v1/routing/capabilities/${E2E_CHANNEL_CAPABILITIES[0].id}` &&
       method === "GET"
     ) {
       return route.fulfill({
@@ -1200,19 +1199,35 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         json: E2E_CHANNEL_CAPABILITIES[0],
       });
     }
-    if (path === `/console/v1/routing/capabilities/${E2E_CHANNEL_CAPABILITIES[0].id}` && method === "PUT") {
-      return route.fulfill({ json: { id: E2E_CHANNEL_CAPABILITIES[0].id, correlation_id: "00000000-0000-0000-0000-000000000802" } });
+    if (
+      path === `/console/v1/routing/capabilities/${E2E_CHANNEL_CAPABILITIES[0].id}` &&
+      method === "PUT"
+    ) {
+      return route.fulfill({
+        json: {
+          id: E2E_CHANNEL_CAPABILITIES[0].id,
+          correlation_id: "00000000-0000-0000-0000-000000000802",
+        },
+      });
     }
     if (path === "/console/v1/routing/operation-rules" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_OPERATION_RULES });
     }
     if (path === "/console/v1/routing/profiles" && method === "GET") {
-      return route.fulfill({ status: 200, json: [{
-        id: E2E_OPERATION_RULES[0].model_routing_profile_id,
-        model_id: E2E_MODEL.id, client_model: E2E_MODEL.source_model_id,
-        model_display_name: E2E_MODEL.display_name, model_enabled: true,
-        created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
-      }] });
+      return route.fulfill({
+        status: 200,
+        json: [
+          {
+            id: E2E_OPERATION_RULES[0].model_routing_profile_id,
+            model_id: E2E_MODEL.id,
+            client_model: E2E_MODEL.source_model_id,
+            model_display_name: E2E_MODEL.display_name,
+            model_enabled: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-02T00:00:00Z",
+          },
+        ],
+      });
     }
     if (
       path === `/console/v1/routing/operation-rules/${E2E_OPERATION_RULES[0].id}` &&
@@ -1231,20 +1246,18 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       const model = url.searchParams.get("model");
       const userId = url.searchParams.get("user_id");
       const apiKeyId = url.searchParams.get("api_key_id");
-      const rows = (!model || model === E2E_SYSTEM_REQUEST_LOG.client_model) &&
+      const rows =
+        (!model || model === E2E_SYSTEM_REQUEST_LOG.client_model) &&
         (!userId || userId === E2E_SYSTEM_REQUEST_LOG.user_id) &&
         (!apiKeyId || apiKeyId === E2E_SYSTEM_REQUEST_LOG.api_key_id)
-        ? [E2E_SYSTEM_REQUEST_LOG]
-        : [];
+          ? [E2E_SYSTEM_REQUEST_LOG]
+          : [];
       return route.fulfill({ status: 200, json: paginateMock(rows, url) });
     }
     if (path === "/console/v1/audit-logs" && method === "GET") {
       return route.fulfill({ status: 200, json: paginateMock([], url) });
     }
-    if (
-      path === `/console/v1/request-logs/${E2E_SYSTEM_REQUEST_LOG.id}` &&
-      method === "GET"
-    ) {
+    if (path === `/console/v1/request-logs/${E2E_SYSTEM_REQUEST_LOG.id}` && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_SYSTEM_REQUEST_LOG });
     }
     if (path === "/console/v1/me/api-key-options" && method === "GET") {
@@ -1317,7 +1330,10 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       if (method === "PUT") {
         return route.fulfill({
           status: 200,
-          json: { id: "00000000-0000-0000-0000-000000000000", correlation_id: "00000000-0000-0000-0000-000000000803" },
+          json: {
+            id: "00000000-0000-0000-0000-000000000000",
+            correlation_id: "00000000-0000-0000-0000-000000000803",
+          },
         });
       }
     }

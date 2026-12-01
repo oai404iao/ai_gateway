@@ -76,14 +76,10 @@ function DegradedRoutingHarness() {
   return (
     <RoutingTargetFields
       groups={GROUPS.map((group) =>
-        group.id === "images-disabled"
-          ? { ...group, model_capable: false }
-          : group,
+        group.id === "images-disabled" ? { ...group, model_capable: false } : group,
       )}
       channels={CHANNELS.map((channel) =>
-        channel.id === "channel-disabled"
-          ? { ...channel, model_capable: false }
-          : channel,
+        channel.id === "channel-disabled" ? { ...channel, model_capable: false } : channel,
       )}
       selectedGroupIds={groupIds}
       selectedChannelIds={channelIds}
@@ -103,14 +99,24 @@ describe("RoutingTargetFields", () => {
     render(
       <I18nProvider>
         <RoutingTargetFields
-          groups={[{
-            id: "mixed-group", name: "Mixed group", enabled: true,
-          }]}
-          channels={[{
-            id: "logical", name: "Logical channel", channel_group_id: "mixed-group",
-            channel_group_name: "Mixed group", channel_group_enabled: true,
-            enabled: true, auto_disabled: false,
-          }]}
+          groups={[
+            {
+              id: "mixed-group",
+              name: "Mixed group",
+              enabled: true,
+            },
+          ]}
+          channels={[
+            {
+              id: "logical",
+              name: "Logical channel",
+              channel_group_id: "mixed-group",
+              channel_group_name: "Mixed group",
+              channel_group_enabled: true,
+              enabled: true,
+              auto_disabled: false,
+            },
+          ]}
           selectedGroupIds={[]}
           selectedChannelIds={[]}
           onChange={onChange}
@@ -146,9 +152,7 @@ describe("RoutingTargetFields", () => {
       "responses",
     ]);
     expect(screen.queryByText("Priority")).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("checkbox", { name: "images-disabled" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "images-disabled" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("checkbox", {
         name: "channel-enabled (chat-first)",
@@ -159,9 +163,7 @@ describe("RoutingTargetFields", () => {
     expect(screen.getByText("1 groups selected")).toBeInTheDocument();
     await user.click(screen.getByText("chat-first"));
 
-    await user.click(
-      screen.getByRole("button", { name: "Show individual channels (1)" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Show individual channels (1)" }));
     expect(
       screen.getByRole("checkbox", {
         name: "channel-enabled (chat-first)",
@@ -174,9 +176,10 @@ describe("RoutingTargetFields", () => {
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("checkbox", { name: "Show disabled targets (2)" }));
-    expect(
-      screen.getByRole("checkbox", { name: "images-disabled" }),
-    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("checkbox", { name: "images-disabled" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(
       screen.getByRole("checkbox", {
         name: "channel-disabled (hidden-disabled-group)",
@@ -186,7 +189,11 @@ describe("RoutingTargetFields", () => {
 
   it("keeps group and direct channel selections independent", async () => {
     const user = userEvent.setup();
-    render(<I18nProvider><Harness /></I18nProvider>);
+    render(
+      <I18nProvider>
+        <Harness />
+      </I18nProvider>,
+    );
     await user.click(screen.getByRole("button", { name: /Show individual channels/ }));
     const channel = screen.getByRole("checkbox", { name: "channel-enabled (chat-first)" });
     const group = screen.getByRole("checkbox", { name: "chat-first" });
@@ -218,9 +225,7 @@ describe("RoutingTargetFields", () => {
     await user.click(disabledGroup);
     expect(screen.getByText("1 groups selected")).toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole("button", { name: "Show individual channels (2)" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Show individual channels (2)" }));
     const disabledChannel = screen.getByRole("checkbox", {
       name: "channel-disabled (hidden-disabled-group)",
     });

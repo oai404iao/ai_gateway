@@ -16,21 +16,31 @@ function dock(page: Page) {
 
 async function expectFirstViewport(locator: Locator) {
   await expect(locator).toBeVisible();
-  expect(await locator.evaluate((node) => {
-    const bounds = node.getBoundingClientRect();
-    const toolbar = document.querySelector("main > header")?.getBoundingClientRect();
-    return bounds.top >= (toolbar?.bottom ?? 0) && bounds.bottom <= innerHeight &&
-      bounds.left >= 0 && bounds.right <= innerWidth;
-  })).toBe(true);
+  expect(
+    await locator.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      const toolbar = document.querySelector("main > header")?.getBoundingClientRect();
+      return (
+        bounds.top >= (toolbar?.bottom ?? 0) &&
+        bounds.bottom <= innerHeight &&
+        bounds.left >= 0 &&
+        bounds.right <= innerWidth
+      );
+    }),
+  ).toBe(true);
 }
 
 test.describe("mobile navigation", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("opens management and settings from the page finder; Escape returns to the opener", async ({ page }) => {
+  test("opens management and settings from the page finder; Escape returns to the opener", async ({
+    page,
+  }) => {
     await login(page);
     await page.goto("/admin/models");
-    await expect(page.getByRole("heading", { level: 1, name: "Model configuration" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Model configuration" }),
+    ).toBeVisible();
     const toggle = dock(page).getByRole("button", { name: "More pages" });
     const finder = page.getByRole("dialog", { name: "Find page" });
     await toggle.click();
@@ -51,7 +61,9 @@ test.describe("mobile navigation", () => {
     const user = page.getByRole("link", { name: E2E_USER.display_name });
     await user.click();
     await expect(page).toHaveURL(new RegExp(`/admin/users/${E2E_USER.id}`));
-    await expect(page.getByRole("heading", { level: 1, name: E2E_USER.display_name })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: E2E_USER.display_name }),
+    ).toBeVisible();
 
     await toggle.click();
     await finder.getByRole("combobox").fill("/admin/system/upstream");
@@ -62,7 +74,9 @@ test.describe("mobile navigation", () => {
     await expect(page.getByRole("main")).toBeFocused();
   });
 
-  test("canceling a dirty navigation keeps the draft; confirming a dock link moves to its content", async ({ page }) => {
+  test("canceling a dirty navigation keeps the draft; confirming a dock link moves to its content", async ({
+    page,
+  }) => {
     await login(page);
     await page.goto("/admin/system/upstream");
     const timeout = page.getByLabel("Connect timeout (seconds)");
@@ -103,20 +117,27 @@ test.describe("mobile request logs", () => {
         started_at: "2026-07-27T10:00:00.000Z",
       };
       const queries: URLSearchParams[] = [];
-      await page.route((url) => url.pathname === api, async (route) => {
-        expect(route.request().method()).toBe("GET");
-        const params = new URL(route.request().url()).searchParams;
-        queries.push(params);
-        const rows = [first, second].filter((row) =>
-          (!params.has("outcome") || row.outcome === params.get("outcome")) &&
-          (!params.has("billed") || String(row.billed_at !== null) === params.get("billed")),
-        );
-        await route.fulfill({ json: { items: rows, next_cursor: null } });
-      });
-      await page.route((url) => url.pathname === `${api}/${first.id}`, async (route) => {
-        expect(route.request().method()).toBe("GET");
-        await route.fulfill({ json: first });
-      });
+      await page.route(
+        (url) => url.pathname === api,
+        async (route) => {
+          expect(route.request().method()).toBe("GET");
+          const params = new URL(route.request().url()).searchParams;
+          queries.push(params);
+          const rows = [first, second].filter(
+            (row) =>
+              (!params.has("outcome") || row.outcome === params.get("outcome")) &&
+              (!params.has("billed") || String(row.billed_at !== null) === params.get("billed")),
+          );
+          await route.fulfill({ json: { items: rows, next_cursor: null } });
+        },
+      );
+      await page.route(
+        (url) => url.pathname === `${api}/${first.id}`,
+        async (route) => {
+          expect(route.request().method()).toBe("GET");
+          await route.fulfill({ json: first });
+        },
+      );
       await page.goto(path);
       const row = page.getByRole("row", { name: /Recent request/ });
       const detailButton = row.getByRole("button", { name: "View details" });
@@ -136,7 +157,9 @@ test.describe("mobile request logs", () => {
       expect(queries.every((params) => params.toString() === "limit=50")).toBe(true);
 
       await filters.click();
-      await expect(page.getByRole("combobox", { name: "User", exact: true })).toHaveCount(personal ? 0 : 1);
+      await expect(page.getByRole("combobox", { name: "User", exact: true })).toHaveCount(
+        personal ? 0 : 1,
+      );
       await outcome.click();
       await page.getByRole("option", { name: "Failed", exact: true }).click();
       await page.getByRole("combobox", { name: "Billing", exact: true }).click();
@@ -153,7 +176,10 @@ test.describe("mobile request logs", () => {
       await expect(filters).toBeFocused();
       await expect(filters).toHaveText("Filters (2)");
       const summary = page.getByRole("list", { name: "Applied filters" });
-      await expect(summary.getByRole("listitem")).toHaveText(["Outcome: Failed", "Billing: Unbilled"]);
+      await expect(summary.getByRole("listitem")).toHaveText([
+        "Outcome: Failed",
+        "Billing: Unbilled",
+      ]);
       await expect(row).toBeVisible();
       await expect(earlier).toHaveCount(0);
       expect(queries.slice(initialCount - 1).map((params) => Object.fromEntries(params))).toEqual([
@@ -171,8 +197,12 @@ test.describe("mobile request logs", () => {
       const detail = page.getByRole("dialog", { name: "Request log" });
       await expect(detail.getByLabel("Request ID", { exact: true })).toHaveText(first.id);
       await expect(detail.getByText(first.error_summary)).toBeVisible();
-      await expect(detail.getByText(first.channel_name, { exact: true })).toHaveCount(personal ? 0 : 1);
-      await expect(detail.getByText(first.user_name, { exact: true })).toHaveCount(personal ? 0 : 1);
+      await expect(detail.getByText(first.channel_name, { exact: true })).toHaveCount(
+        personal ? 0 : 1,
+      );
+      await expect(detail.getByText(first.user_name, { exact: true })).toHaveCount(
+        personal ? 0 : 1,
+      );
       await page.keyboard.press("Escape");
       await expect(detail).toBeHidden();
       await expect(detailButton).toBeFocused();
@@ -182,14 +212,31 @@ test.describe("mobile request logs", () => {
   }
 });
 
-test("desktop request logs retain the comparison table without growing for long identifiers", async ({ page }) => {
+test("desktop request logs retain the comparison table without growing for long identifiers", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
   await login(page);
   const longModel = "synthetic-provider/" + "unbroken-model-identifier".repeat(16);
-  await page.route((url) => url.pathname === "/console/v1/request-logs", (route) =>
-    route.fulfill({ json: { items: [{ ...E2E_SYSTEM_REQUEST_LOG, client_model: longModel,
-      input_tokens: 8e18, cached_input_tokens: 4e18, output_tokens: 7e18, reasoning_tokens: 3e18 }], next_cursor: null } }),
+  await page.route(
+    (url) => url.pathname === "/console/v1/request-logs",
+    (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              ...E2E_SYSTEM_REQUEST_LOG,
+              client_model: longModel,
+              input_tokens: 8e18,
+              cached_input_tokens: 4e18,
+              output_tokens: 7e18,
+              reasoning_tokens: 3e18,
+            },
+          ],
+          next_cursor: null,
+        },
+      }),
   );
   await page.goto("/admin/request-logs");
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
@@ -203,7 +250,11 @@ test("desktop request logs retain the comparison table without growing for long 
   await expect(cell).toBeVisible();
   expect(await cell.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThan(226);
   expect(await cell.evaluate((node) => node.getBoundingClientRect().height)).toBeLessThan(120);
-  expect(await table.locator("td").evaluateAll(cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1))).toBe(true);
+  expect(
+    await table
+      .locator("td")
+      .evaluateAll((cells) => cells.every((cell) => cell.scrollWidth <= cell.clientWidth + 1)),
+  ).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
   await table.getByRole("button", { name: "View details" }).click();
   const inspector = page.getByRole("complementary", { name: "Request log" });
@@ -225,25 +276,34 @@ function tableLayout(table: Locator) {
       width: node.offsetWidth,
       overflow: scroller.scrollWidth - scroller.clientWidth,
       action: action.offsetWidth,
-      actionAtEdge: Math.abs(viewport.right - action.getBoundingClientRect().right) <= 1 &&
-        button.left >= viewport.left && button.right <= viewport.right,
+      actionAtEdge:
+        Math.abs(viewport.right - action.getBoundingClientRect().right) <= 1 &&
+        button.left >= viewport.left &&
+        button.right <= viewport.right,
     };
   });
 }
 
-test("system log columns share the table width and keep the action reachable in the split inspector", async ({ page }) => {
+test("system log columns share the table width and keep the action reachable in the split inspector", async ({
+  page,
+}) => {
   await login(page);
   await page.goto("/admin/request-logs");
   const table = page.getByRole("table");
   const details = table.getByRole("button", { name: "View details" });
   const model = table.getByRole("columnheader", { name: "Model", exact: true });
-  const modelWidth = () => model.evaluate(node => node.getBoundingClientRect().width);
+  const modelWidth = () => model.evaluate((node) => node.getBoundingClientRect().width);
   const chooser = page.getByRole("button", { name: "Display columns" });
   await expect(details).toBeVisible();
   for (const width of [1372, 1440, 1552, 1618]) {
     await page.setViewportSize({ width, height: 900 });
     const layout = await tableLayout(table);
-    expect(layout, `viewport ${width}`).toMatchObject({ width: layout.available, overflow: 0, action: 44, actionAtEdge: true });
+    expect(layout, `viewport ${width}`).toMatchObject({
+      width: layout.available,
+      overflow: 0,
+      action: 44,
+      actionAtEdge: true,
+    });
   }
 
   const full = await tableLayout(table);
@@ -251,7 +311,9 @@ test("system log columns share the table width and keep the action reachable in 
   await chooser.click();
   await page.getByRole("menuitemcheckbox", { name: "Channel group", exact: true }).click();
   await page.keyboard.press("Escape");
-  await expect(table.getByRole("columnheader", { name: "Channel group", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("columnheader", { name: "Channel group", exact: true })).toHaveCount(
+    0,
+  );
   expect(await modelWidth()).toBeGreaterThan(before);
   expect(await tableLayout(table)).toEqual(full);
 
@@ -264,7 +326,9 @@ test("system log columns share the table width and keep the action reachable in 
   expect(split.overflow).toBeGreaterThan(0);
   expect(split.actionAtEdge).toBe(true);
   const scroller = table.locator("..");
-  await scroller.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+  await scroller.evaluate((node) => {
+    node.scrollLeft = node.scrollWidth;
+  });
   expect(await tableLayout(table)).toMatchObject({ action: full.action, actionAtEdge: true });
   await chooser.click();
   for (const name of ["Channel", "User", "Cost"]) {
@@ -272,7 +336,12 @@ test("system log columns share the table width and keep the action reachable in 
   }
   await page.keyboard.press("Escape");
   await expect(table.getByRole("columnheader")).toHaveCount(7);
-  expect(await tableLayout(table)).toMatchObject({ available: split.available, width: split.available, overflow: 0, actionAtEdge: true });
+  expect(await tableLayout(table)).toMatchObject({
+    available: split.available,
+    width: split.available,
+    overflow: 0,
+    actionAtEdge: true,
+  });
 
   await page.setViewportSize({ width: 820, height: 900 });
   const inspectorRect = (await inspector.boundingBox())!;
@@ -284,14 +353,32 @@ test("system log columns share the table width and keep the action reachable in 
   await expect(details).toBeFocused();
 });
 
-test("ordinary Chinese system logs fit without horizontal scrolling", async ({ page }, testInfo) => {
+test("ordinary Chinese system logs fit without horizontal scrolling", async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 1618, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
   await login(page);
   await page.addInitScript(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
-  await page.route(url => url.pathname === "/console/v1/request-logs", route => route.fulfill({
-    json: { items: [{ ...E2E_SYSTEM_REQUEST_LOG, client_model: "gpt-5.6-terra", upstream_model: "gpt-5.6-terra", channel_name: "JP_1", user_name: "系统管理员", channel_group_name: "测试 plus" }], next_cursor: null },
-  }));
+  await page.route(
+    (url) => url.pathname === "/console/v1/request-logs",
+    (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              ...E2E_SYSTEM_REQUEST_LOG,
+              client_model: "gpt-5.6-terra",
+              upstream_model: "gpt-5.6-terra",
+              channel_name: "JP_1",
+              user_name: "系统管理员",
+              channel_group_name: "测试 plus",
+            },
+          ],
+          next_cursor: null,
+        },
+      }),
+  );
   await page.goto("/admin/request-logs");
   const table = page.getByRole("table");
   await expect(table.getByRole("button", { name: "查看详情" })).toBeVisible();
@@ -301,14 +388,23 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({ p
   await testInfo.attach("System log table", { path, contentType: "image/png" });
 });
 
-test("opening the stacked inspector from a later row brings its controls into view", async ({ page }) => {
+test("opening the stacked inspector from a later row brings its controls into view", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 820, height: 650 });
   await login(page);
   const rows = Array.from({ length: 18 }, (_, i) => ({
-    ...E2E_SYSTEM_REQUEST_LOG, id: `00000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`,
+    ...E2E_SYSTEM_REQUEST_LOG,
+    id: `00000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`,
   }));
-  await page.route(url => url.pathname === "/console/v1/request-logs", route => route.fulfill({ json: { items: rows, next_cursor: null } }));
-  await page.route(url => url.pathname === `/console/v1/request-logs/${rows.at(-1)!.id}`, route => route.fulfill({ json: rows.at(-1) }));
+  await page.route(
+    (url) => url.pathname === "/console/v1/request-logs",
+    (route) => route.fulfill({ json: { items: rows, next_cursor: null } }),
+  );
+  await page.route(
+    (url) => url.pathname === `/console/v1/request-logs/${rows.at(-1)!.id}`,
+    (route) => route.fulfill({ json: rows.at(-1) }),
+  );
   await page.goto("/admin/request-logs");
   const opener = page.getByRole("table").getByRole("button", { name: "View details" }).last();
   await opener.scrollIntoViewIfNeeded();
@@ -321,7 +417,9 @@ test("opening the stacked inspector from a later row brings its controls into vi
   await expect(opener).toBeInViewport({ ratio: 1 });
 });
 
-test("request logs paginate past 100 rows with cursor pagination and remote-search filters", async ({ page }) => {
+test("request logs paginate past 100 rows with cursor pagination and remote-search filters", async ({
+  page,
+}) => {
   await login(page);
   const allRows = Array.from({ length: 120 }, (_, i) => ({
     ...E2E_SYSTEM_REQUEST_LOG,
@@ -331,43 +429,49 @@ test("request logs paginate past 100 rows with cursor pagination and remote-sear
   const logQueries: URLSearchParams[] = [];
   const userQueries: URLSearchParams[] = [];
 
-  await page.route((url) => url.pathname === "/console/v1/request-logs", (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    logQueries.push(params);
-    const limit = Math.max(1, Number(params.get("limit") ?? 50) || 50);
-    const offset = Math.max(0, Number(params.get("cursor") ?? 0) || 0);
-    const slice = allRows.slice(offset, offset + limit);
-    const nextOffset = offset + slice.length;
-    return route.fulfill({
-      json: {
-        items: slice,
-        next_cursor: nextOffset < allRows.length ? String(nextOffset) : null,
-      },
-    });
-  });
+  await page.route(
+    (url) => url.pathname === "/console/v1/request-logs",
+    (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      logQueries.push(params);
+      const limit = Math.max(1, Number(params.get("limit") ?? 50) || 50);
+      const offset = Math.max(0, Number(params.get("cursor") ?? 0) || 0);
+      const slice = allRows.slice(offset, offset + limit);
+      const nextOffset = offset + slice.length;
+      return route.fulfill({
+        json: {
+          items: slice,
+          next_cursor: nextOffset < allRows.length ? String(nextOffset) : null,
+        },
+      });
+    },
+  );
 
-  await page.route((url) => url.pathname === "/console/v1/users", (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    userQueries.push(params);
-    return route.fulfill({
-      json: {
-        items: [
-          {
-            id: E2E_USER.id,
-            email: E2E_USER.email,
-            display_name: "Matched Remote User",
-            role: E2E_USER.role,
-            status: E2E_USER.status,
-            user_group_id: E2E_USER.user_group_id,
-            balance_amount: E2E_USER.balance_amount,
-            updated_at: E2E_USER.updated_at,
-          },
-        ],
-        next_cursor: null,
-        total: 1,
-      },
-    });
-  });
+  await page.route(
+    (url) => url.pathname === "/console/v1/users",
+    (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      userQueries.push(params);
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: E2E_USER.id,
+              email: E2E_USER.email,
+              display_name: "Matched Remote User",
+              role: E2E_USER.role,
+              status: E2E_USER.status,
+              user_group_id: E2E_USER.user_group_id,
+              balance_amount: E2E_USER.balance_amount,
+              updated_at: E2E_USER.updated_at,
+            },
+          ],
+          next_cursor: null,
+          total: 1,
+        },
+      });
+    },
+  );
 
   await page.goto("/admin/request-logs");
   expect(userQueries).toHaveLength(0);
@@ -388,6 +492,8 @@ test("request logs paginate past 100 rows with cursor pagination and remote-sear
   const userCombo = page.getByRole("combobox", { name: "User" });
   await userCombo.click();
   await userCombo.fill("Matched");
-  await expect.poll(() => userQueries.some((p) => p.get("limit") === "20" && p.get("q") === "Matched")).toBe(true);
+  await expect
+    .poll(() => userQueries.some((p) => p.get("limit") === "20" && p.get("q") === "Matched"))
+    .toBe(true);
   await expect(page.getByRole("option", { name: /Matched Remote User/ })).toBeVisible();
 });

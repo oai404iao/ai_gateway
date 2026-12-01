@@ -1,9 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import {
-  UNSAFE_DataRouterContext,
-  useNavigate,
-  type NavigateOptions,
-} from "react-router";
+import { UNSAFE_DataRouterContext, useNavigate, type NavigateOptions } from "react-router";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useI18n } from "@/app/i18n";
 import { ConfigurationDraftBlocker } from "./configuration-draft-blocker";
@@ -75,10 +71,7 @@ export function useConfigurationDraft(
         event.shiftKey
       )
         return;
-      const anchor =
-        event.target instanceof Element
-          ? event.target.closest("a[href]")
-          : null;
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
       if (
         !(anchor instanceof HTMLAnchorElement) ||
         anchor.hasAttribute("download") ||
@@ -88,8 +81,7 @@ export function useConfigurationDraft(
       const url = new URL(anchor.href);
       if (url.origin !== window.location.origin) return;
       event.preventDefault();
-      if (!saving)
-        setPending({ to: `${url.pathname}${url.search}${url.hash}` });
+      if (!saving) setPending({ to: `${url.pathname}${url.search}${url.hash}` });
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", anchorClick, true);
@@ -99,8 +91,14 @@ export function useConfigurationDraft(
     };
   }, [dataRouter, dirty, saving]);
   const navigationGuard = dataRouter ? (
-    dirty || saving ? <ConfigurationDraftBlocker dirty={dirty} saving={saving} bypass={bypass}
-      directorySearchParam={directorySearchParam} /> : null
+    dirty || saving ? (
+      <ConfigurationDraftBlocker
+        dirty={dirty}
+        saving={saving}
+        bypass={bypass}
+        directorySearchParam={directorySearchParam}
+      />
+    ) : null
   ) : (
     <ConfirmDialog
       open={pending !== null}

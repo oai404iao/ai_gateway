@@ -1,10 +1,4 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { BrowserRouter } from "react-router";
@@ -29,11 +23,7 @@ const CODEX_GROUP: RoutingGroupView = {
 };
 
 function renderPage() {
-  window.history.replaceState(
-    {},
-    "",
-    "/admin/routing/upstream-credentials/codex/import",
-  );
+  window.history.replaceState({}, "", "/admin/routing/upstream-credentials/codex/import");
   render(
     <AppProviders>
       <BrowserRouter>
@@ -57,19 +47,16 @@ describe("CodexImportPage", () => {
           headers: { ETag: `"${CODEX_GROUP.updated_at}"` },
         }),
       ),
-      http.post(
-        "/console/v1/routing/upstream-credentials/codex",
-        async ({ request }) => {
-          submitted = (await request.json()) as CodexCredentialImportInput;
-          return HttpResponse.json(
-            {
-              id: "00000000-0000-0000-0000-00000000d003",
-              correlation_id: "00000000-0000-0000-0000-00000000d004",
-            },
-            { status: 201 },
-          );
-        },
-      ),
+      http.post("/console/v1/routing/upstream-credentials/codex", async ({ request }) => {
+        submitted = (await request.json()) as CodexCredentialImportInput;
+        return HttpResponse.json(
+          {
+            id: "00000000-0000-0000-0000-00000000d003",
+            correlation_id: "00000000-0000-0000-0000-00000000d004",
+          },
+          { status: 201 },
+        );
+      }),
     );
     const user = userEvent.setup();
     renderPage();
@@ -78,30 +65,26 @@ describe("CodexImportPage", () => {
     fireEvent.change(screen.getByLabelText("Credential JSON"), {
       target: {
         value: JSON.stringify({
-        type: "codex",
-        email: "cpa@example.test",
-        account_id: "account-cpa",
-        user_id: "user-cpa",
-        id_token: "id-token",
-        access_token: "access-token",
-        refresh_token: "refresh-token",
-        proxy_url: PROXY.proxy_url,
-        weight: 80,
+          type: "codex",
+          email: "cpa@example.test",
+          account_id: "account-cpa",
+          user_id: "user-cpa",
+          id_token: "id-token",
+          access_token: "access-token",
+          refresh_token: "refresh-token",
+          proxy_url: PROXY.proxy_url,
+          weight: 80,
         }),
       },
     });
     await user.click(screen.getByRole("button", { name: "Parse into drafts" }));
 
-    expect(
-      await screen.findByDisplayValue("cpa@example.test"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("combobox", { name: "Proxy for cpa@example.test" }),
-    ).toHaveTextContent(PROXY.name);
-
-    await user.click(
-      screen.getByRole("button", { name: "Validate and import selected" }),
+    expect(await screen.findByDisplayValue("cpa@example.test")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Proxy for cpa@example.test" })).toHaveTextContent(
+      PROXY.name,
     );
+
+    await user.click(screen.getByRole("button", { name: "Validate and import selected" }));
     await waitFor(() =>
       expect(submitted).toMatchObject({
         label: "cpa@example.test",
@@ -116,9 +99,13 @@ describe("CodexImportPage", () => {
       }),
     );
     expect(submitted).not.toHaveProperty("weight");
-    expect(await screen.findByText("Imported", { selector: "[data-slot=badge]" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("Imported", { selector: "[data-slot=badge]" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Back to credentials" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/admin/routing/upstream-credentials"));
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/admin/routing/upstream-credentials"),
+    );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
@@ -143,20 +130,16 @@ describe("CodexImportPage", () => {
           { status: 201 },
         );
       }),
-      http.post(
-        "/console/v1/routing/upstream-credentials/codex",
-        async ({ request }) => {
-          credentialInput =
-            (await request.json()) as CodexCredentialImportInput;
-          return HttpResponse.json(
-            {
-              id: "00000000-0000-0000-0000-00000000d006",
-              correlation_id: "00000000-0000-0000-0000-00000000d007",
-            },
-            { status: 201 },
-          );
-        },
-      ),
+      http.post("/console/v1/routing/upstream-credentials/codex", async ({ request }) => {
+        credentialInput = (await request.json()) as CodexCredentialImportInput;
+        return HttpResponse.json(
+          {
+            id: "00000000-0000-0000-0000-00000000d006",
+            correlation_id: "00000000-0000-0000-0000-00000000d007",
+          },
+          { status: 201 },
+        );
+      }),
     );
     const user = userEvent.setup();
     renderPage();
@@ -202,23 +185,14 @@ describe("CodexImportPage", () => {
       "sub2api-export.json",
       { type: "application/json" },
     );
-    await user.upload(
-      screen.getByLabelText("JSON files", { selector: "input" }),
-      file,
-    );
+    await user.upload(screen.getByLabelText("JSON files", { selector: "input" }), file);
     await user.click(screen.getByRole("button", { name: "Parse into drafts" }));
 
     expect(await screen.findByText("Imported egress")).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", { name: "Review and create" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Review and create" }));
     const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByDisplayValue("socks5://10.0.0.8:1080"),
-    ).toBeInTheDocument();
-    await user.click(
-      within(dialog).getByRole("button", { name: "Create proxy" }),
-    );
+    expect(within(dialog).getByDisplayValue("socks5://10.0.0.8:1080")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Create proxy" }));
     await waitFor(() =>
       expect(proxyInput).toMatchObject({
         name: "Imported egress",
@@ -229,9 +203,7 @@ describe("CodexImportPage", () => {
       }),
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "Validate and import selected" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Validate and import selected" }));
     await waitFor(() =>
       expect(credentialInput).toMatchObject({
         label: "Sub2API Plus",
@@ -255,17 +227,12 @@ describe("CodexImportPage", () => {
           headers: { ETag: `"${CODEX_GROUP.updated_at}"` },
         }),
       ),
-      http.get("/console/v1/network/proxies", () =>
-        HttpResponse.json([PROXY]),
-      ),
-      http.put(
-        "/console/v1/network/proxies/:id",
-        async ({ request }) => {
-          updateIfMatch = request.headers.get("if-match") ?? "";
-          updateInput = (await request.json()) as ProxyInput;
-          return new HttpResponse(null, { status: 204 });
-        },
-      ),
+      http.get("/console/v1/network/proxies", () => HttpResponse.json([PROXY])),
+      http.put("/console/v1/network/proxies/:id", async ({ request }) => {
+        updateIfMatch = request.headers.get("if-match") ?? "";
+        updateInput = (await request.json()) as ProxyInput;
+        return new HttpResponse(null, { status: 204 });
+      }),
       http.delete("/console/v1/network/proxies/:id", ({ request }) => {
         deleteIfMatch = request.headers.get("if-match") ?? "";
         return new HttpResponse(null, { status: 204 });
@@ -276,19 +243,13 @@ describe("CodexImportPage", () => {
 
     await screen.findByRole("heading", { name: "Advanced Codex import" });
     const proxyHeading = await screen.findByText("Proxy configuration");
-    expect(proxyHeading.closest('[data-slot="card"]')).toHaveTextContent(
-      PROXY.name,
-    );
-    await user.click(
-      screen.getByRole("button", { name: `Edit ${PROXY.name}` }),
-    );
+    expect(proxyHeading.closest('[data-slot="card"]')).toHaveTextContent(PROXY.name);
+    await user.click(screen.getByRole("button", { name: `Edit ${PROXY.name}` }));
     const editDialog = await screen.findByRole("dialog");
     const nameInput = within(editDialog).getByLabelText("Name");
     await user.clear(nameInput);
     await user.type(nameInput, "Edited egress");
-    await user.click(
-      within(editDialog).getByRole("button", { name: "Save proxy" }),
-    );
+    await user.click(within(editDialog).getByRole("button", { name: "Save proxy" }));
 
     await waitFor(() =>
       expect(updateInput).toMatchObject({
@@ -299,9 +260,7 @@ describe("CodexImportPage", () => {
     );
     expect(updateIfMatch).toBe(`"${PROXY.updated_at}"`);
 
-    await user.click(
-      screen.getByRole("button", { name: `Delete ${PROXY.name}` }),
-    );
+    await user.click(screen.getByRole("button", { name: `Delete ${PROXY.name}` }));
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Delete proxy",

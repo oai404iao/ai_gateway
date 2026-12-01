@@ -10,8 +10,9 @@ export function resourceLabels(rows: readonly { id: string; name: string }[]): M
   for (const [name, unique] of groups) {
     const ids = [...unique];
     let length = 6;
-    while (new Set(ids.map(id => id.slice(-length))).size < ids.length) length++;
-    for (const id of ids) labels.set(id, ids.length === 1 ? name : `${name} · ${id.slice(-length)}`);
+    while (new Set(ids.map((id) => id.slice(-length))).size < ids.length) length++;
+    for (const id of ids)
+      labels.set(id, ids.length === 1 ? name : `${name} · ${id.slice(-length)}`);
   }
   return labels;
 }

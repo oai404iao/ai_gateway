@@ -11,8 +11,12 @@ describe("apiOperationLabel", () => {
     setCurrentLocale("zh-CN");
 
     expect(API_OPERATIONS.map(apiOperationLabel)).toEqual([
-      "Chat Completions", "Responses", "Responses WebSocket", "Standalone web search",
-      "Images generation", "Images edit",
+      "Chat Completions",
+      "Responses",
+      "Responses WebSocket",
+      "Standalone web search",
+      "Images generation",
+      "Images edit",
     ]);
   });
 });

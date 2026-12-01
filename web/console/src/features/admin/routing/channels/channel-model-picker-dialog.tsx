@@ -62,8 +62,7 @@ export function ChannelModelPickerDialog({
   const filteredRows = useMemo(
     () =>
       rows.filter(
-        ({ model }) =>
-          !normalizedSearch || model.toLocaleLowerCase().includes(normalizedSearch),
+        ({ model }) => !normalizedSearch || model.toLocaleLowerCase().includes(normalizedSearch),
       ),
     [normalizedSearch, rows],
   );
@@ -87,9 +86,7 @@ export function ChannelModelPickerDialog({
 
   const apply = () => {
     const discovered = new Set(models);
-    const next = currentModels.filter(
-      (model) => !discovered.has(model) || selected.has(model),
-    );
+    const next = currentModels.filter((model) => !discovered.has(model) || selected.has(model));
     const included = new Set(next);
     for (const model of models) {
       if (selected.has(model) && !included.has(model)) {
@@ -186,9 +183,7 @@ export function ChannelModelPickerDialog({
         </div>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("Cancel")}
-          </DialogClose>
+          <DialogClose render={<Button variant="outline" />}>{t("Cancel")}</DialogClose>
           <Button onClick={apply}>{t("Apply selection")}</Button>
         </DialogFooter>
       </DialogContent>

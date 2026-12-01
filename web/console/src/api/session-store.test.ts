@@ -5,7 +5,13 @@ import { apiSend, refreshAccessToken } from "@/api/client";
 import { login, logout } from "@/api/session";
 import { getAccessToken, getSession, setSession } from "@/api/session-store";
 import { useSession } from "@/lib/use-session";
-import { ADMIN_ACCESS_TOKEN, ADMIN_LOGIN_RESPONSE, ADMIN_USER, USER_ACCESS_TOKEN, USER_USER } from "@/test/fixtures";
+import {
+  ADMIN_ACCESS_TOKEN,
+  ADMIN_LOGIN_RESPONSE,
+  ADMIN_USER,
+  USER_ACCESS_TOKEN,
+  USER_USER,
+} from "@/test/fixtures";
 import { server } from "@/test/msw";
 
 beforeEach(() => {
@@ -25,7 +31,9 @@ describe("in-memory session state", () => {
       await login({ email: ADMIN_USER.email, password: "test-password" });
     });
     expect(result.current).toEqual({
-      status: "authenticated", user: ADMIN_USER, isAuthenticated: true,
+      status: "authenticated",
+      user: ADMIN_USER,
+      isAuthenticated: true,
     });
     expect(getAccessToken()).toBe(ADMIN_ACCESS_TOKEN);
 
@@ -35,7 +43,11 @@ describe("in-memory session state", () => {
     expect(getAccessToken()).toBe(ADMIN_ACCESS_TOKEN);
 
     await act(logout);
-    expect(result.current).toEqual({ status: "unauthenticated", user: null, isAuthenticated: false });
+    expect(result.current).toEqual({
+      status: "unauthenticated",
+      user: null,
+      isAuthenticated: false,
+    });
     expect(getSession()).toEqual({ status: "unauthenticated", accessToken: null, user: null });
     expect(writeStorage).not.toHaveBeenCalled();
   });
@@ -48,7 +60,9 @@ describe("in-memory session state", () => {
     expect(result.current.isAuthenticated).toBe(true);
     expect(result.current.user).toEqual(ADMIN_USER);
 
-    server.use(http.post("/console/v1/auth/refresh", () => new HttpResponse(null, { status: 401 })));
+    server.use(
+      http.post("/console/v1/auth/refresh", () => new HttpResponse(null, { status: 401 })),
+    );
     await act(async () => {
       expect(await refreshAccessToken()).toBeNull();
     });
@@ -57,22 +71,32 @@ describe("in-memory session state", () => {
     expect(getAccessToken()).toBeNull();
   });
 
-  it.each([true, false])("only retries an expired request for the same principal (same=%s)", async (same) => {
-    setSession({ status: "authenticated", user: USER_USER, accessToken: "expired" });
-    const attempts: string[] = [];
-    server.use(
-      http.post("/console/v1/auth/refresh", () => HttpResponse.json(same
-        ? { user: USER_USER, access_token: USER_ACCESS_TOKEN } : ADMIN_LOGIN_RESPONSE)),
-      http.patch("/console/v1/me", ({request}) => {
-        const authorization = request.headers.get("Authorization")!;
-        attempts.push(authorization);
-        return authorization === "Bearer expired" ? new HttpResponse(null, {status: 401}) : new HttpResponse(null, {status: 204});
-      }),
-    );
-    const save = apiSend("/me", "PATCH", { display_name: "Updated" });
-    if (same) await expect(save).resolves.toBeNull();
-    else await expect(save).rejects.toMatchObject({status: 401});
-    expect(attempts).toEqual(same ? ["Bearer expired", `Bearer ${USER_ACCESS_TOKEN}`] : ["Bearer expired"]);
-    expect(getSession().user?.id).toBe(same ? USER_USER.id : ADMIN_USER.id);
-  });
+  it.each([true, false])(
+    "only retries an expired request for the same principal (same=%s)",
+    async (same) => {
+      setSession({ status: "authenticated", user: USER_USER, accessToken: "expired" });
+      const attempts: string[] = [];
+      server.use(
+        http.post("/console/v1/auth/refresh", () =>
+          HttpResponse.json(
+            same ? { user: USER_USER, access_token: USER_ACCESS_TOKEN } : ADMIN_LOGIN_RESPONSE,
+          ),
+        ),
+        http.patch("/console/v1/me", ({ request }) => {
+          const authorization = request.headers.get("Authorization")!;
+          attempts.push(authorization);
+          return authorization === "Bearer expired"
+            ? new HttpResponse(null, { status: 401 })
+            : new HttpResponse(null, { status: 204 });
+        }),
+      );
+      const save = apiSend("/me", "PATCH", { display_name: "Updated" });
+      if (same) await expect(save).resolves.toBeNull();
+      else await expect(save).rejects.toMatchObject({ status: 401 });
+      expect(attempts).toEqual(
+        same ? ["Bearer expired", `Bearer ${USER_ACCESS_TOKEN}`] : ["Bearer expired"],
+      );
+      expect(getSession().user?.id).toBe(same ? USER_USER.id : ADMIN_USER.id);
+    },
+  );
 });

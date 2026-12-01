@@ -7,11 +7,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { maskApiKey } from "@/lib/api-keys";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/app/i18n";
@@ -39,10 +35,7 @@ export function ApiKeyValue({ value, className }: ApiKeyValueProps) {
   };
 
   return (
-    <InputGroup
-      className={cn("min-w-72", className)}
-      onClick={(event) => event.stopPropagation()}
-    >
+    <InputGroup className={cn("min-w-72", className)} onClick={(event) => event.stopPropagation()}>
       <InputGroupInput
         readOnly
         value={revealed ? value : maskApiKey(value)}
@@ -63,18 +56,12 @@ export function ApiKeyValue({ value, className }: ApiKeyValueProps) {
           >
             {revealed ? <EyeOff /> : <Eye />}
           </TooltipTrigger>
-          <TooltipContent>
-            {t(revealed ? "Hide full API key" : "Show full API key")}
-          </TooltipContent>
+          <TooltipContent>{t(revealed ? "Hide full API key" : "Show full API key")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger
             render={
-              <InputGroupButton
-                size="icon-xs"
-                aria-label={t("Copy API key")}
-                onClick={copy}
-              />
+              <InputGroupButton size="icon-xs" aria-label={t("Copy API key")} onClick={copy} />
             }
           >
             {copied ? <Check /> : <Copy />}
