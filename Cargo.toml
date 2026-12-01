@@ -22,7 +22,7 @@ arc-swap = "1.7"
 argon2 = { version = "0.5", features = ["password-hash"] }
 async-compression = { version = "0.4", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 axum = { version = "0.8", features = ["ws"] }
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1.10"
 chrono = { version = "0.4", features = ["serde"] }
 crc32fast = "1.4"
