@@ -1,0 +1,418 @@
+use super::*;
+
+pub(super) async fn list_proxies(
+    State(state): State<ConsoleState>,
+) -> Result<Json<Vec<crate::persistence::ControlPlaneProxy>>, ConsoleError> {
+    Ok(Json(state.coordinator.admin_proxies().await?))
+}
+
+pub(super) async fn create_proxy(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Json(input): Json<ProxyCreateInput>,
+) -> Result<(StatusCode, Json<MutationResponse>), ConsoleError> {
+    mutate_created(&state, principal, ControlPlaneMutation::CreateProxy(input)).await
+}
+
+pub(super) async fn test_proxy(
+    State(state): State<ConsoleState>,
+    Json(input): Json<ProxyTestInput>,
+) -> Result<Json<ProxyTestResponse>, ConsoleError> {
+    Ok(Json(state.proxy_tests.test(input).await?))
+}
+
+pub(super) async fn get_proxy(
+    State(state): State<ConsoleState>,
+    Path(id): Path<Uuid>,
+) -> Result<Response, ConsoleError> {
+    admin_resource_response(state.coordinator.admin_proxy(id).await?)
+}
+
+pub(super) async fn update_proxy(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<ProxyInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    mutate(
+        &state,
+        principal,
+        ControlPlaneMutation::UpdateProxy {
+            id,
+            input,
+            expected_updated_at: if_match(&headers)?,
+        },
+    )
+    .await
+}
+
+pub(super) async fn delete_proxy(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    mutate(
+        &state,
+        principal,
+        ControlPlaneMutation::DeleteProxy {
+            id,
+            expected_updated_at: if_match(&headers)?,
+        },
+    )
+    .await
+}
+
+pub(super) async fn list_config_templates(
+    State(state): State<ConsoleState>,
+) -> Result<Json<Vec<crate::persistence::ControlPlaneConfigTemplate>>, ConsoleError> {
+    Ok(Json(state.coordinator.admin_config_templates().await?))
+}
+
+pub(super) async fn create_config_template(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Json(input): Json<ConfigTemplateCreateInput>,
+) -> Result<(StatusCode, Json<MutationResponse>), ConsoleError> {
+    mutate_created(
+        &state,
+        principal,
+        ControlPlaneMutation::CreateConfigTemplate(input),
+    )
+    .await
+}
+
+pub(super) async fn get_config_template(
+    State(state): State<ConsoleState>,
+    Path(id): Path<Uuid>,
+) -> Result<Response, ConsoleError> {
+    let value = state
+        .coordinator
+        .config_template_detail(id)
+        .await?
+        .map(to_json)
+        .ok_or(ConsoleError::NotFound)?;
+    resource_response(value)
+}
+
+pub(super) async fn update_config_template(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<ConfigTemplateInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    mutate(
+        &state,
+        principal,
+        ControlPlaneMutation::UpdateConfigTemplate {
+            id,
+            input,
+            expected_updated_at: if_match(&headers)?,
+        },
+    )
+    .await
+}
+
+pub(super) async fn list_all_request_logs(
+    State(state): State<ConsoleState>,
+    Query(query): Query<LogQuery>,
+) -> Result<Json<PageResult<crate::persistence::ConsoleRequestLog>>, ConsoleError> {
+    Ok(Json(
+        state.request_logs.list_all(query.into_filter()).await?,
+    ))
+}
+
+pub(super) async fn get_request_log(
+    State(state): State<ConsoleState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<crate::persistence::ConsoleRequestLog>, ConsoleError> {
+    state
+        .request_logs
+        .get(id)
+        .await?
+        .map(Json)
+        .ok_or(ConsoleError::NotFound)
+}
+
+pub(super) async fn get_channel_group_status(
+    State(state): State<ConsoleState>,
+    Query(query): Query<ChannelGroupStatusQuery>,
+) -> Result<Json<crate::persistence::ChannelGroupStatusReport>, ConsoleError> {
+    let window = match query.window.as_deref().unwrap_or("24h") {
+        "24h" => ChannelGroupStatusWindow::Last24Hours,
+        "3d" => ChannelGroupStatusWindow::Last3Days,
+        "7d" => ChannelGroupStatusWindow::Last7Days,
+        _ => return Err(ConsoleError::Validation),
+    };
+    Ok(Json(state.request_logs.channel_group_status(window).await?))
+}
+
+pub(super) async fn get_own_cost_summary(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Query(query): Query<CostSummaryQuery>,
+) -> Result<Json<crate::persistence::CostStatisticsSummary>, ConsoleError> {
+    Ok(Json(
+        state
+            .request_logs
+            .metering()
+            .own_cost_summary(
+                principal.user_id(),
+                query.started_after,
+                query.started_before,
+            )
+            .await?,
+    ))
+}
+
+pub(super) async fn get_own_cost_statistics(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Query(query): Query<CostStatisticsQuery>,
+) -> Result<Json<crate::persistence::CostStatisticsReport>, ConsoleError> {
+    if query.user_id.is_some() || query.channel_id.is_some() {
+        return Err(ConsoleError::Validation);
+    }
+    cost_statistics(&state, query, Some(principal.user_id()), false).await
+}
+
+pub(super) async fn get_system_cost_statistics(
+    State(state): State<ConsoleState>,
+    Query(query): Query<CostStatisticsQuery>,
+) -> Result<Json<crate::persistence::CostStatisticsReport>, ConsoleError> {
+    let user_id = query.user_id;
+    cost_statistics(&state, query, user_id, true).await
+}
+
+pub(super) async fn cost_statistics(
+    state: &ConsoleState,
+    query: CostStatisticsQuery,
+    user_id: Option<Uuid>,
+    include_channel_details: bool,
+) -> Result<Json<crate::persistence::CostStatisticsReport>, ConsoleError> {
+    let ended_at = query.started_before.unwrap_or_else(Utc::now);
+    let started_at = query
+        .started_after
+        .unwrap_or_else(|| ended_at - chrono::Duration::days(7));
+    let granularity = match query.granularity.as_deref().unwrap_or("day") {
+        "hour" => StatisticsGranularity::Hour,
+        "day" => StatisticsGranularity::Day,
+        _ => return Err(ConsoleError::Validation),
+    };
+    Ok(Json(
+        state
+            .request_logs
+            .metering()
+            .cost_statistics(CostStatisticsFilter {
+                started_at,
+                ended_at,
+                granularity,
+                user_id,
+                api_key_id: query.api_key_id,
+                channel_id: query.channel_id,
+                include_channel_details,
+            })
+            .await?,
+    ))
+}
+
+pub(super) async fn get_spend_leaderboard(
+    State(state): State<ConsoleState>,
+    Query(query): Query<SpendLeaderboardQuery>,
+) -> Result<Json<crate::persistence::SpendLeaderboardReport>, ConsoleError> {
+    let period = match query.period.as_deref().unwrap_or("day") {
+        "day" => SpendLeaderboardPeriod::Day,
+        "week" => SpendLeaderboardPeriod::Week,
+        "month" => SpendLeaderboardPeriod::Month,
+        _ => return Err(ConsoleError::Validation),
+    };
+    let limit = query.limit.unwrap_or(50);
+    let period_start = query
+        .period_start
+        .unwrap_or_else(|| period.current_start_at(Utc::now()));
+    Ok(Json(
+        state
+            .request_logs
+            .metering()
+            .spend_leaderboard(SpendLeaderboardFilter {
+                period,
+                period_start,
+                limit,
+            })
+            .await?,
+    ))
+}
+
+pub(super) async fn list_audit_logs(
+    State(state): State<ConsoleState>,
+    Query(query): Query<AuditLogQuery>,
+) -> Result<Json<PageResult<crate::persistence::ConsoleAuditLog>>, ConsoleError> {
+    let options = PageOptions {
+        limit: query.limit,
+        cursor: query.cursor,
+        q: query.q,
+    };
+    Ok(Json(state.coordinator.audit_logs(options).await?))
+}
+
+pub(super) async fn list_connector_plugins(
+    State(state): State<ConsoleState>,
+) -> Json<serde_json::Value> {
+    Json(to_json(state.coordinator.connector_plugins()))
+}
+
+pub(super) async fn get_system_settings(
+    State(state): State<ConsoleState>,
+) -> Result<Response, ConsoleError> {
+    let settings = state.coordinator.system_settings().await?;
+    let updated_at = settings.updated_at;
+    let mut response = Json(settings).into_response();
+    response.headers_mut().insert(
+        header::ETAG,
+        HeaderValue::from_str(&etag(updated_at)).expect("ETag is valid"),
+    );
+    Ok(response)
+}
+
+pub(super) async fn get_session_affinity_cache(
+    State(state): State<ConsoleState>,
+) -> Json<crate::routing::SessionAffinityCacheSnapshot> {
+    Json(state.coordinator.session_affinity_cache())
+}
+
+pub(super) async fn clear_session_affinity_cache(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Query(query): Query<SessionAffinityCacheQuery>,
+) -> Result<Json<crate::routing::SessionAffinityCacheClearResult>, ConsoleError> {
+    let rule_name = query
+        .rule_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+    if query.rule_name.is_some() && rule_name.is_none() {
+        return Err(ConsoleError::Validation);
+    }
+    let result = state
+        .coordinator
+        .clear_session_affinity_cache(rule_name)
+        .ok_or(ConsoleError::NotFound)?;
+    tracing::info!(
+        actor_user_id = %principal.user_id(),
+        rule_name,
+        cleared_entries = result.cleared_entries,
+        "session affinity cache cleared"
+    );
+    Ok(Json(result))
+}
+
+pub(super) async fn get_system_load(State(state): State<ConsoleState>) -> Json<SystemLoadReport> {
+    Json(state.system_metrics.snapshot().await)
+}
+
+pub(super) async fn update_system_settings(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(input): Json<SystemSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    mutate(
+        &state,
+        principal,
+        ControlPlaneMutation::UpdateSystemSettings {
+            input,
+            expected_updated_at: if_match(&headers)?,
+        },
+    )
+    .await
+}
+
+pub(super) async fn reload(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+) -> Result<Json<ReloadResponse>, ConsoleError> {
+    Ok(Json(ReloadResponse {
+        correlation_id: state.coordinator.manual_reload(principal.user_id()).await?,
+    }))
+}
+
+pub(super) fn admin_resource_response<T: Serialize>(
+    resource: Option<T>,
+) -> Result<Response, ConsoleError> {
+    resource_response(to_json(resource.ok_or(ConsoleError::NotFound)?))
+}
+
+pub(super) fn resource_response(value: serde_json::Value) -> Result<Response, ConsoleError> {
+    let updated_at: DateTime<Utc> =
+        serde_json::from_value(value["updated_at"].clone()).map_err(|_| ConsoleError::Internal)?;
+    let mut response = Json(value).into_response();
+    response.headers_mut().insert(
+        header::ETAG,
+        HeaderValue::from_str(&etag(updated_at)).expect("ETag is valid"),
+    );
+    Ok(response)
+}
+
+pub(super) fn to_json<T: Serialize>(value: T) -> serde_json::Value {
+    serde_json::to_value(value).expect("Console DTO serializes")
+}
+
+pub(super) fn etag(updated_at: DateTime<Utc>) -> String {
+    format!(
+        "\"{}\"",
+        updated_at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+    )
+}
+
+pub(super) fn if_match(headers: &HeaderMap) -> Result<DateTime<Utc>, ConsoleError> {
+    let value = headers
+        .get(header::IF_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .ok_or(ConsoleError::Validation)?;
+    let value = value
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+        .ok_or(ConsoleError::Validation)?;
+    if !value.ends_with('Z') {
+        return Err(ConsoleError::Validation);
+    }
+    DateTime::parse_from_rfc3339(value)
+        .map(|value| value.with_timezone(&Utc))
+        .map_err(|_| ConsoleError::Validation)
+}
+
+pub(super) async fn mutate(
+    state: &ConsoleState,
+    principal: ConsolePrincipal,
+    command: ControlPlaneMutation,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    if !principal.role().is_admin() {
+        return Err(ConsoleError::Forbidden);
+    }
+    let result = state
+        .coordinator
+        .mutate(principal.user_id(), command)
+        .await?;
+    Ok(Json(mutation_response(result)))
+}
+
+pub(super) async fn mutate_created(
+    state: &ConsoleState,
+    principal: ConsolePrincipal,
+    command: ControlPlaneMutation,
+) -> Result<(StatusCode, Json<MutationResponse>), ConsoleError> {
+    let response = mutate(state, principal, command).await?;
+    Ok((StatusCode::CREATED, response))
+}
+
+pub(super) fn mutation_response(result: crate::persistence::MutationResult) -> MutationResponse {
+    MutationResponse {
+        id: result.id,
+        secret: result.created_secret,
+        correlation_id: result
+            .correlation_id
+            .expect("published mutation has correlation id"),
+    }
+}
