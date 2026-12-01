@@ -1359,10 +1359,12 @@ fn reconciliation_preserves_connectivity_and_discards_reconfigured_idle_state() 
 
 #[test]
 fn reconciliation_isolates_in_flight_failures_for_each_outbound_network_policy() {
+    let initial_proxy_auth = Uuid::from_u128(1).to_string();
+    let replacement_proxy_auth = Uuid::from_u128(2).to_string();
     let (initial, secret) = snapshot_with_outbound_policy(
         "http://proxy.test:8080",
         "user",
-        "password-one",
+        initial_proxy_auth.as_str(),
         &["*.internal.test"],
         None,
     );
@@ -1375,28 +1377,28 @@ fn reconciliation_isolates_in_flight_failures_for_each_outbound_network_policy()
         (
             "http://proxy.test:8080",
             "user",
-            "password-two",
+            replacement_proxy_auth.as_str(),
             vec!["*.internal.test"],
             None,
         ),
         (
             "http://replacement-proxy.test:8080",
             "user",
-            "password-one",
+            initial_proxy_auth.as_str(),
             vec!["*.internal.test"],
             None,
         ),
         (
             "http://proxy.test:8080",
             "user",
-            "password-one",
+            initial_proxy_auth.as_str(),
             vec!["*.replacement.internal.test"],
             None,
         ),
         (
             "http://proxy.test:8080",
             "user",
-            "password-one",
+            initial_proxy_auth.as_str(),
             vec!["*.internal.test"],
             Some(500),
         ),
