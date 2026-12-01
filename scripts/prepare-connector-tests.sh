@@ -8,13 +8,15 @@ if (( $# > 1 )) || [[ "${1:-}" == -* ]]; then
 fi
 
 umask 077
-scratch_root="$HOME/.local/state/agents/tmp"
+scratch_root="${AI_GATEWAY_SCRATCH_DIR:-${TMPDIR:-$HOME/.local/state/agents/tmp}}"
 mkdir -p -- "$scratch_root"
 task_dir="$(mktemp -d "$scratch_root/connector-test-build.XXXXXXXX")"
 
 package_args=()
 if (( $# == 1 )); then
   source_root="$(cd "$1" && pwd)"
+elif [[ -n "${AI_GATEWAY_LOCAL_CONNECTORS_REPO:-}" ]]; then
+  source_root="$(cd "$AI_GATEWAY_LOCAL_CONNECTORS_REPO" && pwd)"
 else
   lock="$repo_root/tests/fixtures/codex-plugin.json"
   package_args=(--pin "$lock")

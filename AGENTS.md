@@ -16,7 +16,7 @@ The Rust gateway serves the public data plane and a separate JWT-authenticated C
 
 ## Verification
 
-Run Cargo commands from the repository root with `rust-toolchain.toml`. For integration tests, set `TEST_DATABASE_ADMIN_URL` to an isolated PostgreSQL service and `AI_GATEWAY_TEST_CODEX_PLUGIN` to the library built by `./scripts/prepare-connector-tests.sh`. See [test setup](docs/development/getting-started.md).
+Run Cargo commands from the repository root with `rust-toolchain.toml` (or use `make check-fast` / `make verify-console` for quick local verification). For integration tests, set `TEST_DATABASE_ADMIN_URL` to an isolated PostgreSQL service and `AI_GATEWAY_TEST_CODEX_PLUGIN` to the library built by `./scripts/prepare-connector-tests.sh`. See [test setup](docs/development/getting-started.md).
 
 ```sh
 cargo fmt --check
