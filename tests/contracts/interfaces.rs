@@ -133,6 +133,139 @@ fn application_and_http_do_not_depend_guard_checks_syntax_not_text() {
     }
 }
 
+#[test]
+fn domain_does_not_depend_on_outer_layers() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/domain");
+    let mut pending = vec![root];
+    while let Some(path) = pending.pop() {
+        if path.is_dir() {
+            pending.extend(
+                std::fs::read_dir(path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let violations = outer_layer_references(&source)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            assert!(
+                violations.is_empty(),
+                "{} depends on outer layers: {violations:?}",
+                path.display()
+            );
+        }
+    }
+}
+
+fn outer_layer_references(source: &str) -> syn::Result<Vec<String>> {
+    #[derive(Default)]
+    struct OuterLayerReferences(Vec<String>);
+
+    impl OuterLayerReferences {
+        fn check_crate_module(&mut self, ident: &syn::Ident) {
+            let name = ident.unraw().to_string();
+            if matches!(
+                name.as_str(),
+                "http" | "persistence" | "upstream" | "workers" | "database" | "application"
+            ) {
+                self.0.push(format!("crate::{name}"));
+            }
+        }
+
+        fn check_external_crate(&mut self, ident: &syn::Ident) {
+            let name = ident.unraw().to_string();
+            if matches!(name.as_str(), "sqlx" | "axum") {
+                self.0.push(name);
+            }
+        }
+
+        fn check_use_tree_after_crate(&mut self, tree: &syn::UseTree) {
+            match tree {
+                syn::UseTree::Path(path) => self.check_crate_module(&path.ident),
+                syn::UseTree::Name(name) => self.check_crate_module(&name.ident),
+                syn::UseTree::Rename(rename) => self.check_crate_module(&rename.ident),
+                syn::UseTree::Group(group) => {
+                    for item in &group.items {
+                        self.check_use_tree_after_crate(item);
+                    }
+                }
+                syn::UseTree::Glob(_) => {}
+            }
+        }
+    }
+
+    impl<'ast> Visit<'ast> for OuterLayerReferences {
+        fn visit_path(&mut self, node: &'ast syn::Path) {
+            if let Some(first) = node.segments.first() {
+                if first.ident == "crate" {
+                    if let Some(second) = node.segments.iter().nth(1) {
+                        self.check_crate_module(&second.ident);
+                    }
+                } else {
+                    self.check_external_crate(&first.ident);
+                }
+            }
+            syn::visit::visit_path(self, node);
+        }
+
+        fn visit_use_tree(&mut self, node: &'ast syn::UseTree) {
+            match node {
+                syn::UseTree::Path(path) if path.ident == "crate" => {
+                    self.check_use_tree_after_crate(&path.tree);
+                }
+                syn::UseTree::Path(path) => self.check_external_crate(&path.ident),
+                syn::UseTree::Name(name) => self.check_external_crate(&name.ident),
+                syn::UseTree::Rename(rename) => self.check_external_crate(&rename.ident),
+                syn::UseTree::Group(_) | syn::UseTree::Glob(_) => {}
+            }
+            syn::visit::visit_use_tree(self, node);
+        }
+
+        fn visit_item_extern_crate(&mut self, node: &'ast syn::ItemExternCrate) {
+            self.check_external_crate(&node.ident);
+            syn::visit::visit_item_extern_crate(self, node);
+        }
+    }
+
+    let mut references = OuterLayerReferences::default();
+    references.visit_file(&syn::parse_file(source)?);
+    Ok(references.0)
+}
+
+#[test]
+fn domain_isolation_guard_checks_syntax_not_text() {
+    let allowed = r#"
+        // use crate::persistence::RepositoryError;
+        /// Domain types stay independent of http, sqlx, and axum.
+        const NOTE: &str = "crate::http::console";
+        use crate::transforms::TransformPlan;
+    "#;
+    assert!(outer_layer_references(allowed).unwrap().is_empty());
+
+    for (source, forbidden) in [
+        (
+            "use crate::persistence::RepositoryError;",
+            "crate::persistence",
+        ),
+        (
+            "use crate::{http::console, domain::ApiFormat};",
+            "crate::http",
+        ),
+        (
+            "fn f() { let _ = crate::upstream::client(); }",
+            "crate::upstream",
+        ),
+        ("use sqlx::PgPool;", "sqlx"),
+        ("use axum::http::StatusCode;", "axum"),
+    ] {
+        assert_eq!(
+            outer_layer_references(source).unwrap(),
+            [forbidden],
+            "{source}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn prepared_change_cancellation_rolls_back_and_releases_its_locks() {
     let database = TestDatabase::new().await;
