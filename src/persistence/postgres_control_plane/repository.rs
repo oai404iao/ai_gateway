@@ -1033,7 +1033,7 @@ impl PostgresControlPlaneRepository {
         let balance_amount = input.changes.balance.as_ref().map(|balance| balance.amount);
         let policy_present = input.changes.default_api_key_policy_id.is_some();
         let policy_id = input.changes.default_api_key_policy_id.flatten();
-        let mut results = Vec::with_capacity(input.items.len());
+        let mut results = Vec::new();
 
         for item in input.items {
             let before = user_audit(transaction, item.id).await?;
@@ -1125,7 +1125,7 @@ impl PostgresControlPlaneRepository {
     ) -> Result<Vec<MutationResult>, RepositoryError> {
         input.validate()?;
 
-        let mut results = Vec::with_capacity(input.items.len());
+        let mut results = Vec::new();
         for item in input.items {
             let before = capability_audit(transaction, item.id).await?;
             if !before["deleted_at"].is_null() {
