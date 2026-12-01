@@ -86,7 +86,14 @@ flate2 = "1"
 syn = { version = "2", features = ["full", "visit"] }
 tar = "0.4"
 
+[lints]
+workspace = true
+
 [workspace]
 members = [".", "crates/connector-host", "crates/connector-sdk", "tools/forwarding-perf"]
 default-members = [".", "crates/connector-host"]
 resolver = "3"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "warn"

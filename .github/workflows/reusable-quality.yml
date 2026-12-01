@@ -78,7 +78,7 @@ jobs:
         run: |
           plugin="$(scripts/prepare-connector-tests.sh)"
           printf 'AI_GATEWAY_TEST_CODEX_PLUGIN=%s\n' "$plugin" >> "$GITHUB_ENV"
-      - run: cargo clippy --locked --workspace --all-targets --features "$FEATURES"
+      - run: cargo clippy --locked --workspace --all-targets --features "$FEATURES" -- -D warnings
       - run: cargo test --locked --workspace --features "$FEATURES"
 
   console:

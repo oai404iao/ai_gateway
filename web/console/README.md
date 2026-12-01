@@ -182,9 +182,7 @@ pnpm e2e:install             # first run: Chromium and OS dependencies
 pnpm e2e
 ```
 
-`typecheck` runs `tsc -b --noEmit`; lint uses oxlint, not ESLint. The five known
-shadcn Fast Refresh warnings are allowed; new warnings/errors are not. Use
-`pnpm test:watch` for component-test iteration.
+`typecheck` runs `tsc -b --noEmit`; lint runs `oxlint --deny-warnings` (not ESLint), with intentional Fast Refresh exceptions scoped explicitly in `.oxlintrc.json`. Use `pnpm test:watch` for component-test iteration.
 
 - **Component tests** (`*.test.tsx`, vitest + jsdom + MSW): exercise pages and
   flows with deterministic MSW handlers and a per-mount `QueryClient` so cached

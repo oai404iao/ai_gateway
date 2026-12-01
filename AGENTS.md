@@ -20,9 +20,9 @@ Run Cargo commands from the repository root with `rust-toolchain.toml`. For inte
 
 ```sh
 cargo fmt --check
-cargo clippy --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
-cargo clippy --locked --workspace --all-targets --features sqlite-backend
+cargo clippy --locked --workspace --all-targets --features sqlite-backend -- -D warnings
 cargo test --locked --workspace --features sqlite-backend
 ```
 

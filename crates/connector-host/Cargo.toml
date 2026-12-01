@@ -25,3 +25,6 @@ zeroize = "1.8"
 
 [dev-dependencies]
 uuid = { version = "1.11", features = ["v4"] }
+
+[lints]
+workspace = true
