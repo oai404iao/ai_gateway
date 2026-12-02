@@ -1,9 +1,10 @@
 import { useId, useMemo, useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import type { ChannelCapabilityView, OperationTierInput, SelectionStrategy } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { Button } from "@/components/ui/button";
 import { AllocationPath } from "./allocation-path";
+import { formatPercentRatio } from "@/lib/formatters";
 import {
   Combobox,
   ComboboxCollection,
@@ -33,6 +34,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SELECTION_STRATEGIES, apiOperationLabel, selectionStrategyLabel } from "@/lib/permissions";
+
+const WEIGHT_SEGMENT_COLORS = [
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+] as const;
 
 type RouteCandidate = OperationTierInput["candidates"][number];
 
@@ -66,10 +74,17 @@ export function OperationRuleTierEditor({
   onChange,
   errorFor,
 }: OperationRuleTierEditorProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const idPrefix = useId();
   const [selection, setSelection] = useState(0);
   const active = Math.min(selection, value.length - 1);
+  const orderedTiers = useMemo(
+    () =>
+      value
+        .map((tier, index) => ({ tier, index }))
+        .sort((a, b) => a.tier.priority - b.tier.priority),
+    [value],
+  );
   const capabilityById = useMemo(
     () => new Map(capabilities.map((capability) => [capability.id, capability])),
     [capabilities],
@@ -90,6 +105,32 @@ export function OperationRuleTierEditor({
 
   const patchTier = (tierIndex: number, partial: Partial<OperationTierInput>) => {
     onChange(updateAt(value, tierIndex, { ...value[tierIndex], ...partial }));
+  };
+
+  const moveTier = (tierIndex: number, direction: -1 | 1) => {
+    const currentOrderPos = orderedTiers.findIndex((entry) => entry.index === tierIndex);
+    const targetOrderPos = currentOrderPos + direction;
+    if (currentOrderPos < 0 || targetOrderPos < 0 || targetOrderPos >= orderedTiers.length) {
+      return;
+    }
+    const neighborIndex = orderedTiers[targetOrderPos].index;
+    const currentTier = value[tierIndex];
+    const neighborTier = value[neighborIndex];
+    if (currentTier.priority !== neighborTier.priority) {
+      onChange(
+        value.map((tier, index) => {
+          if (index === tierIndex) return { ...tier, priority: neighborTier.priority };
+          if (index === neighborIndex) return { ...tier, priority: currentTier.priority };
+          return tier;
+        }),
+      );
+    } else {
+      const next = [...value];
+      next[tierIndex] = neighborTier;
+      next[neighborIndex] = currentTier;
+      setSelection(neighborIndex);
+      onChange(next);
+    }
   };
 
   const patchCandidate = (
@@ -133,6 +174,11 @@ export function OperationRuleTierEditor({
             if (tierIndex !== active) return null;
             const tierPath = ["routing_tiers", tierIndex];
             const priorityError = errorFor([...tierPath, "priority"]);
+            const orderPos = orderedTiers.findIndex((entry) => entry.index === tierIndex);
+            const allPositiveWeights = tier.candidates.every((row) => row.weight > 0);
+            const totalWeight = allPositiveWeights
+              ? tier.candidates.reduce((sum, row) => sum + row.weight, 0)
+              : 0;
             return (
               <section
                 key={tierIndex}
@@ -144,15 +190,39 @@ export function OperationRuleTierEditor({
                   <h3 className="text-sm font-medium">
                     {t("Tier {number}", { number: tierIndex + 1 })} · {t("Tier properties")}
                   </h3>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={t("Remove tier {number}", { number: tierIndex + 1 })}
-                    onClick={() => onChange(removeAt(value, tierIndex))}
-                  >
-                    <Trash2 data-icon="inline-start" />
-                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={orderPos <= 0}
+                      aria-label={t("Move tier {number} up", { number: tierIndex + 1 })}
+                      title={t("Move tier up")}
+                      onClick={() => moveTier(tierIndex, -1)}
+                    >
+                      <ArrowUp aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={orderPos >= orderedTiers.length - 1}
+                      aria-label={t("Move tier {number} down", { number: tierIndex + 1 })}
+                      title={t("Move tier down")}
+                      onClick={() => moveTier(tierIndex, 1)}
+                    >
+                      <ArrowDown aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("Remove tier {number}", { number: tierIndex + 1 })}
+                      onClick={() => onChange(removeAt(value, tierIndex))}
+                    >
+                      <Trash2 data-icon="inline-start" />
+                    </Button>
+                  </div>
                 </div>
                 <FieldGroup>
                   <FieldGroup className="grid grid-cols-[minmax(4rem,.65fr)_minmax(0,1.35fr)] gap-2">
@@ -210,6 +280,64 @@ export function OperationRuleTierEditor({
                     <FieldLegend className="sr-only">
                       {t("Capability/model candidates")}
                     </FieldLegend>
+                    {tier.candidates.length > 0 ? (
+                      <div
+                        className="flex flex-col gap-1.5 rounded-md border bg-background/80 p-2.5"
+                        role="group"
+                        aria-label={t("Weight distribution")}
+                      >
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>{t("Weight distribution")}</span>
+                        </div>
+                        <div
+                          className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
+                          aria-hidden="true"
+                        >
+                          {tier.candidates.map((candidate, candidateIndex) => {
+                            const share = totalWeight > 0 ? candidate.weight / totalWeight : 0;
+                            const color =
+                              WEIGHT_SEGMENT_COLORS[candidateIndex % WEIGHT_SEGMENT_COLORS.length];
+                            return (
+                              <div
+                                key={candidateIndex}
+                                className="h-full min-w-0 transition-[width] duration-150 first:rounded-l-full last:rounded-r-full"
+                                style={{ width: `${share * 100}%`, backgroundColor: color }}
+                              />
+                            );
+                          })}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                          {tier.candidates.map((candidate, candidateIndex) => {
+                            const share = totalWeight > 0 ? candidate.weight / totalWeight : 0;
+                            const color =
+                              WEIGHT_SEGMENT_COLORS[candidateIndex % WEIGHT_SEGMENT_COLORS.length];
+                            const capability = capabilityById.get(candidate.capability_id);
+                            const label =
+                              candidate.upstream_model ||
+                              (capability ? channelNames.get(capability.channel_id) : undefined) ||
+                              t("Candidate {number}", { number: candidateIndex + 1 });
+                            return (
+                              <span
+                                key={candidateIndex}
+                                className="inline-flex min-w-0 items-center gap-1.5"
+                              >
+                                <span
+                                  className="size-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: color }}
+                                  aria-hidden="true"
+                                />
+                                <span className="max-w-36 truncate text-muted-foreground">
+                                  {label}
+                                </span>
+                                <span className="font-mono font-medium tabular-nums">
+                                  {totalWeight > 0 ? formatPercentRatio(share, { locale }) : "—"}
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
                     <ol className="@container flex flex-col gap-3">
                       {tier.candidates.map((candidate, candidateIndex) => {
                         const candidatePath = [...tierPath, "candidates", candidateIndex];

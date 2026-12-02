@@ -1,3 +1,8 @@
+.clientView {
+  container-type: inline-size;
+  min-width: 0;
+}
+
 .workspace {
   display: grid;
   gap: 1.25rem;
@@ -8,8 +13,8 @@
   display: none;
 }
 
-@media (width >= 80rem) and (height >= 44rem) {
-  .clientView {
+@container (inline-size >= 60rem) {
+  .stage {
     height: calc(
       100dvh - var(--console-toolbar-height, 3.5rem) - 2 * var(--console-content-padding, 1.5rem)
     );
@@ -47,7 +52,7 @@
   }
 }
 
-@media (width < 80rem) or (height < 44rem) {
+@container (inline-size < 60rem) {
   .row {
     scroll-margin-top: calc(var(--console-toolbar-height, 3.5rem) + 0.5rem);
   }

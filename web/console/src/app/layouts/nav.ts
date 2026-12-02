@@ -4,6 +4,7 @@ import {
   ChartNoAxesCombined,
   FileText,
   Gauge,
+  GitFork,
   KeyRound,
   LayoutDashboard,
   ListTree,
@@ -82,6 +83,7 @@ export const managementGroups: NavGroup[] = [
   {
     label: "Routing & Models",
     items: [
+      { label: "Topology overview", path: "/admin/routing/topology", icon: GitFork },
       models,
       {
         label: "Channel configuration",

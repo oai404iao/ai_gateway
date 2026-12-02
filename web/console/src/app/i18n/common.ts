@@ -447,4 +447,10 @@ export const commonZhCN = {
   "Logical channel": "逻辑渠道",
   "Upstream access": "上游接入",
   "Upstream credential": "上游凭证",
+  "Weight distribution": "权重分布",
+  "Move tier up": "上移路由层",
+  "Move tier down": "下移路由层",
+  "Move tier {number} up": "上移路由层 {number}",
+  "Move tier {number} down": "下移路由层 {number}",
+  "Candidate {number}": "候选项 {number}",
 } as const satisfies Record<string, string>;

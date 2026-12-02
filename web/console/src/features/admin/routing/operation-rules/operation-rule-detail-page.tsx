@@ -196,60 +196,25 @@ export function OperationRuleDetailPage({
           existing.model_routing_profile_id === modelProfileId && existing.operation === operation,
       ),
   );
-  const [prevModelSync, setPrevModelSync] = useState<{
-    isNew: boolean;
-    modelId?: string;
-    modelProfileId: string;
-    rulesData: typeof rules.data;
-    dirty: boolean;
-  } | null>(null);
-  if (
-    prevModelSync === null ||
-    prevModelSync.isNew !== isNew ||
-    prevModelSync.modelId !== modelId ||
-    prevModelSync.modelProfileId !== modelProfileId ||
-    prevModelSync.rulesData !== rules.data ||
-    prevModelSync.dirty !== draft.dirty
-  ) {
-    setPrevModelSync({
-      isNew,
-      modelId,
-      modelProfileId,
-      rulesData: rules.data,
-      dirty: draft.dirty,
-    });
-    if (isNew && modelId) {
-      const operations = API_OPERATIONS.filter(
-        (operation) =>
-          !(rules.data ?? []).some(
-            (existing) =>
-              existing.model_routing_profile_id === modelProfileId &&
-              existing.operation === operation,
-          ),
-      );
-      setState((current) => ({
-        ...current,
-        model_routing_profile_id: modelProfileId,
-        operation:
-          draft.dirty || operations.includes(current.operation)
-            ? current.operation
-            : (operations[0] ?? current.operation),
-      }));
-    }
-  }
+  const effectiveProfileId = isNew && modelId ? modelProfileId : state.model_routing_profile_id;
+  const effectiveOperation: ApiOperation =
+    isNew && modelId && !draft.dirty && !availableOperations.includes(state.operation)
+      ? (availableOperations[0] ?? state.operation)
+      : state.operation;
 
   const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
-  const operationCapabilities = useMemo(
-    () =>
-      (capabilities.data ?? []).filter(
-        (capability) => capability.settings.operation === state.operation,
-      ),
-    [capabilities.data, state.operation],
+  const operationCapabilities = (capabilities.data ?? []).filter(
+    (capability) => capability.settings.operation === effectiveOperation,
   );
 
   const patch = (partial: Partial<FormState>) => {
     draft.markDirty();
-    setState((current) => ({ ...current, ...partial }));
+    setState((current) => ({
+      ...current,
+      model_routing_profile_id: effectiveProfileId,
+      operation: effectiveOperation,
+      ...partial,
+    }));
   };
   const fieldError = (path: string | Array<string | number>) => {
     const normalized = Array.isArray(path) ? path.join(".") : path;
@@ -260,7 +225,7 @@ export function OperationRuleDetailPage({
   };
 
   const submit = async () => {
-    if (isNew && modelId && !availableOperations.includes(state.operation)) {
+    if (isNew && modelId && !availableOperations.includes(effectiveOperation)) {
       setValidation(
         new z.ZodError([
           {
@@ -274,8 +239,8 @@ export function OperationRuleDetailPage({
     }
     const parsed = schema.safeParse({
       ...state,
-      model_routing_profile_id:
-        modelId && !modelProfileId ? modelId : state.model_routing_profile_id,
+      operation: effectiveOperation,
+      model_routing_profile_id: modelId && !modelProfileId ? modelId : effectiveProfileId,
     });
     if (!parsed.success) {
       setValidation(parsed.error);
@@ -459,7 +424,7 @@ export function OperationRuleDetailPage({
                 <Field data-invalid={Boolean(fieldError("operation"))}>
                   <FieldLabel htmlFor="operation-rule-operation">{t("Operation")}</FieldLabel>
                   <Select
-                    value={state.operation}
+                    value={effectiveOperation}
                     items={API_OPERATIONS.map((operation) => ({
                       value: operation,
                       label: apiOperationLabel(operation),
