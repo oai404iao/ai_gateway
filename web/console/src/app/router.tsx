@@ -369,6 +369,10 @@ function appRouteElements() {
               <Route path="/admin/request-logs" element={<AdminRequestLogsPage />} />
               <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
               <Route path="/admin/system-load" element={<SystemLoadPage />} />
+              <Route
+                path="/admin/system"
+                element={<Navigate to="/admin/system/general" replace />}
+              />
               {SETTINGS_SECTIONS.map(({ id, label }) => (
                 <Route
                   key={id}

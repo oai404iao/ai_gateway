@@ -9,6 +9,8 @@ export const adminSystemPluginsUsersZhCN = {
   "Upstream timeouts": "上游超时",
   "Retries and health": "重试与健康",
   "Runtime maintenance": "运行维护",
+  "System settings navigation": "系统设置导航",
+  Maintenance: "维护",
   "One HTTP(S) base URL per line. Paths are allowed; credentials, query strings, and fragments are not.":
     "每行一个 HTTP(S) 基础 URL。允许路径，不允许凭据、查询字符串和片段。",
   "API host cannot be blank.": "API 地址不能为空。",

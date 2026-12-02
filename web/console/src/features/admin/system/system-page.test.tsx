@@ -5,12 +5,13 @@ import { http, HttpResponse } from "msw";
 import { BrowserRouter } from "react-router";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
-import type { SystemSettingsInput } from "@/api/types";
+import type { SystemSettingsSectionPatch } from "@/api/types";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import { SYSTEM_SETTINGS } from "@/test/fixtures";
 
 function renderApp(section = "upstream") {
-  window.history.replaceState({}, "", `/admin/system/${section}`);
+  const path = section ? `/admin/system/${section}` : "/admin/system";
+  window.history.replaceState({}, "", path);
   render(
     <AppProviders>
       <BrowserRouter>
@@ -27,7 +28,13 @@ describe("SystemPage", () => {
     renderApp("general");
     expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/admin/system/general");
-    const menu = () => within(screen.getByRole("navigation", { name: "Management navigation" }));
+    const sidebar = within(screen.getByRole("navigation", { name: "Management navigation" }));
+    expect(sidebar.getByRole("link", { name: "System settings" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    const menu = () =>
+      within(screen.getByRole("navigation", { name: "System settings navigation" }));
     expect(menu().getByRole("link", { name: "API hosts" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByLabelText("Connect timeout (seconds)")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "MCP Servers" })).not.toBeInTheDocument();
@@ -53,6 +60,67 @@ describe("SystemPage", () => {
     );
   });
 
+  it("redirects /admin/system to general, switches sections via internal nav, and patches only the active section", async () => {
+    seedAuthenticatedSession();
+    let patchedSection: string | null = null;
+    let patchedBody: SystemSettingsSectionPatch | null = null;
+    let ifMatch: string | null = null;
+    server.use(
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        patchedSection = String(params.section);
+        patchedBody = (await request.json()) as SystemSettingsSectionPatch;
+        ifMatch = request.headers.get("if-match");
+        return HttpResponse.json({
+          id: "00000000-0000-0000-0000-0000000000f1",
+          correlation_id: "11111111-0000-0000-0000-000000000009",
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("");
+    expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/admin/system/general");
+
+    const sectionNav = () =>
+      within(screen.getByRole("navigation", { name: "System settings navigation" }));
+    expect(sectionNav().getByText("Connections and protocols")).toBeInTheDocument();
+    expect(sectionNav().getByText("Routing and health")).toBeInTheDocument();
+    expect(sectionNav().getByText("Maintenance")).toBeInTheDocument();
+    expect(sectionNav().getByRole("link", { name: "API hosts" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    await user.click(sectionNav().getByRole("link", { name: "Responses WebSocket" }));
+    expect(await screen.findByRole("heading", { name: "Responses WebSocket" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/admin/system/websocket");
+    expect(sectionNav().getByRole("link", { name: "Responses WebSocket" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    const idleTimeout = await screen.findByLabelText("Idle timeout (seconds)");
+    await user.clear(idleTimeout);
+    await user.type(idleTimeout, "240");
+
+    await user.click(sectionNav().getByRole("link", { name: "API hosts" }));
+    expect(
+      await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(window.location.pathname).toBe("/admin/system/websocket");
+
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+    await waitFor(() => expect(patchedSection).toBe("websocket"));
+    expect(ifMatch).toBe(`"${SYSTEM_SETTINGS.updated_at}"`);
+    expect(patchedBody).toEqual({
+      ...SYSTEM_SETTINGS.websocket,
+      idle_timeout_seconds: 240,
+    });
+    expect(await screen.findByText("System settings saved and applied.")).toBeInTheDocument();
+  });
+
   it("reloads the complete settings and ETag after an edit conflict", async () => {
     seedAuthenticatedSession();
     const { updated_at: oldVersion, ...original } = SYSTEM_SETTINGS;
@@ -62,7 +130,7 @@ describe("SystemPage", () => {
       upstream: { ...original.upstream, connect_timeout_seconds: 14 },
       request_retry: { ...original.request_retry, retryable_status_codes: [429, 503] },
     };
-    const writes: { etag: string | null; body: unknown }[] = [];
+    const writes: { section: string; etag: string | null; body: unknown }[] = [];
     server.use(
       http.get("/console/v1/system/settings", () => {
         const changed = writes.length > 0;
@@ -74,8 +142,12 @@ describe("SystemPage", () => {
           { headers: { ETag: changed ? '"new-version"' : '"old-version"' } },
         );
       }),
-      http.put("/console/v1/system/settings", async ({ request }) => {
-        writes.push({ etag: request.headers.get("if-match"), body: await request.json() });
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        writes.push({
+          section: String(params.section),
+          etag: request.headers.get("if-match"),
+          body: await request.json(),
+        });
         if (writes.length === 1) {
           return HttpResponse.json(
             { error: "conflict", message: "Changed elsewhere" },
@@ -97,8 +169,9 @@ describe("SystemPage", () => {
     ).toBeInTheDocument();
     expect(writes).toEqual([
       {
+        section: "upstream",
         etag: '"old-version"',
-        body: { ...original, upstream: { ...original.upstream, connect_timeout_seconds: 12 } },
+        body: { ...original.upstream, connect_timeout_seconds: 12 },
       },
     ]);
     expect(timeout).toHaveValue(12);
@@ -119,17 +192,20 @@ describe("SystemPage", () => {
     expect(await screen.findByText("System settings saved and applied.")).toBeInTheDocument();
     expect(writes).toHaveLength(2);
     expect(writes[1]).toEqual({
+      section: "upstream",
       etag: '"new-version"',
-      body: { ...latest, upstream: { ...latest.upstream, connect_timeout_seconds: 15 } },
+      body: { ...latest.upstream, connect_timeout_seconds: 15 },
     });
   });
 
   it("persists database-backed forwarding settings with its ETag", async () => {
     seedAuthenticatedSession();
+    let section: string | null = null;
     let received: unknown;
     let ifMatch: string | null = null;
     server.use(
-      http.put("/console/v1/system/settings", async ({ request }) => {
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        section = String(params.section);
         received = await request.json();
         ifMatch = request.headers.get("if-match");
         return HttpResponse.json({
@@ -146,11 +222,10 @@ describe("SystemPage", () => {
     await user.type(connectTimeout, "12");
     await user.click(screen.getByRole("button", { name: /save system settings/i }));
 
+    expect(section).toBe("upstream");
     expect(received).toEqual({
-      ...Object.fromEntries(
-        Object.entries(SYSTEM_SETTINGS).filter(([key]) => key !== "updated_at"),
-      ),
-      upstream: { ...SYSTEM_SETTINGS.upstream, connect_timeout_seconds: 12 },
+      ...SYSTEM_SETTINGS.upstream,
+      connect_timeout_seconds: 12,
     });
     expect(screen.queryByLabelText("Codex originator")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Maximum cache entries")).not.toBeInTheDocument();
@@ -224,14 +299,18 @@ describe("SystemPage", () => {
 
   it("parses retryable upstream statuses into candidate failover policy", async () => {
     seedAuthenticatedSession();
-    let received: SystemSettingsInput | undefined;
+    let section: string | null = null;
+    let received: { request_retry?: { retryable_status_codes?: number[] } } | undefined;
     let releaseResponse!: () => void;
     const responsePending = new Promise<void>((resolve) => {
       releaseResponse = resolve;
     });
     server.use(
-      http.put("/console/v1/system/settings", async ({ request }) => {
-        received = (await request.json()) as SystemSettingsInput;
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        section = String(params.section);
+        received = (await request.json()) as {
+          request_retry?: { retryable_status_codes?: number[] };
+        };
         await responsePending;
         return HttpResponse.json({
           id: "00000000-0000-0000-0000-0000000000f1",
@@ -249,9 +328,10 @@ describe("SystemPage", () => {
 
     const retry = screen.getByRole("switch", { name: "Enable automatic retry" });
     try {
-      await waitFor(() =>
-        expect(received?.request_retry.retryable_status_codes).toEqual([429, 502]),
-      );
+      await waitFor(() => {
+        expect(section).toBe("reliability");
+        expect(received?.request_retry?.retryable_status_codes).toEqual([429, 502]);
+      });
       expect(statuses).toBeDisabled();
       expect(retry).toHaveAttribute("aria-disabled", "true");
     } finally {
@@ -338,7 +418,8 @@ describe("SystemPage", () => {
 
   it("saves the active section even when an unmounted section has invalid values", async () => {
     seedAuthenticatedSession();
-    let savedBody: SystemSettingsInput | null = null;
+    let section: string | null = null;
+    let savedBody: SystemSettingsSectionPatch | null = null;
     server.use(
       http.get("/console/v1/system/settings", () =>
         HttpResponse.json(
@@ -349,8 +430,9 @@ describe("SystemPage", () => {
           { headers: { ETag: '"v1"' } },
         ),
       ),
-      http.put("/console/v1/system/settings", async ({ request }) => {
-        savedBody = (await request.json()) as SystemSettingsInput;
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        section = String(params.section);
+        savedBody = (await request.json()) as SystemSettingsSectionPatch;
         return HttpResponse.json({ id: "settings", correlation_id: "settings-updated" });
       }),
     );
@@ -363,6 +445,7 @@ describe("SystemPage", () => {
     await user.click(screen.getByRole("button", { name: "Save system settings" }));
 
     await waitFor(() => expect(savedBody).not.toBeNull());
-    expect(savedBody).toMatchObject({ upstream: { connect_timeout_seconds: 12 } });
+    expect(section).toBe("upstream");
+    expect(savedBody).toEqual({ ...SYSTEM_SETTINGS.upstream, connect_timeout_seconds: 12 });
   });
 });

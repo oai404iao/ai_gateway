@@ -19,12 +19,12 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 
 ## 3. 页面结构与构图
 
-- [MUST] 工作区复用 `ConsoleLayout`。桌面侧栏顶部放品牌与查找，中部导航可独立滚动，底部保留账户与偏好入口。
+- [MUST] 工作区复用 `ConsoleLayout`。桌面端采用低铬双作用域（`Personal` / `Admin`）可折叠侧栏轨（支持快捷键 `[` 在展开态与图标窄轨间切换）：顶部放品牌、作用域切换与命令面板入口（`⌘K` / `Ctrl+K`），中部导航可独立滚动（管理作用域按 5 个扁平二级任务域组织），底部保留账户与偏好入口。
   进入 `useIsMobile` 窄屏断点时，品牌与账户移到页首，常用入口通常固定在底部，正文末尾为导航与设备安全区留出高度。宽度不超过 24rem 时，常用入口在页首品牌行下方随正文滚动，不覆盖图表时段与操作。
-- [SHOULD] 局部导航在同一侧栏展开，不再占一列。窄屏将其移到正文上方，让表格与编辑器使用完整宽度。
+- [SHOULD] 局部导航在同一侧栏或工作区内部分区导航（如系统设置 `/admin/system/*`）中展开，不再增加额外主导航列。窄屏将其移到正文上方，让表格与编辑器使用完整宽度。
 - [SHOULD] 概览将时间范围放在标题旁，可切换的指标横列于折线图上方；选中指标有底线，数值列靠右对齐。明细紧接图表，不重复整组指标。
-- [SHOULD] 密集列表先显示标题与操作，再放视图、紧凑筛选和表格；优先让首条记录可见。
-- [SHOULD] 主从编辑工作区在宽屏并列显示选择区和编辑区；窄屏保留现有列表/详情切换，
+- [SHOULD] 密集列表先显示标题与操作，再放视图、紧凑筛选和 `DataTable` / `ResourceTable` 表格；优先让首条记录可见。需要原位检视或快速编辑的列表使用 `ContextDrawer`（宽屏并排、窄屏抽屉覆盖）。
+- [SHOULD] 主从编辑工作区（如客户端模型工作区）使用 CSS 容器查询（`@container`）按实际可用工作区宽度自适应：宽容器并列显示选择区和编辑区；窄容器保留列表/详情切换，
   不将完整列表堆在编辑器上方，也不把两栏压缩到无法操作。
 - [SHOULD] 登录类短表单复用 `AuthLayout`：品牌在页首，窄表单居中，主操作与字段同宽，不附加工作区导航。
 - [MUST] 加载占位与真实结构几何对齐：`SessionGate` 骨架复用 `ConsoleLayout` 桌面轨道、主舞台内边距与移动端顶栏/底栏几何；`AuthLayout` 路由等待保持 `Frame` 卡片槽位与居中高度；`RouteFallback` 对齐 `PageHeader` 与主体区块轮廓。
@@ -44,7 +44,7 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 
 ### 颜色与表面
 
-- [MUST] Console 的基础色取自 [ReUI Shared KPI Panels](https://reui.io/blocks/application/card/card-28) **Base / Nova / Neutral** 默认预览的明、暗主题。`src/index.css` 保存其同名语义变量；数值以该文件为准。其他 Block 的局部示例色不替代全局 `primary`。
+- [MUST] Console 的基础色取自 [ReUI Shared KPI Panels](https://reui.io/blocks/application/card/card-28) **Base / Nova / Neutral** 默认预览的明、暗主题。`src/index.css` 保存其同名语义变量，并通过原生 `color-scheme: light` / `color-scheme: dark` 同步滚动条、表单控件与系统主题；数值以该文件为准。其他 Block 的局部示例色不替代全局 `primary`。
 
 | 用途 | 色彩来源与应用 |
 | --- | --- |
@@ -85,15 +85,16 @@ description: Console 桌面与移动工作区的导航、概览图表、密集�
 
 | 角色 | 实现名称 | 源码位置（相对 `web/console/`） |
 | --- | --- | --- |
-| 语义颜色与圆角 | `--background`、`--foreground`、`--radius` 等 | `src/index.css` |
+| 语义颜色、圆角与主题配色 | `--background`、`--foreground`、`--radius`、`color-scheme`（`light` / `dark`） | `src/index.css` |
 | 页面与内嵌区标题 | `PageHeader`、`embedded` 变体 | `src/components/shared/page-header.tsx` |
-| 页面容器与断点 | `ConsoleLayout`、`AuthLayout`、`useIsMobile` | `src/app/layouts/`、`src/hooks/use-mobile.ts` |
+| 页面容器、双作用域可折叠轨与断点 | `ConsoleLayout`（双作用域可折叠侧栏轨）、`AuthLayout`、`useIsMobile`、`@container` 工作区容器查询 | `src/app/layouts/`、`src/hooks/use-mobile.ts` |
 | 操作与状态 | `Button`、`Badge`、`StatusBadge`、`Alert` | `src/components/ui/`、`src/components/shared/status-badge.tsx` |
 | 同组面板与卡片 | `Card`（`default` / `section`）、coss ui `Frame`、`FramePanel` | `src/components/ui/card.tsx`、`src/components/ui/frame.tsx` |
+| 侧栏检视与快速编辑抽屉 | `ContextDrawer`（宽屏并排 / 窄屏抽屉） | `src/components/shared/context-drawer.tsx` |
 | 加载、空态与异步 | `Spinner`、`Skeleton`、`EmptyState`、`AsyncResource`（含 `onRetry`） | `src/components/ui/`、`src/components/shared/` |
 | 表单与搜索输入 | `Field`、`FieldError`、`InputGroup`、`InputGroupInput` | `src/components/ui/` |
 | 确认弹窗 | `ConfirmDialog` | `src/components/shared/confirm-dialog.tsx` |
-| 数据展示 | `ResourceTable`、`Table`、`ChartContainer`、`JsonViewer` | `src/components/ui/`、`src/components/shared/` |
+| 数据展示与表格 | `DataTable`、`ResourceTable`、`Table`、`ChartContainer`、`JsonViewer` | `src/components/shared/data-table.tsx`、`src/components/shared/`、`src/components/ui/` |
 
 - [MUST] 页面复用上表和 `components/ui/` 已导出的组件，不凭名称猜测不存在的原语，不绕过 `StatusBadge`、`EmptyState`、`FieldError`、`ConfirmDialog`、`InputGroup`、`Spinner` 手写等价 DOM。
 - [SHOULD] 页面组合可使用 Tailwind 工具类，无额外 CSS 类名前缀限制；
