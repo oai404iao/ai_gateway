@@ -18,7 +18,7 @@ service, SSR, or UI route on the public `/v1/*` listener.
 
 ## Prerequisites
 
-- Node.js 24 (declared in `engines`) and pnpm 12.10.1 (pinned by
+- Node.js 24 (declared in `engines`) and pnpm 12.23.0 (pinned by
   `packageManager`)
 - A POSIX shell for test scripts; Playwright Chromium for browser tests
 - For live development: a running Gateway with Console/JWT configured and a

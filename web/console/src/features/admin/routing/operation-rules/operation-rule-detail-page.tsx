@@ -196,25 +196,47 @@ export function OperationRuleDetailPage({
           existing.model_routing_profile_id === modelProfileId && existing.operation === operation,
       ),
   );
-  useEffect(() => {
-    if (!isNew || !modelId) return;
-    const operations = API_OPERATIONS.filter(
-      (operation) =>
-        !(rules.data ?? []).some(
-          (existing) =>
-            existing.model_routing_profile_id === modelProfileId &&
-            existing.operation === operation,
-        ),
-    );
-    setState((current) => ({
-      ...current,
-      model_routing_profile_id: modelProfileId,
-      operation:
-        draft.dirty || operations.includes(current.operation)
-          ? current.operation
-          : (operations[0] ?? current.operation),
-    }));
-  }, [isNew, modelId, modelProfileId, rules.data, draft.dirty]);
+  const [prevModelSync, setPrevModelSync] = useState<{
+    isNew: boolean;
+    modelId?: string;
+    modelProfileId: string;
+    rulesData: typeof rules.data;
+    dirty: boolean;
+  } | null>(null);
+  if (
+    prevModelSync === null ||
+    prevModelSync.isNew !== isNew ||
+    prevModelSync.modelId !== modelId ||
+    prevModelSync.modelProfileId !== modelProfileId ||
+    prevModelSync.rulesData !== rules.data ||
+    prevModelSync.dirty !== draft.dirty
+  ) {
+    setPrevModelSync({
+      isNew,
+      modelId,
+      modelProfileId,
+      rulesData: rules.data,
+      dirty: draft.dirty,
+    });
+    if (isNew && modelId) {
+      const operations = API_OPERATIONS.filter(
+        (operation) =>
+          !(rules.data ?? []).some(
+            (existing) =>
+              existing.model_routing_profile_id === modelProfileId &&
+              existing.operation === operation,
+          ),
+      );
+      setState((current) => ({
+        ...current,
+        model_routing_profile_id: modelProfileId,
+        operation:
+          draft.dirty || operations.includes(current.operation)
+            ? current.operation
+            : (operations[0] ?? current.operation),
+      }));
+    }
+  }
 
   const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
   const operationCapabilities = useMemo(

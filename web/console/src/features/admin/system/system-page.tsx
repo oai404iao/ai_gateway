@@ -56,7 +56,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     reloadRequired || settings.isPending || updateSettings.isPending || reloadingLatest;
   const draft = useConfigurationDraft(fieldsLocked, isDirty);
 
-  const loadVersion = useCallback(
+  const applyFormVersion = useCallback(
     (version: SystemSettingsVersion) => {
       const data = version.data;
       reset({
@@ -75,15 +75,15 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
         session_affinity: data.session_affinity,
         websocket: data.websocket,
       });
-      setBaseline(version);
     },
     [reset],
   );
+  if (settings.data && settings.data !== baseline && !isDirty && !writeBlocked && !isSubmitting) {
+    setBaseline(settings.data);
+  }
   useEffect(() => {
-    if (settings.data && settings.data !== baseline && !isDirty && !writeBlocked && !isSubmitting) {
-      loadVersion(settings.data);
-    }
-  }, [settings.data, baseline, isDirty, writeBlocked, isSubmitting, loadVersion]);
+    if (baseline) applyFormVersion(baseline);
+  }, [baseline, applyFormVersion]);
 
   const reloadLatest = async () => {
     setDiscardOpen(false);
@@ -91,7 +91,8 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     try {
       const result = await settings.refetch();
       if (result.isSuccess) {
-        loadVersion(result.data);
+        setBaseline(result.data);
+        applyFormVersion(result.data);
         setConflict(false);
         draft.markSaved();
       }

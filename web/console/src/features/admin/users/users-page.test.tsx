@@ -114,8 +114,7 @@ describe("UsersPage", () => {
     const user = userEvent.setup();
     renderAppAt("/admin/users");
 
-    await screen.findByText(CONTROL_PLANE_USER.display_name);
-    await user.click(screen.getByRole("button", { name: "Go to next page" }));
+    await user.click(await screen.findByRole("button", { name: "Go to next page" }));
     await waitFor(() => expect(requests.at(-1)).toEqual({ limit: "20", cursor: "page-2" }));
 
     await user.click(screen.getByRole("combobox", { name: "Rows per page" }));

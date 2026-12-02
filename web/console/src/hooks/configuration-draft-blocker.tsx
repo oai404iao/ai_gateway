@@ -6,12 +6,14 @@ import { useI18n } from "@/app/i18n";
 export function ConfigurationDraftBlocker({
   dirty,
   saving,
-  bypass,
+  bypassRef,
+  onBypass,
   directorySearchParam,
 }: {
   dirty: boolean;
   saving: boolean;
-  bypass: RefObject<boolean>;
+  bypassRef: RefObject<boolean>;
+  onBypass: () => void;
   directorySearchParam?: string;
 }) {
   const { t } = useI18n();
@@ -23,7 +25,7 @@ export function ConfigurationDraftBlocker({
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       (dirty || saving) &&
-      !bypass.current &&
+      !bypassRef.current &&
       (currentLocation.pathname !== nextLocation.pathname ||
         (directorySearchParam
           ? editorSearch(currentLocation.search) !== editorSearch(nextLocation.search)
@@ -43,11 +45,11 @@ export function ConfigurationDraftBlocker({
       description={t("Your edits on this page will be lost.")}
       confirmLabel={t("Discard changes")}
       confirmDisabled={saving}
-      finalFocus={() => !bypass.current}
+      finalFocus={() => !bypassRef.current}
       destructive
       onConfirm={() => {
         if (blocker.state === "blocked") {
-          bypass.current = true;
+          onBypass();
           blocker.proceed();
         }
       }}

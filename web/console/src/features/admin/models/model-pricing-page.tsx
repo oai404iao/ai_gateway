@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Controller, useFieldArray, useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CalendarDays,
@@ -81,11 +81,15 @@ export function ModelPricingPage() {
   const pricingFormId = useId();
   const calculatorPanelId = useId();
   const pricingForm = useRef<HTMLFormElement>(null);
-  const baselineEtag = useRef("");
+  const [baselineEtag, setBaselineEtag] = useState("");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
-  const [focusError, setFocusError] = useState(false);
+  const [focusErrorCount, setFocusErrorCount] = useState(0);
   const [reloadRequired, setReloadRequired] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
+  const [syncedPricing, setSyncedPricing] = useState<{
+    model: ControlPlaneModel;
+    version: string;
+  } | null>(null);
   const form = useForm<PricingForm>({
     resolver: zodResolver(schema),
     defaultValues: empty,
@@ -99,16 +103,32 @@ export function ModelPricingPage() {
     reset: resetForm,
     formState: { isSubmitting },
   } = form;
+  const [
+    inputUnitPrice,
+    cachedInputUnitPrice,
+    cacheWriteUnitPrice,
+    outputUnitPrice,
+    priceUnitTokens,
+    priceEffectiveAt,
+    watchedWindows,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      "input_unit_price",
+      "cached_input_unit_price",
+      "cache_write_unit_price",
+      "output_unit_price",
+      "price_unit_tokens",
+      "price_effective_at",
+      "time_multipliers",
+    ],
+  });
   const { reset: resetCalculator } = calculator;
-  const resetPricing = useCallback(
-    (model: ControlPlaneModel, version: string) => {
-      resetForm(pricingFormForModel(model));
-      resetCalculator(calculatorFormForModel(model));
-      baselineEtag.current = version;
-      setReloadRequired(false);
-    },
-    [resetForm, resetCalculator],
-  );
+  const resetPricing = useCallback((model: ControlPlaneModel, version: string) => {
+    setSyncedPricing({ model, version });
+    setBaselineEtag(version);
+    setReloadRequired(false);
+  }, []);
   const windows = useFieldArray({
     control: form.control,
     name: "time_multipliers",
@@ -117,8 +137,18 @@ export function ModelPricingPage() {
   const formIsDirty = pricingIsDirty || calculator.formState.isDirty;
   const { navigate, navigationGuard, markSaved } = useConfigurationDraft(isSubmitting, formIsDirty);
 
+  if (
+    data &&
+    !formIsDirty &&
+    (syncedPricing?.model !== data.data || syncedPricing?.version !== etag)
+  ) {
+    setSyncedPricing({ model: data.data, version: etag });
+    setBaselineEtag(etag);
+    setReloadRequired(false);
+  }
+
   useEffect(() => {
-    if (!focusError || isSubmitting) return;
+    if (!focusErrorCount || isSubmitting) return;
     const invalid = pricingForm.current?.querySelector<HTMLElement>(
       'input[aria-invalid="true"], [aria-invalid="true"][role="group"] button, [data-window-error]',
     );
@@ -126,12 +156,13 @@ export function ModelPricingPage() {
       invalid.focus({ preventScroll: true });
       invalid.scrollIntoView({ block: "center" });
     }
-    setFocusError(false);
-  }, [focusError, isSubmitting]);
+  }, [focusErrorCount, isSubmitting]);
 
   useEffect(() => {
-    if (data && !formIsDirty) resetPricing(data.data, etag);
-  }, [data, etag, resetPricing, formIsDirty]);
+    if (!syncedPricing) return;
+    resetForm(pricingFormForModel(syncedPricing.model));
+    resetCalculator(calculatorFormForModel(syncedPricing.model));
+  }, [syncedPricing, resetForm, resetCalculator]);
 
   const fillBasePrices = calculator.handleSubmit((values) => {
     for (const field of PRICE_FIELDS) {
@@ -224,7 +255,7 @@ export function ModelPricingPage() {
         },
       };
       try {
-        await update.mutateAsync({ input, ifMatch: baselineEtag.current });
+        await update.mutateAsync({ input, ifMatch: baselineEtag });
         const refreshed = await refetch();
         if (refreshed.isSuccess && refreshed.data) {
           resetPricing(refreshed.data.data, refreshed.data.etag);
@@ -254,7 +285,7 @@ export function ModelPricingPage() {
         }
       }
     },
-    () => setFocusError(true),
+    () => setFocusErrorCount((count) => count + 1),
   );
 
   const timeWindowErrors = form.formState.errors.time_multipliers as
@@ -262,7 +293,6 @@ export function ModelPricingPage() {
     | undefined;
   const timeWindowCollectionError = timeWindowErrors?.message ?? timeWindowErrors?.root?.message;
   const formDisabled = isSubmitting || update.isPending || isReloading;
-  const watchedWindows = form.watch("time_multipliers");
   const configuredWeekdays = ALL_WEEKDAYS.filter((weekday) =>
     watchedWindows.some((window) => window.weekdays.includes(weekday)),
   );
@@ -288,7 +318,16 @@ export function ModelPricingPage() {
       editCard={
         data ? (
           <div className="flex min-w-0 flex-col gap-4">
-            <ModelPriceComparison model={data.data} draft={form.watch()} />
+            <ModelPriceComparison
+              model={data.data}
+              draft={{
+                input_unit_price: inputUnitPrice,
+                cached_input_unit_price: cachedInputUnitPrice,
+                cache_write_unit_price: cacheWriteUnitPrice,
+                output_unit_price: outputUnitPrice,
+                price_unit_tokens: priceUnitTokens,
+              }}
+            />
             <div className="grid gap-3 [&_:is(input,button,[tabindex])]:scroll-my-24 lg:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] lg:items-start">
               <form
                 id={pricingFormId}
@@ -428,7 +467,7 @@ export function ModelPricingPage() {
                       ) : (
                         windows.fields.map((window, index) => {
                           const errors = form.formState.errors.time_multipliers?.[index];
-                          const selectedWeekdays = form.watch(`time_multipliers.${index}.weekdays`);
+                          const selectedWeekdays = watchedWindows[index]?.weekdays ?? [];
                           const selectedWeekdaySummary = sameWeekdays(
                             selectedWeekdays,
                             ALL_WEEKDAYS,
@@ -442,7 +481,7 @@ export function ModelPricingPage() {
                                     .map((weekday) => t(WEEKDAY_LABELS[weekday].short))
                                     .join(", ");
                           const windowLabel =
-                            form.watch(`time_multipliers.${index}.label`) ||
+                            watchedWindows[index]?.label ||
                             t("Price window {number}", { number: index + 1 });
                           return (
                             <Card key={window.id} size="sm">
@@ -707,13 +746,13 @@ export function ModelPricingPage() {
                       <DetailField label={t("Model")} value={data.data.source_model_id} mono />
                       <DetailField
                         label={t("Price unit tokens")}
-                        value={formatPricingTokens(form.watch("price_unit_tokens"))}
+                        value={formatPricingTokens(priceUnitTokens)}
                       />
                       <DetailField label={t("Price windows")} value={watchedWindows.length} />
                       <DetailField label={t("Window start weekdays")} value={weekdaySummary} />
                       <DetailField
                         label={t("Effective")}
-                        value={formatDateTime(fromLocalInput(form.watch("price_effective_at")))}
+                        value={formatDateTime(fromLocalInput(priceEffectiveAt))}
                         className="col-span-2"
                       />
                     </dl>

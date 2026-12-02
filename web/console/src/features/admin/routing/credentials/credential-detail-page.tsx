@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -86,9 +86,13 @@ export function CredentialDetailPage() {
         : defaults.connector_kind,
     },
   });
+  const [connectorKind, kind, allowedBaseUrls, enabled] = useWatch({
+    control: form.control,
+    name: ["connector_kind", "kind", "allowed_base_urls", "enabled"],
+  });
   const credential = query.data?.data;
   const connector = connectors.data?.find(
-    (item) => item.id === form.watch("connector_kind") && item.id !== "codex",
+    (item) => item.id === connectorKind && item.id !== "codex",
   );
   const managed = credential?.provider_managed ?? false;
   const returnTo = useReturnPath(
@@ -244,7 +248,7 @@ export function CredentialDetailPage() {
                   <Field data-disabled={!isNew}>
                     <FieldLabel htmlFor="credential-connector">{t("Connector")}</FieldLabel>
                     <Select
-                      value={form.watch("connector_kind")}
+                      value={connectorKind}
                       disabled={!isNew}
                       onValueChange={(value) => {
                         if (value !== null)
@@ -281,7 +285,7 @@ export function CredentialDetailPage() {
                   <Field>
                     <FieldLabel htmlFor="credential-kind">{t("Authentication type")}</FieldLabel>
                     <Select
-                      value={form.watch("kind")}
+                      value={kind}
                       disabled={!isNew}
                       onValueChange={(value) =>
                         form.setValue("kind", value as FormValues["kind"], { shouldDirty: true })
@@ -298,7 +302,7 @@ export function CredentialDetailPage() {
                       </SelectContent>
                     </Select>
                   </Field>
-                  {form.watch("kind") === "header" ? (
+                  {kind === "header" ? (
                     <Field data-invalid={Boolean(form.formState.errors.header_name)}>
                       <FieldLabel htmlFor="credential-header">{t("Header name")}</FieldLabel>
                       <Input
@@ -328,7 +332,7 @@ export function CredentialDetailPage() {
                   <StringListField
                     id="credential-targets"
                     label={t("Allowed Base URLs")}
-                    value={form.watch("allowed_base_urls")}
+                    value={allowedBaseUrls}
                     onChange={(value) =>
                       form.setValue("allowed_base_urls", value, {
                         shouldDirty: true,
@@ -346,7 +350,7 @@ export function CredentialDetailPage() {
                     <FieldLabel htmlFor="credential-enabled">{t("Enabled")}</FieldLabel>
                     <Switch
                       id="credential-enabled"
-                      checked={form.watch("enabled")}
+                      checked={enabled}
                       onCheckedChange={(value) =>
                         form.setValue("enabled", value, { shouldDirty: true })
                       }

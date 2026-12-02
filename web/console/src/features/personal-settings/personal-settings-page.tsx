@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -14,21 +14,17 @@ export function PersonalSettingsPage() {
   const { t } = useI18n();
   const settings = useUserSettings();
   const update = useUpdateUserSettings();
-  const [websocketEnabled, setWebsocketEnabled] = useState(false);
+  const [draftWebsocketEnabled, setDraftWebsocketEnabled] = useState<boolean | null>(null);
+  const websocketEnabled = draftWebsocketEnabled ?? settings.data?.websocket_enabled ?? false;
   const draft = useConfigurationDraft(
     update.isPending,
     Boolean(settings.data && websocketEnabled !== settings.data.websocket_enabled),
   );
 
-  useEffect(() => {
-    if (settings.data) {
-      setWebsocketEnabled(settings.data.websocket_enabled);
-    }
-  }, [settings.data]);
-
   const save = async () => {
     try {
       await update.mutateAsync({ websocket_enabled: websocketEnabled });
+      setDraftWebsocketEnabled(null);
       draft.markSaved();
       toast.success(t("Personal settings saved."));
     } catch (error) {
@@ -56,7 +52,7 @@ export function PersonalSettingsPage() {
                 id="personal_websocket_enabled"
                 checked={websocketEnabled}
                 disabled={update.isPending}
-                onCheckedChange={(checked) => setWebsocketEnabled(Boolean(checked))}
+                onCheckedChange={(checked) => setDraftWebsocketEnabled(Boolean(checked))}
               />
             </Field>
 

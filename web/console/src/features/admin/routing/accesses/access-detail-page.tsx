@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useParams } from "react-router";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -73,8 +73,12 @@ export function AccessDetailPage() {
   const create = useCreateUpstreamAccess();
   const update = useUpdateUpstreamAccess(id);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
+  const [connectorKind, proxyId, enabled] = useWatch({
+    control: form.control,
+    name: ["connector_kind", "proxy_id", "enabled"],
+  });
   const access = query.data?.data;
-  const connector = connectors.data?.find((item) => item.id === form.watch("connector_kind"));
+  const connector = connectors.data?.find((item) => item.id === connectorKind);
   const busy = create.isPending || update.isPending;
   const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
     busy,
@@ -167,7 +171,7 @@ export function AccessDetailPage() {
                 <Field data-disabled={!isNew}>
                   <FieldLabel htmlFor="access-connector">{t("Connector")}</FieldLabel>
                   <Select
-                    value={form.watch("connector_kind")}
+                    value={connectorKind}
                     disabled={!isNew}
                     onValueChange={(value) =>
                       form.setValue("connector_kind", value as FormValues["connector_kind"], {
@@ -210,7 +214,7 @@ export function AccessDetailPage() {
                 <Field>
                   <FieldLabel htmlFor="access-proxy">{t("Proxy")}</FieldLabel>
                   <Select
-                    value={form.watch("proxy_id")}
+                    value={proxyId}
                     onValueChange={(value) => {
                       if (value !== null) form.setValue("proxy_id", value, { shouldDirty: true });
                     }}
@@ -252,7 +256,7 @@ export function AccessDetailPage() {
                   <FieldLabel htmlFor="access-enabled">{t("Enabled")}</FieldLabel>
                   <Switch
                     id="access-enabled"
-                    checked={form.watch("enabled")}
+                    checked={enabled}
                     onCheckedChange={(value) =>
                       form.setValue("enabled", value, { shouldDirty: true })
                     }

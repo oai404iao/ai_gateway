@@ -11,25 +11,24 @@ export function useDelayedLoading(
   active: boolean,
   delayMs: number = LOADING_INDICATOR_DELAY_MS,
 ): boolean {
-  const [visible, setVisible] = useState(() => active && delayMs <= 0);
+  const immediate = active && delayMs <= 0;
+  const [delayedVisible, setDelayedVisible] = useState(false);
+  const [prevKey, setPrevKey] = useState(() => `${active}:${delayMs}`);
+  const currentKey = `${active}:${delayMs}`;
+  if (prevKey !== currentKey) {
+    setPrevKey(currentKey);
+    if (delayedVisible) setDelayedVisible(false);
+  }
 
   useEffect(() => {
-    if (!active) {
-      setVisible(false);
-      return;
-    }
-    if (delayMs <= 0) {
-      setVisible(true);
-      return;
-    }
-    setVisible(false);
+    if (!active || delayMs <= 0) return;
     const timer = window.setTimeout(() => {
-      setVisible(true);
+      setDelayedVisible(true);
     }, delayMs);
     return () => {
       window.clearTimeout(timer);
     };
   }, [active, delayMs]);
 
-  return active && visible;
+  return immediate || (active && delayedVisible);
 }

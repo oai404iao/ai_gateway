@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   CheckCheck,
   Download,
@@ -101,16 +101,10 @@ export default function CodexOauthPage() {
   const allSelected =
     (credentials.data?.length ?? 0) > 0 && selectedCredentials.length === credentials.data?.length;
   const exceedsBatchLimit = selectedCredentials.length > MAX_BATCH_SIZE;
-
-  useEffect(() => {
-    const available = new Set((credentials.data ?? []).map((credential) => credential.id));
-    setSelected((current) => {
-      const next = new Set([...current].filter((id) => available.has(id)));
-      return next.size === current.size && [...next].every((id) => current.has(id))
-        ? current
-        : next;
-    });
-  }, [credentials.data]);
+  const activeSelected = useMemo(
+    () => new Set(selectedCredentials.map((credential) => credential.id)),
+    [selectedCredentials],
+  );
 
   const toggleCredential = (credential: CodexCredentialView) => {
     setSelected((current) => {
@@ -454,7 +448,7 @@ export default function CodexOauthPage() {
             <ResourceTable
               columns={buildCodexCredentialColumns({
                 t,
-                selected,
+                selected: activeSelected,
                 allSelected,
                 proxies,
                 resetQuotaPending: resetQuota.isPending,

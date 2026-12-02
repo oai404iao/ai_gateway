@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -123,11 +123,27 @@ function ApiKeyDetail({ id }: { id: string }) {
     resolver: zodResolver(editSchema),
     defaultValues: emptyEditValues,
   });
+  const [
+    selectedGroupIds,
+    selectedChannelIds,
+    requestsPerMinute,
+    maxConcurrentRequests,
+    quotaLimitAmount,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      "allowed_group_ids",
+      "allowed_channel_ids",
+      "requests_per_minute",
+      "max_concurrent_requests",
+      "quota_limit_amount",
+    ],
+  });
   const {
     reset,
     formState: { isDirty },
   } = form;
-  const loadVersion = useCallback(
+  const applyFormVersion = useCallback(
     (version: KeyVersion) => {
       const key = version.data;
       reset({
@@ -140,15 +156,15 @@ function ApiKeyDetail({ id }: { id: string }) {
         max_concurrent_requests: key.max_concurrent_requests,
         quota_limit_amount: key.quota_limit_amount,
       });
-      setBaseline(version);
     },
     [reset],
   );
+  if (!error && data && data !== baseline && !isDirty && !conflict && !submitting) {
+    setBaseline(data);
+  }
   useEffect(() => {
-    if (!error && data && data !== baseline && !isDirty && !conflict && !submitting) {
-      loadVersion(data);
-    }
-  }, [data, error, baseline, isDirty, conflict, submitting, loadVersion]);
+    if (baseline) applyFormVersion(baseline);
+  }, [baseline, applyFormVersion]);
 
   const missing = error instanceof ApiError && error.isNotFound;
   const accessDenied = error instanceof ApiError && (error.isForbidden || error.isUnauthorized);
@@ -169,7 +185,8 @@ function ApiKeyDetail({ id }: { id: string }) {
     setDiscardOpen(false);
     const result = await refetch();
     if (result.isSuccess) {
-      loadVersion(result.data);
+      setBaseline(result.data);
+      applyFormVersion(result.data);
       setConflict(false);
     } else if (result.error instanceof ApiError && result.error.isNotFound) {
       reset(emptyEditValues);
@@ -279,8 +296,6 @@ function ApiKeyDetail({ id }: { id: string }) {
       })),
     ];
   }, [key?.allowed_channel_ids, options.data?.channels, t]);
-  const selectedGroupIds = form.watch("allowed_group_ids");
-  const selectedChannelIds = form.watch("allowed_channel_ids");
   const targetError =
     form.formState.errors.allowed_group_ids?.message ??
     form.formState.errors.allowed_channel_ids?.message;
@@ -488,7 +503,7 @@ function ApiKeyDetail({ id }: { id: string }) {
                         <NullableNumberField
                           id="requests_per_minute"
                           label={t("Requests / minute")}
-                          value={form.watch("requests_per_minute")}
+                          value={requestsPerMinute}
                           onChange={(value) =>
                             form.setValue("requests_per_minute", value, {
                               shouldDirty: true,
@@ -504,7 +519,7 @@ function ApiKeyDetail({ id }: { id: string }) {
                         <NullableNumberField
                           id="max_concurrent_requests"
                           label={t("Max concurrent requests")}
-                          value={form.watch("max_concurrent_requests")}
+                          value={maxConcurrentRequests}
                           onChange={(value) =>
                             form.setValue("max_concurrent_requests", value, {
                               shouldDirty: true,
@@ -520,7 +535,7 @@ function ApiKeyDetail({ id }: { id: string }) {
                         <DecimalField
                           id="quota_limit_amount"
                           label={t("Quota limit amount")}
-                          value={form.watch("quota_limit_amount")}
+                          value={quotaLimitAmount}
                           onChange={(value) =>
                             form.setValue("quota_limit_amount", value || null, {
                               shouldDirty: true,
@@ -587,7 +602,7 @@ function ApiKeyDetail({ id }: { id: string }) {
         confirmLabel={t("Discard changes")}
         destructive
         onConfirm={() => {
-          if (baseline) loadVersion(baseline);
+          if (baseline) applyFormVersion(baseline);
           setDiscardEditor(false);
           setEditing(false);
         }}

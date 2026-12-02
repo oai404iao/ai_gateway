@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -76,6 +76,10 @@ export function LogicalChannelDetailPage() {
   const remove = useDeleteLogicalChannel(id);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
+  const [groupId, accessId, credentialId, enabled] = useWatch({
+    control: form.control,
+    name: ["group_id", "access_id", "credential_id", "enabled"],
+  });
   const channel = query.data?.data;
   const busy = create.isPending || update.isPending || remove.isPending;
   const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
@@ -83,10 +87,10 @@ export function LogicalChannelDetailPage() {
     form.formState.isDirty,
   );
   const baselineRef = useRef<typeof query.data>(undefined);
-  const access = accesses.data?.find((item) => item.id === form.watch("access_id"));
+  const access = accesses.data?.find((item) => item.id === accessId);
   const compatibleCredentials = credentials.data?.filter(
     (credential) =>
-      credential.id === form.watch("credential_id") ||
+      credential.id === credentialId ||
       (credential.connector_kind === access?.connector_kind &&
         credential.allowed_base_urls.some(
           (url) => url.replace(/\/+$/, "") === access?.base_url.replace(/\/+$/, ""),
@@ -233,7 +237,7 @@ export function LogicalChannelDetailPage() {
                       <Field data-invalid={Boolean(form.formState.errors.group_id)}>
                         <FieldLabel htmlFor="channel-group">{t("Channel group")}</FieldLabel>
                         <Select
-                          value={form.watch("group_id") || NONE}
+                          value={groupId || NONE}
                           onValueChange={(value) =>
                             form.setValue("group_id", value === NONE ? "" : value, {
                               shouldDirty: true,
@@ -263,7 +267,7 @@ export function LogicalChannelDetailPage() {
                       <Field data-invalid={Boolean(form.formState.errors.access_id)}>
                         <FieldLabel htmlFor="channel-access">{t("Upstream access")}</FieldLabel>
                         <Select
-                          value={form.watch("access_id") || NONE}
+                          value={accessId || NONE}
                           onValueChange={(value) => {
                             form.setValue("access_id", value === NONE ? "" : value, {
                               shouldDirty: true,
@@ -297,7 +301,7 @@ export function LogicalChannelDetailPage() {
                       <Field data-invalid={Boolean(form.formState.errors.credential_id)}>
                         <FieldLabel htmlFor="channel-credential">{t("Credential")}</FieldLabel>
                         <Select
-                          value={form.watch("credential_id")}
+                          value={credentialId}
                           onValueChange={(value) =>
                             form.setValue("credential_id", value, { shouldDirty: true })
                           }
@@ -330,7 +334,7 @@ export function LogicalChannelDetailPage() {
                         <FieldLabel htmlFor="channel-enabled">{t("Enabled")}</FieldLabel>
                         <Switch
                           id="channel-enabled"
-                          checked={form.watch("enabled")}
+                          checked={enabled}
                           onCheckedChange={(value) =>
                             form.setValue("enabled", value, { shouldDirty: true })
                           }

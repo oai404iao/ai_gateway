@@ -1,5 +1,6 @@
 import { http, HttpResponse, passthrough } from "msw";
 import { setupServer } from "msw/node";
+import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import {
   CONNECTOR_PLUGINS,
@@ -338,6 +339,7 @@ export const server = setupServer(...handlers);
 
 beforeAll(() => server.listen({ onUnhandledRequest: "warn" }));
 afterEach(() => {
+  toast.dismiss();
   server.resetHandlers();
   clearSession();
   const unhandled = unhandledConsoleRequests.splice(0);

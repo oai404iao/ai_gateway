@@ -125,6 +125,16 @@ describe("Gateway overview", () => {
           ? new DOMRect(0, 0, 600, 240)
           : new DOMRect();
       });
+    const clientWidth = vi
+      .spyOn(HTMLElement.prototype, "clientWidth", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("recharts-responsive-container") ? 600 : 0;
+      });
+    const clientHeight = vi
+      .spyOn(HTMLElement.prototype, "clientHeight", "get")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("recharts-responsive-container") ? 240 : 0;
+      });
     try {
       const modelCost = "0.00000001";
       const bucket = report.buckets[0];
@@ -162,6 +172,8 @@ describe("Gateway overview", () => {
       expect(tooltip.getByText(bucket.models[0].model)).toBeVisible();
     } finally {
       rect.mockRestore();
+      clientWidth.mockRestore();
+      clientHeight.mockRestore();
       if (locale === null) localStorage.removeItem(STORAGE_KEY);
       else localStorage.setItem(STORAGE_KEY, locale);
     }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -139,12 +139,39 @@ export function CapabilityDetailPage({
       channel_id: channelId ?? params.get("channel") ?? defaults.channel_id,
     },
   });
+  const [
+    watchedChannelId,
+    watchedOperation,
+    configTemplateId,
+    overrideDocument,
+    availableModels,
+    requestCompression,
+    enabled,
+    autoDisableAllowed,
+    statusStatisticsEnabled,
+    billingMultiplier,
+    probePriceId,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      "channel_id",
+      "operation",
+      "config_template_id",
+      "override_document",
+      "available_models",
+      "request_compression",
+      "enabled",
+      "auto_disable_allowed",
+      "status_statistics_enabled",
+      "billing_multiplier",
+      "test_pricing_model_id",
+    ],
+  });
   const capability = query.data?.data;
-  const probePriceId = form.watch("test_pricing_model_id");
-  const selectedChannel = channels.data?.find((channel) => channel.id === form.watch("channel_id"));
+  const selectedChannel = channels.data?.find((channel) => channel.id === watchedChannelId);
   const selectedAccess = accesses.data?.find((access) => access.id === selectedChannel?.access_id);
   const connector = connectors.data?.find((item) => item.id === selectedAccess?.connector_kind);
-  const operationSupported = connector?.operations.includes(form.watch("operation")) ?? false;
+  const operationSupported = connector?.operations.includes(watchedOperation) ?? false;
   const busy = create.isPending || update.isPending || remove.isPending || recover.isPending;
   const [transformError, setTransformError] = useState<string | null>(null);
   const draft = useConfigurationDraft(busy, form.formState.isDirty || Boolean(transformError));
@@ -351,7 +378,7 @@ export function CapabilityDetailPage({
                     <FieldLabel htmlFor="capability-channel">{t("Logical channel")}</FieldLabel>
                     <Select
                       disabled={!isNew || Boolean(channelId)}
-                      value={form.watch("channel_id") || NONE}
+                      value={watchedChannelId || NONE}
                       onValueChange={(value) =>
                         form.setValue("channel_id", value === NONE ? "" : value, {
                           shouldDirty: true,
@@ -381,7 +408,7 @@ export function CapabilityDetailPage({
                     <FieldLabel htmlFor="capability-operation">{t("Operation")}</FieldLabel>
                     <Select
                       disabled={!isNew}
-                      value={form.watch("operation")}
+                      value={watchedOperation}
                       onValueChange={(value) =>
                         form.setValue("operation", value as ApiOperation, { shouldDirty: true })
                       }
@@ -422,7 +449,7 @@ export function CapabilityDetailPage({
                           {t("Config template")}
                         </FieldLabel>
                         <Select
-                          value={form.watch("config_template_id") || NONE}
+                          value={configTemplateId || NONE}
                           onValueChange={(value) =>
                             form.setValue("config_template_id", value === NONE ? "" : value, {
                               shouldDirty: true,
@@ -445,11 +472,11 @@ export function CapabilityDetailPage({
                         </Select>
                       </Field>
                       <TransformDocumentEditor
-                        value={form.watch("override_document")}
+                        value={overrideDocument}
                         onChange={(value) =>
                           form.setValue("override_document", value, { shouldDirty: true })
                         }
-                        operation={form.watch("operation")}
+                        operation={watchedOperation}
                         onVisualValidationChange={setTransformError}
                       />
                     </FieldGroup>
@@ -459,7 +486,7 @@ export function CapabilityDetailPage({
                     id="capability-models"
                     label={t("Available models")}
                     description={t("Enter one upstream model ID per line.")}
-                    value={form.watch("available_models")}
+                    value={availableModels}
                     onChange={(value) =>
                       form.setValue("available_models", value, { shouldDirty: true })
                     }
@@ -478,7 +505,7 @@ export function CapabilityDetailPage({
                     open={pickingModels}
                     onOpenChange={setPickingModels}
                     models={discover.data?.models ?? []}
-                    currentModels={form.watch("available_models")}
+                    currentModels={availableModels}
                     onApply={(models) =>
                       form.setValue("available_models", models, { shouldDirty: true })
                     }
@@ -488,7 +515,7 @@ export function CapabilityDetailPage({
                       {t("Request compression")}
                     </FieldLabel>
                     <Select
-                      value={form.watch("request_compression")}
+                      value={requestCompression}
                       onValueChange={(value) =>
                         form.setValue("request_compression", value as RequestCompression, {
                           shouldDirty: true,
@@ -516,7 +543,7 @@ export function CapabilityDetailPage({
                     <FieldLabel htmlFor="capability-enabled">{t("Enabled")}</FieldLabel>
                     <Switch
                       id="capability-enabled"
-                      checked={form.watch("enabled")}
+                      checked={enabled}
                       onCheckedChange={(value) =>
                         form.setValue("enabled", value, { shouldDirty: true })
                       }
@@ -528,7 +555,7 @@ export function CapabilityDetailPage({
                     </FieldLabel>
                     <Switch
                       id="capability-auto-disable"
-                      checked={form.watch("auto_disable_allowed")}
+                      checked={autoDisableAllowed}
                       onCheckedChange={(value) =>
                         form.setValue("auto_disable_allowed", value, { shouldDirty: true })
                       }
@@ -540,7 +567,7 @@ export function CapabilityDetailPage({
                     </FieldLabel>
                     <Switch
                       id="capability-statistics"
-                      checked={form.watch("status_statistics_enabled")}
+                      checked={statusStatisticsEnabled}
                       onCheckedChange={(value) =>
                         form.setValue("status_statistics_enabled", value, { shouldDirty: true })
                       }
@@ -549,7 +576,7 @@ export function CapabilityDetailPage({
                   <DecimalField
                     id="capability-multiplier"
                     label={t("Billing multiplier")}
-                    value={form.watch("billing_multiplier")}
+                    value={billingMultiplier}
                     onChange={(value) =>
                       form.setValue("billing_multiplier", value, { shouldDirty: true })
                     }

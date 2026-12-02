@@ -10,18 +10,13 @@ function getIsMobile(): boolean {
   );
 }
 
+function subscribe(onStoreChange: () => void) {
+  const media = window.matchMedia?.(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
+  if (!media) return () => {};
+  media.addEventListener("change", onStoreChange);
+  return () => media.removeEventListener("change", onStoreChange);
+}
+
 export function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState<boolean>(getIsMobile);
-
-  React.useEffect(() => {
-    const media = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
-    const onChange = () => {
-      setIsMobile(getIsMobile());
-    };
-    media.addEventListener("change", onChange);
-    setIsMobile(getIsMobile());
-    return () => media.removeEventListener("change", onChange);
-  }, []);
-
-  return isMobile;
+  return React.useSyncExternalStore(subscribe, getIsMobile, () => false);
 }

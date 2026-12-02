@@ -8,8 +8,8 @@ use std::{collections::HashSet, fmt, sync::Arc};
 
 use axum::body::Bytes;
 use bytes::BytesMut;
+use json_patch::jsonptr::PointerBuf;
 use json_patch::{AddOperation, PatchOperation, RemoveOperation, ReplaceOperation};
-use jsonptr::PointerBuf;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use serde_json::{Map, Value};
 use thiserror::Error;

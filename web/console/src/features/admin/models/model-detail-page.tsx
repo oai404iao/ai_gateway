@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { ConfigurationSaveBar } from "@/features/admin/model-setup/configuration-save-bar";
@@ -112,39 +112,41 @@ function ModelEditor({ id }: { id: string }) {
   const [conflict, setConflict] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [reloading, setReloading] = useState(false);
-  const baselineEtag = useRef("");
+  const [baselineEtag, setBaselineEtag] = useState("");
   const pending = submitting || remove.isPending || reloading;
   const { dirty, markDirty, markSaved, navigate, navigationGuard } = useConfigurationDraft(pending);
   const [validation, setValidation] = useState<z.ZodError | null>(null);
   const [initializedCopyFrom, setInitializedCopyFrom] = useState<string | null>(null);
+  const [prevSyncedData, setPrevSyncedData] = useState<typeof data>(undefined);
+  const [prevCanSync, setPrevCanSync] = useState(false);
   const clientModelIdLocked =
     !isNew && modelRules.data?.some((rule) => rule.model_id === id) !== false;
   const copyInitialized = !copyFrom || initializedCopyFrom === copyFrom;
 
-  useEffect(() => {
-    if (data && !dirty && !conflict) {
-      baselineEtag.current = data.etag;
-      setState({
-        source_model_id: data.data.source_model_id,
-        display_name: data.data.display_name,
-        provider_name: data.data.provider_name,
-        enabled: data.data.enabled,
-        price_unit_tokens: data.data.price_unit_tokens,
-        input_unit_price: data.data.input_unit_price,
-        cached_input_unit_price: data.data.cached_input_unit_price,
-        cache_write_unit_price: data.data.cache_write_unit_price,
-        output_unit_price: data.data.output_unit_price,
-        price_effective_at: data.data.price_effective_at,
-        advanced_billing: JSON.stringify(data.data.advanced_billing, null, 2),
-        source_payload: "",
-      });
-    }
-  }, [data, dirty, conflict]);
+  const canSync = Boolean(data && !dirty && !conflict);
+  if (canSync && data && (data !== prevSyncedData || !prevCanSync)) {
+    setPrevSyncedData(data);
+    setPrevCanSync(true);
+    setBaselineEtag(data.etag);
+    setState({
+      source_model_id: data.data.source_model_id,
+      display_name: data.data.display_name,
+      provider_name: data.data.provider_name,
+      enabled: data.data.enabled,
+      price_unit_tokens: data.data.price_unit_tokens,
+      input_unit_price: data.data.input_unit_price,
+      cached_input_unit_price: data.data.cached_input_unit_price,
+      cache_write_unit_price: data.data.cache_write_unit_price,
+      output_unit_price: data.data.output_unit_price,
+      price_effective_at: data.data.price_effective_at,
+      advanced_billing: JSON.stringify(data.data.advanced_billing, null, 2),
+      source_payload: "",
+    });
+  } else if (!canSync && prevCanSync) {
+    setPrevCanSync(false);
+  }
 
-  useEffect(() => {
-    if (!isNew || !copyFrom || !copySource.data || initializedCopyFrom === copyFrom) {
-      return;
-    }
+  if (isNew && copyFrom && copySource.data && initializedCopyFrom !== copyFrom) {
     const source = copySource.data.data;
     setState({
       source_model_id: "",
@@ -168,7 +170,7 @@ function ModelEditor({ id }: { id: string }) {
       source_payload: "",
     });
     setInitializedCopyFrom(copyFrom);
-  }, [copyFrom, copySource.data, initializedCopyFrom, isNew, t]);
+  }
 
   const patch = (partial: Partial<FormState>) => {
     markDirty();
@@ -226,7 +228,7 @@ function ModelEditor({ id }: { id: string }) {
         toast.success(t("Client model created"));
         navigate(returnTo, { replace: true });
       } else {
-        await update.mutateAsync({ input, ifMatch: baselineEtag.current });
+        await update.mutateAsync({ input, ifMatch: baselineEtag });
         markSaved();
         toast.success(t("Client model updated"));
         if (searchParams.has("returnTo")) navigate(returnTo, { replace: true });
@@ -250,7 +252,7 @@ function ModelEditor({ id }: { id: string }) {
   const deleteModel = async () => {
     setDeleteOpen(false);
     try {
-      await remove.mutateAsync({ ifMatch: baselineEtag.current });
+      await remove.mutateAsync({ ifMatch: baselineEtag });
       markSaved();
       toast.success(t("Client model deleted"));
       navigate(returnTo, { replace: true });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -41,6 +41,7 @@ export function GroupDetailPage() {
   const remove = useDeleteRoutingGroup(id);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
+  const enabled = useWatch({ control: form.control, name: "enabled" });
   const group = query.data?.data;
   const busy = create.isPending || update.isPending || remove.isPending;
   const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
@@ -128,7 +129,7 @@ export function GroupDetailPage() {
                     <FieldLabel htmlFor="group-enabled">{t("Enabled")}</FieldLabel>
                     <Switch
                       id="group-enabled"
-                      checked={form.watch("enabled")}
+                      checked={enabled}
                       onCheckedChange={(value) =>
                         form.setValue("enabled", value, { shouldDirty: true })
                       }

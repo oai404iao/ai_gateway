@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -43,20 +43,28 @@ export function ChannelModelPickerDialog({
 }: ChannelModelPickerDialogProps) {
   const { t } = useI18n();
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => {
+    const discovered = new Set(models);
+    return new Set(currentModels.filter((model) => discovered.has(model)));
+  });
+  const [prevSync, setPrevSync] = useState({ open, models, currentModels });
+  if (
+    prevSync.open !== open ||
+    prevSync.models !== models ||
+    prevSync.currentModels !== currentModels
+  ) {
+    setPrevSync({ open, models, currentModels });
+    if (!open) {
+      setSearch("");
+    } else {
+      const discovered = new Set(models);
+      setSelected(new Set(currentModels.filter((model) => discovered.has(model))));
+    }
+  }
   const rows = useMemo(
     () => models.map((model, index) => ({ id: `channel_model_${index}`, model })),
     [models],
   );
-
-  useEffect(() => {
-    if (!open) {
-      setSearch("");
-      return;
-    }
-    const discovered = new Set(models);
-    setSelected(new Set(currentModels.filter((model) => discovered.has(model))));
-  }, [currentModels, models, open]);
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const filteredRows = useMemo(

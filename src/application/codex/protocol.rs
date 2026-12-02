@@ -7,7 +7,7 @@ use base64::Engine;
 use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
-use rand::RngCore;
+use rand::Rng;
 use reqwest::{
     Client, Response, Url,
     header::{HeaderName, HeaderValue},

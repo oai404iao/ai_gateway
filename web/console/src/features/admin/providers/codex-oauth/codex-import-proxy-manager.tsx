@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { ProxyCreateInput, ProxyInput, ProxyView } from "@/api/types";
@@ -347,15 +347,17 @@ function ProxyEditorDialog({
   const update = useUpdateProxy(proxyId);
   const [state, setState] = useState<ProxyFormState>(EMPTY_PROXY);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [prevSync, setPrevSync] = useState<{
+    target: ProxyDialogTarget | null;
+    detailData: typeof detail.data;
+  }>({ target: null, detailData: undefined });
 
-  useEffect(() => {
-    if (!target) return;
-    if (target.mode === "create") {
+  if (prevSync.target !== target || prevSync.detailData !== detail.data) {
+    setPrevSync({ target, detailData: detail.data });
+    if (target?.mode === "create") {
       setState(target.initial);
       setErrors({});
-      return;
-    }
-    if (detail.data) {
+    } else if (target && detail.data) {
       setState({
         name: detail.data.data.name,
         proxy_url: detail.data.data.proxy_url,
@@ -366,7 +368,7 @@ function ProxyEditorDialog({
       });
       setErrors({});
     }
-  }, [detail.data, target]);
+  }
 
   const submit = async () => {
     const validation = validateProxy(state);

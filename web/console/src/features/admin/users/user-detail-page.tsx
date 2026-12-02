@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useParams } from "react-router";
 import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import type { TemporaryPasswordResponse, UserUpdateInput } from "@/api/types";
@@ -82,25 +82,16 @@ export function UserDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [invitationToken, setInvitationToken] = useState<string | null>(null);
   const [adminPassword, setAdminPassword] = useState("");
-  const [websocketEnabled, setWebsocketEnabled] = useState(false);
-  const [websocketDirty, setWebsocketDirty] = useState(false);
-  const websocketBaselineRef = useRef<typeof data>(undefined);
+  const [draftWebsocket, setDraftWebsocket] = useState<{
+    userId: string;
+    enabled: boolean;
+  } | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState<TemporaryPasswordResponse | null>(
     null,
   );
   const user = data?.data;
-
-  useEffect(() => {
-    websocketBaselineRef.current = undefined;
-    setWebsocketDirty(false);
-  }, [id]);
-
-  useEffect(() => {
-    if (data && data !== websocketBaselineRef.current && !websocketDirty) {
-      websocketBaselineRef.current = data;
-      setWebsocketEnabled(data.data.websocket_enabled);
-    }
-  }, [data, websocketDirty]);
+  const websocketEnabled =
+    draftWebsocket?.userId === id ? draftWebsocket.enabled : (user?.websocket_enabled ?? false);
 
   const accountValues: AccountValues = user
     ? {
@@ -129,6 +120,7 @@ export function UserDetailPage() {
     values: balanceValues,
     resetOptions: { keepDirtyValues: true },
   });
+  const balanceAmount = useWatch({ control: balanceForm.control, name: "balance_amount" });
   const statusForm = useForm<StatusValues>({
     resolver: zodResolver(statusSchema),
     defaultValues: emptyStatusValues,
@@ -166,7 +158,7 @@ export function UserDetailPage() {
       } else if (action === "status") {
         statusForm.reset(statusForm.getValues());
       } else if (action === "settings") {
-        setWebsocketDirty(false);
+        setDraftWebsocket(null);
       }
       const activeUser = getSession().user;
       if (
@@ -549,9 +541,7 @@ export function UserDetailPage() {
                       checked={websocketEnabled}
                       disabled={submitting !== null}
                       onCheckedChange={(checked) => {
-                        const next = Boolean(checked);
-                        setWebsocketEnabled(next);
-                        setWebsocketDirty(Boolean(user && next !== user.websocket_enabled));
+                        setDraftWebsocket({ userId: id, enabled: Boolean(checked) });
                       }}
                     />
                   </Field>
@@ -579,7 +569,7 @@ export function UserDetailPage() {
                     <DecimalField
                       id="balance_amount"
                       label={t("Balance")}
-                      value={balanceForm.watch("balance_amount")}
+                      value={balanceAmount}
                       onChange={(value) =>
                         balanceForm.setValue("balance_amount", value, {
                           shouldDirty: true,
