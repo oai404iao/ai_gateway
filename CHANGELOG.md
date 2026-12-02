@@ -7,6 +7,8 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-02
+
 ### Removed
 
 - **Native plugins:** The gateway requires an explicit command protocol 3 manifest and operation descriptors. Replace protocol 1/2 plugins before upgrading. The native ABI remains version 1.
@@ -25,6 +27,7 @@ Versioning.
 - **Console reporting:** Request logs display the requested model and upstream model; exact model filters and cost-report model rows use the requested identifier. System cost filters and channel totals now use logical channels across capabilities. The `codex_credential_id` filter and per-format/group fields on cost channel rows have been removed; credential quota history remains available.
 - The [Console](docs/user/console.md) now opens on a personal usage overview for both users and administrators. Use the shared navigation to follow model trends into request logs, manage API keys, or change account settings. Global reports and gateway configuration remain in the administrator-only management area.
 - Browse management pages by task or search for a setting directly. Resource lists and selectors show names by default; full request IDs remain available in log details for troubleshooting.
+- **Console UI/UX redesign (`#261`):** Redesigned the Console with 5-domain dual-scope navigation, Command Palette 2.0, Routing Topology Overview, an Observability Workbench for request logs, and per-section System Settings `PATCH` updates.
 
 ### Fixed
 
