@@ -37,6 +37,7 @@ import { SecretOnceDialog } from "@/components/shared/secret-once-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useApiKeyPolicies, useInviteUser, useUserGroups, useUsers } from "@/features/admin/api";
 import { UserBatchEditDialog } from "@/features/admin/users/user-batch-edit-dialog";
+import { UserQuickEditDrawer } from "@/features/admin/users/user-quick-edit-drawer";
 import { formatUsd } from "@/lib/formatters";
 import { formatRelative } from "@/lib/dates";
 import { ROLES, roleLabel } from "@/lib/permissions";
@@ -316,6 +317,15 @@ export function UsersPage() {
               onNext: () => cursorPagination.goNext(users.data?.next_cursor),
               isFetching: users.isFetching,
             }}
+            renderProperties={(user) => (
+              <UserQuickEditDrawer
+                key={user.id}
+                user={user}
+                groups={groups.data ?? []}
+                policies={policies.data ?? []}
+                currentUserId={currentUser?.id}
+              />
+            )}
             renderToolbar={(pageUsers) => (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -328,30 +338,30 @@ export function UsersPage() {
                 >
                   {t("Select {count} on this page", { count: pageUsers.length })}
                 </Button>
-                <span role="status" className="text-sm text-muted-foreground">
-                  {t("{count} users selected", { count: selectedUsers.length })}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={selectedUsers.length === 0}
-                  onClick={() => setSelectedMap(new Map())}
-                >
+              </div>
+            )}
+          />
+          {selectedUsers.length > 0 ? (
+            <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card/95 px-4 py-2.5 shadow-lg backdrop-blur">
+              <span role="status" className="text-sm font-medium text-foreground">
+                {t("{count} users selected", { count: selectedUsers.length })}
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => setSelectedMap(new Map())}>
                   {t("Clear selection")}
                 </Button>
                 <Button
                   id={batchDialogTriggerId}
-                  variant="outline"
+                  variant="default"
                   size="sm"
-                  disabled={selectedUsers.length === 0}
                   onClick={() => setBatchOpen(true)}
                 >
                   <ListChecks data-icon="inline-start" />
                   {t("Batch edit ({count})", { count: selectedUsers.length })}
                 </Button>
               </div>
-            )}
-          />
+            </div>
+          ) : null}
         </AsyncResource>
       </div>
 

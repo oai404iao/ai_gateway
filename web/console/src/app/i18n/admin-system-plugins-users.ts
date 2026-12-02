@@ -442,6 +442,13 @@ export const adminSystemPluginsUsersZhCN = {
   "Next record": "下一条记录",
   "Close properties": "关闭属性",
   "Open configuration": "打开配置",
+  "Open full configuration": "打开完整配置",
+  Overview: "概览",
+  "Quick edit": "快速编辑",
+  "Loading user details…": "正在加载用户详情…",
+  "No changes to save.": "没有需要保存的更改。",
+  "Invited users must activate their invitation before changing status.":
+    "待激活用户必须先激活邀请，然后才能更改状态。",
   "Pending settings changes": "待保存的设置变更",
   Modified: "已修改",
   "Select {count} on this page": "选择本页 {count} 人",
