@@ -165,7 +165,7 @@ impl IntoResponse for ConsoleError {
                 "Console operation failed",
             ),
         };
-        (status, Json(ErrorBody { error })).into_response()
+        (status, Json(ErrorBody::new(error))).into_response()
     }
 }
 

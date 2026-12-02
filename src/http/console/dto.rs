@@ -3,6 +3,115 @@ use super::*;
 #[derive(Serialize)]
 pub(super) struct ErrorBody {
     pub(super) error: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) field_errors: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) details: Option<serde_json::Value>,
+}
+
+impl ErrorBody {
+    pub(super) const fn new(error: &'static str) -> Self {
+        Self {
+            error,
+            field_errors: None,
+            details: None,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct TopologyCounts {
+    pub(super) models: usize,
+    pub(super) routing_profiles: usize,
+    pub(super) operation_rules: usize,
+    pub(super) routing_groups: usize,
+    pub(super) logical_channels: usize,
+    pub(super) channel_capabilities: usize,
+    pub(super) upstream_accesses: usize,
+    pub(super) upstream_credentials: usize,
+}
+
+#[derive(Serialize)]
+pub(super) struct TopologyGroupSummary {
+    pub(super) id: Uuid,
+    pub(super) name: String,
+    pub(super) enabled: bool,
+    pub(super) channel_count: usize,
+    pub(super) enabled_channel_count: usize,
+}
+
+#[derive(Serialize)]
+pub(super) struct TopologyChannelSummary {
+    pub(super) id: Uuid,
+    pub(super) name: String,
+    pub(super) enabled: bool,
+    pub(super) group_id: Uuid,
+    pub(super) group_name: String,
+    pub(super) access_id: Uuid,
+    pub(super) access_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) connector_kind: Option<crate::domain::ConnectorKind>,
+    pub(super) credential_id: Option<Uuid>,
+    pub(super) credential_name: Option<String>,
+    pub(super) capability_count: usize,
+    pub(super) enabled_capability_count: usize,
+}
+
+#[derive(Serialize)]
+pub(super) struct TopologyModelSummary {
+    pub(super) id: Uuid,
+    pub(super) display_name: String,
+    pub(super) source_model_id: String,
+    pub(super) enabled: bool,
+    pub(super) has_routing_profile: bool,
+    pub(super) operation_rule_count: usize,
+    pub(super) enabled_operation_rule_count: usize,
+}
+
+#[derive(Serialize)]
+pub(super) struct TopologySummaryResponse {
+    pub(super) counts: TopologyCounts,
+    pub(super) groups: Vec<TopologyGroupSummary>,
+    pub(super) channels: Vec<TopologyChannelSummary>,
+    pub(super) models: Vec<TopologyModelSummary>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ConsoleSearchQuery {
+    #[serde(default)]
+    pub(super) q: Option<String>,
+    #[serde(default)]
+    pub(super) limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+pub(super) struct ConsoleSearchItem {
+    pub(super) kind: &'static str,
+    pub(super) id: Uuid,
+    pub(super) title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) subtitle: Option<String>,
+    pub(super) href: String,
+}
+
+#[derive(Serialize)]
+pub(super) struct ConsoleSearchResponse {
+    pub(super) items: Vec<ConsoleSearchItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemGeneralSettingsPatch {
+    pub(super) api_hosts: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemReliabilitySettingsPatch {
+    pub(super) request_retry: crate::persistence::SystemRequestRetrySettingsInput,
+    pub(super) passive_health: crate::persistence::SystemPassiveHealthSettingsInput,
+    pub(super) automatic_disable: crate::persistence::SystemAutomaticDisableSettingsInput,
 }
 
 #[derive(Serialize)]

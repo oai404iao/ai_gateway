@@ -1,4 +1,170 @@
+use std::collections::HashMap;
+
 use super::*;
+
+pub(super) async fn get_topology_summary(
+    State(state): State<ConsoleState>,
+) -> Result<Json<TopologySummaryResponse>, ConsoleError> {
+    let topology = state.coordinator.topology().await?;
+    let models = state.coordinator.admin_models().await?;
+    let profiles = state.coordinator.routing_profiles().await?;
+    let credentials = state.coordinator.upstream_credentials().await?;
+
+    let active_groups: Vec<_> = topology
+        .routing_groups
+        .iter()
+        .filter(|group| group.deleted_at.is_none())
+        .collect();
+    let active_accesses: Vec<_> = topology
+        .upstream_accesses
+        .iter()
+        .filter(|access| access.deleted_at.is_none())
+        .collect();
+    let active_channels: Vec<_> = topology
+        .logical_channels
+        .iter()
+        .filter(|channel| channel.deleted_at.is_none())
+        .collect();
+    let active_capabilities: Vec<_> = topology
+        .channel_capabilities
+        .iter()
+        .filter(|capability| capability.deleted_at.is_none())
+        .collect();
+
+    let group_names: HashMap<Uuid, &str> = active_groups
+        .iter()
+        .map(|group| (group.id, group.name.as_str()))
+        .collect();
+    let access_map: HashMap<Uuid, &crate::persistence::UpstreamAccessRecord> = active_accesses
+        .iter()
+        .map(|access| (access.id, *access))
+        .collect();
+    let credential_names: HashMap<Uuid, &str> = credentials
+        .iter()
+        .map(|credential| (credential.id, credential.name.as_str()))
+        .collect();
+
+    let mut group_channel_counts: HashMap<Uuid, (usize, usize)> = HashMap::new();
+    for channel in &active_channels {
+        let entry = group_channel_counts.entry(channel.group_id).or_default();
+        entry.0 += 1;
+        if channel.enabled {
+            entry.1 += 1;
+        }
+    }
+
+    let mut channel_capability_counts: HashMap<Uuid, (usize, usize)> = HashMap::new();
+    for capability in &active_capabilities {
+        let entry = channel_capability_counts
+            .entry(capability.channel_id)
+            .or_default();
+        entry.0 += 1;
+        if capability.settings.enabled && !capability.auto_disabled {
+            entry.1 += 1;
+        }
+    }
+
+    let profile_by_model: HashMap<Uuid, Uuid> = profiles
+        .iter()
+        .map(|profile| (profile.model_id, profile.id))
+        .collect();
+    let mut rule_counts_by_profile: HashMap<Uuid, (usize, usize)> = HashMap::new();
+    for rule in &topology.operation_rules {
+        let entry = rule_counts_by_profile
+            .entry(rule.model_routing_profile_id)
+            .or_default();
+        entry.0 += 1;
+        if rule.enabled {
+            entry.1 += 1;
+        }
+    }
+
+    let counts = TopologyCounts {
+        models: models.len(),
+        routing_profiles: profiles.len(),
+        operation_rules: topology.operation_rules.len(),
+        routing_groups: active_groups.len(),
+        logical_channels: active_channels.len(),
+        channel_capabilities: active_capabilities.len(),
+        upstream_accesses: active_accesses.len(),
+        upstream_credentials: credentials.len(),
+    };
+
+    let groups = active_groups
+        .into_iter()
+        .map(|group| {
+            let (channel_count, enabled_channel_count) = group_channel_counts
+                .get(&group.id)
+                .copied()
+                .unwrap_or_default();
+            TopologyGroupSummary {
+                id: group.id,
+                name: group.name.clone(),
+                enabled: group.enabled,
+                channel_count,
+                enabled_channel_count,
+            }
+        })
+        .collect();
+
+    let channels = active_channels
+        .into_iter()
+        .map(|channel| {
+            let access = access_map.get(&channel.access_id).copied();
+            let (capability_count, enabled_capability_count) = channel_capability_counts
+                .get(&channel.id)
+                .copied()
+                .unwrap_or_default();
+            TopologyChannelSummary {
+                id: channel.id,
+                name: channel.name.clone(),
+                enabled: channel.enabled,
+                group_id: channel.group_id,
+                group_name: group_names
+                    .get(&channel.group_id)
+                    .copied()
+                    .unwrap_or_default()
+                    .to_owned(),
+                access_id: channel.access_id,
+                access_name: access.map(|a| a.name.clone()).unwrap_or_default(),
+                connector_kind: access.map(|a| a.connector_kind),
+                credential_id: channel.credential_id,
+                credential_name: channel
+                    .credential_id
+                    .and_then(|id| credential_names.get(&id).copied())
+                    .map(ToOwned::to_owned),
+                capability_count,
+                enabled_capability_count,
+            }
+        })
+        .collect();
+
+    let model_summaries = models
+        .into_iter()
+        .map(|model| {
+            let profile_id = profile_by_model.get(&model.id).copied();
+            let (operation_rule_count, enabled_operation_rule_count) = profile_id
+                .and_then(|id| rule_counts_by_profile.get(&id).copied())
+                .unwrap_or_default();
+            TopologyModelSummary {
+                id: model.id,
+                display_name: model.display_name,
+                source_model_id: model.source_model_id,
+                enabled: model.enabled,
+                has_routing_profile: profile_id.is_some(),
+                operation_rule_count,
+                enabled_operation_rule_count,
+            }
+        })
+        .collect();
+
+    Ok(Json(TopologySummaryResponse {
+        counts,
+        groups,
+        channels,
+        models: model_summaries,
+    }))
+}
 
 pub(super) async fn discover_channel_models(
     State(state): State<ConsoleState>,

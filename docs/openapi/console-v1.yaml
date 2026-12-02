@@ -1778,6 +1778,21 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /routing/topology-summary:
+    get:
+      tags: [RoutingTopology]
+      operationId: getTopologySummary
+      description: Aggregated routing topology counts and summaries across models, groups, logical channels, and credentials. Requires an administrator.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Aggregated routing topology summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TopologySummaryResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /routing/profiles:
     get:
       tags: [RoutingTopology]
@@ -3055,6 +3070,30 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /search:
+    get:
+      tags: [System]
+      operationId: searchConsoleEntities
+      description: Quick case-insensitive substring search across models, logical channels, routing groups, upstream accesses, upstream credentials, and users. Requires an administrator.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 20, default: 12 }
+      responses:
+        "200":
+          description: Matching Console entities.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConsoleSearchResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /system/settings:
     get:
       tags: [System]
@@ -3089,6 +3128,37 @@ paths:
               schema: { $ref: "#/components/schemas/MutationResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /system/settings/{section}:
+    patch:
+      tags: [System]
+      operationId: patchSystemSettingsSection
+      description: Updates one section of system settings while preserving all other sections. Requires `If-Match` from the preceding GET.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: section
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [general, upstream, websocket, reliability, testing, affinity]
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SystemSettingsSectionPatch" }
+      responses:
+        "200":
+          description: Saved and published to future requests.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -3475,6 +3545,10 @@ components:
       required: [error]
       properties:
         error: { type: string }
+        field_errors:
+          type: object
+          additionalProperties: { type: string }
+        details: { $ref: "#/components/schemas/JsonValue" }
 
     UserRole:
       type: string
@@ -6413,3 +6487,141 @@ components:
         provider_id: { type: string }
         model_id: { type: string }
         preview_token: { $ref: "#/components/schemas/ModelSyncPreviewToken" }
+
+    TopologyCounts:
+      type: object
+      required:
+        - models
+        - routing_profiles
+        - operation_rules
+        - routing_groups
+        - logical_channels
+        - channel_capabilities
+        - upstream_accesses
+        - upstream_credentials
+      properties:
+        models: { type: integer, minimum: 0 }
+        routing_profiles: { type: integer, minimum: 0 }
+        operation_rules: { type: integer, minimum: 0 }
+        routing_groups: { type: integer, minimum: 0 }
+        logical_channels: { type: integer, minimum: 0 }
+        channel_capabilities: { type: integer, minimum: 0 }
+        upstream_accesses: { type: integer, minimum: 0 }
+        upstream_credentials: { type: integer, minimum: 0 }
+
+    TopologyGroupSummary:
+      type: object
+      required: [id, name, enabled, channel_count, enabled_channel_count]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        enabled: { type: boolean }
+        channel_count: { type: integer, minimum: 0 }
+        enabled_channel_count: { type: integer, minimum: 0 }
+
+    TopologyChannelSummary:
+      type: object
+      required:
+        - id
+        - name
+        - enabled
+        - group_id
+        - group_name
+        - access_id
+        - access_name
+        - credential_id
+        - credential_name
+        - capability_count
+        - enabled_capability_count
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        enabled: { type: boolean }
+        group_id: { type: string, format: uuid }
+        group_name: { type: string }
+        access_id: { type: string, format: uuid }
+        access_name: { type: string }
+        connector_kind: { $ref: "#/components/schemas/ConnectorKind" }
+        credential_id: { type: string, format: uuid, nullable: true }
+        credential_name: { type: string, nullable: true }
+        capability_count: { type: integer, minimum: 0 }
+        enabled_capability_count: { type: integer, minimum: 0 }
+
+    TopologyModelSummary:
+      type: object
+      required:
+        - id
+        - display_name
+        - source_model_id
+        - enabled
+        - has_routing_profile
+        - operation_rule_count
+        - enabled_operation_rule_count
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        source_model_id: { type: string }
+        enabled: { type: boolean }
+        has_routing_profile: { type: boolean }
+        operation_rule_count: { type: integer, minimum: 0 }
+        enabled_operation_rule_count: { type: integer, minimum: 0 }
+
+    TopologySummaryResponse:
+      type: object
+      required: [counts, groups, channels, models]
+      properties:
+        counts: { $ref: "#/components/schemas/TopologyCounts" }
+        groups:
+          type: array
+          items: { $ref: "#/components/schemas/TopologyGroupSummary" }
+        channels:
+          type: array
+          items: { $ref: "#/components/schemas/TopologyChannelSummary" }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/TopologyModelSummary" }
+
+    ConsoleSearchItem:
+      type: object
+      required: [kind, id, title, href]
+      properties:
+        kind:
+          type: string
+          enum:
+            - model
+            - logical_channel
+            - routing_group
+            - upstream_access
+            - upstream_credential
+            - user
+        id: { type: string, format: uuid }
+        title: { type: string }
+        subtitle: { type: string }
+        href: { type: string }
+
+    ConsoleSearchResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ConsoleSearchItem" }
+
+    SystemSettingsSectionPatch:
+      oneOf:
+        - type: object
+          required: [api_hosts]
+          properties:
+            api_hosts:
+              type: array
+              items: { type: string }
+        - $ref: "#/components/schemas/SystemUpstreamSettings"
+        - $ref: "#/components/schemas/SystemWebSocketSettings"
+        - type: object
+          required: [request_retry, passive_health, automatic_disable]
+          properties:
+            request_retry: { $ref: "#/components/schemas/SystemRequestRetrySettings" }
+            passive_health: { $ref: "#/components/schemas/SystemPassiveHealthSettings" }
+            automatic_disable: { $ref: "#/components/schemas/SystemAutomaticDisableSettings" }
+        - $ref: "#/components/schemas/SystemScheduledTestingSettings"
+        - $ref: "#/components/schemas/SystemSessionAffinitySettings"

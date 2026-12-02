@@ -312,6 +312,153 @@ pub(super) async fn get_system_load(State(state): State<ConsoleState>) -> Json<S
     Json(state.system_metrics.snapshot().await)
 }
 
+pub(super) async fn search_console_entities(
+    State(state): State<ConsoleState>,
+    Query(query): Query<ConsoleSearchQuery>,
+) -> Result<Json<ConsoleSearchResponse>, ConsoleError> {
+    let limit = query.limit.unwrap_or(12).clamp(1, 20);
+    let q = query.q.as_deref().map(str::trim).unwrap_or("");
+    if q.is_empty() {
+        return Ok(Json(ConsoleSearchResponse { items: Vec::new() }));
+    }
+    let needle = q.to_lowercase();
+
+    let models = state.coordinator.admin_models().await?;
+    let topology = state.coordinator.topology().await?;
+    let credentials = state.coordinator.upstream_credentials().await?;
+    let users = state
+        .coordinator
+        .admin_users(UserListFilter {
+            page: PageOptions {
+                limit: Some(limit as i64),
+                cursor: None,
+                q: Some(q.to_owned()),
+            },
+            role: None,
+            status: None,
+            user_group_id: None,
+        })
+        .await?;
+
+    let group_names: std::collections::HashMap<Uuid, &str> = topology
+        .routing_groups
+        .iter()
+        .filter(|group| group.deleted_at.is_none())
+        .map(|group| (group.id, group.name.as_str()))
+        .collect();
+
+    let mut items = Vec::with_capacity(limit);
+
+    for model in models {
+        if items.len() >= limit {
+            break;
+        }
+        if model.display_name.to_lowercase().contains(&needle)
+            || model.source_model_id.to_lowercase().contains(&needle)
+        {
+            items.push(ConsoleSearchItem {
+                kind: "model",
+                id: model.id,
+                title: model.display_name,
+                subtitle: Some(model.source_model_id),
+                href: format!("/admin/models?model={}", model.id),
+            });
+        }
+    }
+
+    for channel in topology
+        .logical_channels
+        .iter()
+        .filter(|channel| channel.deleted_at.is_none())
+    {
+        if items.len() >= limit {
+            break;
+        }
+        if channel.name.to_lowercase().contains(&needle) {
+            items.push(ConsoleSearchItem {
+                kind: "logical_channel",
+                id: channel.id,
+                title: channel.name.clone(),
+                subtitle: group_names
+                    .get(&channel.group_id)
+                    .copied()
+                    .map(ToOwned::to_owned),
+                href: format!("/admin/routing/logical-channels/{}", channel.id),
+            });
+        }
+    }
+
+    for group in topology
+        .routing_groups
+        .iter()
+        .filter(|group| group.deleted_at.is_none())
+    {
+        if items.len() >= limit {
+            break;
+        }
+        if group.name.to_lowercase().contains(&needle) {
+            items.push(ConsoleSearchItem {
+                kind: "routing_group",
+                id: group.id,
+                title: group.name.clone(),
+                subtitle: None,
+                href: format!("/admin/routing/groups/{}", group.id),
+            });
+        }
+    }
+
+    for access in topology
+        .upstream_accesses
+        .iter()
+        .filter(|access| access.deleted_at.is_none())
+    {
+        if items.len() >= limit {
+            break;
+        }
+        if access.name.to_lowercase().contains(&needle)
+            || access.base_url.to_lowercase().contains(&needle)
+        {
+            items.push(ConsoleSearchItem {
+                kind: "upstream_access",
+                id: access.id,
+                title: access.name.clone(),
+                subtitle: Some(access.base_url.clone()),
+                href: format!("/admin/routing/accesses/{}", access.id),
+            });
+        }
+    }
+
+    for credential in credentials {
+        if items.len() >= limit {
+            break;
+        }
+        if credential.name.to_lowercase().contains(&needle) {
+            items.push(ConsoleSearchItem {
+                kind: "upstream_credential",
+                id: credential.id,
+                title: credential.name,
+                subtitle: Some(credential.kind),
+                href: format!("/admin/routing/upstream-credentials/{}", credential.id),
+            });
+        }
+    }
+
+    for user in users.items {
+        if items.len() >= limit {
+            break;
+        }
+        items.push(ConsoleSearchItem {
+            kind: "user",
+            id: user.id,
+            title: user.display_name,
+            subtitle: user.email,
+            href: format!("/admin/users/{}", user.id),
+        });
+    }
+
+    Ok(Json(ConsoleSearchResponse { items }))
+}
+
 pub(super) async fn update_system_settings(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
@@ -324,6 +471,57 @@ pub(super) async fn update_system_settings(
         ControlPlaneMutation::UpdateSystemSettings {
             input,
             expected_updated_at: if_match(&headers)?,
+        },
+    )
+    .await
+}
+
+pub(super) async fn patch_system_settings_section(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Path(section): Path<String>,
+    headers: HeaderMap,
+    Json(payload): Json<serde_json::Value>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    let expected_updated_at = if_match(&headers)?;
+    let mut input = state.coordinator.system_settings().await?.settings;
+    match section.as_str() {
+        "general" => {
+            let patch: SystemGeneralSettingsPatch =
+                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
+            input.api_hosts = patch.api_hosts;
+        }
+        "upstream" => {
+            input.upstream =
+                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
+        }
+        "websocket" => {
+            input.websocket =
+                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
+        }
+        "reliability" => {
+            let patch: SystemReliabilitySettingsPatch =
+                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
+            input.request_retry = patch.request_retry;
+            input.passive_health = patch.passive_health;
+            input.automatic_disable = patch.automatic_disable;
+        }
+        "testing" => {
+            input.scheduled_testing =
+                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
+        }
+        "affinity" => {
+            input.session_affinity =
+                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
+        }
+        _ => return Err(ConsoleError::NotFound),
+    }
+    mutate(
+        &state,
+        principal,
+        ControlPlaneMutation::UpdateSystemSettings {
+            input,
+            expected_updated_at,
         },
     )
     .await

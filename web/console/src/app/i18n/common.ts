@@ -423,4 +423,11 @@ export const commonZhCN = {
   "Back to credentials": "返回凭证",
   "Personal credential (no workspace ID)": "个人凭证（无工作区 ID）",
   "Remove {label}": "移除 {label}",
+  Columns: "列显示",
+  "Toggle columns": "切换显示列",
+  Close: "关闭",
+  "Open full page": "打开完整页面",
+  Details: "详情",
+  "Previous item": "上一项",
+  "Next item": "下一项",
 } as const satisfies Record<string, string>;
