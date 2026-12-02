@@ -1319,6 +1319,15 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     if (path === "/console/v1/system/connectors" && method === "GET") {
       return route.fulfill({ json: CONNECTOR_PLUGINS });
     }
+    if (path.startsWith("/console/v1/system/settings/") && method === "PATCH") {
+      return route.fulfill({
+        status: 200,
+        json: {
+          id: "00000000-0000-0000-0000-000000000000",
+          correlation_id: "00000000-0000-0000-0000-000000000803",
+        },
+      });
+    }
     if (path === "/console/v1/system/settings") {
       if (method === "GET") {
         return route.fulfill({

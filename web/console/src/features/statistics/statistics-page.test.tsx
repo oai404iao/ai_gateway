@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
@@ -66,10 +66,11 @@ describe("StatisticsPage", () => {
     expect(screen.getByText("5 days")).toBeInTheDocument();
     expect(screen.getByText("6 days")).toBeInTheDocument();
     expect(screen.getByLabelText("8 requests on Jul 25, 2026")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Management" })).toHaveAttribute(
-      "href",
-      "/admin/models",
-    );
+    expect(
+      within(screen.getByRole("navigation", { name: "Switch workspace" })).getByRole("link", {
+        name: "Admin",
+      }),
+    ).toHaveAttribute("href", "/admin/models");
     expect(screen.queryByRole("tab", { name: "System load" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Cost statistics" }));
@@ -101,13 +102,19 @@ describe("StatisticsPage", () => {
     expect(ownQueries.every((query) => !query.has("channel_id"))).toBe(true);
     expect(systemCostRequests).toBe(0);
 
-    await user.click(screen.getByRole("link", { name: "Management" }));
-    await user.click(await screen.findByRole("button", { name: "Operations" }));
-    expect(await screen.findByRole("link", { name: "System load" })).toHaveAttribute(
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Switch workspace" })).getByRole("link", {
+        name: "Admin",
+      }),
+    );
+    const managementNav = await screen.findByRole("navigation", {
+      name: "Management navigation",
+    });
+    expect(within(managementNav).getByRole("link", { name: "System load" })).toHaveAttribute(
       "href",
       "/admin/system-load",
     );
-    await user.click(screen.getByRole("link", { name: "Cost statistics" }));
+    await user.click(within(managementNav).getByRole("link", { name: "Cost statistics" }));
 
     expect(window.location.pathname).toBe("/admin/cost-statistics");
     expect(await screen.findByRole("heading", { name: "Cost statistics" })).toBeInTheDocument();
@@ -170,12 +177,25 @@ describe("StatisticsPage", () => {
 
     await user.click(await screen.findByRole("tab", { name: "Personal usage" }));
     expect(await screen.findByText("Request activity", {}, { timeout: 5_000 })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Usage" })).toHaveAttribute("href", "/statistics");
-    expect(screen.getByRole("link", { name: "Services" })).toHaveAttribute(
+    const consoleNav = screen.getByRole("navigation", { name: "Console navigation" });
+    expect(within(consoleNav).getByRole("link", { name: "Usage" })).toHaveAttribute(
+      "href",
+      "/statistics",
+    );
+    expect(within(consoleNav).getByRole("link", { name: "Channel group status" })).toHaveAttribute(
       "href",
       "/channel-group-status",
     );
-    expect(screen.queryByRole("link", { name: "Management" })).not.toBeInTheDocument();
+    expect(within(consoleNav).getByRole("link", { name: "Codex quotas" })).toHaveAttribute(
+      "href",
+      "/codex-quotas",
+    );
+    expect(within(consoleNav).getByRole("link", { name: "Spend leaderboard" })).toHaveAttribute(
+      "href",
+      "/leaderboard",
+    );
+    expect(screen.queryByRole("navigation", { name: "Switch workspace" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Model configuration" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "System load" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Cost statistics" })).not.toBeInTheDocument();

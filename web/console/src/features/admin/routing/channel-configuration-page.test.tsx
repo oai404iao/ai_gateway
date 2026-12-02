@@ -46,8 +46,8 @@ describe("Channel configuration", () => {
     );
     expect(url.pathname).toBe(`/admin/routing/logical-channels/${next.id}`);
     expect(url.searchParams.get("returnTo")).toBe("/admin/routing/channels?q=Archived");
-    expect(within(panel).getByRole("button", { name: "Next record" })).toBeDisabled();
-    await user.click(within(panel).getByRole("button", { name: "Close properties" }));
+    expect(within(panel).getByRole("button", { name: "Next item" })).toBeDisabled();
+    await user.click(within(panel).getByRole("button", { name: "Close" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Inspect Archived east" })).toHaveFocus(),
     );

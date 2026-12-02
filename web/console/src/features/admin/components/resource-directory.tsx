@@ -210,7 +210,7 @@ export function ResourceDirectory<T>({
                 size="sm"
                 className="w-full justify-between"
               >
-                {t("Open full configuration")}
+                {t("Open configuration")}
                 <ArrowUpRight data-icon="inline-end" />
               </NavigationLink>
             ) : undefined

@@ -347,7 +347,7 @@ pub(super) async fn search_console_entities(
         .map(|group| (group.id, group.name.as_str()))
         .collect();
 
-    let mut items = Vec::with_capacity(limit);
+    let mut items = Vec::new();
 
     for model in models {
         if items.len() >= limit {
@@ -476,46 +476,18 @@ pub(super) async fn update_system_settings(
     .await
 }
 
-pub(super) async fn patch_system_settings_section(
-    State(state): State<ConsoleState>,
-    Extension(principal): Extension<ConsolePrincipal>,
-    Path(section): Path<String>,
+async fn apply_system_settings_patch<F>(
+    state: ConsoleState,
+    principal: ConsolePrincipal,
     headers: HeaderMap,
-    Json(payload): Json<serde_json::Value>,
-) -> Result<Json<MutationResponse>, ConsoleError> {
+    mutate_fn: F,
+) -> Result<Json<MutationResponse>, ConsoleError>
+where
+    F: FnOnce(&mut SystemSettingsInput),
+{
     let expected_updated_at = if_match(&headers)?;
     let mut input = state.coordinator.system_settings().await?.settings;
-    match section.as_str() {
-        "general" => {
-            let patch: SystemGeneralSettingsPatch =
-                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
-            input.api_hosts = patch.api_hosts;
-        }
-        "upstream" => {
-            input.upstream =
-                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
-        }
-        "websocket" => {
-            input.websocket =
-                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
-        }
-        "reliability" => {
-            let patch: SystemReliabilitySettingsPatch =
-                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
-            input.request_retry = patch.request_retry;
-            input.passive_health = patch.passive_health;
-            input.automatic_disable = patch.automatic_disable;
-        }
-        "testing" => {
-            input.scheduled_testing =
-                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
-        }
-        "affinity" => {
-            input.session_affinity =
-                serde_json::from_value(payload).map_err(|_| ConsoleError::Validation)?;
-        }
-        _ => return Err(ConsoleError::NotFound),
-    }
+    mutate_fn(&mut input);
     mutate(
         &state,
         principal,
@@ -524,6 +496,80 @@ pub(super) async fn patch_system_settings_section(
             expected_updated_at,
         },
     )
+    .await
+}
+
+pub(super) async fn patch_system_settings_general(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(patch): Json<SystemGeneralSettingsPatch>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.api_hosts = patch.api_hosts;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_upstream(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(upstream): Json<crate::persistence::SystemUpstreamSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.upstream = upstream;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_websocket(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(websocket): Json<crate::persistence::SystemWebSocketSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.websocket = websocket;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_reliability(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(patch): Json<SystemReliabilitySettingsPatch>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.request_retry = patch.request_retry;
+        input.passive_health = patch.passive_health;
+        input.automatic_disable = patch.automatic_disable;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_testing(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(scheduled_testing): Json<crate::persistence::SystemScheduledTestingSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.scheduled_testing = scheduled_testing;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_affinity(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(session_affinity): Json<crate::persistence::SystemSessionAffinitySettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.session_affinity = session_affinity;
+    })
     .await
 }
 

@@ -92,11 +92,10 @@ async function setup(page: Page) {
   await page.getByRole("button", { name: /sign in/i }).click();
   await expect(page).toHaveURL("/");
   await page
-    .getByRole("navigation", { name: "Console navigation" })
-    .getByRole("link", { name: "Management" })
+    .getByRole("navigation", { name: "Switch workspace" })
+    .getByRole("link", { name: "Admin", exact: true })
     .click();
   const nav = page.getByRole("navigation", { name: "Management navigation" });
-  await nav.getByRole("button", { name: "System settings", exact: true }).click();
   await nav.getByRole("link", { name: "Plugins", exact: true }).click();
   return issuedTokens;
 }

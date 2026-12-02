@@ -346,8 +346,28 @@ pub fn router(state: ConsoleState) -> Router {
             get(get_system_settings).put(update_system_settings),
         )
         .route(
-            "/console/v1/system/settings/{section}",
-            axum::routing::patch(patch_system_settings_section),
+            "/console/v1/system/settings/general",
+            axum::routing::patch(patch_system_settings_general),
+        )
+        .route(
+            "/console/v1/system/settings/upstream",
+            axum::routing::patch(patch_system_settings_upstream),
+        )
+        .route(
+            "/console/v1/system/settings/websocket",
+            axum::routing::patch(patch_system_settings_websocket),
+        )
+        .route(
+            "/console/v1/system/settings/reliability",
+            axum::routing::patch(patch_system_settings_reliability),
+        )
+        .route(
+            "/console/v1/system/settings/testing",
+            axum::routing::patch(patch_system_settings_testing),
+        )
+        .route(
+            "/console/v1/system/settings/affinity",
+            axum::routing::patch(patch_system_settings_affinity),
         )
         .route(
             "/console/v1/system/session-affinity/cache",

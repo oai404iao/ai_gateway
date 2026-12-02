@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import type { InviteUserInput, SystemSettingsInput, UserBatchUpdateInput } from "../src/api/types";
+import type { InviteUserInput, UserBatchUpdateInput } from "../src/api/types";
 import { SYSTEM_SETTINGS } from "../src/test/fixtures";
 import { E2E_USER, mockConsoleApi } from "./mock-api";
 
@@ -189,7 +189,7 @@ test("page selection and explicit all-user selection produce the confirmed batch
   await expect(checked).toHaveCount(5);
   await page.getByRole("button", { name: "Clear selection" }).click();
   await expect(checked).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Batch edit (0)" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Batch edit/ })).toHaveCount(0);
   expect(batches).toHaveLength(1);
 });
 
@@ -203,13 +203,15 @@ test("system settings keep a stale draft through cancel and a failed reload", as
     request_retry: { ...original.request_retry, retryable_status_codes: [429, 503] },
   };
   let gets = 0;
-  const writes: { etag: string | undefined; input: SystemSettingsInput }[] = [];
+  const writes: { section: string; etag: string | undefined; input: unknown }[] = [];
   const conflictResponse = Promise.withResolvers<void>();
   const latestResponse = Promise.withResolvers<void>();
-  await page.route("**/console/v1/system/settings", async (route) => {
+  await page.route(/\/console\/v1\/system\/settings(?:\/|$)/, async (route) => {
     const request = route.request();
-    if (request.method() === "PUT") {
-      writes.push({ etag: request.headers()["if-match"], input: request.postDataJSON() });
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "PATCH" && path.startsWith("/console/v1/system/settings/")) {
+      const section = path.slice("/console/v1/system/settings/".length);
+      writes.push({ section, etag: request.headers()["if-match"], input: request.postDataJSON() });
       if (writes.length === 1) {
         await conflictResponse.promise;
         return route.fulfill({ status: 409, json: { error: "conflict" } });
@@ -223,7 +225,10 @@ test("system settings keep a stale draft through cancel and a failed reload", as
     if (gets === 2) return route.fulfill({ status: 503, json: { error: "unavailable" } });
     if (gets === 3) await latestResponse.promise;
     return route.fulfill({
-      json: { ...(writes[1]?.input ?? latest), updated_at: "2026-02-01T00:00:00Z" },
+      json: {
+        ...(writes.length === 2 ? { ...latest, upstream: writes[1].input } : latest),
+        updated_at: "2026-02-01T00:00:00Z",
+      },
       headers: { ETag: writes.length === 2 ? '"saved"' : '"latest"' },
     });
   });
@@ -248,8 +253,9 @@ test("system settings keep a stale draft through cancel and a failed reload", as
   ).toBeVisible();
   expect(writes).toEqual([
     {
+      section: "upstream",
       etag: '"old"',
-      input: { ...original, upstream: { ...original.upstream, connect_timeout_seconds: 23 } },
+      input: { ...original.upstream, connect_timeout_seconds: 23 },
     },
   ]);
   await expect(save).toBeDisabled();
@@ -287,7 +293,8 @@ test("system settings keep a stale draft through cancel and a failed reload", as
   await expect(page.getByText("System settings saved and applied.")).toBeVisible();
   expect(writes).toHaveLength(2);
   expect(writes[1]).toEqual({
+    section: "upstream",
     etag: '"latest"',
-    input: { ...latest, upstream: { ...latest.upstream, connect_timeout_seconds: 25 } },
+    input: { ...latest.upstream, connect_timeout_seconds: 25 },
   });
 });

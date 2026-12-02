@@ -705,7 +705,7 @@ export function LogFilterBar({
         ) : null}
       </div>
 
-      <CollapsibleContent className="border-b pb-3">
+      <CollapsibleContent keepMounted className="border-b pb-3">
         <AdvancedFilterForm
           key={searchKey}
           scope={scope}

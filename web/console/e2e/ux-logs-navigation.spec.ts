@@ -42,7 +42,7 @@ test.describe("mobile navigation", () => {
       page.getByRole("heading", { level: 1, name: "Model configuration" }),
     ).toBeVisible();
     const toggle = dock(page).getByRole("button", { name: "More pages" });
-    const finder = page.getByRole("dialog", { name: "Find page" });
+    const finder = page.getByRole("dialog", { name: "Command palette" });
     await toggle.click();
     await expect(finder).toBeVisible();
     await page.keyboard.press("Escape");
@@ -260,7 +260,7 @@ test("desktop request logs retain the comparison table without growing for long 
   const inspector = page.getByRole("complementary", { name: "Request log" });
   await expect(inspector).toBeVisible();
   await expect(table).toBeVisible();
-  await inspector.getByRole("button", { name: "Close inspector" }).press("Escape");
+  await inspector.getByRole("button", { name: "Close", exact: true }).press("Escape");
   await expect(inspector).toBeHidden();
   await expect(table.getByRole("button", { name: "View details" })).toBeFocused();
 });
@@ -319,7 +319,7 @@ test("system log columns share the table width and keep the action reachable in 
 
   await details.press("Enter");
   const inspector = page.getByRole("complementary", { name: "Request log" });
-  const close = inspector.getByRole("button", { name: "Close inspector" });
+  const close = inspector.getByRole("button", { name: "Close", exact: true });
   await expect(close).toBeFocused();
   const split = await tableLayout(table);
   expect(split.available).toBeLessThan(full.available);
@@ -346,7 +346,7 @@ test("system log columns share the table width and keep the action reachable in 
   await page.setViewportSize({ width: 820, height: 900 });
   const inspectorRect = (await inspector.boundingBox())!;
   const tableRect = (await table.boundingBox())!;
-  expect(tableRect.y).toBeGreaterThanOrEqual(inspectorRect.y + inspectorRect.height);
+  expect(inspectorRect.y).toBeGreaterThanOrEqual(tableRect.y + tableRect.height);
   expect(await tableLayout(table)).toMatchObject({ actionAtEdge: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(820);
   await close.press("Escape");
@@ -409,7 +409,7 @@ test("opening the stacked inspector from a later row brings its controls into vi
   const opener = page.getByRole("table").getByRole("button", { name: "View details" }).last();
   await opener.scrollIntoViewIfNeeded();
   await opener.press("Enter");
-  const close = page.getByRole("button", { name: "Close inspector" });
+  const close = page.getByRole("button", { name: "Close", exact: true });
   await expect(close).toBeFocused();
   await expect(close).toBeInViewport({ ratio: 1 });
   await close.press("Escape");

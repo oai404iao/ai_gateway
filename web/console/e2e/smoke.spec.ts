@@ -24,12 +24,12 @@ async function accountPage(page: Page, name: string) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
-async function managementPage(page: Page, destination: string, ...groups: string[]) {
-  await topNav(page).getByRole("link", { name: "Management" }).click();
+async function managementPage(page: Page, destination: string) {
+  await page
+    .getByRole("navigation", { name: "Switch workspace" })
+    .getByRole("link", { name: "Admin", exact: true })
+    .click();
   const nav = page.getByRole("navigation", { name: "Management navigation" });
-  for (const label of groups) {
-    await nav.getByRole("button", { name: label, exact: true }).click();
-  }
   await nav.getByRole("link", { name: destination, exact: true }).click();
 }
 
@@ -41,7 +41,10 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/email/i).fill("admin@example.com");
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await topNav(page).getByRole("link", { name: "Management" }).click();
+    await page
+      .getByRole("navigation", { name: "Switch workspace" })
+      .getByRole("link", { name: "Admin", exact: true })
+      .click();
 
     await expect(page).toHaveURL(/\/admin\/models$/);
     await expect(
@@ -326,8 +329,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/email/i).fill(E2E_USER.email);
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await topNav(page).getByRole("link", { name: "Services" }).click();
-    await page.getByRole("link", { name: "Codex quotas", exact: true }).click();
+    await topNav(page).getByRole("link", { name: "Codex quotas", exact: true }).click();
 
     await expect(page).toHaveURL(/\/codex-quotas/);
     await expect(page.getByRole("heading", { name: "Codex quotas" })).toBeVisible();
@@ -518,7 +520,9 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
     await expect(page).toHaveURL("/");
-    await managementPage(page, "Upstream timeouts", "System settings", "Connections and protocols");
+    await managementPage(page, "System settings");
+    const settingsNav = page.getByRole("navigation", { name: "System settings navigation" });
+    await settingsNav.getByRole("link", { name: "Upstream timeouts", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/system\/upstream$/);
     await expect(page.getByLabel("Connect timeout (seconds)")).toBeVisible();
     await expect(page.getByLabel("Codex originator")).toHaveCount(0);
@@ -527,20 +531,21 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel("Connect timeout (seconds)").fill("12");
     const saved = page.waitForRequest(
       (request) =>
-        request.url().endsWith("/console/v1/system/settings") && request.method() === "PUT",
+        request.url().endsWith("/console/v1/system/settings/upstream") &&
+        request.method() === "PATCH",
     );
     await page.getByRole("button", { name: "Save system settings" }).click();
     const request = await saved;
-    expect(request.postDataJSON().upstream.connect_timeout_seconds).toBe(12);
+    expect(request.postDataJSON().connect_timeout_seconds).toBe(12);
     expect(request.postDataJSON()).not.toHaveProperty("codex");
     expect(request.headers()["if-match"]).toBe('"2026-01-02T00:00:00.000Z"');
     expect(request.postDataJSON()).not.toHaveProperty("mcp");
 
-    await page.getByRole("link", { name: "API hosts", exact: true }).click();
+    await settingsNav.getByRole("link", { name: "API hosts", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "API hosts" })).toBeVisible();
     await expect(page.getByLabel("Connect timeout (seconds)")).toHaveCount(0);
     await page.reload();
-    await expect(page.getByRole("link", { name: "API hosts", exact: true })).toHaveAttribute(
+    await expect(settingsNav.getByRole("link", { name: "API hosts", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -550,12 +555,12 @@ test.describe("Console SPA smoke", () => {
     const mobileTree = management.getByRole("button", { name: "Browse management pages" });
     await expect(mobileTree).toHaveAttribute("aria-expanded", "false");
     await mobileTree.click();
-    await expect(management.getByRole("link", { name: "API hosts", exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await management.getByRole("link", { name: "Runtime maintenance", exact: true }).click();
+    await expect(
+      management.getByRole("link", { name: "System settings", exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await mobileTree.click();
     await expect(mobileTree).toHaveAttribute("aria-expanded", "false");
+    await settingsNav.getByRole("link", { name: "Runtime maintenance", exact: true }).click();
     await expect(page.getByRole("button", { name: "Reload now" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save system settings" })).toHaveCount(0);
     await expect(page.getByRole("dialog")).toBeHidden();
@@ -731,7 +736,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/email/i).fill("admin@example.com");
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await topNav(page).getByRole("link", { name: "Services" }).click();
+    await topNav(page).getByRole("link", { name: "Channel group status", exact: true }).click();
 
     await expect(page).toHaveURL(/\/channel-group-status/);
     await expect(page.getByRole("heading", { name: "Channel group status" })).toBeVisible();
@@ -762,7 +767,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("combobox", { name: "Channel" })).toHaveCount(0);
     await expect(page.getByText("Channel details", { exact: true })).toHaveCount(0);
 
-    await managementPage(page, "Cost statistics", "Operations");
+    await managementPage(page, "Cost statistics");
     await expect(page).toHaveURL(/\/admin\/cost-statistics/);
     await expect(page.getByRole("heading", { name: "Cost statistics" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Channel" })).toBeVisible();
@@ -843,10 +848,10 @@ test.describe("Console SPA smoke", () => {
     await expect(personalDetail.getByText("Channel", { exact: true })).toHaveCount(0);
     await expect(personalDetail.getByText("User", { exact: true })).toHaveCount(0);
     await expect(personalDetail.getByText("Responses", { exact: true })).toBeVisible();
-    await personalDetail.getByRole("button", { name: "Close inspector" }).click();
+    await personalDetail.getByRole("button", { name: "Close", exact: true }).click();
     await expect(personalDetail).toBeHidden();
 
-    await managementPage(page, "Global request logs", "Operations");
+    await managementPage(page, "Global request logs");
     await expect(page).toHaveURL(/\/admin\/request-logs/);
     await expect(page.getByRole("columnheader", { name: "User", exact: true })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Channel", exact: true })).toBeVisible();
@@ -900,8 +905,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/email/i).fill("batch-user@example.test");
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await topNav(page).getByRole("link", { name: "Services" }).click();
-    await page.getByRole("link", { name: "Spend leaderboard" }).click();
+    await topNav(page).getByRole("link", { name: "Spend leaderboard", exact: true }).click();
 
     await expect(page).toHaveURL(/\/leaderboard/);
     const rankings = page.getByRole("table", { name: "User rankings" });
@@ -1009,13 +1013,13 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/email/i).fill("admin@example.com");
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await managementPage(page, "Users", "Members and access");
+    await managementPage(page, "Users");
     await page
       .getByRole("button", { name: `Inspect ${E2E_USER.display_name}`, exact: true })
       .click();
     const properties = page.getByRole("complementary", { name: E2E_USER.display_name });
     await expect(properties.getByText("Default Users", { exact: true })).toBeVisible();
-    await expect(properties.getByText("default", { exact: true })).toBeVisible();
+    await expect(properties.getByText("Inherit group policy", { exact: true })).toBeVisible();
     for (const id of [E2E_USER.id, E2E_USER.user_group_id, E2E_USER.effective_api_key_policy_id]) {
       await expect(properties).not.toContainText(id);
     }
