@@ -300,6 +300,12 @@ export const handlers = [
       correlation_id: "11111111-0000-0000-0000-000000000000",
     }),
   ),
+  http.patch("/console/v1/system/settings/:section", () =>
+    HttpResponse.json({
+      id: "00000000-0000-0000-0000-0000000000f1",
+      correlation_id: "11111111-0000-0000-0000-000000000000",
+    }),
+  ),
 
   http.get("/console/v1/routing/groups", () => HttpResponse.json([ROUTING_GROUP])),
   http.get("/console/v1/routing/groups/:id", () =>

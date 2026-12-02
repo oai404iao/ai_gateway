@@ -500,7 +500,7 @@ describe("RequestLogsView", () => {
       started_before: end,
       api_format: "open_ai_responses",
     });
-    await userEvent.click(detail.getByRole("button", { name: "Close inspector" }));
+    await userEvent.click(detail.getByRole("button", { name: "Close" }));
     expect(new URLSearchParams(window.location.search).get("id")).toBeNull();
   });
 
@@ -654,5 +654,80 @@ describe("RequestLogsView", () => {
     expect(await screen.findByText("API key: Resolved Key · Resolved User")).toBeVisible();
     expect(userListCalls).toBe(0);
     expect(keyListCalls).toBe(0);
+  });
+
+  it("applies quick time-range presets as UTC bounds", async () => {
+    seedAuthenticatedSession();
+    const queries: URLSearchParams[] = [];
+    server.use(
+      http.get("/console/v1/request-logs", ({ request }) => {
+        queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [REQUEST_LOG], next_cursor: null });
+      }),
+    );
+
+    const user = userEvent.setup();
+    await renderAppAt("/admin/request-logs");
+    expect(await screen.findByText(REQUEST_LOG.client_model)).toBeVisible();
+
+    const preset1h = screen.getByRole("button", { name: "Last 1h" });
+    await user.click(preset1h);
+
+    await waitFor(() => {
+      const latest = queries.at(-1);
+      const after = latest?.get("started_after");
+      const before = latest?.get("started_before");
+      expect(after).toMatch(/Z$/);
+      expect(before).toMatch(/Z$/);
+      const diffMs = Date.parse(before!) - Date.parse(after!);
+      expect(diffMs).toBeGreaterThanOrEqual(59 * 60_000);
+      expect(diffMs).toBeLessThanOrEqual(61 * 60_000);
+    });
+    expect(preset1h).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("toggles live refresh on and off and schedules 5s auto-refetch while active", async () => {
+    seedAuthenticatedSession();
+    let requestCount = 0;
+    server.use(
+      http.get("/console/v1/request-logs", () => {
+        requestCount += 1;
+        return HttpResponse.json({ items: [REQUEST_LOG], next_cursor: null });
+      }),
+    );
+
+    const intervalSpy = vi.spyOn(window, "setInterval");
+    const clearSpy = vi.spyOn(window, "clearInterval");
+    try {
+      const user = userEvent.setup();
+      await renderAppAt("/admin/request-logs");
+      expect(await screen.findByText(REQUEST_LOG.client_model)).toBeVisible();
+      const initialCount = requestCount;
+
+      const toggle = screen.getByRole("button", { name: "Auto-refresh (5s)" });
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+      await user.click(toggle);
+      const pauseToggle = screen.getByRole("button", { name: "Pause live refresh" });
+      expect(pauseToggle).toHaveAttribute("aria-pressed", "true");
+
+      const liveCall = intervalSpy.mock.calls.find(([, delay]) => delay === 5_000);
+      expect(liveCall).toBeDefined();
+      const tick = liveCall![0] as () => void;
+      act(() => {
+        tick();
+      });
+      await waitFor(() => expect(requestCount).toBeGreaterThan(initialCount));
+
+      await user.click(pauseToggle);
+      expect(screen.getByRole("button", { name: "Auto-refresh (5s)" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      expect(clearSpy).toHaveBeenCalled();
+    } finally {
+      intervalSpy.mockRestore();
+      clearSpy.mockRestore();
+    }
   });
 });

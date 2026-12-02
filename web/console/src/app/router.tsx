@@ -150,6 +150,11 @@ const ChannelConfigurationPage = lazy(() =>
     default: m.ChannelConfigurationPage,
   })),
 );
+const TopologyOverviewPage = lazy(() =>
+  import("@/features/admin/routing/topology-overview-page").then((m) => ({
+    default: m.TopologyOverviewPage,
+  })),
+);
 const LogicalChannelDetailPage = lazy(() =>
   import("@/features/admin/routing/logical-channels/logical-channel-detail-page").then((m) => ({
     default: m.LogicalChannelDetailPage,
@@ -321,6 +326,7 @@ function appRouteElements() {
               <Route path="/admin/api-key-policies" element={<ApiKeyPoliciesPage />} />
               {/* Detail pages use the "new" path segment as their create-mode sentinel. */}
               <Route path="/admin/api-key-policies/:id" element={<ApiKeyPolicyDetailPage />} />
+              <Route path="/admin/routing/topology" element={<TopologyOverviewPage />} />
               <Route path="/admin/routing/channels" element={<ChannelConfigurationPage />} />
               <Route path="/admin/models" element={<ModelWorkspaceLayout />}>
                 <Route index element={<ModelsPage />} />
@@ -363,6 +369,10 @@ function appRouteElements() {
               <Route path="/admin/request-logs" element={<AdminRequestLogsPage />} />
               <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
               <Route path="/admin/system-load" element={<SystemLoadPage />} />
+              <Route
+                path="/admin/system"
+                element={<Navigate to="/admin/system/general" replace />}
+              />
               {SETTINGS_SECTIONS.map(({ id, label }) => (
                 <Route
                   key={id}

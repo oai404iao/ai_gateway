@@ -65,21 +65,57 @@ describe("Console navigation contracts", () => {
     expect(back).toHaveAttribute("href", "/admin/routing/capabilities");
   });
 
-  it("preserves expanded management navigation group across route changes", async () => {
+  it("shows flat 5-domain admin navigation and switches between Personal and Admin scopes", async () => {
+    window.localStorage.removeItem("ai-gateway-console.sidebar-collapsed");
     renderAt("/admin/models");
     const user = userEvent.setup();
-    const usersToggle = await screen.findByRole("button", { name: "Members and access" });
-    expect(usersToggle).toHaveAttribute("aria-expanded", "false");
 
-    await user.click(usersToggle);
-    expect(usersToggle).toHaveAttribute("aria-expanded", "true");
+    const adminNav = await screen.findByRole("navigation", { name: "Management navigation" });
+    expect(adminNav).toHaveTextContent("Routing & Models");
+    expect(adminNav).toHaveTextContent("Upstreams & Infra");
+    expect(adminNav).toHaveTextContent("Identity & Access");
+    expect(adminNav).toHaveTextContent("Observability");
+    expect(adminNav).toHaveTextContent("System & Plugins");
 
-    await user.click(screen.getByRole("link", { name: "Users" }));
+    const usersLink = screen.getByRole("link", { name: "Users" });
+    await user.click(usersLink);
     expect(await screen.findByRole("heading", { level: 1, name: "Users" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Members and access" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
+
+    const scopeNav = screen.getByRole("navigation", { name: "Switch workspace" });
+    expect(scopeNav).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("aria-current", "location");
+
+    await user.click(screen.getByRole("link", { name: "Personal" }));
+    const personalNav = await screen.findByRole("navigation", { name: "Console navigation" });
+    expect(personalNav).toHaveTextContent("Main gateway");
+    expect(personalNav).toHaveTextContent("Status & quotas");
+    expect(screen.getByRole("link", { name: "Personal" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+    expect(screen.getByRole("link", { name: "Channel group status" })).toBeInTheDocument();
+  });
+
+  it("toggles collapsible desktop sidebar via button and [ shortcut and persists preference", async () => {
+    window.localStorage.removeItem("ai-gateway-console.sidebar-collapsed");
+    renderAt("/admin/models");
+    const user = userEvent.setup();
+
+    const collapseBtn = await screen.findByRole("button", { name: "Collapse sidebar" });
+    expect(collapseBtn).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(collapseBtn);
+    const expandBtn = await screen.findByRole("button", { name: "Expand sidebar" });
+    expect(expandBtn).toHaveAttribute("aria-expanded", "false");
+    expect(window.localStorage.getItem("ai-gateway-console.sidebar-collapsed")).toBe("true");
+
+    await user.keyboard("[[");
+    expect(await screen.findByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
+    expect(window.localStorage.getItem("ai-gateway-console.sidebar-collapsed")).toBe("false");
   });
 
   it("recovers the main ErrorBoundary on route change while keeping shell navigation intact", async () => {

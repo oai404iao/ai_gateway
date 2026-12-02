@@ -199,6 +199,10 @@ pub fn router(state: ConsoleState) -> Router {
         )
         .route("/console/v1/api-keys/{id}/revoke", post(revoke_api_key))
         .route(
+            "/console/v1/routing/topology-summary",
+            get(get_topology_summary),
+        )
+        .route(
             "/console/v1/routing/upstream-credentials",
             get(list_upstream_credentials).post(create_upstream_credential),
         )
@@ -336,9 +340,34 @@ pub fn router(state: ConsoleState) -> Router {
         .route("/console/v1/request-logs", get(list_all_request_logs))
         .route("/console/v1/request-logs/{id}", get(get_request_log))
         .route("/console/v1/audit-logs", get(list_audit_logs))
+        .route("/console/v1/search", get(search_console_entities))
         .route(
             "/console/v1/system/settings",
             get(get_system_settings).put(update_system_settings),
+        )
+        .route(
+            "/console/v1/system/settings/general",
+            axum::routing::patch(patch_system_settings_general),
+        )
+        .route(
+            "/console/v1/system/settings/upstream",
+            axum::routing::patch(patch_system_settings_upstream),
+        )
+        .route(
+            "/console/v1/system/settings/websocket",
+            axum::routing::patch(patch_system_settings_websocket),
+        )
+        .route(
+            "/console/v1/system/settings/reliability",
+            axum::routing::patch(patch_system_settings_reliability),
+        )
+        .route(
+            "/console/v1/system/settings/testing",
+            axum::routing::patch(patch_system_settings_testing),
+        )
+        .route(
+            "/console/v1/system/settings/affinity",
+            axum::routing::patch(patch_system_settings_affinity),
         )
         .route(
             "/console/v1/system/session-affinity/cache",
@@ -427,9 +456,7 @@ async fn require_full_session(request: Request, next: Next) -> Response {
     } else {
         (
             StatusCode::FORBIDDEN,
-            Json(ErrorBody {
-                error: "password_change_required",
-            }),
+            Json(ErrorBody::new("password_change_required")),
         )
             .into_response()
     }
@@ -521,19 +548,13 @@ fn clear_refresh_cookie(response: &mut Response) {
 fn unauthorized() -> Response {
     (
         StatusCode::UNAUTHORIZED,
-        Json(ErrorBody {
-            error: "unauthorized",
-        }),
+        Json(ErrorBody::new("unauthorized")),
     )
         .into_response()
 }
 
 fn forbidden() -> Response {
-    (
-        StatusCode::FORBIDDEN,
-        Json(ErrorBody { error: "forbidden" }),
-    )
-        .into_response()
+    (StatusCode::FORBIDDEN, Json(ErrorBody::new("forbidden"))).into_response()
 }
 
 mod dto;

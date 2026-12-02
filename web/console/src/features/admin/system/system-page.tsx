@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
@@ -15,10 +16,16 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { DetailField } from "@/components/shared/detail-field";
 import { ApiError } from "@/api/errors";
-import { useReload, useSystemSettings, useUpdateSystemSettings } from "@/features/admin/api";
+import { usePatchSystemSettingsSection, useReload, useSystemSettings } from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
-import type { SystemSettingsInput } from "@/api/types";
-import type { SettingsSection } from "./settings-sections";
+import { cn } from "@/lib/utils";
+import type { SystemSettingsSectionPatch } from "@/api/types";
+import {
+  healthSections,
+  maintenance,
+  transportSections,
+  type SettingsSection,
+} from "./settings-sections";
 import {
   defaultValues,
   parseStatusCodes,
@@ -28,17 +35,55 @@ import {
 } from "./system-settings-schema";
 import { SettingsChanges, SystemSettingsFormSections } from "./system-settings-sections";
 
+const SETTINGS_NAV_GROUPS = [
+  { label: "Connections and protocols", items: transportSections },
+  { label: "Routing and health", items: healthSections },
+  { label: "Maintenance", items: [maintenance] },
+] as const;
+
+function buildSectionPatch(
+  section: Exclude<SettingsSection, "maintenance">,
+  values: SystemSettingsValues,
+): SystemSettingsSectionPatch {
+  switch (section) {
+    case "general":
+      return { api_hosts: values.api_hosts };
+    case "upstream":
+      return values.upstream;
+    case "websocket":
+      return values.websocket;
+    case "reliability":
+      return {
+        request_retry: {
+          enabled: values.request_retry.enabled,
+          max_retries: values.request_retry.max_retries,
+          retryable_status_codes: parseStatusCodes(values.request_retry.retryable_status_codes),
+        },
+        passive_health: values.passive_health,
+        automatic_disable: {
+          enabled: values.automatic_disable.enabled,
+          error_status_codes: parseStatusCodes(values.automatic_disable.error_status_codes),
+          error_message_keywords: values.automatic_disable.error_message_keywords,
+        },
+      };
+    case "testing":
+      return values.scheduled_testing;
+    case "affinity":
+      return values.session_affinity;
+  }
+}
+
 export function SystemPage({ section, label }: { section: SettingsSection; label: string }) {
   const formId = useId();
   const { t } = useI18n();
   const settings = useSystemSettings();
-  const updateSettings = useUpdateSystemSettings();
+  const patchSection = usePatchSystemSettingsSection();
   const reload = useReload();
   const [correlation, setCorrelation] = useState<string | null>(null);
-  const [baseline, setBaseline] = useState<SystemSettingsVersion>();
   const [conflict, setConflict] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [reloadingLatest, setReloadingLatest] = useState(false);
+  const activeBaselineRef = useRef<SystemSettingsVersion | undefined>(undefined);
   const form = useForm<SystemSettingsValues>({
     resolver: (values, context, options) =>
       zodResolver(
@@ -50,10 +95,11 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     reset,
     formState: { isDirty, isSubmitting },
   } = form;
-  const reloadRequired = conflict || Boolean(baseline && settings.error);
+  const hasSettings = Boolean(settings.data);
+  const reloadRequired = conflict || Boolean(hasSettings && settings.error);
   const fieldsLocked = isSubmitting || reloadingLatest;
   const writeBlocked =
-    reloadRequired || settings.isPending || updateSettings.isPending || reloadingLatest;
+    reloadRequired || settings.isPending || patchSection.isPending || reloadingLatest;
   const draft = useConfigurationDraft(fieldsLocked, isDirty);
 
   const applyFormVersion = useCallback(
@@ -78,12 +124,29 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     },
     [reset],
   );
-  if (settings.data && settings.data !== baseline && !isDirty && !writeBlocked && !isSubmitting) {
-    setBaseline(settings.data);
-  }
+
   useEffect(() => {
-    if (baseline) applyFormVersion(baseline);
-  }, [baseline, applyFormVersion]);
+    if (
+      settings.data &&
+      settings.data !== activeBaselineRef.current &&
+      !isDirty &&
+      !conflict &&
+      !reloadingLatest &&
+      !isSubmitting &&
+      !patchSection.isPending
+    ) {
+      activeBaselineRef.current = settings.data;
+      applyFormVersion(settings.data);
+    }
+  }, [
+    settings.data,
+    isDirty,
+    conflict,
+    reloadingLatest,
+    isSubmitting,
+    patchSection.isPending,
+    applyFormVersion,
+  ]);
 
   const reloadLatest = async () => {
     setDiscardOpen(false);
@@ -91,7 +154,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     try {
       const result = await settings.refetch();
       if (result.isSuccess) {
-        setBaseline(result.data);
+        activeBaselineRef.current = result.data;
         applyFormVersion(result.data);
         setConflict(false);
         draft.markSaved();
@@ -104,29 +167,14 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   const errorMessage = (message: string | undefined) => (message ? t(message) : undefined);
 
   const save = async (values: SystemSettingsValues) => {
-    if (!baseline || writeBlocked) return;
+    const activeBaseline = activeBaselineRef.current ?? settings.data;
+    if (section === "maintenance" || !activeBaseline || writeBlocked) return;
     try {
-      const input: SystemSettingsInput = {
-        api_hosts: values.api_hosts,
-        upstream: values.upstream,
-        request_retry: {
-          enabled: values.request_retry.enabled,
-          max_retries: values.request_retry.max_retries,
-          retryable_status_codes: parseStatusCodes(values.request_retry.retryable_status_codes),
-        },
-        passive_health: values.passive_health,
-        automatic_disable: {
-          enabled: values.automatic_disable.enabled,
-          error_status_codes: parseStatusCodes(values.automatic_disable.error_status_codes),
-          error_message_keywords: values.automatic_disable.error_message_keywords,
-        },
-        scheduled_testing: values.scheduled_testing,
-        session_affinity: values.session_affinity,
-        websocket: values.websocket,
-      };
-      await updateSettings.mutateAsync({
+      const input = buildSectionPatch(section, values);
+      await patchSection.mutateAsync({
+        section,
         input,
-        ifMatch: baseline.etag,
+        ifMatch: activeBaseline.etag,
       });
       form.reset(values);
       draft.markSaved();
@@ -157,9 +205,9 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
         title={label}
         actions={
           section !== "maintenance" &&
-          baseline && (
+          hasSettings && (
             <Button type="submit" form={formId} disabled={fieldsLocked || writeBlocked}>
-              {updateSettings.isPending ? (
+              {patchSection.isPending ? (
                 <Spinner data-icon="inline-start" />
               ) : (
                 <Save data-icon="inline-start" />
@@ -169,57 +217,129 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
           )
         }
       />
-      <AsyncResource
-        isLoading={settings.isLoading}
-        error={baseline && section !== "maintenance" ? null : settings.error}
-      >
-        {baseline && section !== "maintenance" ? (
-          <form
-            id={formId}
-            data-slot="system-settings-columns"
-            onSubmit={form.handleSubmit(save)}
-            className="flex flex-col gap-6"
-          >
-            {reloadRequired ? (
-              <Alert variant="destructive">
-                {conflict ? (
-                  <AlertTitle>
-                    {t("System settings changed elsewhere. Your draft was not saved.")}
-                  </AlertTitle>
-                ) : null}
-                <AlertDescription>
-                  {settings.error
-                    ? t("The latest version could not be loaded. Your draft has been kept.")
-                    : t(
-                        "Load the latest version before editing again. This will discard your draft.",
-                      )}
-                </AlertDescription>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="justify-self-start"
-                  disabled={fieldsLocked}
-                  onClick={() => (isDirty ? setDiscardOpen(true) : void reloadLatest())}
-                >
-                  {reloadingLatest ? <Spinner data-icon="inline-start" /> : null}
-                  {t("Load latest version")}
-                </Button>
-              </Alert>
-            ) : null}
-            <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,.35fr)]">
-              <FieldSet disabled={fieldsLocked} className="min-w-0 gap-3">
-                <SystemSettingsFormSections
-                  section={section}
-                  form={form}
-                  fieldsLocked={fieldsLocked}
-                  errorMessage={errorMessage}
-                />
-              </FieldSet>
-              {isDirty && <SettingsChanges control={form.control} />}
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav
+          aria-label={t("System settings navigation")}
+          className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6"
+        >
+          {SETTINGS_NAV_GROUPS.map((group) => (
+            <div key={group.label} className="flex min-w-0 flex-col gap-1.5">
+              <p className="px-2 text-xs font-medium text-muted-foreground">{t(group.label)}</p>
+              <div className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-0.5">
+                {group.items.map((item) => (
+                  <Link
+                    key={item.id}
+                    to={`/admin/system/${item.id}`}
+                    aria-current={item.id === section ? "page" : undefined}
+                    className={cn(
+                      "inline-flex items-center rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors lg:w-full",
+                      item.id === section
+                        ? "bg-muted text-foreground"
+                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                    )}
+                  >
+                    {t(item.label)}
+                  </Link>
+                ))}
+              </div>
             </div>
-          </form>
-        ) : null}
-      </AsyncResource>
+          ))}
+        </nav>
+
+        <div className="flex min-w-0 flex-col gap-6">
+          <AsyncResource
+            isLoading={settings.isLoading}
+            error={hasSettings && section !== "maintenance" ? null : settings.error}
+          >
+            {hasSettings && section !== "maintenance" ? (
+              <form
+                id={formId}
+                data-slot="system-settings-columns"
+                onSubmit={(event) => {
+                  void form.handleSubmit(save)(event);
+                }}
+                className="flex flex-col gap-6"
+              >
+                {reloadRequired ? (
+                  <Alert variant="destructive">
+                    {conflict ? (
+                      <AlertTitle>
+                        {t("System settings changed elsewhere. Your draft was not saved.")}
+                      </AlertTitle>
+                    ) : null}
+                    <AlertDescription>
+                      {settings.error
+                        ? t("The latest version could not be loaded. Your draft has been kept.")
+                        : t(
+                            "Load the latest version before editing again. This will discard your draft.",
+                          )}
+                    </AlertDescription>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="justify-self-start"
+                      disabled={fieldsLocked}
+                      onClick={() => (isDirty ? setDiscardOpen(true) : void reloadLatest())}
+                    >
+                      {reloadingLatest ? <Spinner data-icon="inline-start" /> : null}
+                      {t("Load latest version")}
+                    </Button>
+                  </Alert>
+                ) : null}
+                <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,.35fr)]">
+                  <FieldSet disabled={fieldsLocked} className="min-w-0 gap-3">
+                    <SystemSettingsFormSections
+                      section={section}
+                      form={form}
+                      fieldsLocked={fieldsLocked}
+                      errorMessage={errorMessage}
+                    />
+                  </FieldSet>
+                  {isDirty && <SettingsChanges control={form.control} />}
+                </div>
+              </form>
+            ) : null}
+          </AsyncResource>
+
+          {section === "maintenance" ? (
+            <Card variant="section">
+              <CardHeader>
+                <CardTitle>{t("Reload control plane")}</CardTitle>
+                <CardDescription>
+                  {t(
+                    "Apply the current configuration now instead of waiting for the next automatic reload.",
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="flex flex-col gap-4">
+                  <Button
+                    type="button"
+                    className="self-start"
+                    onClick={run}
+                    disabled={reload.isPending}
+                  >
+                    {reload.isPending ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <RefreshCw data-icon="inline-start" />
+                    )}
+                    {t("Reload now")}
+                  </Button>
+                  {correlation ? (
+                    <details className="text-sm">
+                      <summary>{t("Operation details")}</summary>
+                      <dl className="mt-2">
+                        <DetailField label={t("Correlation id")} value={correlation} mono />
+                      </dl>
+                    </details>
+                  ) : null}
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
+      </div>
 
       <ConfirmDialog
         open={discardOpen}
@@ -232,44 +352,6 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
         destructive
         onConfirm={() => void reloadLatest()}
       />
-
-      {section === "maintenance" ? (
-        <Card variant="section">
-          <CardHeader>
-            <CardTitle>{t("Reload control plane")}</CardTitle>
-            <CardDescription>
-              {t(
-                "Apply the current configuration now instead of waiting for the next automatic reload.",
-              )}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-4">
-              <Button
-                type="button"
-                className="self-start"
-                onClick={run}
-                disabled={reload.isPending}
-              >
-                {reload.isPending ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <RefreshCw data-icon="inline-start" />
-                )}
-                {t("Reload now")}
-              </Button>
-              {correlation ? (
-                <details className="text-sm">
-                  <summary>{t("Operation details")}</summary>
-                  <dl className="mt-2">
-                    <DetailField label={t("Correlation id")} value={correlation} mono />
-                  </dl>
-                </details>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
     </div>
   );
 }

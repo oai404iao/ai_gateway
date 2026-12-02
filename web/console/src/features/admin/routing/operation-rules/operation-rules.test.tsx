@@ -73,6 +73,57 @@ describe("operation rules", () => {
     expect(screen.getByLabelText("Priority")).toHaveValue(1);
   });
 
+  it("shows a visual weight distribution bar and reorders tiers via accessible up/down buttons", async () => {
+    const candidate = OPERATION_RULE.routing_tiers[0].candidates[0];
+    function Editor() {
+      const [tiers, setTiers] = useState<OperationTierInput[]>([
+        { ...OPERATION_RULE.routing_tiers[0], priority: 4 },
+        {
+          ...OPERATION_RULE.routing_tiers[0],
+          priority: 0,
+          candidates: [candidate, { ...candidate, upstream_model: "gpt-5-mini", weight: 3 }],
+        },
+      ]);
+      return (
+        <OperationRuleTierEditor
+          value={tiers}
+          capabilities={[CHANNEL_CAPABILITY]}
+          channelNames={new Map([[LOGICAL_CHANNEL.id, LOGICAL_CHANNEL.name]])}
+          onChange={setTiers}
+          errorFor={() => undefined}
+        />
+      );
+    }
+    const user = userEvent.setup();
+    render(
+      <I18nProvider>
+        <Editor />
+      </I18nProvider>,
+    );
+    const graph = within(screen.getByRole("region", { name: "Allocation path" }));
+    const properties = within(screen.getByRole("region", { name: "Tier properties" }));
+
+    // Tier 1 starts at priority 4 (bottom of allocation path): Move up enabled, Move down disabled
+    expect(properties.getByRole("button", { name: "Move tier 1 up" })).toBeEnabled();
+    expect(properties.getByRole("button", { name: "Move tier 1 down" })).toBeDisabled();
+
+    // Move tier 1 up swaps its priority (4) with tier 2 (0)
+    await user.click(properties.getByRole("button", { name: "Move tier 1 up" }));
+    expect(properties.getByLabelText("Priority")).toHaveValue(0);
+    expect(graph.getAllByRole("button")[0]).toHaveAccessibleName("Inspect tier 1");
+    expect(properties.getByRole("button", { name: "Move tier 1 up" })).toBeDisabled();
+    expect(properties.getByRole("button", { name: "Move tier 1 down" })).toBeEnabled();
+
+    // Inspect tier 2 (now at priority 4, with 1:3 weights) and verify visual weight distribution bar
+    await user.click(graph.getByRole("button", { name: "Inspect tier 2" }));
+    const bar = within(screen.getByRole("group", { name: "Weight distribution" }));
+    expect(bar.getByText("25%")).toBeInTheDocument();
+    expect(bar.getByText("75%")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Weight for tier 2 row 1"), { target: { value: "3" } });
+    expect(bar.getAllByText("50%")).toHaveLength(2);
+  });
+
   it("creates an explicit priced-model profile before creating a draft operation rule", async () => {
     seedAuthenticatedSession();
     let profileCreated = false;

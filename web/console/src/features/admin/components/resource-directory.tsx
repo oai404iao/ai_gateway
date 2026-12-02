@@ -1,16 +1,16 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { ArrowUpRight, ChevronLeft, ChevronRight, PanelRightOpen, Search, X } from "lucide-react";
+import { ArrowUpRight, PanelRightOpen, Search } from "lucide-react";
 import { useI18n } from "@/app/i18n";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { ContextDrawer } from "@/components/shared/context-drawer";
 import { CursorPagination } from "@/components/shared/cursor-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { useListPagination } from "@/lib/use-list-pagination";
 import { resourceLabels } from "@/lib/resource-labels";
-import { cn } from "@/lib/utils";
 
 export interface ResourceDirectoryServerProps {
   search: string;
@@ -62,7 +62,6 @@ export function ResourceDirectory<T>({
   const pagination = useListPagination();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const inspector = useRef<HTMLElement>(null);
   const inspectorHeading = useId();
   const labels = useMemo(
     () => resourceLabels(rows.map((row) => ({ id: rowKey(row), name: rowName(row) }))),
@@ -79,7 +78,6 @@ export function ResourceDirectory<T>({
   const selected = matches[position];
   const inspect = (row: T) => {
     setSelectedId(rowKey(row));
-    requestAnimationFrame(() => inspector.current?.focus());
   };
   const close = () => {
     const returnId = `${inspectorHeading}-${selectedId}`;
@@ -114,6 +112,10 @@ export function ResourceDirectory<T>({
       { replace: true },
     );
   };
+
+  const selectedLabel = selected ? labels.get(rowKey(selected)) : "";
+  const selectedHref = selected && rowHref ? rowHref(selected) : undefined;
+
   return (
     <section className="@container min-w-0 border-y">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b py-1.5">
@@ -138,18 +140,8 @@ export function ResourceDirectory<T>({
             : t("{matches} of {total}", { matches: matches.length, total: rows.length })}
         </span>
       </div>
-      <div
-        className={cn(
-          "grid min-w-0",
-          selected && "@min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,.46fr)]",
-        )}
-      >
-        <div
-          className={cn(
-            "min-w-0 py-2 [&_tr:has([aria-pressed=true])]:bg-accent",
-            selected && "hidden @min-[48rem]:block",
-          )}
-        >
+      <div className="flex min-w-0 items-start">
+        <div className="min-w-0 flex-1 py-2 [&_tr:has([aria-pressed=true])]:bg-accent">
           <ResourceTable
             rows={matches}
             rowKey={rowKey}
@@ -199,54 +191,36 @@ export function ResourceDirectory<T>({
             />
           ) : null}
         </div>
-        {selected && (
-          <aside
-            ref={inspector}
-            tabIndex={-1}
-            aria-labelledby={inspectorHeading}
-            className="min-w-0 bg-muted/25 p-3 focus-visible:outline-2 focus-visible:outline-ring @min-[48rem]:border-l"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>{t("Record properties")}</span>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("Previous record")}
-                  disabled={position === 0}
-                  onClick={() => move(-1)}
-                >
-                  <ChevronLeft />
-                </Button>
-                <span>
-                  {position + 1} / {matches.length}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("Next record")}
-                  disabled={position + 1 === matches.length}
-                  onClick={() => move(1)}
-                >
-                  <ChevronRight />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t("Close properties")}
-                  onClick={close}
-                >
-                  <X />
-                </Button>
-              </div>
-            </div>
-            <h3 id={inspectorHeading} className="mt-2 break-all font-semibold">
-              {labels.get(rowKey(selected))}
-            </h3>
-            {renderProperties ? (
+        <ContextDrawer
+          open={Boolean(selected)}
+          onClose={close}
+          title={selectedLabel}
+          subtitle={t("Record properties")}
+          expandHref={selectedHref}
+          onPrevious={() => move(-1)}
+          onNext={() => move(1)}
+          hasPrevious={position > 0}
+          hasNext={position >= 0 && position + 1 < matches.length}
+          positionLabel={selected ? `${position + 1} / ${matches.length}` : undefined}
+          footer={
+            selectedHref ? (
+              <NavigationLink
+                to={selectedHref}
+                variant="outline"
+                size="sm"
+                className="w-full justify-between"
+              >
+                {t("Open configuration")}
+                <ArrowUpRight data-icon="inline-end" />
+              </NavigationLink>
+            ) : undefined
+          }
+        >
+          {selected ? (
+            renderProperties ? (
               renderProperties(selected)
             ) : (
-              <dl className="my-3 grid gap-2 border-y py-3 text-sm">
+              <dl className="grid gap-2 text-sm">
                 {columns
                   .filter((c) => c.key !== selectionColumnKey && c.key !== linkColumnKey)
                   .map((col) => (
@@ -259,15 +233,9 @@ export function ResourceDirectory<T>({
                     </div>
                   ))}
               </dl>
-            )}
-            {rowHref && (
-              <NavigationLink to={rowHref(selected)}>
-                {t("Open configuration")}
-                <ArrowUpRight data-icon="inline-end" />
-              </NavigationLink>
-            )}
-          </aside>
-        )}
+            )
+          ) : null}
+        </ContextDrawer>
       </div>
     </section>
   );

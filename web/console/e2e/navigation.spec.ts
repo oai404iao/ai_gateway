@@ -24,8 +24,8 @@ test("an untouched account page can navigate without a discard prompt", async ({
   await expect(page.getByLabel("Current password", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page
-    .getByRole("navigation", { name: "Console navigation" })
-    .getByRole("link", { name: "Management" })
+    .getByRole("navigation", { name: "Switch workspace" })
+    .getByRole("link", { name: "Admin", exact: true })
     .click();
   await page
     .getByRole("navigation", { name: "Management navigation" })
@@ -81,7 +81,9 @@ for (const admin of [false, true]) {
       ["Usage", "/statistics"],
       ["Request logs", "/usage/request-logs"],
       ["API keys", "/api-keys"],
-      ["Services", "/channel-group-status"],
+      ["Channel group status", "/channel-group-status"],
+      ["Codex quotas", "/codex-quotas"],
+      ["Spend leaderboard", "/leaderboard"],
     ]) {
       await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
     }
@@ -106,12 +108,11 @@ for (const admin of [false, true]) {
     expect(reads.has("/request-logs")).toBe(false);
     expect(reads.has("/system/statistics/costs")).toBe(false);
 
-    const manage = nav.getByRole("link", { name: "Management" });
-    const finder = page.getByRole("dialog", { name: "Find page" });
-    const managementBand = page.getByRole("region", { name: "Gateway management" });
-    if (admin)
-      await expect(managementBand.getByRole("link", { name: "Global request logs" })).toBeVisible();
-    else await expect(managementBand).toHaveCount(0);
+    const scopeNav = page.getByRole("navigation", { name: "Switch workspace" });
+    const manage = scopeNav.getByRole("link", { name: "Admin", exact: true });
+    const finder = page.getByRole("dialog", { name: "Command palette" });
+    if (admin) await expect(scopeNav).toBeVisible();
+    else await expect(scopeNav).toHaveCount(0);
     if (admin) await page.keyboard.press("Control+k");
     else await page.getByRole("button", { name: "Find page" }).click();
     await finder.getByRole("combobox").fill("System load");
@@ -154,49 +155,48 @@ test("management groups disclose destinations and deep links restore the active 
 }) => {
   await login(page);
   await page
-    .getByRole("navigation", { name: "Console navigation" })
-    .getByRole("link", { name: "Management" })
+    .getByRole("navigation", { name: "Switch workspace" })
+    .getByRole("link", { name: "Admin", exact: true })
     .click();
   const nav = page.getByRole("navigation", { name: "Management navigation" });
-  const group = (name: string) => nav.getByRole("button", { name, exact: true });
   const leaf = (name: string) => nav.getByRole("link", { name, exact: true });
-  await expect(group("Model routing")).toHaveAttribute("aria-expanded", "true");
   await expect(leaf("Model configuration")).toHaveAttribute("aria-current", "page");
-  for (const name of ["Members and access", "Operations", "System settings"]) {
-    await expect(group(name)).toHaveAttribute("aria-expanded", "false");
+  for (const domain of [
+    "Routing & Models",
+    "Upstreams & Infra",
+    "Identity & Access",
+    "Observability",
+    "System & Plugins",
+  ]) {
+    await expect(nav.getByText(domain, { exact: true })).toBeVisible();
   }
-  await expect(leaf("Plugins")).toBeHidden();
-  await group("System settings").press("Enter");
   await expect(leaf("Plugins")).toBeVisible();
-  await expect(group("Connections and protocols")).toHaveAttribute("aria-expanded", "false");
-  await expect(leaf("Upstream timeouts")).toBeHidden();
-  await group("Connections and protocols").press("Space");
-  await expect(leaf("Upstream timeouts")).toBeVisible();
+  await expect(leaf("System settings")).toBeVisible();
   await expect(page).toHaveURL("/admin/models");
 
-  await leaf("Upstream timeouts").click();
+  await leaf("System settings").click();
+  await expect(page).toHaveURL("/admin/system/general");
+  await expect(leaf("System settings")).toHaveAttribute("aria-current", "page");
+  const settingsNav = page.getByRole("navigation", { name: "System settings navigation" });
+  const settingLink = (name: string) => settingsNav.getByRole("link", { name, exact: true });
+  await expect(settingLink("API hosts")).toHaveAttribute("aria-current", "page");
+
+  await settingLink("Upstream timeouts").click();
   await expect(page).toHaveURL("/admin/system/upstream");
   await page.reload();
-  await expect(group("System settings")).toHaveAttribute("aria-expanded", "true");
-  await expect(group("Connections and protocols")).toHaveAttribute("aria-expanded", "true");
-  await expect(leaf("Upstream timeouts")).toHaveAttribute("aria-current", "page");
+  await expect(leaf("System settings")).toHaveAttribute("aria-current", "page");
+  await expect(settingLink("Upstream timeouts")).toHaveAttribute("aria-current", "page");
   const timeout = page.getByLabel("Connect timeout (seconds)");
   await timeout.fill("27");
-  await group("Connections and protocols").click();
-  await expect(leaf("API hosts")).toBeHidden();
-  await expect(page).toHaveURL("/admin/system/upstream");
-  await expect(page.getByRole("alertdialog")).toHaveCount(0);
-  await group("Connections and protocols").click();
-  await expect(timeout).toHaveValue("27");
-  await leaf("API hosts").click();
+  await settingLink("API hosts").click();
   const guard = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
   await guard.getByRole("button", { name: "Cancel" }).click();
   await expect(timeout).toHaveValue("27");
-  await expect(leaf("Upstream timeouts")).toHaveAttribute("aria-current", "page");
-  await leaf("API hosts").click();
+  await expect(settingLink("Upstream timeouts")).toHaveAttribute("aria-current", "page");
+  await settingLink("API hosts").click();
   await guard.getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL("/admin/system/general");
-  await expect(leaf("API hosts")).toHaveAttribute("aria-current", "page");
+  await expect(settingLink("API hosts")).toHaveAttribute("aria-current", "page");
 });
 
 test("mobile bottom navigation provides direct core routes and searches other pages", async ({
@@ -218,7 +218,7 @@ test("mobile bottom navigation provides direct core routes and searches other pa
     await expect(link).toHaveAttribute("aria-current", "page");
   }
   await nav.getByRole("button", { name: "More" }).click();
-  const finder = page.getByRole("dialog", { name: "Find page" });
+  const finder = page.getByRole("dialog", { name: "Command palette" });
   await finder.getByRole("combobox").fill("Spend leaderboard");
   await finder.getByRole("option", { name: /Spend leaderboard/ }).click();
   await expect(page).toHaveURL("/leaderboard");
@@ -232,12 +232,12 @@ test("a short desktop rail reveals the selected settings page without moving foc
   await page.setViewportSize({ width: 960, height: 480 });
   await login(page);
   await page.getByRole("button", { name: "Find page" }).click();
-  const finder = page.getByRole("dialog", { name: "Find page" });
+  const finder = page.getByRole("dialog", { name: "Command palette" });
   await finder.getByRole("combobox").fill("Upstream timeouts");
   await page.keyboard.press("Enter");
   const active = page
     .getByRole("navigation", { name: "Management navigation" })
-    .getByRole("link", { name: "Upstream timeouts", exact: true });
+    .getByRole("link", { name: "System settings", exact: true });
   await expect(active).toHaveAttribute("aria-current", "page");
   await expect(active).toBeInViewport({ ratio: 0.99 });
   await expect(page.getByRole("button", { name: "Account menu" })).toBeInViewport({ ratio: 1 });
@@ -282,22 +282,18 @@ test("a narrow overview keeps skip navigation, interval text and all three detai
   ).toBe(true);
 });
 
-test("opening a theme menu does not lock the overview's management shortcuts below the fold", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1552, height: 860 });
+test("opening a theme menu does not lock scrolling on the overview page", async ({ page }) => {
+  await page.setViewportSize({ width: 1552, height: 520 });
   await login(page);
   await expect(page.getByRole("tabpanel").getByRole("table")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.getByRole("button", { name: "Toggle theme" }).click();
   await expect(page.getByRole("menuitemradio", { name: "Dark", exact: true })).toBeVisible();
-  const shortcut = page
-    .getByRole("region", { name: "Gateway management" })
-    .getByRole("link")
-    .last();
-  await page.mouse.move(900, 700);
+  const table = page.getByRole("tabpanel").getByRole("table");
+  await page.mouse.move(900, 300);
   await page.mouse.wheel(0, 900);
-  await expect(shortcut).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(table).toBeInViewport();
 });
 
 test("browser Back, tabs and parent links share the same draft protection", async ({ page }) => {

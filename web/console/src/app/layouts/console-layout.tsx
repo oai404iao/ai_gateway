@@ -1,23 +1,23 @@
-import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import { motion } from "motion/react";
 import {
-  ArrowUpRight,
   ChevronDown,
   ChevronRight,
   Ellipsis,
   LogOut,
   Monitor,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   SlidersHorizontal,
   Sun,
+  UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Frame, FramePanel } from "@/components/ui/frame";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Brand } from "@/components/shared/brand";
 import { ErrorBoundary } from "@/components/shared/error-boundary";
+import { GatewayMark } from "@/components/shared/gateway-mark";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { RouteFallback } from "@/components/shared/route-fallback";
 import { logout } from "@/api/session";
@@ -43,23 +44,48 @@ import { useIntentPrefetch } from "@/lib/route-prefetch";
 import { useSession } from "@/lib/use-session";
 import {
   accountPages,
-  audit,
-  globalLogs,
   keys,
   logs,
   managementGroups,
-  navPages,
   models,
+  navPages,
   overview,
   pageMatches,
   services,
-  users,
   workspace,
-  type NavItem,
   type NavGroup,
+  type NavItem,
 } from "./nav";
 import { PageFinder } from "./page-finder";
 import styles from "./console-layout.module.css";
+
+const SIDEBAR_COLLAPSED_KEY = "ai-gateway-console.sidebar-collapsed";
+
+function readCollapsedPreference(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function writeCollapsedPreference(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+function isEditableOrDialogTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(
+    target.closest(
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="alertdialog"]',
+    ),
+  );
+}
 
 function ThemeToggle() {
   const { theme, setTheme } = useTheme();
@@ -158,65 +184,106 @@ function PageLink({
   item,
   current,
   label = item.label,
+  collapsed = false,
 }: {
   item: NavItem;
   current: boolean | "location";
   label?: string;
+  collapsed?: boolean;
 }) {
   const { t } = useI18n();
   const prefetch = useIntentPrefetch(item.path);
+  const text = t(label);
   return (
     <Link
       to={item.path}
       className={styles.navLink}
       aria-current={current === true ? "page" : current || undefined}
+      title={collapsed ? text : undefined}
       {...prefetch}
     >
-      <item.icon aria-hidden="true" /> <span>{t(label)}</span>
+      <item.icon aria-hidden="true" />{" "}
+      <span className={collapsed ? "sr-only" : undefined}>{text}</span>
     </Link>
   );
 }
 
-function ManagementLinks({ items, pathname }: { items: (NavItem | NavGroup)[]; pathname: string }) {
+function ScopeSwitcher({ managed, collapsed }: { managed: boolean; collapsed: boolean }) {
   const { t } = useI18n();
-  const activeGroup = navPages(items).find(({ item }) => pageMatches(item, pathname))?.parents[0];
-  const [expanded, setExpanded] = useState(activeGroup);
-  const [prevActiveGroup, setPrevActiveGroup] = useState(activeGroup);
-  if (activeGroup !== prevActiveGroup) {
-    setPrevActiveGroup(activeGroup);
-    if (activeGroup) setExpanded(activeGroup);
-  }
-  return items.map((entry) =>
-    "items" in entry ? (
-      <Collapsible
-        key={entry.label}
-        open={expanded === entry.label}
-        onOpenChange={(open) => setExpanded(open ? entry.label : undefined)}
+  const personalPrefetch = useIntentPrefetch(overview.path);
+  const adminPrefetch = useIntentPrefetch(models.path);
+  const personalLabel = t("Personal");
+  const adminLabel = t("Admin");
+
+  return (
+    <nav className={styles.scopeSwitcher} aria-label={t("Switch workspace")}>
+      <Link
+        to={overview.path}
+        className={styles.scopeLink}
+        aria-current={!managed ? "location" : undefined}
+        title={collapsed ? personalLabel : undefined}
+        {...personalPrefetch}
       >
-        <CollapsibleTrigger
-          className={styles.branch}
-          data-current={entry.label === activeGroup || undefined}
-        >
-          <ChevronRight aria-hidden="true" />
-          {t(entry.label)}
-        </CollapsibleTrigger>
-        <CollapsibleContent className={styles.children}>
-          <ManagementLinks items={entry.items} pathname={pathname} />
-        </CollapsibleContent>
-      </Collapsible>
-    ) : (
-      <PageLink key={entry.path} item={entry} current={pageMatches(entry, pathname)} />
-    ),
+        <UserRound aria-hidden="true" />
+        <span className={collapsed ? "sr-only" : undefined}>{personalLabel}</span>
+      </Link>
+      <Link
+        to={models.path}
+        className={styles.scopeLink}
+        aria-current={managed ? "location" : undefined}
+        title={collapsed ? adminLabel : undefined}
+        {...adminPrefetch}
+      >
+        <SlidersHorizontal aria-hidden="true" />
+        <span className={collapsed ? "sr-only" : undefined}>{adminLabel}</span>
+      </Link>
+    </nav>
   );
 }
 
-function ManagementNavigation({ pathname, mobile }: { pathname: string; mobile: boolean }) {
+function ManagementSections({
+  groups,
+  pathname,
+  collapsed = false,
+}: {
+  groups: NavGroup[];
+  pathname: string;
+  collapsed?: boolean;
+}) {
+  const { t } = useI18n();
+  return groups.map((group) => (
+    <div key={group.label} className={styles.navSection}>
+      <span className={styles.groupLabel}>{t(group.label)}</span>
+      {navPages(group.items).map(({ item }) => (
+        <PageLink
+          key={item.path}
+          item={item}
+          current={pageMatches(item, pathname)}
+          collapsed={collapsed}
+        />
+      ))}
+    </div>
+  ));
+}
+
+function ManagementNavigation({
+  pathname,
+  mobile,
+  collapsed = false,
+}: {
+  pathname: string;
+  mobile: boolean;
+  collapsed?: boolean;
+}) {
   const { t } = useI18n();
   const [openPathname, setOpenPathname] = useState<string | null>(null);
   const open = openPathname === pathname;
   const setOpen = (next: boolean) => setOpenPathname(next ? pathname : null);
   const current = navPages(managementGroups).find(({ item }) => pageMatches(item, pathname));
-  const links = <ManagementLinks items={managementGroups} pathname={pathname} />;
+  const sections = (
+    <ManagementSections groups={managementGroups} pathname={pathname} collapsed={collapsed} />
+  );
+
   return (
     <nav className={styles.local} aria-label={t("Management navigation")}>
       {mobile ? (
@@ -232,66 +299,12 @@ function ManagementNavigation({ pathname, mobile }: { pathname: string; mobile: 
             )}
             <ChevronDown aria-hidden="true" />
           </CollapsibleTrigger>
-          <CollapsibleContent className={styles.mobileTree}>{links}</CollapsibleContent>
+          <CollapsibleContent className={styles.mobileTree}>{sections}</CollapsibleContent>
         </Collapsible>
       ) : (
-        links
+        sections
       )}
     </nav>
-  );
-}
-
-const ShortcutLink = motion.create(Link);
-const managementShortcuts = [
-  [models, "bg-indigo-600 text-white"],
-  [users, "bg-orange-600 text-white"],
-  [globalLogs, "bg-sky-600 text-white"],
-  [audit, "bg-primary text-primary-foreground"],
-] as const;
-
-function ShortcutCardLink({ item, tone }: { item: NavItem; tone: string }) {
-  const { t } = useI18n();
-  const prefetch = useIntentPrefetch(item.path);
-  return (
-    <ShortcutLink
-      to={item.path}
-      className={styles.shortcut}
-      initial={false}
-      animate="rest"
-      whileHover="point"
-      whileFocus="point"
-      {...prefetch}
-    >
-      <item.icon className={`${styles.shortcutIcon} ${tone}`} aria-hidden="true" />
-      <span className={styles.shortcutLabel}>{t(item.label)}</span>
-      <motion.span
-        className={styles.shortcutArrow}
-        aria-hidden="true"
-        variants={{ rest: { x: 0, y: 0 }, point: { x: 2, y: -2 } }}
-      >
-        <ArrowUpRight size={14} />
-      </motion.span>
-    </ShortcutLink>
-  );
-}
-
-function ManagementShortcuts() {
-  const { t } = useI18n();
-  return (
-    <section className="@container" aria-labelledby="management-shortcuts">
-      <h2 id="management-shortcuts" className="mb-2 text-sm font-semibold">
-        {t("Gateway management")}
-      </h2>
-      <Frame>
-        <div className="grid grid-cols-2 gap-1 @3xl:grid-cols-4">
-          {managementShortcuts.map(([item, tone]) => (
-            <FramePanel key={item.path} className="p-0">
-              <ShortcutCardLink item={item} tone={tone} />
-            </FramePanel>
-          ))}
-        </div>
-      </Frame>
-    </section>
   );
 }
 
@@ -301,22 +314,34 @@ export function ConsoleLayout() {
   const { t } = useI18n();
   const mobile = useIsMobile();
   const [finding, setFinding] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsedPreference);
   const main = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLDivElement>(null);
   const previous = useRef(pathname);
   const admin = user?.role === "admin";
   const managed = admin && pathname.startsWith("/admin/");
   const service = services.some((item) => pageMatches(item, pathname));
+  const desktopCollapsed = !mobile && collapsed;
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((current) => {
+      const next = !current;
+      writeCollapsedPreference(next);
+      return next;
+    });
+  }, []);
+
   useLayoutEffect(() => {
     const rail = navigation.current;
     const link = rail?.querySelector('[aria-current="page"]');
     if (!rail || !link) return;
-    // Reveal the active branch without scrolling the page or taking focus from its content.
+    // Reveal the active item without scrolling the page or taking focus from its content.
     const { top, bottom } = link.getBoundingClientRect();
     const bounds = rail.getBoundingClientRect();
     if (top < bounds.top) rail.scrollTop += top - bounds.top;
     else if (bottom > bounds.bottom) rail.scrollTop += bottom - bounds.bottom;
   }, [pathname, mobile]);
+
   useLayoutEffect(() => {
     if (previous.current === pathname) return;
     previous.current = pathname;
@@ -326,33 +351,44 @@ export function ConsoleLayout() {
       window.scrollTo(0, 0);
     }
   }, [pathname]);
+
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (
-        event.key.toLowerCase() !== "k" ||
-        !(event.ctrlKey || event.metaKey) ||
-        event.repeat ||
-        document.querySelector('[role="dialog"], [role="alertdialog"]')
-      )
+      if (event.repeat || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        setFinding(true);
         return;
-      event.preventDefault();
-      setFinding(true);
+      }
+      if (
+        !mobile &&
+        event.key === "[" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !isEditableOrDialogTarget(event.target)
+      ) {
+        event.preventDefault();
+        toggleCollapsed();
+      }
     };
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, []);
+  }, [mobile, toggleCollapsed]);
+
   const finder = (
     <Button
       className={styles.finder}
-      variant={mobile ? "ghost" : "outline"}
-      size={mobile ? "icon" : "sm"}
+      variant={mobile || desktopCollapsed ? "ghost" : "outline"}
+      size={mobile || desktopCollapsed ? "icon" : "sm"}
       onClick={() => setFinding(true)}
       aria-label={t("Find page")}
+      title={desktopCollapsed ? t("Find page") : undefined}
       aria-haspopup="dialog"
       aria-keyshortcuts="Control+K Meta+K"
     >
-      <Search data-icon="inline-start" />
-      {!mobile && (
+      <Search data-icon={mobile || desktopCollapsed ? undefined : "inline-start"} />
+      {!mobile && !desktopCollapsed && (
         <>
           {t("Find page")}
           <kbd className={styles.kbd}>
@@ -362,6 +398,7 @@ export function ConsoleLayout() {
       )}
     </Button>
   );
+
   const tools = (
     <div className={styles.tools}>
       <UserMenu />
@@ -369,23 +406,52 @@ export function ConsoleLayout() {
       <ThemeToggle />
     </div>
   );
-  const serviceNav = service && (
+
+  const mobileServiceNav = service && (
     <nav aria-label={t("Service navigation")} className={styles.services}>
       {services.map((item) => (
         <PageLink item={item} key={item.path} current={pageMatches(item, pathname)} />
       ))}
     </nav>
   );
+
+  const collapseLabel = collapsed ? t("Expand sidebar") : t("Collapse sidebar");
+
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-collapsed={desktopCollapsed ? "true" : undefined}>
       <a className={styles.skip} href="#gateway-content">
         {t("Skip to content")}
       </a>
       <div className={styles.rail}>
         <header className={styles.header}>
-          <Link to="/" aria-label={t("Gateway home")}>
-            <Brand compact />
+          <Link
+            to="/"
+            aria-label={t("Gateway home")}
+            title={desktopCollapsed ? "AI Gateway" : undefined}
+          >
+            {desktopCollapsed ? (
+              <span className="grid size-7 place-items-center rounded-md bg-primary">
+                <GatewayMark className="size-6" />
+              </span>
+            ) : (
+              <Brand compact />
+            )}
           </Link>
+          {!mobile && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className={styles.collapseButton}
+              onClick={toggleCollapsed}
+              aria-label={collapseLabel}
+              aria-expanded={!collapsed}
+              aria-keyshortcuts="["
+              title={`${collapseLabel} ([)`}
+            >
+              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+            </Button>
+          )}
           {mobile && (
             <>
               {finder}
@@ -395,26 +461,41 @@ export function ConsoleLayout() {
         </header>
         {!mobile && (
           <>
+            {admin && <ScopeSwitcher managed={managed} collapsed={desktopCollapsed} />}
             {finder}
             <div className={styles.navigation} ref={navigation}>
-              <nav className={styles.workspace} aria-label={t("Console navigation")}>
-                <span className={styles.groupLabel}>{t("Main gateway")}</span>
-                {workspace.map((item) => (
-                  <PageLink key={item.path} item={item} current={pageMatches(item, pathname)} />
-                ))}
-                <PageLink item={services[0]} label="Services" current={service && "location"} />
-                {serviceNav}
-                {admin && (
-                  <div className={styles.adminGate}>
-                    <PageLink
-                      item={{ ...models, icon: SlidersHorizontal }}
-                      label="Management"
-                      current={managed && "location"}
-                    />
+              {managed ? (
+                <ManagementNavigation
+                  pathname={pathname}
+                  mobile={false}
+                  collapsed={desktopCollapsed}
+                />
+              ) : (
+                <nav className={styles.workspace} aria-label={t("Console navigation")}>
+                  <div className={styles.navSection}>
+                    <span className={styles.groupLabel}>{t("Main gateway")}</span>
+                    {workspace.map((item) => (
+                      <PageLink
+                        key={item.path}
+                        item={item}
+                        current={pageMatches(item, pathname)}
+                        collapsed={desktopCollapsed}
+                      />
+                    ))}
                   </div>
-                )}
-              </nav>
-              {managed && <ManagementNavigation pathname={pathname} mobile={false} />}
+                  <div className={styles.navSection}>
+                    <span className={styles.groupLabel}>{t("Status & quotas")}</span>
+                    {services.map((item) => (
+                      <PageLink
+                        key={item.path}
+                        item={item}
+                        current={pageMatches(item, pathname)}
+                        collapsed={desktopCollapsed}
+                      />
+                    ))}
+                  </div>
+                </nav>
+              )}
             </div>
             {tools}
           </>
@@ -437,7 +518,7 @@ export function ConsoleLayout() {
         </nav>
       )}
       <div className={styles.stage}>
-        {mobile && serviceNav}
+        {mobile && mobileServiceNav}
         {mobile && managed && <ManagementNavigation pathname={pathname} mobile />}
         <main
           id="gateway-content"
@@ -450,7 +531,6 @@ export function ConsoleLayout() {
               <Outlet />
             </Suspense>
           </ErrorBoundary>
-          {admin && pathname === "/" && <ManagementShortcuts />}
         </main>
       </div>
       <PageFinder admin={admin} open={finding} onOpenChange={setFinding} />

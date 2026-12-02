@@ -383,7 +383,6 @@ test("rule conflicts send the original ETag; a failed directory refresh keeps ca
   await page.clock.setFixedTime(new Date("2026-09-01T12:01:00Z"));
   modelRefreshFails = true;
   const nav = page.getByRole("navigation", { name: "Management navigation" });
-  await nav.getByRole("button", { name: "Members and access", exact: true }).click();
   await nav.getByRole("link", { name: "Users", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);

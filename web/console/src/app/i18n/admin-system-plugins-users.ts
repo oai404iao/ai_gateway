@@ -9,6 +9,8 @@ export const adminSystemPluginsUsersZhCN = {
   "Upstream timeouts": "上游超时",
   "Retries and health": "重试与健康",
   "Runtime maintenance": "运行维护",
+  "System settings navigation": "系统设置导航",
+  Maintenance: "维护",
   "One HTTP(S) base URL per line. Paths are allowed; credentials, query strings, and fragments are not.":
     "每行一个 HTTP(S) 基础 URL。允许路径，不允许凭据、查询字符串和片段。",
   "API host cannot be blank.": "API 地址不能为空。",
@@ -442,6 +444,13 @@ export const adminSystemPluginsUsersZhCN = {
   "Next record": "下一条记录",
   "Close properties": "关闭属性",
   "Open configuration": "打开配置",
+  "Open full configuration": "打开完整配置",
+  Overview: "概览",
+  "Quick edit": "快速编辑",
+  "Loading user details…": "正在加载用户详情…",
+  "No changes to save.": "没有需要保存的更改。",
+  "Invited users must activate their invitation before changing status.":
+    "待激活用户必须先激活邀请，然后才能更改状态。",
   "Pending settings changes": "待保存的设置变更",
   Modified: "已修改",
   "Select {count} on this page": "选择本页 {count} 人",

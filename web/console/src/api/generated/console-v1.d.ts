@@ -947,6 +947,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/routing/topology-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Aggregated routing topology counts and summaries across models, groups, logical channels, and credentials. Requires an administrator. */
+        get: operations["getTopologySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/routing/profiles": {
         parameters: {
             query?: never;
@@ -1742,6 +1759,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Quick case-insensitive substring search across models, logical channels, routing groups, upstream accesses, upstream credentials, and users. Requires an administrator. */
+        get: operations["searchConsoleEntities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/settings": {
         parameters: {
             query?: never;
@@ -1756,6 +1790,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/system/settings/{section}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Updates one section of system settings while preserving all other sections. Requires `If-Match` from the preceding GET. */
+        patch: operations["patchSystemSettingsSection"];
         trace?: never;
     };
     "/system/reload": {
@@ -1872,6 +1923,10 @@ export interface components {
         };
         ErrorBody: {
             error: string;
+            field_errors?: {
+                [key: string]: string;
+            };
+            details?: components["schemas"]["JsonValue"];
         };
         /** @enum {string} */
         UserRole: "user" | "admin";
@@ -3798,6 +3853,77 @@ export interface components {
             model_id: string;
             preview_token: components["schemas"]["ModelSyncPreviewToken"];
         };
+        TopologyCounts: {
+            models: number;
+            routing_profiles: number;
+            operation_rules: number;
+            routing_groups: number;
+            logical_channels: number;
+            channel_capabilities: number;
+            upstream_accesses: number;
+            upstream_credentials: number;
+        };
+        TopologyGroupSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            enabled: boolean;
+            channel_count: number;
+            enabled_channel_count: number;
+        };
+        TopologyChannelSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            enabled: boolean;
+            /** Format: uuid */
+            group_id: string;
+            group_name: string;
+            /** Format: uuid */
+            access_id: string;
+            access_name: string;
+            connector_kind?: components["schemas"]["ConnectorKind"];
+            /** Format: uuid */
+            credential_id: string | null;
+            credential_name: string | null;
+            capability_count: number;
+            enabled_capability_count: number;
+        };
+        TopologyModelSummary: {
+            /** Format: uuid */
+            id: string;
+            display_name: string;
+            source_model_id: string;
+            enabled: boolean;
+            has_routing_profile: boolean;
+            operation_rule_count: number;
+            enabled_operation_rule_count: number;
+        };
+        TopologySummaryResponse: {
+            counts: components["schemas"]["TopologyCounts"];
+            groups: components["schemas"]["TopologyGroupSummary"][];
+            channels: components["schemas"]["TopologyChannelSummary"][];
+            models: components["schemas"]["TopologyModelSummary"][];
+        };
+        ConsoleSearchItem: {
+            /** @enum {string} */
+            kind: "model" | "logical_channel" | "routing_group" | "upstream_access" | "upstream_credential" | "user";
+            /** Format: uuid */
+            id: string;
+            title: string;
+            subtitle?: string;
+            href: string;
+        };
+        ConsoleSearchResponse: {
+            items: components["schemas"]["ConsoleSearchItem"][];
+        };
+        SystemSettingsSectionPatch: {
+            api_hosts: string[];
+        } | components["schemas"]["SystemUpstreamSettings"] | components["schemas"]["SystemWebSocketSettings"] | {
+            request_retry: components["schemas"]["SystemRequestRetrySettings"];
+            passive_health: components["schemas"]["SystemPassiveHealthSettings"];
+            automatic_disable: components["schemas"]["SystemAutomaticDisableSettings"];
+        } | components["schemas"]["SystemScheduledTestingSettings"] | components["schemas"]["SystemSessionAffinitySettings"];
     };
     responses: {
         /** @description Malformed or unrecognized query parameter. */
@@ -6309,6 +6435,28 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
+    getTopologySummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Aggregated routing topology summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TopologySummaryResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listRoutingProfiles: {
         parameters: {
             query?: never;
@@ -7979,6 +8127,31 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
+    searchConsoleEntities: {
+        parameters: {
+            query?: {
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching Console entities. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsoleSearchResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     getSystemSettings: {
         parameters: {
             query?: never;
@@ -8029,6 +8202,40 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    patchSystemSettingsSection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                section: "general" | "upstream" | "websocket" | "reliability" | "testing" | "affinity";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SystemSettingsSectionPatch"];
+            };
+        };
+        responses: {
+            /** @description Saved and published to future requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
         };

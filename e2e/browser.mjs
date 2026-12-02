@@ -66,9 +66,8 @@ try {
 
   const pluginUrl = `${data.console}/console/v1/plugins/codex`;
   const pluginSettingsUrl = `${pluginUrl}/settings`;
-  await page.getByRole("navigation", { name: "Console navigation" }).getByRole("link", { name: "Management" }).click();
+  await page.getByRole("navigation", { name: "Switch workspace" }).getByRole("link", { name: "Admin", exact: true }).click();
   const management = page.getByRole("navigation", { name: "Management navigation" });
-  await management.getByRole("button", { name: "System settings", exact: true }).click();
   await management.getByRole("link", { name: "Plugins", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Plugins", exact: true })).toBeVisible();
   await page.getByLabel("Plugin package", { exact: true }).setInputFiles(data.plugin_archive);

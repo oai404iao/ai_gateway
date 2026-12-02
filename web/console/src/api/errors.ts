@@ -1,21 +1,30 @@
 import type { ErrorBody } from "@/api/types";
 import { translate } from "@/app/i18n";
 
+export interface ApiErrorOptions {
+  fieldErrors?: Record<string, string>;
+  details?: unknown;
+}
+
 /** A typed Console API failure carrying the HTTP status and server message. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly fieldErrors?: Record<string, string>;
+  readonly details?: unknown;
 
-  constructor(status: number, code: string, message?: string) {
+  constructor(status: number, code: string, message?: string, options?: ApiErrorOptions) {
     super(message ?? code);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.fieldErrors = options?.fieldErrors;
+    this.details = options?.details;
   }
 
-  /** True for 409 optimistic-concurrency conflicts and 412-style rejections. */
+  /** True for 409 optimistic-concurrency conflicts and 412 precondition failures. */
   get isConflict(): boolean {
-    return this.status === 409;
+    return this.status === 409 || this.status === 412;
   }
 
   get isUnauthorized(): boolean {
@@ -35,15 +44,33 @@ export class ApiError extends Error {
   }
 }
 
+function parseFieldErrors(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const entries = Object.entries(value as Record<string, unknown>).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string",
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+}
+
 export async function readApiError(response: Response): Promise<ApiError> {
   let code = response.statusText || `HTTP ${response.status}`;
+  let fieldErrors: Record<string, string> | undefined;
+  let details: unknown;
   try {
-    const body = (await response.clone().json()) as ErrorBody;
-    if (body && typeof body.error === "string") code = body.error;
+    const body = (await response.clone().json()) as
+      | (ErrorBody & { field_errors?: unknown; details?: unknown })
+      | null;
+    if (body && typeof body === "object") {
+      if (typeof body.error === "string") code = body.error;
+      fieldErrors = parseFieldErrors(body.field_errors);
+      if ("details" in body && body.details !== undefined) {
+        details = body.details;
+      }
+    }
   } catch {
     // Non-JSON error body; keep the status text.
   }
-  return new ApiError(response.status, code, code);
+  return new ApiError(response.status, code, code, { fieldErrors, details });
 }
 
 /** Safe, actionable copy for control-plane mutations with known error codes. */

@@ -312,6 +312,153 @@ pub(super) async fn get_system_load(State(state): State<ConsoleState>) -> Json<S
     Json(state.system_metrics.snapshot().await)
 }
 
+pub(super) async fn search_console_entities(
+    State(state): State<ConsoleState>,
+    Query(query): Query<ConsoleSearchQuery>,
+) -> Result<Json<ConsoleSearchResponse>, ConsoleError> {
+    let limit = query.limit.unwrap_or(12).clamp(1, 20);
+    let q = query.q.as_deref().map(str::trim).unwrap_or("");
+    if q.is_empty() {
+        return Ok(Json(ConsoleSearchResponse { items: Vec::new() }));
+    }
+    let needle = q.to_lowercase();
+
+    let models = state.coordinator.admin_models().await?;
+    let topology = state.coordinator.topology().await?;
+    let credentials = state.coordinator.upstream_credentials().await?;
+    let users = state
+        .coordinator
+        .admin_users(UserListFilter {
+            page: PageOptions {
+                limit: Some(limit as i64),
+                cursor: None,
+                q: Some(q.to_owned()),
+            },
+            role: None,
+            status: None,
+            user_group_id: None,
+        })
+        .await?;
+
+    let group_names: std::collections::HashMap<Uuid, &str> = topology
+        .routing_groups
+        .iter()
+        .filter(|group| group.deleted_at.is_none())
+        .map(|group| (group.id, group.name.as_str()))
+        .collect();
+
+    let mut items = Vec::new();
+
+    for model in models {
+        if items.len() >= limit {
+            break;
+        }
+        if model.display_name.to_lowercase().contains(&needle)
+            || model.source_model_id.to_lowercase().contains(&needle)
+        {
+            items.push(ConsoleSearchItem {
+                kind: "model",
+                id: model.id,
+                title: model.display_name,
+                subtitle: Some(model.source_model_id),
+                href: format!("/admin/models?model={}", model.id),
+            });
+        }
+    }
+
+    for channel in topology
+        .logical_channels
+        .iter()
+        .filter(|channel| channel.deleted_at.is_none())
+    {
+        if items.len() >= limit {
+            break;
+        }
+        if channel.name.to_lowercase().contains(&needle) {
+            items.push(ConsoleSearchItem {
+                kind: "logical_channel",
+                id: channel.id,
+                title: channel.name.clone(),
+                subtitle: group_names
+                    .get(&channel.group_id)
+                    .copied()
+                    .map(ToOwned::to_owned),
+                href: format!("/admin/routing/logical-channels/{}", channel.id),
+            });
+        }
+    }
+
+    for group in topology
+        .routing_groups
+        .iter()
+        .filter(|group| group.deleted_at.is_none())
+    {
+        if items.len() >= limit {
+            break;
+        }
+        if group.name.to_lowercase().contains(&needle) {
+            items.push(ConsoleSearchItem {
+                kind: "routing_group",
+                id: group.id,
+                title: group.name.clone(),
+                subtitle: None,
+                href: format!("/admin/routing/groups/{}", group.id),
+            });
+        }
+    }
+
+    for access in topology
+        .upstream_accesses
+        .iter()
+        .filter(|access| access.deleted_at.is_none())
+    {
+        if items.len() >= limit {
+            break;
+        }
+        if access.name.to_lowercase().contains(&needle)
+            || access.base_url.to_lowercase().contains(&needle)
+        {
+            items.push(ConsoleSearchItem {
+                kind: "upstream_access",
+                id: access.id,
+                title: access.name.clone(),
+                subtitle: Some(access.base_url.clone()),
+                href: format!("/admin/routing/accesses/{}", access.id),
+            });
+        }
+    }
+
+    for credential in credentials {
+        if items.len() >= limit {
+            break;
+        }
+        if credential.name.to_lowercase().contains(&needle) {
+            items.push(ConsoleSearchItem {
+                kind: "upstream_credential",
+                id: credential.id,
+                title: credential.name,
+                subtitle: Some(credential.kind),
+                href: format!("/admin/routing/upstream-credentials/{}", credential.id),
+            });
+        }
+    }
+
+    for user in users.items {
+        if items.len() >= limit {
+            break;
+        }
+        items.push(ConsoleSearchItem {
+            kind: "user",
+            id: user.id,
+            title: user.display_name,
+            subtitle: user.email,
+            href: format!("/admin/users/{}", user.id),
+        });
+    }
+
+    Ok(Json(ConsoleSearchResponse { items }))
+}
+
 pub(super) async fn update_system_settings(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
@@ -326,6 +473,103 @@ pub(super) async fn update_system_settings(
             expected_updated_at: if_match(&headers)?,
         },
     )
+    .await
+}
+
+async fn apply_system_settings_patch<F>(
+    state: ConsoleState,
+    principal: ConsolePrincipal,
+    headers: HeaderMap,
+    mutate_fn: F,
+) -> Result<Json<MutationResponse>, ConsoleError>
+where
+    F: FnOnce(&mut SystemSettingsInput),
+{
+    let expected_updated_at = if_match(&headers)?;
+    let mut input = state.coordinator.system_settings().await?.settings;
+    mutate_fn(&mut input);
+    mutate(
+        &state,
+        principal,
+        ControlPlaneMutation::UpdateSystemSettings {
+            input,
+            expected_updated_at,
+        },
+    )
+    .await
+}
+
+pub(super) async fn patch_system_settings_general(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(patch): Json<SystemGeneralSettingsPatch>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.api_hosts = patch.api_hosts;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_upstream(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(upstream): Json<crate::persistence::SystemUpstreamSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.upstream = upstream;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_websocket(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(websocket): Json<crate::persistence::SystemWebSocketSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.websocket = websocket;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_reliability(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(patch): Json<SystemReliabilitySettingsPatch>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.request_retry = patch.request_retry;
+        input.passive_health = patch.passive_health;
+        input.automatic_disable = patch.automatic_disable;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_testing(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(scheduled_testing): Json<crate::persistence::SystemScheduledTestingSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.scheduled_testing = scheduled_testing;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_affinity(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(session_affinity): Json<crate::persistence::SystemSessionAffinitySettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.session_affinity = session_affinity;
+    })
     .await
 }
 

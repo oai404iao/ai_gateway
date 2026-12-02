@@ -57,8 +57,8 @@ test.describe("canonical routing topology", () => {
     await prepare(page);
 
     await page
-      .getByRole("navigation", { name: "Console navigation" })
-      .getByRole("link", { name: "Management" })
+      .getByRole("navigation", { name: "Switch workspace" })
+      .getByRole("link", { name: "Admin", exact: true })
       .click();
     await page
       .getByRole("navigation", { name: "Management navigation" })
@@ -170,8 +170,8 @@ test.describe("canonical routing topology", () => {
     await prepare(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page
-      .getByRole("navigation", { name: "Console navigation" })
-      .getByRole("link", { name: "Management" })
+      .getByRole("navigation", { name: "Switch workspace" })
+      .getByRole("link", { name: "Admin", exact: true })
       .click();
     await page
       .getByRole("navigation", { name: "Management navigation" })
