@@ -68,12 +68,21 @@ export interface NavGroup {
 function settingsLink(section: { id: SettingsSection; label: string }): NavItem {
   return { label: section.label, path: `/admin/system/${section.id}`, icon: Settings2 };
 }
+
+const systemSettingsFinderGroup: NavGroup = {
+  label: "System settings",
+  items: [
+    { label: "Connections and protocols", items: transportSections.map(settingsLink) },
+    { label: "Routing and health", items: healthSections.map(settingsLink) },
+    settingsLink(maintenance),
+  ],
+};
+
 export const managementGroups: NavGroup[] = [
   {
-    label: "Model routing",
+    label: "Routing & Models",
     items: [
       models,
-      { label: "Upstream accesses", path: "/admin/routing/accesses", icon: Network },
       {
         label: "Channel configuration",
         path: "/admin/routing/channels",
@@ -84,6 +93,12 @@ export const managementGroups: NavGroup[] = [
           "/admin/routing/capabilities",
         ],
       },
+    ],
+  },
+  {
+    label: "Upstreams & Infra",
+    items: [
+      { label: "Upstream accesses", path: "/admin/routing/accesses", icon: Network },
       {
         label: "Upstream credentials",
         path: "/admin/routing/upstream-credentials",
@@ -94,7 +109,7 @@ export const managementGroups: NavGroup[] = [
     ],
   },
   {
-    label: "Members and access",
+    label: "Identity & Access",
     items: [
       users,
       { label: "User Groups", path: "/admin/user-groups", icon: UsersRound },
@@ -107,20 +122,23 @@ export const managementGroups: NavGroup[] = [
     ],
   },
   {
-    label: "Operations",
+    label: "Observability",
     items: [
       globalLogs,
       { label: "Cost statistics", path: "/admin/cost-statistics", icon: ChartNoAxesCombined },
-      audit,
       { label: "System load", path: "/admin/system-load", icon: Gauge },
+      audit,
     ],
   },
   {
-    label: "System settings",
+    label: "System & Plugins",
     items: [
-      { label: "Connections and protocols", items: transportSections.map(settingsLink) },
-      { label: "Routing and health", items: healthSections.map(settingsLink) },
-      settingsLink(maintenance),
+      {
+        label: "System settings",
+        path: "/admin/system/general",
+        related: ["/admin/system"],
+        icon: Settings2,
+      },
       { label: "Plugins", path: "/admin/plugins", icon: Puzzle },
     ],
   },
@@ -143,10 +161,23 @@ export function navPages(
 }
 
 export function finderPages(admin: boolean) {
+  const adminFinderGroups: NavGroup[] = managementGroups.map((group) =>
+    group.label === "System & Plugins"
+      ? {
+          label: group.label,
+          items: [
+            systemSettingsFinderGroup,
+            ...group.items.filter(
+              (entry) => !("path" in entry) || entry.path !== "/admin/system/general",
+            ),
+          ],
+        }
+      : group,
+  );
   return navPages([
     { label: "Main gateway", items: workspace },
-    { label: "Services", items: services },
+    { label: "Status & quotas", items: services },
     { label: "My account", items: accountPages },
-    ...(admin ? [{ label: "Management", items: managementGroups }] : []),
+    ...(admin ? [{ label: "Management", items: adminFinderGroups }] : []),
   ]);
 }
