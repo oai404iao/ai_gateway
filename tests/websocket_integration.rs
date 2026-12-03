@@ -650,10 +650,7 @@ struct GatewayHarness {
 struct WebSocketControls {
     credential_revision: u128,
     credential_binding_revision: u128,
-    system_enabled: bool,
-    user_enabled: bool,
     proxy_permission: bool,
-    filter_fast_mode: bool,
     channel_supported: bool,
     group_enabled: bool,
     channel_enabled: bool,
@@ -671,10 +668,7 @@ impl Default for WebSocketControls {
         Self {
             credential_revision: 1,
             credential_binding_revision: 1,
-            system_enabled: true,
-            user_enabled: true,
             proxy_permission: true,
-            filter_fast_mode: false,
             channel_supported: true,
             group_enabled: true,
             channel_enabled: true,
@@ -728,8 +722,6 @@ async fn gateway_harness_with_records(
             id: api_key_id,
             user_id: Uuid::new_v4(),
             user_status: "active".into(),
-            user_websocket_enabled: controls.user_enabled,
-            user_filter_fast_mode: controls.filter_fast_mode,
             secret_value: CLIENT_KEY.into(),
             status: "active".into(),
             expires_at: None,
@@ -825,26 +817,15 @@ async fn gateway_harness_with_records(
             cached_input_unit_price: Decimal::new(5, 1),
             cache_write_unit_price: Decimal::new(25, 2),
             output_unit_price: Decimal::from(2_i64),
-            advanced_billing: if controls.filter_fast_mode {
-                json!({
-                    "long_context_tiers": [],
-                    "request_multipliers": [{
-                        "json_pointer": "/service_tier",
-                        "value": "priority",
-                        "multiplier": "2"
-                    }],
-                })
-            } else {
-                json!({
-                    "long_context_tiers": [],
-                    "request_multipliers": [],
-                    "service_tiers": [{
-                        "id": "priority",
-                        "enabled": true,
-                        "multiplier": "1"
-                    }],
-                })
-            },
+            advanced_billing: json!({
+                "long_context_tiers": [],
+                "request_multipliers": [],
+                "service_tiers": [{
+                    "id": "priority",
+                    "enabled": true,
+                    "multiplier": "1"
+                }],
+            }),
             routing_tiers: vec![ModelRuleRoutingTier {
                 priority: 0,
                 selection_strategy: "weighted_random".into(),
@@ -923,7 +904,6 @@ async fn gateway_harness_with_records(
                     SessionAffinitySettings::default()
                 },
                 ResponsesWebSocketSettings::new(
-                    controls.system_enabled,
                     controls.max_idle_connections,
                     controls.idle_timeout,
                     Duration::from_secs(55 * 60),
@@ -1360,7 +1340,6 @@ async fn responses_websocket_forwards_transforms_reuses_connection_and_logs_requ
     .with_websocket_proxy(gateway.proxy.clone())
     .snapshot()
     .await;
-    assert!(metrics.websocket.enabled);
     assert_eq!(metrics.websocket.active_downstream_sessions, 0);
     assert_eq!(metrics.websocket.idle_upstream_connections, 2);
     assert_eq!(metrics.websocket.leased_upstream_connections, 0);
@@ -2072,47 +2051,6 @@ async fn responses_websocket_wraps_upstream_upgrade_rejection_for_http_fallback(
 }
 
 #[tokio::test]
-async fn responses_websocket_filters_fast_mode_before_forwarding_logging_and_billing() {
-    let upstream = start_mock_upstream().await;
-    let gateway = gateway_harness_with_records(
-        &upstream,
-        None,
-        WebSocketControls {
-            filter_fast_mode: true,
-            ..WebSocketControls::default()
-        },
-        |records| {
-            records.channels[0].override_document["request_json"] = json!([
-                {"op":"add","path":"/service_tier","value":"priority"}
-            ]);
-        },
-    )
-    .await;
-    let (mut websocket, _) = connect_async(websocket_request(
-        gateway.server.address,
-        CLIENT_KEY,
-        "fast-filter-session",
-    ))
-    .await
-    .unwrap();
-
-    response_create(&mut websocket, None).await;
-    close_and_wait(websocket).await;
-
-    let requests = upstream.requests();
-    assert_eq!(requests.len(), 1);
-    assert!(requests[0].body.get("service_tier").is_none());
-    assert_eq!(requests[0].body["reasoning"]["effort"], "high");
-
-    let events = gateway.logs.events();
-    assert_eq!(events.len(), 1);
-    assert!(!events[0].fast_mode);
-    let billing = events[0].billing.as_ref().unwrap();
-    assert_eq!(billing.price.input_unit_price, Decimal::ONE);
-    assert_eq!(billing.price.output_unit_price, Decimal::from(2_i64));
-}
-
-#[tokio::test]
 async fn responses_websocket_rejects_an_invalid_gateway_api_key_during_upgrade() {
     let upstream = start_mock_upstream().await;
     let gateway = gateway_harness(&upstream).await;
@@ -2190,32 +2128,6 @@ async fn responses_websocket_strips_unknown_create_fields_before_dispatch() {
     assert_eq!(requests[0].body["type"], "response.create");
     assert_eq!(requests[0].body["input"], input);
     assert!(requests[0].body.get("future_field").is_none());
-}
-
-#[tokio::test]
-async fn responses_websocket_requires_system_and_user_opt_in() {
-    for controls in [
-        WebSocketControls {
-            system_enabled: false,
-            ..WebSocketControls::default()
-        },
-        WebSocketControls {
-            user_enabled: false,
-            ..WebSocketControls::default()
-        },
-    ] {
-        let upstream = start_mock_upstream().await;
-        let gateway = gateway_harness_with_controls(&upstream, None, controls).await;
-        let error = connect_async(websocket_request(
-            gateway.server.address,
-            CLIENT_KEY,
-            "disabled-session",
-        ))
-        .await
-        .expect_err("disabled WebSocket upgrade must be rejected");
-        assert_upgrade_unavailable(error);
-        assert!(upstream.handshakes().is_empty());
-    }
 }
 
 #[tokio::test]

@@ -153,7 +153,7 @@ pub async fn verify_database(path: &Path) -> Result<uuid::Uuid> {
     let result = async {
         let pools = database.pools()?;
         let mut connection = pools.writer.acquire().await?;
-        if !super::schema::baseline_installed(&mut connection).await? {
+        if !super::schema::schema_installed(&mut connection).await? {
             return Err(invalid("backup requires the current database baseline"));
         }
         let checks: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")

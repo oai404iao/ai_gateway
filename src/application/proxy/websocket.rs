@@ -33,10 +33,7 @@ use crate::{
         ApiFormat, ApiKeyPermission, ApiOperation, CompiledApiKey, CompiledChannel,
         RequestLogSource, RequestProtocol,
     },
-    request_policy::{
-        RequestInterface, apply_client_fast_mode_filter, apply_json_body_policy,
-        filter_client_headers,
-    },
+    request_policy::{RequestInterface, apply_json_body_policy, filter_client_headers},
     routing::{SelectionResult, SessionAffinityMatch},
     transforms::apply_websocket_event_plan,
     upstream::{
@@ -48,8 +45,8 @@ use crate::{
 
 use super::super::connector::PreparedUpstreamAttempt as PreparedConnectorAttempt;
 use super::{
-    AttemptedCandidateSlots, CompletionGuard, OPENAI_SERVICE_TIER_HEADER, ProxyError, ProxyService,
-    RequestOutcome, RequestedServiceTier, WebSocketRuntimeSnapshot,
+    AttemptedCandidateSlots, CompletionGuard, ProxyError, ProxyService, RequestOutcome,
+    RequestedServiceTier, WebSocketRuntimeSnapshot,
     candidate::{self, JsonPreparationError},
     extract_requested_service_tier, forward_request_headers, match_session_affinity,
     parse_bearer_token, request_billing_multiplier, request_log_metadata,
@@ -92,12 +89,6 @@ impl ProxyService {
             return Err(ProxyError::forbidden(
                 "This API key cannot proxy Responses WebSocket requests.",
             ));
-        }
-        if !snapshot.system_settings().websocket().enabled() {
-            return Err(ProxyError::websocket_unavailable());
-        }
-        if !api_key.websocket_enabled() {
-            return Err(ProxyError::websocket_unavailable());
         }
         let lifecycle_guard = self
             .websocket_lifecycle
@@ -164,7 +155,6 @@ impl ProxyService {
         WebSocketRuntimeSnapshot {
             active_downstream_sessions: u64::try_from(self.websocket_lifecycle.active())
                 .unwrap_or(u64::MAX),
-            enabled: pool.enabled,
             idle_upstream_connections: pool.idle_connections,
             leased_upstream_connections: pool.leased_connections,
             pool_capacity: pool.capacity,
@@ -308,14 +298,6 @@ impl ResponsesWebSocketSession {
             .await;
             return SessionAction::Close;
         }
-        if !snapshot.system_settings().websocket().enabled() {
-            send_proxy_error(client, ProxyError::websocket_unavailable()).await;
-            return SessionAction::Close;
-        }
-        if !api_key.websocket_enabled() {
-            send_proxy_error(client, ProxyError::websocket_unavailable()).await;
-            return SessionAction::Close;
-        }
         let admission = match self.proxy.admission.admit(&api_key) {
             Ok(admission) => admission,
             Err(AdmissionError::RateLimited { retry_after }) => {
@@ -363,24 +345,9 @@ impl ResponsesWebSocketSession {
                     return SessionAction::Close;
                 }
             };
-        let filtered = match apply_client_fast_mode_filter(
-            RequestInterface::ResponsesWebSocket,
-            applied.body,
-            api_key.filter_fast_mode(),
-        ) {
-            Ok(filtered) => filtered,
-            Err(error) => {
-                send_proxy_error(client, ProxyError::request_policy(error)).await;
-                return SessionAction::Close;
-            }
-        };
-        let original_body = filtered.body;
+        let original_body = applied.body;
 
-        let parsed = match parse_websocket_request(
-            &original_body,
-            &self.request_headers,
-            api_key.filter_fast_mode(),
-        ) {
+        let parsed = match parse_websocket_request(&original_body, &self.request_headers) {
             Ok(parsed) => parsed,
             Err(error) => {
                 send_proxy_error(client, error).await;
@@ -683,7 +650,7 @@ impl ResponsesWebSocketSession {
                 &snapshot,
                 connector,
                 connector_affinity_hit,
-                applied.changed || filtered.changed,
+                applied.changed,
             ) {
                 Ok(prepared) => prepared,
                 Err(error) => {
@@ -929,9 +896,6 @@ impl ResponsesWebSocketSession {
             transforms.request_json(),
             &connector,
             RequestProtocol::WebSocket,
-            api_key
-                .filter_fast_mode()
-                .then_some(RequestInterface::ResponsesWebSocket),
         )
         .map_err(|error| match error {
             JsonPreparationError::Model(error) => error,
@@ -945,9 +909,6 @@ impl ResponsesWebSocketSession {
         )
         .map_err(|_| ProxyError::transform_failed())?;
         let mut headers = forward_websocket_request_headers(&headers);
-        if api_key.filter_fast_mode() {
-            headers.remove(OPENAI_SERVICE_TIER_HEADER);
-        }
         headers
             .entry("openai-beta")
             .or_insert(HeaderValue::from_static(OPENAI_RESPONSES_WEBSOCKET_BETA));
@@ -1075,7 +1036,6 @@ impl ParsedWebSocketRequest {
 fn parse_websocket_request(
     body: &[u8],
     headers: &HeaderMap,
-    filter_fast_mode: bool,
 ) -> Result<ParsedWebSocketRequest, ProxyError> {
     let probe = serde_json::from_slice::<WebSocketRequestProbe<'_>>(body).map_err(|_| {
         ProxyError::invalid_request(
@@ -1102,8 +1062,7 @@ fn parse_websocket_request(
             "model",
         ));
     }
-    let requested_service_tier =
-        extract_requested_service_tier(&probe.service_tier, headers, filter_fast_mode);
+    let requested_service_tier = extract_requested_service_tier(&probe.service_tier, headers);
     Ok(ParsedWebSocketRequest {
         model: model.to_owned(),
         log_metadata: request_log_metadata(

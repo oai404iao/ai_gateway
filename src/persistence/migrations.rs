@@ -25,10 +25,8 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), MigrationRunError> {
         .execute(&mut *tx)
         .await?;
 
-    let baseline = MIGRATOR
-        .iter()
-        .next()
-        .expect("embedded PostgreSQL baseline");
+    let expected: Vec<_> = MIGRATOR.iter().collect();
+    assert!(!expected.is_empty(), "embedded PostgreSQL migrations");
     let has_history: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class
          WHERE relnamespace='public'::regnamespace AND relname='_sqlx_migrations' AND relkind='r')",
@@ -37,10 +35,17 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), MigrationRunError> {
     .await?;
     if has_history {
         let applied = tx.list_applied_migrations(HISTORY).await?;
-        if !matches!(&applied[..], [row] if row.version == baseline.version && row.checksum == baseline.checksum)
+        if applied.is_empty()
+            || applied.len() > expected.len()
             || tx.dirty_version(HISTORY).await?.is_some()
+            || applied.iter().zip(expected.iter()).any(|(row, migration)| {
+                row.version != migration.version || row.checksum != migration.checksum
+            })
         {
             return Err(MigrationRunError::IncompatibleDatabase);
+        }
+        for migration in &expected[applied.len()..] {
+            tx.apply(HISTORY, migration).await?;
         }
     } else {
         // Compose may install pg_stat_statements before the gateway starts. Exempt
@@ -65,7 +70,9 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), MigrationRunError> {
             return Err(MigrationRunError::IncompatibleDatabase);
         }
         tx.ensure_migrations_table(HISTORY).await?;
-        tx.apply(HISTORY, baseline).await?;
+        for migration in &expected {
+            tx.apply(HISTORY, migration).await?;
+        }
     }
     tx.commit().await?;
     Ok(())

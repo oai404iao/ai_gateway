@@ -19,8 +19,7 @@ use crate::{
         ControlPlaneProxy, ControlPlaneRepository, ControlPlaneUser, ControlPlaneUserGroup,
         ModelSourceVersions, MutationResult, PageOptions, PageResult, PreparedControlPlaneChange,
         RepositoryError, SelfApiKeyCreate, SelfApiKeyOptions, SelfApiKeyUpdate, SyncedModelInput,
-        SystemSettingsView, UserBatchUpdateInput, UserListFilter, UserSettingsInput,
-        UserSettingsView,
+        SystemSettingsView, UserBatchUpdateInput, UserListFilter,
     },
     routing::{
         PassiveHealthPolicy, RoutingRuntime, SessionAffinityCacheClearResult,
@@ -276,32 +275,6 @@ impl ControlPlaneCoordinator {
 
     pub async fn system_settings(&self) -> Result<SystemSettingsView, ControlPlaneError> {
         Ok(self.repository.system_settings().await?)
-    }
-
-    pub async fn user_settings(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Option<UserSettingsView>, ControlPlaneError> {
-        Ok(self.repository.user_settings(user_id).await?)
-    }
-
-    pub async fn update_user_settings(
-        &self,
-        user_id: Uuid,
-        input: UserSettingsInput,
-    ) -> Result<UserSettingsView, ControlPlaneError> {
-        let _guard = self.serial.lock().await;
-        let (settings, change) = self
-            .repository
-            .prepare_user_settings(user_id, input)
-            .await?;
-        self.commit_change(change).await?;
-        tracing::info!(
-            %user_id,
-            websocket_enabled = settings.websocket_enabled,
-            "user settings updated"
-        );
-        Ok(settings)
     }
 
     #[must_use]

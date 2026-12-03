@@ -73,7 +73,6 @@ pub(super) struct RequestLogMetadata {
 pub(super) fn extract_requested_service_tier(
     body_service_tier: &Value,
     headers: &HeaderMap,
-    ignore_header: bool,
 ) -> RequestedServiceTier {
     match body_service_tier {
         Value::String(raw) => {
@@ -84,20 +83,15 @@ pub(super) fn extract_requested_service_tier(
                 RequestedServiceTier::Value(trimmed.to_owned())
             }
         }
-        Value::Null => {
-            if ignore_header {
-                return RequestedServiceTier::Omitted;
-            }
-            match headers.get(OPENAI_SERVICE_TIER_HEADER) {
-                None => RequestedServiceTier::Omitted,
-                Some(header) => match header.to_str() {
-                    Ok(raw) if !raw.trim().is_empty() => {
-                        RequestedServiceTier::Value(raw.trim().to_owned())
-                    }
-                    _ => RequestedServiceTier::Invalid,
-                },
-            }
-        }
+        Value::Null => match headers.get(OPENAI_SERVICE_TIER_HEADER) {
+            None => RequestedServiceTier::Omitted,
+            Some(header) => match header.to_str() {
+                Ok(raw) if !raw.trim().is_empty() => {
+                    RequestedServiceTier::Value(raw.trim().to_owned())
+                }
+                _ => RequestedServiceTier::Invalid,
+            },
+        },
         _ => RequestedServiceTier::Invalid,
     }
 }
@@ -173,7 +167,7 @@ pub(super) fn parse_request(
     let requested_service_tier = if api_operation.is_images() {
         RequestedServiceTier::Omitted
     } else {
-        extract_requested_service_tier(&probe.service_tier, headers, false)
+        extract_requested_service_tier(&probe.service_tier, headers)
     };
     Ok(ParsedRequest {
         model: probe.model,

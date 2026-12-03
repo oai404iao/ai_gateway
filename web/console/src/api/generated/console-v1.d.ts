@@ -129,22 +129,6 @@ export interface paths {
         patch: operations["updateMe"];
         trace?: never;
     };
-    "/me/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getUserSettings"];
-        put: operations["updateUserSettings"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/me/password": {
         parameters: {
             query?: never;
@@ -2017,11 +2001,6 @@ export interface components {
             created_at: components["schemas"]["DateTime"];
             updated_at: components["schemas"]["DateTime"];
         };
-        UserSettings: {
-            /** @description User opt-in required before this user's API keys can open Responses WebSockets. */
-            websocket_enabled: boolean;
-            updated_at: components["schemas"]["DateTime"];
-        };
         /** @enum {string} */
         ConsoleSessionState: "active" | "expired" | "revoked";
         ConsoleSession: {
@@ -2219,11 +2198,6 @@ export interface components {
             rules: components["schemas"]["SystemSessionAffinityRule"][];
         };
         SystemWebSocketSettings: {
-            /**
-             * @description Global opt-in required before Responses WebSocket upgrades are accepted.
-             * @default false
-             */
-            enabled: boolean;
             /**
              * @description Process-wide maximum number of clean idle upstream WebSockets retained for reuse. Zero disables idle pooling.
              * @default 128
@@ -2426,7 +2400,6 @@ export interface components {
             settlement_failures_total: number;
         };
         SystemWebSocketLoad: {
-            enabled: boolean;
             /** Format: int64 */
             active_downstream_sessions: number;
             /** Format: int64 */
@@ -2623,8 +2596,6 @@ export interface components {
              * @description Resolved user override or group default policy.
              */
             effective_api_key_policy_id: string | null;
-            /** @description User opt-in for Responses WebSocket forwarding; administrators may update it. */
-            websocket_enabled: boolean;
             /** @description Current account balance in USD. */
             balance_amount: components["schemas"]["Decimal"];
             created_at: components["schemas"]["DateTime"];
@@ -2643,12 +2614,6 @@ export interface components {
              *     `/me/codex-quotas` endpoints.
              */
             visible_codex_quota_group_ids: string[];
-            /**
-             * @description Silently removes client `service_tier` before forwarding for every
-             *     member API key. Filtered requests are not marked Fast and do not
-             *     match service-tier billing multipliers.
-             */
-            filter_fast_mode: boolean;
             /**
              * @description Non-null only for the protected built-in group used when a user of
              *     that role is invited without an explicit group.
@@ -3530,10 +3495,6 @@ export interface components {
         ProfileUpdateInput: {
             display_name: string;
         };
-        UserSettingsInput: {
-            /** @description User opt-in for Responses WebSocket forwarding. */
-            websocket_enabled: boolean;
-        };
         PasswordChangeInput: {
             current_password: string;
             new_password: string;
@@ -3641,11 +3602,6 @@ export interface components {
              *     current user-level override.
              */
             default_api_key_policy_id?: string | null;
-            /**
-             * @description Enables or disables the target user's personal Responses WebSocket
-             *     preference; omit to preserve it.
-             */
-            websocket_enabled?: boolean;
         };
         UserBatchUpdateTarget: {
             /** Format: uuid */
@@ -3686,11 +3642,6 @@ export interface components {
              *     credential quota windows may be read by group members.
              */
             visible_codex_quota_group_ids: string[];
-            /**
-             * @description Silently strips client `service_tier` for all group members so
-             *     Fast metadata and service-tier request multipliers are not applied.
-             */
-            filter_fast_mode: boolean;
         };
         ApiKeyPolicyInput: {
             name: string;
@@ -4408,53 +4359,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConsoleProfile"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            422: components["responses"]["Unprocessable"];
-        };
-    };
-    getUserSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current user forwarding preferences. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserSettings"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-        };
-    };
-    updateUserSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UserSettingsInput"];
-            };
-        };
-        responses: {
-            /** @description Updated user forwarding preferences. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserSettings"];
                 };
             };
             401: components["responses"]["Unauthorized"];

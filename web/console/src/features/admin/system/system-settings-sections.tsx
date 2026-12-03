@@ -597,36 +597,12 @@ export function SystemSettingsFormSections({
             <CardHeader>
               <CardDescription>
                 {t(
-                  "WebSocket forwarding requires the system, user, and selected Responses channel to be enabled. Pool settings apply process-wide.",
+                  "WebSocket forwarding is enabled per channel via the responses-ws capability. Pool settings apply process-wide.",
                 )}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <FieldGroup>
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldLabel htmlFor="websocket_enabled">
-                      {t(settingsLabels["websocket.enabled"])}
-                    </FieldLabel>
-                    <FieldDescription>
-                      {t(
-                        "Disabled systems reject new WebSocket upgrades and discard idle upstream connections.",
-                      )}
-                    </FieldDescription>
-                  </FieldContent>
-                  <Switch
-                    id="websocket_enabled"
-                    disabled={fieldsLocked}
-                    checked={form.watch("websocket.enabled")}
-                    onCheckedChange={(checked) =>
-                      form.setValue("websocket.enabled", Boolean(checked), {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                    }
-                  />
-                </Field>
-
                 <div className="grid gap-4 md:grid-cols-3">
                   <Field
                     data-invalid={Boolean(form.formState.errors.websocket?.max_idle_connections)}

@@ -230,36 +230,6 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /me/settings:
-    get:
-      tags: [Self]
-      operationId: getUserSettings
-      security: [{ bearerAuth: [] }]
-      responses:
-        "200":
-          description: Current user forwarding preferences.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/UserSettings" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-    put:
-      tags: [Self]
-      operationId: updateUserSettings
-      security: [{ bearerAuth: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/UserSettingsInput" }
-      responses:
-        "200":
-          description: Updated user forwarding preferences.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/UserSettings" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
-
   /me/password:
     post:
       tags: [Self]
@@ -3677,15 +3647,6 @@ components:
         created_at: { $ref: "#/components/schemas/DateTime" }
         updated_at: { $ref: "#/components/schemas/DateTime" }
 
-    UserSettings:
-      type: object
-      required: [websocket_enabled, updated_at]
-      properties:
-        websocket_enabled:
-          type: boolean
-          description: User opt-in required before this user's API keys can open Responses WebSockets.
-        updated_at: { $ref: "#/components/schemas/DateTime" }
-
     ConsoleSessionState:
       type: string
       enum: [active, expired, revoked]
@@ -3991,12 +3952,8 @@ components:
     SystemWebSocketSettings:
       type: object
       required:
-        [enabled, max_idle_connections, idle_timeout_seconds, max_connection_age_seconds]
+        [max_idle_connections, idle_timeout_seconds, max_connection_age_seconds]
       properties:
-        enabled:
-          type: boolean
-          default: false
-          description: Global opt-in required before Responses WebSocket upgrades are accepted.
         max_idle_connections:
           type: integer
           minimum: 0
@@ -4301,13 +4258,12 @@ components:
     SystemWebSocketLoad:
       type: object
       required:
-        [enabled, active_downstream_sessions, idle_upstream_connections,
+        [active_downstream_sessions, idle_upstream_connections,
          leased_upstream_connections, pool_capacity,
          idle_pool_utilization_percent, pool_hits_total, pool_misses_total,
          pool_discarded_total, idle_timeout_seconds,
          max_connection_age_seconds]
       properties:
-        enabled: { type: boolean }
         active_downstream_sessions: { type: integer, format: int64, minimum: 0 }
         idle_upstream_connections: { type: integer, format: int64, minimum: 0 }
         leased_upstream_connections: { type: integer, format: int64, minimum: 0 }
@@ -4566,7 +4522,7 @@ components:
         [id, email, display_name, role, status, can_reissue_invitation,
          password_change_required, temporary_password_expires_at,
          user_group_id, default_api_key_policy_id, effective_api_key_policy_id,
-         websocket_enabled, balance_amount, created_at, updated_at]
+         balance_amount, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, nullable: true }
@@ -4597,9 +4553,6 @@ components:
           format: uuid
           nullable: true
           description: Resolved user override or group default policy.
-        websocket_enabled:
-          type: boolean
-          description: User opt-in for Responses WebSocket forwarding; administrators may update it.
         balance_amount:
           allOf: [{ $ref: "#/components/schemas/Decimal" }]
           description: Current account balance in USD.
@@ -4610,7 +4563,7 @@ components:
       type: object
       required:
         [id, name, description, default_api_key_policy_id,
-         visible_codex_quota_group_ids, filter_fast_mode, system_role,
+         visible_codex_quota_group_ids, system_role,
          member_count, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
@@ -4624,12 +4577,6 @@ components:
             quota windows are visible to members through the read-only
             `/me/codex-quotas` endpoints.
           items: { type: string, format: uuid }
-        filter_fast_mode:
-          type: boolean
-          description: |
-            Silently removes client `service_tier` before forwarding for every
-            member API key. Filtered requests are not marked Fast and do not
-            match service-tier billing multipliers.
         system_role:
           type: string
           enum: [user, admin]
@@ -5923,14 +5870,6 @@ components:
       properties:
         display_name: { type: string }
 
-    UserSettingsInput:
-      type: object
-      required: [websocket_enabled]
-      properties:
-        websocket_enabled:
-          type: boolean
-          description: User opt-in for Responses WebSocket forwarding.
-
     PasswordChangeInput:
       type: object
       required: [current_password, new_password]
@@ -6095,11 +6034,6 @@ components:
           description: |
             Set to null to inherit the group policy; omit to preserve the
             current user-level override.
-        websocket_enabled:
-          type: boolean
-          description: |
-            Enables or disables the target user's personal Responses WebSocket
-            preference; omit to preserve it.
 
     UserBatchUpdateTarget:
       type: object
@@ -6150,8 +6084,7 @@ components:
     UserGroupInput:
       type: object
       required:
-        [name, default_api_key_policy_id, visible_codex_quota_group_ids,
-         filter_fast_mode]
+        [name, default_api_key_policy_id, visible_codex_quota_group_ids]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 500, nullable: true }
@@ -6165,11 +6098,6 @@ components:
             Canonical `codex_oauth` Responses channel groups whose shared
             credential quota windows may be read by group members.
           items: { type: string, format: uuid }
-        filter_fast_mode:
-          type: boolean
-          description: |
-            Silently strips client `service_tier` for all group members so
-            Fast metadata and service-tier request multipliers are not applied.
 
     ApiKeyPolicyInput:
       type: object

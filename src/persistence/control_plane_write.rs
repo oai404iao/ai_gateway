@@ -12,7 +12,6 @@ enum Audit {
     SelfService(Uuid),
     System,
     Reload(Uuid),
-    None,
 }
 
 /// Dropping a prepared change rolls it back. Callers must validate its complete
@@ -49,7 +48,7 @@ impl PostgresPreparedControlPlaneChange<'_> {
                         .insert_system_audit(&mut self.transaction, mutation, correlation_id)
                         .await?
                 }
-                Audit::Reload(_) | Audit::None => {}
+                Audit::Reload(_) => {}
             }
         }
         if let Audit::Reload(actor) = self.audit {
@@ -117,22 +116,6 @@ impl PostgresControlPlaneRepository {
     ) -> Result<PostgresPreparedControlPlaneChange<'_>, RepositoryError> {
         let transaction = self.admin_write(actor).await?;
         Ok(self.prepared(transaction, Vec::new(), Audit::Reload(actor)))
-    }
-
-    pub async fn prepare_user_settings(
-        &self,
-        user_id: Uuid,
-        input: UserSettingsInput,
-    ) -> Result<(UserSettingsView, PostgresPreparedControlPlaneChange<'_>), RepositoryError> {
-        let mut transaction = self.begin_serializable().await?;
-        let settings = self
-            .update_user_settings(&mut transaction, user_id, input)
-            .await?
-            .ok_or(RepositoryError::NotFound)?;
-        Ok((
-            settings,
-            self.prepared(transaction, Vec::new(), Audit::None),
-        ))
     }
 
     pub async fn prepare_mutation(

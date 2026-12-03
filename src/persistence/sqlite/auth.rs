@@ -1409,7 +1409,7 @@ async fn user_audit(
                 u.default_api_key_policy_id, \
                 COALESCE(u.default_api_key_policy_id,g.default_api_key_policy_id) \
                     AS effective_api_key_policy_id, \
-                u.websocket_enabled,u.balance_amount,u.deleted_at,u.deleted_by, \
+                u.balance_amount,u.deleted_at,u.deleted_by, \
                 u.created_at,u.updated_at \
          FROM users AS u \
          JOIN user_groups AS g ON g.id=u.user_group_id \
@@ -1436,7 +1436,6 @@ async fn user_audit(
         user_group_system_role: row.user_group_system_role,
         default_api_key_policy_id: row.default_api_key_policy_id.map(|value| value.0),
         effective_api_key_policy_id: row.effective_api_key_policy_id.map(|value| value.0),
-        websocket_enabled: row.websocket_enabled,
         balance_amount,
         deleted_at: row.deleted_at.map(|value| value.0),
         deleted_by: row.deleted_by.map(|value| value.0),
@@ -1740,7 +1739,6 @@ struct UserAuditRow {
     user_group_system_role: Option<String>,
     default_api_key_policy_id: Option<SqliteUuid>,
     effective_api_key_policy_id: Option<SqliteUuid>,
-    websocket_enabled: bool,
     balance_amount: SqliteAmount,
     deleted_at: Option<SqliteTimestamp>,
     deleted_by: Option<SqliteUuid>,
@@ -1762,7 +1760,6 @@ struct UserAudit {
     user_group_system_role: Option<String>,
     default_api_key_policy_id: Option<Uuid>,
     effective_api_key_policy_id: Option<Uuid>,
-    websocket_enabled: bool,
     balance_amount: Box<RawValue>,
     deleted_at: Option<DateTime<Utc>>,
     deleted_by: Option<Uuid>,

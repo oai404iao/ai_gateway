@@ -560,13 +560,6 @@ def set_upstream(data, url, websocket=False):
         "header_name": credential["header_name"],
         "allowed_base_urls": sorted(set(credential["allowed_base_urls"] + [url])),
     }, headers["ETag"])
-    if websocket:
-        settings, headers = api("/system/settings")
-        settings.pop("updated_at", None)
-        settings["websocket"]["enabled"] = True
-        api("/system/settings", "PUT", settings, headers["ETag"])
-        _, headers = api(f"/users/{data['user_id']}")
-        api(f"/users/{data['user_id']}", "PATCH", {"websocket_enabled": True}, headers["ETag"])
     path = f"/routing/accesses/{data['access_id']}"
     access, headers = api(path)
     api(path, "PUT", {

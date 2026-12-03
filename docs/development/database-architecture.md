@@ -78,9 +78,6 @@ SQLSTATE 或任意 executor。接口定位见[持久化操作接口](persistence
 删除模型会停用操作规则、撤销候选并成对清空探测模型引用，不删除历史事实。
 用户匿名化、组成员迁移和秘密擦除见[控制面软删除](soft-deletion.md)。
 
-`user_groups.filter_fast_mode` 编译到 Key，在客户端 body 白名单之后删除顶层
-`service_tier`；日志、倍率、Session affinity、Transform 和 Connector 只能看见过滤后请求。
-
 `system_settings.forwarding_policy` 保存超时、精确候选重试、被动健康、自动禁用、
 定时测试、Session affinity 和 Responses WebSocket 等通用运行时策略。
 插件设置与提供方隐私策略由插件独立拥有，不作为 host 通用系统设置解释。

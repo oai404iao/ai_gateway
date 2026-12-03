@@ -42,11 +42,6 @@ export const loadProfilePage: RouteChunkLoader = () =>
     default: m.ProfilePage,
   }));
 
-export const loadPersonalSettingsPage: RouteChunkLoader = () =>
-  import("@/features/personal-settings/personal-settings-page").then((m) => ({
-    default: m.PersonalSettingsPage,
-  }));
-
 export const loadSessionsPage: RouteChunkLoader = () =>
   import("@/features/sessions/sessions-page").then((m) => ({
     default: m.SessionsPage,
@@ -82,7 +77,6 @@ export const ROUTE_CHUNK_LOADERS: Record<string, RouteChunkLoader> = {
   "/channel-group-status": loadChannelGroupStatusPage,
   "/leaderboard": loadSpendLeaderboardPage,
   "/account": loadProfilePage,
-  "/account/settings": loadPersonalSettingsPage,
   "/account/sessions": loadSessionsPage,
   "/admin/models": loadModelsPage,
   "/admin/users": loadUsersPage,

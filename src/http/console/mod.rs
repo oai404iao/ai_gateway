@@ -42,7 +42,7 @@ use crate::{
         ProxyCreateInput, ProxyInput, RequestLogFilter, SelfApiKeyCreate, SelfApiKeyUpdate,
         SelfCodexQuotaCredentialView, SelfCodexQuotaWindowHistory, SpendLeaderboardFilter,
         SpendLeaderboardPeriod, StatisticsGranularity, SystemSettingsInput, UserBatchUpdateInput,
-        UserGroupInput, UserListFilter, UserSettingsInput, UserUpdateInput,
+        UserGroupInput, UserListFilter, UserUpdateInput,
     },
     runtime_config::ConfigError,
 };
@@ -81,10 +81,6 @@ pub fn router(state: ConsoleState) -> Router {
 
     let self_routes = Router::new()
         .route("/console/v1/me", get(get_me).patch(update_me))
-        .route(
-            "/console/v1/me/settings",
-            get(get_user_settings).put(update_user_settings),
-        )
         .route("/console/v1/me/password", post(change_password))
         .route(
             "/console/v1/me/sessions",

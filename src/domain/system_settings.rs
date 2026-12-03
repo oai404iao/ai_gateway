@@ -463,10 +463,9 @@ impl Default for SessionAffinitySettings {
     }
 }
 
-/// Immutable process-wide Responses WebSocket admission and idle-pool policy.
+/// Immutable process-wide Responses WebSocket idle-pool policy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResponsesWebSocketSettings {
-    enabled: bool,
     max_idle_connections: usize,
     idle_timeout: Duration,
     max_connection_age: Duration,
@@ -475,22 +474,15 @@ pub struct ResponsesWebSocketSettings {
 impl ResponsesWebSocketSettings {
     #[must_use]
     pub const fn new(
-        enabled: bool,
         max_idle_connections: usize,
         idle_timeout: Duration,
         max_connection_age: Duration,
     ) -> Self {
         Self {
-            enabled,
             max_idle_connections,
             idle_timeout,
             max_connection_age,
         }
-    }
-
-    #[must_use]
-    pub const fn enabled(self) -> bool {
-        self.enabled
     }
 
     #[must_use]
@@ -512,7 +504,6 @@ impl ResponsesWebSocketSettings {
 impl Default for ResponsesWebSocketSettings {
     fn default() -> Self {
         Self::new(
-            false,
             128,
             Duration::from_secs(5 * 60),
             Duration::from_secs(55 * 60),

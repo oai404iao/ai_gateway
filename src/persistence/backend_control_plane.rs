@@ -19,7 +19,7 @@ use super::{
     PostgresControlPlaneRepository, ProxyRecord, RepositoryError, RuntimeConfigRecords,
     SelfApiKeyCreate, SelfApiKeyOptions, SelfApiKeyUpdate, SelfCodexQuotaCredentialView,
     SelfCodexQuotaWindowHistory, SyncedModelInput, SystemProbeIdentity, SystemSettingsInput,
-    SystemSettingsView, UserBatchUpdateInput, UserListFilter, UserSettingsInput, UserSettingsView,
+    SystemSettingsView, UserBatchUpdateInput, UserListFilter,
     control_plane_write::PostgresPreparedControlPlaneChange,
 };
 
@@ -325,17 +325,6 @@ impl ControlPlaneRepository {
     plugin_job_write!(interrupt_plugin_install_jobs, interrupt_jobs, u64);
     plugin_job_write!(fail_plugin_install_job, fail_job, super::PluginInstallJob, id: Uuid, code: &str);
 
-    pub async fn user_settings(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Option<UserSettingsView>, RepositoryError> {
-        match &self.backend {
-            Backend::Postgres(repository) => repository.user_settings(user_id).await,
-            #[cfg(feature = "sqlite-backend")]
-            Backend::Sqlite(repository) => repository.user_settings(user_id).await,
-        }
-    }
-
     admin_read!(admin_users, PageResult<ControlPlaneUser>, filter: UserListFilter);
     admin_read!(admin_user, Option<ControlPlaneUser>, id: Uuid);
     admin_read!(admin_user_groups, Vec<ControlPlaneUserGroup>);
@@ -440,28 +429,6 @@ impl ControlPlaneRepository {
                 .prepare_model_onboarding(actor, input)
                 .await
                 .map(|(id, change)| (id, PreparedControlPlaneChange::from_sqlite(change))),
-        }
-    }
-
-    pub async fn prepare_user_settings(
-        &self,
-        user_id: Uuid,
-        input: UserSettingsInput,
-    ) -> Result<(UserSettingsView, PreparedControlPlaneChange<'_>), RepositoryError> {
-        match &self.backend {
-            Backend::Postgres(repository) => repository
-                .prepare_user_settings(user_id, input)
-                .await
-                .map(|(settings, change)| {
-                    (settings, PreparedControlPlaneChange::from_postgres(change))
-                }),
-            #[cfg(feature = "sqlite-backend")]
-            Backend::Sqlite(repository) => repository
-                .prepare_user_settings(user_id, input)
-                .await
-                .map(|(settings, change)| {
-                    (settings, PreparedControlPlaneChange::from_sqlite(change))
-                }),
         }
     }
 

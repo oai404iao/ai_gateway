@@ -18,16 +18,22 @@ async fn concurrent_initialization_and_reopen_leave_one_baseline_and_seed_set() 
     first.unwrap();
     second.unwrap();
     run_migrations(&database.pool).await.unwrap();
-    assert_eq!(MIGRATOR.iter().count(), 1);
-    let baseline = MIGRATOR.iter().next().unwrap();
-    assert_eq!(baseline.version, 1);
-    assert!(!baseline.no_tx);
+    assert_eq!(MIGRATOR.iter().count(), 2);
+    let expected: Vec<(i64, bool, Vec<u8>)> = MIGRATOR
+        .iter()
+        .map(|migration| {
+            assert!(!migration.no_tx);
+            (migration.version, true, migration.checksum.to_vec())
+        })
+        .collect();
+    assert_eq!(expected[0].0, 1);
+    assert_eq!(expected[1].0, 2);
     let history: Vec<(i64, bool, Vec<u8>)> =
-        sqlx::query_as("SELECT version, success, checksum FROM _sqlx_migrations")
+        sqlx::query_as("SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version")
             .fetch_all(&database.pool)
             .await
             .unwrap();
-    assert_eq!(history, [(1, true, baseline.checksum.to_vec())]);
+    assert_eq!(history, expected);
     let roles: Vec<String> =
         sqlx::query_scalar("SELECT system_role FROM user_groups ORDER BY system_role")
             .fetch_all(&database.pool)

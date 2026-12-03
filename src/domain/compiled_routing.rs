@@ -498,8 +498,6 @@ impl AuthorizationProfile {
 pub struct CompiledApiKey {
     id: Uuid,
     user_id: Uuid,
-    websocket_enabled: bool,
-    filter_fast_mode: bool,
     permissions: HashSet<ApiKeyPermission>,
     authorization: Arc<AuthorizationProfile>,
     expires_at: Option<DateTime<Utc>>,
@@ -516,14 +514,6 @@ impl CompiledApiKey {
     #[must_use]
     pub fn user_id(&self) -> Uuid {
         self.user_id
-    }
-    #[must_use]
-    pub const fn websocket_enabled(&self) -> bool {
-        self.websocket_enabled
-    }
-    #[must_use]
-    pub const fn filter_fast_mode(&self) -> bool {
-        self.filter_fast_mode
     }
     #[must_use]
     pub fn permits(&self, permission: ApiKeyPermission) -> bool {
@@ -584,8 +574,6 @@ impl CompiledApiKey {
     pub(crate) fn new(
         id: Uuid,
         user_id: Uuid,
-        websocket_enabled: bool,
-        filter_fast_mode: bool,
         permissions: HashSet<ApiKeyPermission>,
         authorization: Arc<AuthorizationProfile>,
         expires_at: Option<DateTime<Utc>>,
@@ -597,8 +585,6 @@ impl CompiledApiKey {
         Self {
             id,
             user_id,
-            websocket_enabled,
-            filter_fast_mode,
             permissions,
             authorization,
             expires_at,
@@ -619,8 +605,6 @@ impl CompiledApiKey {
         Self::new(
             id,
             Uuid::new_v4(),
-            false,
-            false,
             HashSet::new(),
             Arc::new(AuthorizationProfile::new(
                 HashSet::new(),

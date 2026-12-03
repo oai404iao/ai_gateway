@@ -279,26 +279,6 @@ fn filter_json_members(
     })
 }
 
-pub(crate) fn apply_client_fast_mode_filter(
-    interface: RequestInterface,
-    body: Bytes,
-    enabled: bool,
-) -> Result<AppliedJsonBody, RequestPolicyError> {
-    if !enabled {
-        return Ok(AppliedJsonBody {
-            body,
-            changed: false,
-        });
-    }
-    filter_json_members(interface, body, |field, _| {
-        Ok(if field == "service_tier" {
-            FieldDisposition::Ignore
-        } else {
-            FieldDisposition::Allow
-        })
-    })
-}
-
 pub(crate) fn body_field_disposition(
     interface: RequestInterface,
     field: &str,

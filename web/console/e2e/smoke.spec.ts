@@ -403,7 +403,6 @@ test.describe("Console SPA smoke", () => {
     });
     await expect(visibility).toBeVisible();
     await visibility.click();
-    await page.getByRole("switch", { name: "Filter Fast mode" }).click();
     const update = page.waitForRequest(
       (request) =>
         request.url().endsWith(`/console/v1/user-groups/${E2E_ADMIN_USER_GROUP_ID}`) &&
@@ -415,7 +414,6 @@ test.describe("Console SPA smoke", () => {
       description: "Default group for newly invited administrators.",
       default_api_key_policy_id: "00000000-0000-0000-0000-000000000031",
       visible_codex_quota_group_ids: [E2E_CODEX_GROUP_ID],
-      filter_fast_mode: true,
     });
   });
 
@@ -452,30 +450,6 @@ test.describe("Console SPA smoke", () => {
       has: page.getByRole("heading", { name: /Firefox 128 · Windows/ }),
     });
     await expect(firefox.getByText("Revoked session", { exact: true })).toBeVisible();
-  });
-
-  test("users can enable Responses WebSocket in personal settings", async ({ page }) => {
-    await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
-    await accountPage(page, "Personal settings");
-
-    await expect(page).toHaveURL(/\/account\/settings/);
-    const toggle = page.getByRole("switch", {
-      name: "Enable Responses WebSocket",
-    });
-    await expect(toggle).not.toBeChecked();
-    await toggle.click();
-
-    const requestPromise = page.waitForRequest(
-      (request) => request.url().endsWith("/console/v1/me/settings") && request.method() === "PUT",
-    );
-    await page.getByRole("button", { name: "Save personal settings" }).click();
-    const request = await requestPromise;
-    expect(request.postDataJSON()).toEqual({ websocket_enabled: true });
-    await expect(page.getByText("Personal settings saved.")).toBeVisible();
   });
 
   test("administrators can test a proxy draft and inspect its egress IP", async ({ page }) => {
@@ -1025,22 +999,6 @@ test.describe("Console SPA smoke", () => {
     }
     await properties.getByRole("link", { name: "Open configuration" }).click();
     await expect(page).toHaveURL(new RegExp(`/admin/users/${E2E_USER.id}\\?returnTo=`));
-
-    const websocket = page.getByRole("switch", {
-      name: "Enable Responses WebSocket",
-    });
-    await expect(websocket).not.toBeChecked();
-    await websocket.click();
-    const requestPromise = page.waitForRequest(
-      (request) =>
-        request.url().endsWith("/console/v1/users/00000000-0000-0000-0000-000000000090") &&
-        request.method() === "PATCH",
-    );
-    await page.getByRole("button", { name: "Save personal settings" }).click();
-    expect((await requestPromise).postDataJSON()).toEqual({
-      websocket_enabled: true,
-    });
-    await expect(page.getByText("Personal settings updated")).toBeVisible();
   });
 
   test("administrators create reusable registration invitation codes", async ({ page }) => {

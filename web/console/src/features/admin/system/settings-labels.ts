@@ -22,7 +22,6 @@ export const settingsLabels = {
   "session_affinity.max_entries": "Maximum cache entries",
   "session_affinity.default_ttl_seconds": "Default affinity TTL (seconds)",
   "session_affinity.rules": "Affinity rules",
-  "websocket.enabled": "Enable Responses WebSocket",
   "websocket.max_idle_connections": "Maximum idle connections",
   "websocket.idle_timeout_seconds": "Idle timeout (seconds)",
   "websocket.max_connection_age_seconds": "Maximum connection age (seconds)",

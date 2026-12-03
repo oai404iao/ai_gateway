@@ -807,8 +807,6 @@ mod tests {
             id: Uuid::from_u128(id),
             user_id: Uuid::from_u128(id + 10),
             user_status: "active".into(),
-            user_websocket_enabled: false,
-            user_filter_fast_mode: false,
             secret_value: format!("secret-{id}"),
             status: "active".into(),
             expires_at: None,

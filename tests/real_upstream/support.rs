@@ -364,8 +364,6 @@ fn gateway(
             id: Uuid::new_v4(),
             user_id: Uuid::new_v4(),
             user_status: "active".into(),
-            user_websocket_enabled: true,
-            user_filter_fast_mode: false,
             secret_value: CLIENT_KEY.into(),
             status: "active".into(),
             expires_at: None,
@@ -464,7 +462,6 @@ fn gateway(
                 upstream,
                 PassiveHealthSettings::default(),
                 ResponsesWebSocketSettings::new(
-                    true,
                     128,
                     Duration::from_secs(5 * 60),
                     Duration::from_secs(55 * 60),
