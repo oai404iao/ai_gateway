@@ -65,8 +65,6 @@ fn build_runtime(upstream_base: &str, diagnostics: DiagnosticsSettings) -> Arc<R
             id: Uuid::new_v4(),
             user_id,
             user_status: "active".into(),
-            user_websocket_enabled: true,
-            user_filter_fast_mode: false,
             secret_value: CLIENT_KEY.into(),
             status: "active".into(),
             expires_at: None,

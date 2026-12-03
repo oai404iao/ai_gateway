@@ -865,26 +865,24 @@ pub(super) async fn user_group_insert(
     let updated_at = if create {
         sqlx::query_scalar::<_, SqliteTimestamp>(
             "INSERT INTO user_groups \
-             (id,name,description,default_api_key_policy_id,filter_fast_mode) \
-             VALUES (?,?,?,?,?) RETURNING updated_at",
+             (id,name,description,default_api_key_policy_id) \
+             VALUES (?,?,?,?) RETURNING updated_at",
         )
         .bind(SqliteUuid(id))
         .bind(&input.name)
         .bind(&input.description)
         .bind(input.default_api_key_policy_id.map(SqliteUuid))
-        .bind(input.filter_fast_mode)
         .fetch_one(&mut **transaction)
         .await?
     } else {
         sqlx::query_scalar::<_, SqliteTimestamp>(
             "UPDATE user_groups SET name=?,description=?,default_api_key_policy_id=?, \
-                    filter_fast_mode=?,updated_at=ag_now() \
+                    updated_at=ag_now() \
              WHERE id=? AND updated_at=? AND deleted_at IS NULL RETURNING updated_at",
         )
         .bind(&input.name)
         .bind(&input.description)
         .bind(input.default_api_key_policy_id.map(SqliteUuid))
-        .bind(input.filter_fast_mode)
         .bind(SqliteUuid(id))
         .bind(SqliteTimestamp(expected_updated_at.expect("PUT version")))
         .fetch_optional(&mut **transaction)
@@ -1115,7 +1113,6 @@ pub(super) async fn user_update(
         balance_amount,
         user_group_id: _,
         default_api_key_policy_id,
-        websocket_enabled,
     } = input;
     let email_present = email.is_some();
     let email = email.flatten();
@@ -1130,7 +1127,6 @@ pub(super) async fn user_update(
              balance_amount=COALESCE(?,balance_amount), \
              user_group_id=COALESCE(?,user_group_id), \
              default_api_key_policy_id=CASE WHEN ? THEN ? ELSE default_api_key_policy_id END, \
-             websocket_enabled=COALESCE(?,websocket_enabled), \
              auth_version=auth_version+CASE WHEN ? THEN 1 ELSE 0 END, \
              updated_at=ag_now() \
          WHERE id=? AND updated_at=? AND deleted_at IS NULL RETURNING updated_at",
@@ -1144,7 +1140,6 @@ pub(super) async fn user_update(
     .bind(resolved_group_id.map(SqliteUuid))
     .bind(policy_present)
     .bind(default_api_key_policy_id.map(SqliteUuid))
-    .bind(websocket_enabled)
     .bind(invalidates_sessions)
     .bind(SqliteUuid(id))
     .bind(SqliteTimestamp(expected_updated_at))

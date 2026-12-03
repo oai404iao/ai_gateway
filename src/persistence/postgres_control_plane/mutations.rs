@@ -245,7 +245,6 @@ pub(crate) async fn user_audit(
             'user_group_system_role',g.system_role, \
             'default_api_key_policy_id',u.default_api_key_policy_id, \
             'effective_api_key_policy_id',COALESCE(u.default_api_key_policy_id,g.default_api_key_policy_id), \
-            'websocket_enabled',u.websocket_enabled, \
             'balance_amount',u.balance_amount, \
             'deleted_at',u.deleted_at, \
             'deleted_by',u.deleted_by, \
@@ -284,7 +283,6 @@ pub(super) async fn user_group_audit(
                 WHERE visibility.user_group_id=g.id \
                 ORDER BY visibility.channel_group_id \
             ), \
-            'filter_fast_mode',g.filter_fast_mode, \
             'system_role',g.system_role, \
             'member_count',count(u.id) FILTER (WHERE u.deleted_at IS NULL AND NOT u.is_system), \
             'deleted_at',g.deleted_at, \
@@ -618,28 +616,26 @@ pub(super) async fn user_group_insert(
     let updated_at = if create {
         sqlx::query_scalar(
             "INSERT INTO user_groups \
-             (id,name,description,default_api_key_policy_id,filter_fast_mode) \
-             VALUES ($1,$2,$3,$4,$5) RETURNING updated_at",
+             (id,name,description,default_api_key_policy_id) \
+             VALUES ($1,$2,$3,$4) RETURNING updated_at",
         )
         .bind(id)
         .bind(&input.name)
         .bind(&input.description)
         .bind(input.default_api_key_policy_id)
-        .bind(input.filter_fast_mode)
         .fetch_one(&mut **transaction)
         .await?
     } else {
         sqlx::query_scalar(
             "UPDATE user_groups SET \
-             name=$2,description=$3,default_api_key_policy_id=$4,filter_fast_mode=$5 \
-             WHERE id=$1 AND updated_at=$6 AND deleted_at IS NULL \
+             name=$2,description=$3,default_api_key_policy_id=$4 \
+             WHERE id=$1 AND updated_at=$5 AND deleted_at IS NULL \
              RETURNING updated_at",
         )
         .bind(id)
         .bind(&input.name)
         .bind(&input.description)
         .bind(input.default_api_key_policy_id)
-        .bind(input.filter_fast_mode)
         .bind(expected_updated_at.expect("PUT version"))
         .fetch_optional(&mut **transaction)
         .await?
@@ -823,7 +819,6 @@ pub(super) async fn user_update(
         balance_amount,
         user_group_id: _,
         default_api_key_policy_id,
-        websocket_enabled,
     } = input;
     let email_present = email.is_some();
     let email = email.flatten();
@@ -839,9 +834,8 @@ pub(super) async fn user_update(
          balance_amount=COALESCE($7,balance_amount), \
          user_group_id=COALESCE($8,user_group_id), \
          default_api_key_policy_id=CASE WHEN $9 THEN $10::uuid ELSE default_api_key_policy_id END, \
-         websocket_enabled=COALESCE($11,websocket_enabled), \
-         auth_version=auth_version+CASE WHEN $12 THEN 1 ELSE 0 END \
-         WHERE id=$1 AND updated_at=$13 AND deleted_at IS NULL RETURNING updated_at",
+         auth_version=auth_version+CASE WHEN $11 THEN 1 ELSE 0 END \
+         WHERE id=$1 AND updated_at=$12 AND deleted_at IS NULL RETURNING updated_at",
     )
     .bind(id)
     .bind(email_present)
@@ -853,7 +847,6 @@ pub(super) async fn user_update(
     .bind(resolved_group_id)
     .bind(policy_present)
     .bind(default_api_key_policy_id)
-    .bind(websocket_enabled)
     .bind(invalidates_sessions)
     .bind(expected_updated_at)
     .fetch_optional(&mut **transaction)

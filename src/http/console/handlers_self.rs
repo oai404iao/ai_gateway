@@ -131,31 +131,6 @@ pub(super) async fn update_me(
         .ok_or(ConsoleError::NotFound)
 }
 
-pub(super) async fn get_user_settings(
-    State(state): State<ConsoleState>,
-    Extension(principal): Extension<ConsolePrincipal>,
-) -> Result<Json<crate::persistence::UserSettingsView>, ConsoleError> {
-    state
-        .coordinator
-        .user_settings(principal.user_id())
-        .await?
-        .map(Json)
-        .ok_or(ConsoleError::NotFound)
-}
-
-pub(super) async fn update_user_settings(
-    State(state): State<ConsoleState>,
-    Extension(principal): Extension<ConsolePrincipal>,
-    Json(input): Json<UserSettingsInput>,
-) -> Result<Json<crate::persistence::UserSettingsView>, ConsoleError> {
-    Ok(Json(
-        state
-            .coordinator
-            .update_user_settings(principal.user_id(), input)
-            .await?,
-    ))
-}
-
 pub(super) async fn change_password(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,

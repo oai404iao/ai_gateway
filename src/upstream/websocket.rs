@@ -255,7 +255,6 @@ mod credential_tests {
     async fn a_connection_returned_after_credential_invalidation_is_discarded() {
         let pool = UpstreamWebSocketPool::new();
         pool.configure(ResponsesWebSocketSettings::new(
-            true,
             4,
             Duration::from_secs(60),
             Duration::from_secs(120),
@@ -343,7 +342,6 @@ mod credential_tests {
     async fn colliding_completion_while_original_is_leased_invalidates_both_continuations() {
         let pool = UpstreamWebSocketPool::new();
         pool.configure(ResponsesWebSocketSettings::new(
-            true,
             4,
             Duration::from_secs(60),
             Duration::from_secs(120),
@@ -382,7 +380,6 @@ mod credential_tests {
     async fn consecutive_completions_with_the_same_id_are_not_distinguishable() {
         let pool = UpstreamWebSocketPool::new();
         pool.configure(ResponsesWebSocketSettings::new(
-            true,
             4,
             Duration::from_secs(60),
             Duration::from_secs(120),
@@ -408,7 +405,6 @@ mod credential_tests {
     async fn late_residual_frame_or_max_age_invalidates_a_reserved_continuation() {
         let pool = UpstreamWebSocketPool::new();
         pool.configure(ResponsesWebSocketSettings::new(
-            true,
             4,
             Duration::from_secs(60),
             Duration::from_secs(120),
@@ -761,7 +757,6 @@ impl ResponseClaim {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct WebSocketPoolSnapshot {
-    pub(crate) enabled: bool,
     pub(crate) idle_connections: u64,
     pub(crate) leased_connections: u64,
     pub(crate) capacity: u64,
@@ -847,11 +842,7 @@ impl UpstreamWebSocketPool {
             .expect("websocket pool mutex poisoned");
         state.settings = settings;
         let mut discarded = prune_idle(&mut state, now);
-        if !settings.enabled() {
-            discarded = discarded.saturating_add(clear_idle(&mut state));
-        } else {
-            discarded = discarded.saturating_add(trim_to_capacity(&mut state));
-        }
+        discarded = discarded.saturating_add(trim_to_capacity(&mut state));
         drop(state);
         record_discarded(&self.inner, discarded);
     }
@@ -892,8 +883,7 @@ impl UpstreamWebSocketPool {
             .state
             .lock()
             .expect("websocket pool mutex poisoned");
-        state.settings.enabled()
-            && state.permits(key)
+        state.permits(key)
             && connection.age(Instant::now()) < state.settings.max_connection_age()
             && connection
                 .response_claim
@@ -914,8 +904,7 @@ impl UpstreamWebSocketPool {
             .expect("websocket pool mutex poisoned");
         let discarded = prune_idle(&mut state, now);
         record_discarded(&self.inner, discarded);
-        let index = select(&state.idle)
-            .filter(|index| state.settings.enabled() && state.permits(&state.idle[*index].key));
+        let index = select(&state.idle).filter(|index| state.permits(&state.idle[*index].key));
         let Some(index) = index else {
             self.inner.misses_total.fetch_add(1, Ordering::Relaxed);
             return None;
@@ -977,8 +966,7 @@ impl UpstreamWebSocketPool {
             .expect("websocket pool mutex poisoned");
         let settings = state.settings;
         let mut discarded = prune_idle(&mut state, now);
-        if !settings.enabled()
-            || !state.permits(&key)
+        if !state.permits(&key)
             || settings.max_idle_connections() == 0
             || connection.age(now) >= settings.max_connection_age()
             || !connection.is_clean()
@@ -1014,7 +1002,6 @@ impl UpstreamWebSocketPool {
         let settings = snapshot.system_settings().websocket();
         let active_api_keys = snapshot
             .api_keys()
-            .filter(|api_key| api_key.websocket_enabled())
             .map(|api_key| api_key.id())
             .collect::<HashSet<_>>();
         let active_channels = snapshot
@@ -1057,8 +1044,7 @@ impl UpstreamWebSocketPool {
         let mut discarded = prune_idle(&mut state, Instant::now());
         let before = state.idle.len();
         state.idle.retain(|entry| {
-            settings.enabled()
-                && active_api_keys.contains(&entry.key.api_key_id)
+            active_api_keys.contains(&entry.key.api_key_id)
                 && active_channels.contains(&entry.key.channel_id)
                 && snapshot
                     .channel(entry.key.channel_id)
@@ -1094,7 +1080,6 @@ impl UpstreamWebSocketPool {
         record_discarded(&self.inner, discarded);
         let settings = state.settings;
         WebSocketPoolSnapshot {
-            enabled: settings.enabled(),
             idle_connections: usize_to_u64(state.idle.len()),
             leased_connections: self.inner.leased_connections.load(Ordering::Acquire),
             capacity: usize_to_u64(settings.max_idle_connections()),

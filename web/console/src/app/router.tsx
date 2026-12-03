@@ -24,7 +24,6 @@ import {
   loadGatewayOverviewPage,
   loadModelsPage,
   loadOwnRequestLogsPage,
-  loadPersonalSettingsPage,
   loadProfilePage,
   loadSessionsPage,
   loadSpendLeaderboardPage,
@@ -55,7 +54,6 @@ const CompletePasswordResetPage = lazy(() =>
   })),
 );
 const ProfilePage = lazy(loadProfilePage);
-const PersonalSettingsPage = lazy(loadPersonalSettingsPage);
 const SessionsPage = lazy(loadSessionsPage);
 const ApiKeysPage = lazy(loadApiKeysPage);
 const ApiKeyDetailPage = lazy(() =>
@@ -300,7 +298,6 @@ function appRouteElements() {
           <Route element={<ConsoleLayout />}>
             <Route index element={<GatewayOverviewPage />} />
             <Route path="/account" element={<ProfilePage />} />
-            <Route path="/account/settings" element={<PersonalSettingsPage />} />
             <Route path="/account/sessions" element={<SessionsPage />} />
             <Route path="/api-keys" element={<ApiKeysPage />} />
             <Route path="/api-keys/:id" element={<ApiKeyDetailPage />} />

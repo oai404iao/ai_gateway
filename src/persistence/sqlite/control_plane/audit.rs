@@ -91,7 +91,6 @@ pub(super) struct UserAuditRow {
     pub(super) user_group_system_role: Option<String>,
     pub(super) default_api_key_policy_id: Option<SqliteUuid>,
     pub(super) effective_api_key_policy_id: Option<SqliteUuid>,
-    pub(super) websocket_enabled: bool,
     pub(super) balance_amount: SqliteAmount,
     pub(super) deleted_at: Option<SqliteTimestamp>,
     pub(super) deleted_by: Option<SqliteUuid>,
@@ -109,7 +108,7 @@ pub(super) async fn user_audit(
                 g.system_role AS user_group_system_role,u.default_api_key_policy_id, \
                 COALESCE(u.default_api_key_policy_id,g.default_api_key_policy_id) \
                     AS effective_api_key_policy_id, \
-                u.websocket_enabled,u.balance_amount,u.deleted_at,u.deleted_by, \
+                u.balance_amount,u.deleted_at,u.deleted_by, \
                 u.created_at,u.updated_at \
          FROM users AS u \
          JOIN user_groups AS g ON g.id=u.user_group_id \
@@ -134,7 +133,6 @@ pub(super) async fn user_audit(
         "user_group_system_role": row.user_group_system_role,
         "default_api_key_policy_id": row.default_api_key_policy_id.map(|value| value.0),
         "effective_api_key_policy_id": row.effective_api_key_policy_id.map(|value| value.0),
-        "websocket_enabled": row.websocket_enabled,
         "balance_amount": json_decimal(row.balance_amount.0),
         "deleted_at": row.deleted_at.map(|value| value.0),
         "deleted_by": row.deleted_by.map(|value| value.0),
@@ -154,7 +152,7 @@ pub(super) async fn user_group_audit(
                           WHERE visibility.user_group_id=g.id \
                           ORDER BY visibility.channel_group_id),'[]') \
                     AS visible_codex_quota_group_ids, \
-                g.filter_fast_mode,g.system_role, \
+                g.system_role, \
                 count(CASE WHEN u.deleted_at IS NULL AND u.is_system=0 THEN u.id END) AS member_count, \
                 g.deleted_at,g.deleted_by,g.created_at,g.updated_at \
          FROM user_groups AS g \
@@ -171,7 +169,6 @@ pub(super) async fn user_group_audit(
         "description": row.description,
         "default_api_key_policy_id": row.default_api_key_policy_id.map(|value| value.0),
         "visible_codex_quota_group_ids": uuid_list(&row.visible_codex_quota_group_ids)?,
-        "filter_fast_mode": row.filter_fast_mode,
         "system_role": row.system_role,
         "member_count": row.member_count,
         "deleted_at": row.deleted_at.map(|value| value.0),
@@ -188,7 +185,6 @@ pub(super) struct UserGroupAuditRow {
     pub(super) description: Option<String>,
     pub(super) default_api_key_policy_id: Option<SqliteUuid>,
     pub(super) visible_codex_quota_group_ids: String,
-    pub(super) filter_fast_mode: bool,
     pub(super) system_role: Option<String>,
     pub(super) member_count: i64,
     pub(super) deleted_at: Option<SqliteTimestamp>,

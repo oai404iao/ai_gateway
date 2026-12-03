@@ -30,7 +30,7 @@
 
 Responses HTTP 和 WS 忽略客户端的 `request_country` 与 `access_programs`。`max_output_tokens` 可通过公共入口，但 Codex Responses 的出站策略会删除它。独立 Search 的 `literature_search_query` 属于 `commands` 内部，不是顶层字段。数据类型见 [Search](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/codex-api/src/search.rs) 和 [Images](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/codex-api/src/images.rs)。
 
-用户组启用 `filter_fast_mode` 后，网关在白名单处理后删除顶层 `service_tier`，路由、变换、插件、日志及计费均使用过滤后的请求。模型别名只改顶层 `model`。各阶段都无需修改时，保留原始请求字节；改写 body 时会清理对应的摘要、ETag 等失效元数据。
+模型别名只改顶层 `model`。各阶段都无需修改时，保留原始请求字节；改写 body 时会清理对应的摘要、ETag 等失效元数据。
 
 ## Header 与出站鉴权
 

@@ -6,13 +6,9 @@ Responses WebSocket 把一条下游连接中的顺序 `response.create` 当作�
 
 ## 开启 WebSocket
 
-使用 Gateway API Key 对 `GET /v1/responses` 发起 Upgrade。握手检查 `proxy` 权限，不占用请求的 RPM 或并发槽。启用需要：
+使用 Gateway API Key 对 `GET /v1/responses` 发起 Upgrade。握手检查 `proxy` 权限，不占用请求的 RPM 或并发槽。启用仅需管理员为渠道配置并开启 `responses-ws` 能力和对应模型路由，并将所属逻辑渠道授权给调用方 Key。
 
-1. 管理员设置 `/console/v1/system/settings` 的 `websocket.enabled = true`。
-2. 用户在个人设置开启 WebSocket（`/console/v1/me/settings` 的 `websocket_enabled`）。
-3. 管理员配置 `responses-ws` 能力和路由，并授权所属逻辑渠道给调用方 Key。
-
-传输未开启，或 Key 没有任何可用 WS 路由时，握手返回 HTTP `426 websocket_unavailable`。若收到模型名后才发现传输不可用，则发送同码错误帧并关闭连接；未知或未授权模型返回 `404 model_not_found`。客户端可改走 HTTP，前提是已配置该操作的路由。
+Key 没有任何可用 WS 路由时，握手返回 HTTP `426 websocket_unavailable`。若收到模型名后才发现目标模型没有可用 WS 路由，则发送同码错误帧并关闭连接；未知或未授权模型返回 `404 model_not_found`。客户端可改走 HTTP，前提是已配置该操作的路由。
 
 下游握手响应 `x-codex-websocket-max-message-bytes` 声明网关的消息上限。网关也按上游握手声明的上限检查准备好的消息。超限或上游在首条文本事件前以 1009 拒绝消息时，下游收到 Close 1009。
 

@@ -33,10 +33,10 @@ pub use error::ProxyError;
 use error::proxy_error_with_source;
 use http_attempt::HttpRequestInput;
 use request_parsing::{
-    OPENAI_SERVICE_TIER_HEADER, RequestLogMetadata, RequestedServiceTier,
-    extract_requested_service_tier, forward_request_headers, match_session_affinity,
-    parse_bearer_token, parse_request, read_json_request_body, request_billing_multiplier_for_body,
-    request_log_metadata, trace_unlogged, validate_requested_service_tier,
+    RequestLogMetadata, RequestedServiceTier, extract_requested_service_tier,
+    forward_request_headers, match_session_affinity, parse_bearer_token, parse_request,
+    read_json_request_body, request_billing_multiplier_for_body, request_log_metadata,
+    trace_unlogged, validate_requested_service_tier,
 };
 use response_stream::{response_from_upstream, sse_terminal_request_outcome};
 
@@ -84,7 +84,6 @@ pub struct ProxyService {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct WebSocketRuntimeSnapshot {
     pub(crate) active_downstream_sessions: u64,
-    pub(crate) enabled: bool,
     pub(crate) idle_upstream_connections: u64,
     pub(crate) leased_upstream_connections: u64,
     pub(crate) pool_capacity: u64,
@@ -351,24 +350,13 @@ impl ProxyService {
                 return Err(ProxyError::request_policy(error));
             }
         };
-        let (original_body, fast_mode_filtered) =
-            match original_body.filter_fast_mode(api_key.filter_fast_mode(), interface) {
-                Ok(value) => value,
-                Err(error) => {
-                    trace_unlogged("request_policy_rejected");
-                    return Err(ProxyError::request_policy(error));
-                }
-            };
-        let mut client_headers = match filter_client_headers(interface, &parts.headers) {
+        let client_headers = match filter_client_headers(interface, &parts.headers) {
             Ok(headers) => headers,
             Err(error) => {
                 trace_unlogged("request_policy_rejected");
                 return Err(ProxyError::request_policy(error));
             }
         };
-        if api_key.filter_fast_mode() {
-            client_headers.remove(OPENAI_SERVICE_TIER_HEADER);
-        }
         let parsed = match parse_request(api_operation, &original_body, &client_headers) {
             Ok(value) => value,
             Err(error) => {
@@ -502,8 +490,7 @@ impl ProxyService {
             uri: &parts.uri,
             headers: &client_headers,
             body: &original_body,
-            body_changed: client_body_changed || fast_mode_filtered || client_body_decoded,
-            filter_fast_mode: api_key.filter_fast_mode(),
+            body_changed: client_body_changed || client_body_decoded,
             client_model: &parsed.model,
             operation: api_operation,
             protocol: parsed.request_protocol,

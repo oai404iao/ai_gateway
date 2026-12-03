@@ -268,7 +268,7 @@ pub(super) const ADMIN_USER_COLUMNS: &str = "u.id,u.email,u.display_name,u.role,
                     u.default_api_key_policy_id, \
                     COALESCE(u.default_api_key_policy_id,g.default_api_key_policy_id) \
                         AS effective_api_key_policy_id, \
-                    u.websocket_enabled,u.balance_amount,u.created_at,u.updated_at";
+                    u.balance_amount,u.created_at,u.updated_at";
 pub(super) const ADMIN_USER_FROM: &str = "FROM users AS u \
              JOIN user_groups AS g ON g.id=u.user_group_id AND g.deleted_at IS NULL \
              WHERE u.is_system=0 AND u.deleted_at IS NULL";

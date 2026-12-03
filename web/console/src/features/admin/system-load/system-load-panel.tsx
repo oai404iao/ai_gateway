@@ -290,10 +290,6 @@ export function SystemLoadPanel() {
                 idle: formatInteger(data.websocket.idle_upstream_connections),
                 leased: formatInteger(data.websocket.leased_upstream_connections),
               })}
-              status={{
-                label: data.websocket.enabled ? "Enabled" : "Disabled",
-                variant: data.websocket.enabled ? "success" : "secondary",
-              }}
             />
           </div>
 
@@ -315,11 +311,6 @@ export function SystemLoadPanel() {
             <Card className="xl:col-span-2">
               <CardHeader>
                 <CardTitle>{t("Responses WebSocket pool")}</CardTitle>
-                <CardAction>
-                  <Badge variant={data.websocket.enabled ? "success" : "secondary"}>
-                    {t(data.websocket.enabled ? "Enabled" : "Disabled")}
-                  </Badge>
-                </CardAction>
               </CardHeader>
               <CardContent className="grid gap-4 md:grid-cols-2">
                 <div className="flex flex-col gap-4">

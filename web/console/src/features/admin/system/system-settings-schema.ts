@@ -199,7 +199,6 @@ const sessionAffinitySchema = z.object({
 
 const websocketSchema = z
   .object({
-    enabled: z.boolean(),
     max_idle_connections: z
       .number()
       .int()
@@ -332,7 +331,6 @@ export const defaultValues: SystemSettingsValues = {
     rules: [],
   },
   websocket: {
-    enabled: false,
     max_idle_connections: 128,
     idle_timeout_seconds: 300,
     max_connection_age_seconds: 3300,

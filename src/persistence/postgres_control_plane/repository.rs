@@ -22,7 +22,7 @@ pub(super) const ADMIN_USER_COLUMNS: &str = "u.id,u.email,u.display_name,u.role,
                     u.password_change_required,u.temporary_password_expires_at, \
                     u.user_group_id,u.default_api_key_policy_id, \
                     COALESCE(u.default_api_key_policy_id,g.default_api_key_policy_id) AS effective_api_key_policy_id, \
-                    u.websocket_enabled,u.balance_amount,u.created_at,u.updated_at";
+                    u.balance_amount,u.created_at,u.updated_at";
 pub(super) const ADMIN_USER_FROM: &str = "FROM users AS u \
              JOIN user_groups AS g ON g.id=u.user_group_id AND g.deleted_at IS NULL \
              WHERE NOT u.is_system AND u.deleted_at IS NULL";
@@ -345,40 +345,6 @@ impl PostgresControlPlaneRepository {
         system_settings_view(record)
     }
 
-    pub async fn user_settings(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Option<UserSettingsView>, RepositoryError> {
-        sqlx::query_as::<_, UserSettingsView>(
-            "SELECT websocket_enabled,updated_at
-             FROM users
-             WHERE id=$1 AND status='active' AND deleted_at IS NULL",
-        )
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(RepositoryError::from)
-    }
-
-    pub(crate) async fn update_user_settings(
-        &self,
-        transaction: &mut Transaction<'_, Postgres>,
-        user_id: Uuid,
-        input: UserSettingsInput,
-    ) -> Result<Option<UserSettingsView>, RepositoryError> {
-        sqlx::query_as::<_, UserSettingsView>(
-            "UPDATE users
-             SET websocket_enabled=$2
-             WHERE id=$1 AND status='active' AND deleted_at IS NULL
-             RETURNING websocket_enabled,updated_at",
-        )
-        .bind(user_id)
-        .bind(input.websocket_enabled)
-        .fetch_optional(&mut **transaction)
-        .await
-        .map_err(RepositoryError::from)
-    }
-
     pub(crate) async fn load_transaction(
         transaction: &mut Transaction<'_, Postgres>,
     ) -> Result<ControlPlaneRecords, RepositoryError> {
@@ -569,7 +535,6 @@ impl PostgresControlPlaneRepository {
                         WHERE visibility.user_group_id=g.id \
                         ORDER BY visibility.channel_group_id \
                     ) AS visible_codex_quota_group_ids, \
-                    g.filter_fast_mode, \
                     g.system_role, \
                     count(u.id) FILTER (WHERE u.deleted_at IS NULL AND NOT u.is_system) AS member_count, \
                     g.created_at,g.updated_at \

@@ -11,14 +11,7 @@ import { clearSession, getSession, setSession, sessionScope } from "@/api/sessio
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Field,
-  FieldContent,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -29,7 +22,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { DecimalField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -82,16 +74,10 @@ export function UserDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [invitationToken, setInvitationToken] = useState<string | null>(null);
   const [adminPassword, setAdminPassword] = useState("");
-  const [draftWebsocket, setDraftWebsocket] = useState<{
-    userId: string;
-    enabled: boolean;
-  } | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState<TemporaryPasswordResponse | null>(
     null,
   );
   const user = data?.data;
-  const websocketEnabled =
-    draftWebsocket?.userId === id ? draftWebsocket.enabled : (user?.websocket_enabled ?? false);
 
   const accountValues: AccountValues = user
     ? {
@@ -129,10 +115,7 @@ export function UserDetailPage() {
   });
   const draft = useConfigurationDraft(
     submitting !== null || remove.isPending,
-    accountForm.formState.isDirty ||
-      balanceForm.formState.isDirty ||
-      statusForm.formState.isDirty ||
-      Boolean(user && websocketEnabled !== user.websocket_enabled),
+    accountForm.formState.isDirty || balanceForm.formState.isDirty || statusForm.formState.isDirty,
   );
 
   const applyUpdate = async ({
@@ -157,8 +140,6 @@ export function UserDetailPage() {
         balanceForm.reset(balanceForm.getValues());
       } else if (action === "status") {
         statusForm.reset(statusForm.getValues());
-      } else if (action === "settings") {
-        setDraftWebsocket(null);
       }
       const activeUser = getSession().user;
       if (
@@ -249,15 +230,6 @@ export function UserDetailPage() {
       input: { status: values.status },
       successMessage: "Access status updated",
       invalidatesCurrentSession: true,
-    });
-  };
-
-  const savePersonalSettings = async () => {
-    if (!user || websocketEnabled === user.websocket_enabled) return;
-    await applyUpdate({
-      action: "settings",
-      input: { websocket_enabled: websocketEnabled },
-      successMessage: "Personal settings updated",
     });
   };
 
@@ -354,10 +326,6 @@ export function UserDetailPage() {
                   <DetailField label={t("Status")} value={<StatusBadge value={user.status} />} />
                   <DetailField label={t("User group")} value={groupName} />
                   <DetailField label={t("Effective API policy")} value={effectivePolicyName} />
-                  <DetailField
-                    label={t("Responses WebSocket")}
-                    value={t(user.websocket_enabled ? "Enabled" : "Disabled")}
-                  />
                   <DetailField label={t("Balance")} value={formatUsd(user.balance_amount)} />
                   <DetailField label={t("Created")} value={formatDateTime(user.created_at)} />
                   <DetailField label={t("Updated")} value={formatDateTime(user.updated_at)} />
@@ -519,43 +487,6 @@ export function UserDetailPage() {
                 isPending={issueTemporaryPassword.isPending}
                 onOpenTemporaryPassword={() => setTemporaryPasswordOpen(true)}
               />
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("Personal settings")}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <Field orientation="horizontal">
-                    <FieldContent>
-                      <FieldLabel htmlFor="admin_user_websocket_enabled">
-                        {t("Enable Responses WebSocket")}
-                      </FieldLabel>
-                      <FieldDescription>
-                        {t(
-                          "This preference applies to all active API keys owned by the user's account.",
-                        )}
-                      </FieldDescription>
-                    </FieldContent>
-                    <Switch
-                      id="admin_user_websocket_enabled"
-                      checked={websocketEnabled}
-                      disabled={submitting !== null}
-                      onCheckedChange={(checked) => {
-                        setDraftWebsocket({ userId: id, enabled: Boolean(checked) });
-                      }}
-                    />
-                  </Field>
-                  <Button
-                    type="button"
-                    className="mt-6"
-                    disabled={submitting !== null || websocketEnabled === user.websocket_enabled}
-                    onClick={() => void savePersonalSettings()}
-                  >
-                    {submitting === "settings" ? <Spinner data-icon="inline-start" /> : null}
-                    {t("Save personal settings")}
-                  </Button>
-                </CardContent>
-              </Card>
 
               <Card>
                 <CardHeader>

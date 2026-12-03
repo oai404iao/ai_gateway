@@ -33,7 +33,6 @@ import type {
   SystemLoadReport,
   SystemSettings,
   UserGroupView,
-  UserSettings,
   UpstreamAccessView,
   RoutingGroupView,
   RoutingProfileView,
@@ -187,11 +186,6 @@ export const ADMIN_PROFILE: ConsoleProfile = {
   updated_at: "2026-01-02T00:00:00.000Z",
 };
 
-export const USER_SETTINGS: UserSettings = {
-  websocket_enabled: false,
-  updated_at: "2026-01-02T00:00:00.000Z",
-};
-
 export const ADMIN_ACCESS_TOKEN = "test-access-token-admin";
 
 export const USER_USER: ConsoleUser = {
@@ -291,7 +285,6 @@ export const DEFAULT_USER_GROUP: UserGroupView = {
   description: "Default group for newly invited users.",
   default_api_key_policy_id: API_KEY_POLICY.id,
   visible_codex_quota_group_ids: [],
-  filter_fast_mode: false,
   system_role: "user",
   member_count: 1,
   created_at: "2026-01-01T00:00:00.000Z",
@@ -304,7 +297,6 @@ export const USER_GROUP: UserGroupView = {
   description: "Default group for newly invited administrators.",
   default_api_key_policy_id: API_KEY_POLICY.id,
   visible_codex_quota_group_ids: [],
-  filter_fast_mode: false,
   system_role: "admin",
   member_count: 1,
   created_at: "2026-01-01T00:00:00.000Z",
@@ -631,7 +623,6 @@ export const SYSTEM_SETTINGS: SystemSettings = {
     rules: [],
   },
   websocket: {
-    enabled: false,
     max_idle_connections: 128,
     idle_timeout_seconds: 300,
     max_connection_age_seconds: 3_300,
@@ -658,7 +649,6 @@ export const CONTROL_PLANE_USER: ControlPlaneUser = {
   user_group_id: USER_GROUP.id,
   default_api_key_policy_id: API_KEY_POLICY.id,
   effective_api_key_policy_id: API_KEY_POLICY.id,
-  websocket_enabled: false,
   balance_amount: "12.50",
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-02T00:00:00.000Z",
@@ -943,7 +933,6 @@ export const SYSTEM_LOAD_REPORT: SystemLoadReport = {
     settlement_failures_total: 0,
   },
   websocket: {
-    enabled: true,
     active_downstream_sessions: 3,
     idle_upstream_connections: 12,
     leased_upstream_connections: 2,

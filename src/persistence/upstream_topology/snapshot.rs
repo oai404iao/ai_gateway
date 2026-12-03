@@ -16,8 +16,7 @@ pub async fn pg_load_control_plane(
             connection,
             "SELECT row_to_json(record)::text FROM (
                 SELECT k.id,k.user_id,u.status AS user_status,
-                    u.websocket_enabled AS user_websocket_enabled,
-                    g.filter_fast_mode AS user_filter_fast_mode,k.secret_value,k.status,k.expires_at,
+                    k.secret_value,k.status,k.expires_at,
                     k.permissions,
                     k.allowed_group_ids,ARRAY[]::uuid[] AS allowed_channel_ids,
                     k.requests_per_minute,k.max_concurrent_requests,
@@ -75,8 +74,6 @@ pub async fn sqlite_load_control_plane(
             connection,
             "SELECT json_object(
                 'id',k.id,'user_id',k.user_id,'user_status',u.status,
-                'user_websocket_enabled',json(CASE u.websocket_enabled WHEN 1 THEN 'true' ELSE 'false' END),
-                'user_filter_fast_mode',json(CASE g.filter_fast_mode WHEN 1 THEN 'true' ELSE 'false' END),
                 'secret_value',k.secret_value,'status',k.status,'expires_at',k.expires_at,
                 'permissions',json(k.permissions),
                 'allowed_group_ids',json(k.allowed_group_ids),'allowed_channel_ids',json('[]'),

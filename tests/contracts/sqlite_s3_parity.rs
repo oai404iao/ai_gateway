@@ -24,8 +24,8 @@ use ai_gateway::{
         ProxyInput, RegistrationAttempt, RegistrationInvitationCodeInput, RepositoryError,
         RoutingGroupRecord, SelfApiKeyCreate, SelfApiKeyUpdate, SessionRotation,
         SystemAutomaticDisableSettingsInput, UserBalanceBatchChange, UserBatchChanges,
-        UserBatchUpdateInput, UserBatchUpdateTarget, UserGroupInput, UserInput, UserSettingsInput,
-        UserUpdateInput, sqlite::SqliteDatabase,
+        UserBatchUpdateInput, UserBatchUpdateTarget, UserGroupInput, UserInput, UserUpdateInput,
+        sqlite::SqliteDatabase,
     },
 };
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -76,7 +76,7 @@ impl Backend {
                 .install_schema()
                 .await
                 .expect("infrastructure: SQLite schema must install"),
-            1
+            2
         );
         Self::Sqlite {
             directory,
@@ -967,47 +967,6 @@ async fn control_plane_contract(repositories: Repositories) {
         ["https://parity.example.test"]
     );
 
-    // Per-user settings are a prepared change and are not audited.
-    assert!(
-        !repository
-            .user_settings(world.user)
-            .await
-            .unwrap()
-            .unwrap()
-            .websocket_enabled
-    );
-    let (view, change) = repository
-        .prepare_user_settings(
-            world.user,
-            UserSettingsInput {
-                websocket_enabled: true,
-            },
-        )
-        .await
-        .unwrap();
-    assert!(view.websocket_enabled);
-    change.commit().await.unwrap();
-    assert!(
-        repository
-            .user_settings(world.user)
-            .await
-            .unwrap()
-            .unwrap()
-            .websocket_enabled
-    );
-    assert!(matches!(
-        repository
-            .prepare_user_settings(
-                Uuid::nil(),
-                UserSettingsInput {
-                    websocket_enabled: false
-                }
-            )
-            .await
-            .err(),
-        Some(RepositoryError::NotFound)
-    ));
-
     let audits = repository
         .audit_logs(PageOptions {
             limit: Some(100),
@@ -1489,7 +1448,6 @@ fn user_group_input(name: &str) -> UserGroupInput {
         description: Some(format!("{name} description")),
         default_api_key_policy_id: None,
         visible_codex_quota_group_ids: Vec::new(),
-        filter_fast_mode: false,
     }
 }
 
@@ -1794,7 +1752,6 @@ async fn user_group_lifecycle_contract(repositories: Repositories) {
             description: Some("Parity team".into()),
             default_api_key_policy_id: Some(world.policy),
             visible_codex_quota_group_ids: vec![codex_group],
-            filter_fast_mode: true,
         }),
     )
     .await;
@@ -1806,7 +1763,6 @@ async fn user_group_lifecycle_contract(repositories: Repositories) {
     assert_eq!(group.description.as_deref(), Some("Parity team"));
     assert_eq!(group.default_api_key_policy_id, Some(world.policy));
     assert_eq!(group.visible_codex_quota_group_ids, vec![codex_group]);
-    assert!(group.filter_fast_mode);
     assert_eq!(group.system_role, None);
     assert_eq!(group.member_count, 0);
     assert_eq!(
@@ -1890,7 +1846,6 @@ async fn user_group_lifecycle_contract(repositories: Repositories) {
             description: None,
             default_api_key_policy_id: Some(world.policy),
             visible_codex_quota_group_ids: Vec::new(),
-            filter_fast_mode: false,
         },
         expected_updated_at,
     };
@@ -1909,7 +1864,6 @@ async fn user_group_lifecycle_contract(repositories: Repositories) {
     assert_eq!(group.name, "Parity Team Renamed");
     assert_eq!(group.description, None);
     assert!(group.visible_codex_quota_group_ids.is_empty());
-    assert!(!group.filter_fast_mode);
     assert_eq!(group.member_count, 1);
 
     // A non-administrator cannot manage user groups.
@@ -2016,7 +1970,6 @@ async fn user_lifecycle_contract(repositories: Repositories) {
     assert_eq!(listed.user_group_id, DEFAULT_USER_GROUP_ID);
     assert_eq!(listed.default_api_key_policy_id, Some(world.policy));
     assert_eq!(listed.effective_api_key_policy_id, Some(world.policy));
-    assert!(!listed.websocket_enabled);
     assert!(!listed.can_reissue_invitation);
 
     // A live session is revoked when identity fields change.
@@ -2052,7 +2005,6 @@ async fn user_lifecycle_contract(repositories: Repositories) {
             balance_amount: Some(decimal("7.5")),
             user_group_id: None,
             default_api_key_policy_id: Some(Some(world.policy)),
-            websocket_enabled: Some(true),
         },
         expected_updated_at,
     };
@@ -2087,7 +2039,6 @@ async fn user_lifecycle_contract(repositories: Repositories) {
     assert_eq!(listed.status, "suspended");
     assert_eq!(listed.balance_amount, decimal("7.5"));
     assert_eq!(listed.user_group_id, DEFAULT_ADMIN_GROUP_ID);
-    assert!(listed.websocket_enabled);
     assert!(
         repositories
             .auth
@@ -2122,7 +2073,6 @@ async fn user_lifecycle_contract(repositories: Repositories) {
                 balance_amount: None,
                 user_group_id: None,
                 default_api_key_policy_id: None,
-                websocket_enabled: None,
             },
             expected_updated_at: expected_etag(listed.updated_at),
         },
@@ -4178,7 +4128,6 @@ async fn authorization_and_etag_rollback_contract(repositories: Repositories) {
                     balance_amount: None,
                     user_group_id: None,
                     default_api_key_policy_id: None,
-                    websocket_enabled: None,
                 },
                 expected_updated_at: version,
             }),
@@ -4577,7 +4526,6 @@ async fn authorization_and_etag_rollback_contract(repositories: Repositories) {
                         balance_amount: None,
                         user_group_id: None,
                         default_api_key_policy_id: None,
-                        websocket_enabled: None,
                     },
                     expected_updated_at: expected_etag(user_view.updated_at),
                 },
@@ -4839,7 +4787,6 @@ async fn missing_and_soft_deleted_resource_contract(repositories: Repositories) 
                     balance_amount: None,
                     user_group_id: None,
                     default_api_key_policy_id: None,
-                    websocket_enabled: None,
                 },
                 expected_updated_at: Utc::now(),
             },

@@ -41,7 +41,7 @@
 | 操作 | 客户端需要注意 |
 | --- | --- |
 | Responses HTTP | `POST /v1/responses` 需要 `stream: true`，不能带非空 `previous_response_id`。插件设置 `store: false`，删除 `max_output_tokens`，因此该值不限制订阅账号的输出。成功响应为 SSE。 |
-| Responses WebSocket | 在系统和用户设置中[开启 WebSocket](websocket.md)，配置 `responses-ws` 能力及路由。顺序发送 `response.create`；可用 `previous_response_id` 在原上游连接续写。与 HTTP 一样不保留 `max_output_tokens`。 |
+| Responses WebSocket | 配置并开启 `responses-ws` 能力及路由（见[使用 WebSocket](websocket.md)）。顺序发送 `response.create`；可用 `previous_response_id` 在原上游连接续写。与 HTTP 一样不保留 `max_output_tokens`。 |
 | 独立搜索 | `POST /v1/alpha/search` 返回非流式 JSON。不复用 Responses 路由；没有可识别 usage 时不估算费用。 |
 | 图片 | generation 使用 JSON，edit 使用 multipart；Codex edit 最多 5 张输入图且不接受 mask。支持的字段和值见 [Images 兼容范围](../reference/openai-images.md#codex-插件)。两者均不使用 Session 亲和。 |
 

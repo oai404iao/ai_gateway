@@ -7,7 +7,7 @@ use super::*;
 use ai_gateway::{
     persistence::{
         ControlPlaneMutation, ProxyCreateInput, RepositoryError, SelfApiKeyCreate,
-        SelfApiKeyUpdate, SystemSettingsInput, UserSettingsInput,
+        SelfApiKeyUpdate, SystemSettingsInput,
         sqlite::{SqliteControlPlaneRepository, SqliteUuid},
     },
     runtime_config::compile_runtime_config,
@@ -38,7 +38,7 @@ async fn repository() -> (
     SqliteControlPlaneRepository,
 ) {
     let (directory, database) = database().await;
-    assert_eq!(database.install_schema().await.unwrap(), 1);
+    assert_eq!(database.install_schema().await.unwrap(), 2);
     let database = Arc::new(database);
     let repository = SqliteControlPlaneRepository::new(Arc::clone(&database));
     (directory, database, repository)
@@ -439,15 +439,6 @@ async fn console_reads_expose_lists_details_audit_and_self_service_options() {
             .into_keys()
             .collect::<Vec<_>>(),
         vec!["gpt-test"]
-    );
-    let us = repository.user_settings(USER).await.unwrap().unwrap();
-    assert!(!us.websocket_enabled);
-    assert!(
-        repository
-            .user_settings(Uuid::nil())
-            .await
-            .unwrap()
-            .is_none()
     );
     let view = repository.system_settings().await.unwrap();
     assert_eq!(view.settings.api_hosts.len(), 1);
@@ -999,45 +990,9 @@ async fn self_service_and_admin_writes_enforce_versions_and_policies() {
 }
 
 #[tokio::test]
-async fn user_settings_and_batches_apply_exactly_once() {
+async fn user_batches_apply_exactly_once() {
     let (_directory, database, repository) = repository().await;
     seed_admin_and_user(&database).await;
-
-    let (view, change) = repository
-        .prepare_user_settings(
-            USER,
-            UserSettingsInput {
-                websocket_enabled: true,
-            },
-        )
-        .await
-        .unwrap();
-    assert!(view.websocket_enabled);
-    change.commit().await.unwrap();
-    assert!(
-        repository
-            .user_settings(USER)
-            .await
-            .unwrap()
-            .unwrap()
-            .websocket_enabled
-    );
-    assert!(
-        control_plane_audits(&repository).await.is_empty(),
-        "user settings changes are not audited"
-    );
-    assert!(matches!(
-        repository
-            .prepare_user_settings(
-                Uuid::nil(),
-                UserSettingsInput {
-                    websocket_enabled: false
-                }
-            )
-            .await
-            .err(),
-        Some(RepositoryError::NotFound)
-    ));
 
     let user_before = repository
         .admin_users(Default::default())

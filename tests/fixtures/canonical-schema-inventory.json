@@ -1440,7 +1440,6 @@
       "system_role",
       "created_at",
       "updated_at",
-      "filter_fast_mode",
       "deleted_at",
       "deleted_by"
     ],
@@ -1456,7 +1455,6 @@
       "deleted_at": "timestamptz",
       "deleted_by": "uuid",
       "description": "varchar",
-      "filter_fast_mode": "bool",
       "id": "uuid",
       "name": "varchar",
       "system_role": "text",
@@ -1552,7 +1550,6 @@
       "user_group_id",
       "deleted_at",
       "deleted_by",
-      "websocket_enabled",
       "password_change_required",
       "temporary_password_issued_at",
       "temporary_password_expires_at"
@@ -1583,8 +1580,7 @@
       "temporary_password_expires_at": "timestamptz",
       "temporary_password_issued_at": "timestamptz",
       "updated_at": "timestamptz",
-      "user_group_id": "uuid",
-      "websocket_enabled": "bool"
+      "user_group_id": "uuid"
     }
   }
 }

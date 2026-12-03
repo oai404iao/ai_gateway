@@ -20,7 +20,7 @@ const CODEX_CHANNEL: &str = "50000000-0000-0000-0000-000000000002";
 
 async fn schema() -> (tempfile::TempDir, SqliteDatabase) {
     let (directory, db) = database().await;
-    assert_eq!(db.install_schema().await.unwrap(), 1);
+    assert_eq!(db.install_schema().await.unwrap(), 2);
     (directory, db)
 }
 

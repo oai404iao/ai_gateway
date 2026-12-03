@@ -8,6 +8,16 @@ use super::{SqliteDatabase, SqliteOpenError};
 
 const BASELINE: &str = include_str!("../../../migrations/sqlite/0001_baseline.sql");
 const BASELINE_DESCRIPTION: &str = "gateway baseline";
+const REMOVE_WS_TOGGLES_AND_FAST_FILTER: &str =
+    include_str!("../../../migrations/sqlite/0002_remove_ws_toggles_and_fast_filter.sql");
+const MIGRATIONS: &[(i64, &str, &str)] = &[
+    (1, BASELINE_DESCRIPTION, BASELINE),
+    (
+        2,
+        "remove ws toggles and fast filter",
+        REMOVE_WS_TOGGLES_AND_FAST_FILTER,
+    ),
+];
 
 const APPLICATION_ID: i64 = 0x41494757;
 const IDENTITY_VERSION: i64 = 2;
@@ -136,42 +146,55 @@ pub(super) async fn initialize(pool: &SqlitePool, identity: Uuid) -> Result<Uuid
     Ok(identity)
 }
 
-pub(super) async fn baseline_installed(
+pub(super) async fn applied_migration_count(
     connection: &mut SqliteConnection,
-) -> Result<bool, SqliteSchemaError> {
+) -> Result<usize, SqliteSchemaError> {
     let history: Vec<(i64, String, Vec<u8>)> = sqlx::query_as(
-        "SELECT version,description,checksum FROM _gateway_sqlite_migrations LIMIT 2",
+        "SELECT version,description,checksum FROM _gateway_sqlite_migrations ORDER BY version ASC",
     )
     .fetch_all(&mut *connection)
     .await?;
-    match history.as_slice() {
-        [(1, description, checksum)]
-            if description == BASELINE_DESCRIPTION
-                && checksum.as_slice() == Sha256::digest(BASELINE.as_bytes()).as_slice() =>
-        {
-            Ok(true)
-        }
-        [] => {
-            // Missing history is new only when identity initialization is the sole prior write.
-            let nonempty: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name NOT IN (
-                    '_gateway_sqlite_identity','_gateway_sqlite_migrations',
-                    'gateway_identity_no_delete','gateway_identity_no_update'))",
-            )
-            .fetch_one(connection)
-            .await?;
-            if nonempty {
-                Err(SqliteSchemaError::HistoryMismatch)
-            } else {
-                Ok(false)
-            }
-        }
-        _ => Err(SqliteSchemaError::HistoryMismatch),
+    if history.is_empty() {
+        // Missing history is new only when identity initialization is the sole prior write.
+        let nonempty: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name NOT IN (
+                '_gateway_sqlite_identity','_gateway_sqlite_migrations',
+                'gateway_identity_no_delete','gateway_identity_no_update'))",
+        )
+        .fetch_one(connection)
+        .await?;
+        return if nonempty {
+            Err(SqliteSchemaError::HistoryMismatch)
+        } else {
+            Ok(0)
+        };
     }
+    if history.len() > MIGRATIONS.len() {
+        return Err(SqliteSchemaError::HistoryMismatch);
+    }
+    for (
+        (version, description, checksum),
+        &(expected_version, expected_description, expected_sql),
+    ) in history.iter().zip(MIGRATIONS.iter())
+    {
+        if *version != expected_version
+            || description != expected_description
+            || checksum.as_slice() != Sha256::digest(expected_sql.as_bytes()).as_slice()
+        {
+            return Err(SqliteSchemaError::HistoryMismatch);
+        }
+    }
+    Ok(history.len())
+}
+
+pub(super) async fn schema_installed(
+    connection: &mut SqliteConnection,
+) -> Result<bool, SqliteSchemaError> {
+    Ok(applied_migration_count(connection).await? == MIGRATIONS.len())
 }
 
 impl SqliteDatabase {
-    /// Installs the embedded baseline once. Returns 1 for a fresh database, 0 on reopen.
+    /// Installs embedded migrations once. Returns the number of newly applied migrations.
     pub async fn install_schema(&self) -> Result<usize, SqliteSchemaError> {
         let pools = self.pools()?;
         let mut writer = pools.writer.acquire().await?;
@@ -184,16 +207,19 @@ impl SqliteDatabase {
         if check_identity(&mut tx).await? != Some(self.database_id()) {
             return Err(SqliteOpenError::ForeignDatabase.into());
         }
-        let installed = baseline_installed(&mut tx).await?;
-        if !installed {
-            sqlx::raw_sql(BASELINE).execute(&mut *tx).await?;
+        let already_applied = applied_migration_count(&mut tx).await?;
+        let mut applied = 0usize;
+        for &(version, description, sql) in &MIGRATIONS[already_applied..] {
+            sqlx::raw_sql(sql).execute(&mut *tx).await?;
             sqlx::query(
-                "INSERT INTO _gateway_sqlite_migrations (version, description, checksum) VALUES (1, ?, ?)",
+                "INSERT INTO _gateway_sqlite_migrations (version, description, checksum) VALUES (?, ?, ?)",
             )
-            .bind(BASELINE_DESCRIPTION)
-            .bind(Sha256::digest(BASELINE.as_bytes()).to_vec())
+            .bind(version)
+            .bind(description)
+            .bind(Sha256::digest(sql.as_bytes()).to_vec())
             .execute(&mut *tx)
             .await?;
+            applied += 1;
         }
         if sqlx::query("PRAGMA foreign_key_check")
             .fetch_optional(&mut *tx)
@@ -203,6 +229,6 @@ impl SqliteDatabase {
             return Err(SqliteSchemaError::ForeignKeyViolation);
         }
         tx.commit().await?;
-        Ok(usize::from(!installed))
+        Ok(applied)
     }
 }

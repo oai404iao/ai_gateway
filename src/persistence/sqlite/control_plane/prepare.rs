@@ -10,7 +10,6 @@ pub(in crate::persistence::sqlite) enum AuditKind {
     SelfService(Uuid),
     System,
     Reload(Uuid),
-    None,
 }
 
 /// One validated, uncommitted control-plane change. The transaction owns the
@@ -56,7 +55,7 @@ impl SqlitePreparedControlPlaneChange {
                 AuditKind::System => {
                     insert_system_audit(&mut self.transaction, mutation, correlation_id).await?
                 }
-                AuditKind::Reload(_) | AuditKind::None => {}
+                AuditKind::Reload(_) => {}
             }
         }
         if let AuditKind::Reload(actor) = self.audit {
@@ -124,21 +123,6 @@ impl SqliteControlPlaneRepository {
     ) -> Result<SqlitePreparedControlPlaneChange, RepositoryError> {
         let transaction = self.admin_write(actor).await?;
         Ok(self.prepared(transaction, Vec::new(), AuditKind::Reload(actor)))
-    }
-
-    pub async fn prepare_user_settings(
-        &self,
-        user_id: Uuid,
-        input: UserSettingsInput,
-    ) -> Result<(UserSettingsView, SqlitePreparedControlPlaneChange), RepositoryError> {
-        let mut transaction = self.write().await?;
-        let settings = update_user_settings(&mut transaction, user_id, input)
-            .await?
-            .ok_or(RepositoryError::NotFound)?;
-        Ok((
-            settings,
-            self.prepared(transaction, Vec::new(), AuditKind::None),
-        ))
     }
 
     pub async fn prepare_mutation(
@@ -370,23 +354,6 @@ pub(super) async fn active_admin_exists(
     .bind(SqliteUuid(id))
     .fetch_one(&mut **transaction)
     .await?)
-}
-
-pub(super) async fn update_user_settings(
-    transaction: &mut Transaction<'static, Sqlite>,
-    user_id: Uuid,
-    input: UserSettingsInput,
-) -> Result<Option<UserSettingsView>, RepositoryError> {
-    let row = sqlx::query_as::<_, UserSettingsRow>(
-        "UPDATE users SET websocket_enabled=?,updated_at=ag_now() \
-         WHERE id=? AND status='active' AND deleted_at IS NULL \
-         RETURNING websocket_enabled,updated_at",
-    )
-    .bind(input.websocket_enabled)
-    .bind(SqliteUuid(user_id))
-    .fetch_optional(&mut **transaction)
-    .await?;
-    Ok(row.map(UserSettingsRow::into_view))
 }
 
 // ---------------------------------------------------------------------------

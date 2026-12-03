@@ -206,7 +206,6 @@ impl SystemMetricsService {
                 settlement_failures_total: request_logs.settlement_failures_total,
             },
             websocket: SystemWebSocketLoad {
-                enabled: websocket.enabled,
                 active_downstream_sessions: websocket.active_downstream_sessions,
                 idle_upstream_connections: websocket.idle_upstream_connections,
                 leased_upstream_connections: websocket.leased_upstream_connections,
@@ -333,7 +332,6 @@ pub struct SystemRequestLogLoad {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct SystemWebSocketLoad {
-    pub enabled: bool,
     pub active_downstream_sessions: u64,
     pub idle_upstream_connections: u64,
     pub leased_upstream_connections: u64,

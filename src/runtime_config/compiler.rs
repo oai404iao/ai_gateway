@@ -519,7 +519,6 @@ pub fn compile_system_settings_input(
         ),
         session_affinity,
         ResponsesWebSocketSettings::new(
-            websocket.enabled,
             websocket.max_idle_connections,
             std::time::Duration::from_secs(websocket.idle_timeout_seconds),
             std::time::Duration::from_secs(websocket.max_connection_age_seconds),
@@ -1028,8 +1027,6 @@ pub(super) fn compile_keys(
         let key = Arc::new(CompiledApiKey::new(
             record.id,
             record.user_id,
-            record.user_websocket_enabled,
-            record.user_filter_fast_mode,
             permissions,
             authorization,
             record.expires_at,

@@ -46,7 +46,6 @@ export const services = [
 ];
 export const accountPages = [
   { label: "Profile", path: "/account", icon: UserRound },
-  { label: "Personal settings", path: "/account/settings", icon: Settings2 },
   { label: "Login sessions", path: "/account/sessions", icon: ShieldCheck },
 ];
 export const models = {

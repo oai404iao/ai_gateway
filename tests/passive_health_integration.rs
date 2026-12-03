@@ -208,8 +208,6 @@ fn proxy_fixture_with_retry_and_candidates(
             id: Uuid::new_v4(),
             user_id: Uuid::new_v4(),
             user_status: "active".into(),
-            user_websocket_enabled: false,
-            user_filter_fast_mode: false,
             secret_value: CLIENT_KEY.into(),
             status: "active".into(),
             expires_at: None,
@@ -567,7 +565,6 @@ async fn status_retry_rebuilds_the_request_from_filtered_input_for_each_channel(
         RoutingRuntime::new(PassiveHealthPolicy::default()),
         RequestRetrySettings::new(true, 1, Arc::from([429])),
         |records| {
-            records.api_keys[0].user_filter_fast_mode = true;
             records.model_rules[0].input_unit_price = Decimal::ONE;
             records.model_rules[0].output_unit_price = Decimal::ONE;
             records.channels[1].billing_multiplier = Decimal::TWO;
@@ -583,7 +580,7 @@ async fn status_retry_rebuilds_the_request_from_filtered_input_for_each_channel(
     let gateway = start_server(http::router(fixture.service)).await;
     let response = request(&client(), gateway.address)
         .timeout(WAIT)
-        .body(r#"{"model":"model","service_tier":"priority","metadata":{"client":"preserved"}}"#)
+        .body(r#"{"model":"model","metadata":{"client":"preserved"}}"#)
         .send()
         .await
         .unwrap();

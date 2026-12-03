@@ -3151,15 +3151,9 @@ async fn codex_connector_forwards_responses_and_images_with_shared_credentials()
             ttl_seconds: Some(3_600),
         }],
     };
-    settings.websocket.enabled = true;
     sqlx::query("UPDATE system_settings SET value=$2 WHERE setting_key=$1")
         .bind("forwarding_policy")
         .bind(serde_json::to_value(settings).unwrap())
-        .execute(&database.pool)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE users SET websocket_enabled=true WHERE id=$1")
-        .bind(seed.user)
         .execute(&database.pool)
         .await
         .unwrap();

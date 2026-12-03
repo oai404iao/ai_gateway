@@ -13,21 +13,6 @@ impl SqliteControlPlaneRepository {
         system_settings_view(row.into_record()?)
     }
 
-    pub async fn user_settings(
-        &self,
-        user_id: Uuid,
-    ) -> Result<Option<UserSettingsView>, RepositoryError> {
-        let mut reader = self.read().await?;
-        let row = sqlx::query_as::<_, UserSettingsRow>(
-            "SELECT websocket_enabled,updated_at FROM users \
-             WHERE id=? AND status='active' AND deleted_at IS NULL",
-        )
-        .bind(SqliteUuid(user_id))
-        .fetch_optional(&mut *reader)
-        .await?;
-        Ok(row.map(UserSettingsRow::into_view))
-    }
-
     pub async fn admin_users(
         &self,
         filter: UserListFilter,
@@ -77,7 +62,7 @@ impl SqliteControlPlaneRepository {
                               WHERE visibility.user_group_id=g.id \
                               ORDER BY visibility.channel_group_id),'[]') \
                         AS visible_codex_quota_group_ids, \
-                    g.filter_fast_mode,g.system_role, \
+                    g.system_role, \
                     count(CASE WHEN u.deleted_at IS NULL AND u.is_system=0 THEN u.id END) \
                         AS member_count, \
                     g.created_at,g.updated_at \
@@ -317,21 +302,6 @@ impl SqliteControlPlaneRepository {
 }
 
 #[derive(FromRow)]
-pub(super) struct UserSettingsRow {
-    pub(super) websocket_enabled: bool,
-    pub(super) updated_at: SqliteTimestamp,
-}
-
-impl UserSettingsRow {
-    pub(super) fn into_view(self) -> UserSettingsView {
-        UserSettingsView {
-            websocket_enabled: self.websocket_enabled,
-            updated_at: self.updated_at.0,
-        }
-    }
-}
-
-#[derive(FromRow)]
 pub(super) struct ControlPlaneUserRow {
     pub(super) id: SqliteUuid,
     pub(super) email: Option<String>,
@@ -344,7 +314,6 @@ pub(super) struct ControlPlaneUserRow {
     pub(super) user_group_id: SqliteUuid,
     pub(super) default_api_key_policy_id: Option<SqliteUuid>,
     pub(super) effective_api_key_policy_id: Option<SqliteUuid>,
-    pub(super) websocket_enabled: bool,
     pub(super) balance_amount: SqliteAmount,
     pub(super) created_at: SqliteTimestamp,
     pub(super) updated_at: SqliteTimestamp,
@@ -364,7 +333,6 @@ impl ControlPlaneUserRow {
             user_group_id: self.user_group_id.0,
             default_api_key_policy_id: self.default_api_key_policy_id.map(|value| value.0),
             effective_api_key_policy_id: self.effective_api_key_policy_id.map(|value| value.0),
-            websocket_enabled: self.websocket_enabled,
             balance_amount: self.balance_amount.0,
             created_at: self.created_at.0,
             updated_at: self.updated_at.0,
@@ -379,7 +347,6 @@ pub(super) struct ControlPlaneUserGroupRow {
     pub(super) description: Option<String>,
     pub(super) default_api_key_policy_id: Option<SqliteUuid>,
     pub(super) visible_codex_quota_group_ids: String,
-    pub(super) filter_fast_mode: bool,
     pub(super) system_role: Option<String>,
     pub(super) member_count: i64,
     pub(super) created_at: SqliteTimestamp,
@@ -394,7 +361,6 @@ impl ControlPlaneUserGroupRow {
             description: self.description,
             default_api_key_policy_id: self.default_api_key_policy_id.map(|value| value.0),
             visible_codex_quota_group_ids: uuid_list(&self.visible_codex_quota_group_ids)?,
-            filter_fast_mode: self.filter_fast_mode,
             system_role: self.system_role,
             member_count: self.member_count,
             created_at: self.created_at.0,

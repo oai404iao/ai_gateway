@@ -111,7 +111,6 @@ export const E2E_USER = {
   user_group_id: "00000000-0000-0000-0000-000000000101",
   default_api_key_policy_id: null,
   effective_api_key_policy_id: "00000000-0000-0000-0000-000000000031",
-  websocket_enabled: false,
   balance_amount: "10.00",
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-02T00:00:00.000Z",
@@ -135,7 +134,6 @@ const E2E_USER_GROUPS = [
     description: "Default group for newly invited users.",
     default_api_key_policy_id: "00000000-0000-0000-0000-000000000031",
     visible_codex_quota_group_ids: [],
-    filter_fast_mode: false,
     system_role: "user",
     member_count: 1,
     created_at: "2026-01-01T00:00:00.000Z",
@@ -147,7 +145,6 @@ const E2E_USER_GROUPS = [
     description: "Default group for newly invited administrators.",
     default_api_key_policy_id: "00000000-0000-0000-0000-000000000031",
     visible_codex_quota_group_ids: [],
-    filter_fast_mode: false,
     system_role: "admin",
     member_count: 1,
     created_at: "2026-01-01T00:00:00.000Z",
@@ -643,7 +640,6 @@ function paginateMock<T>(items: T[], url: URL, includeTotal = false) {
 }
 
 export async function mockConsoleApi(page: Page): Promise<void> {
-  let websocketEnabled = false;
   let authenticated = false;
   let session: { user: ConsoleUser & ConsoleProfile; access_token: string } = ADMIN_PROFILE;
   const issuedSession = () => ({ ...session, token_type: "Bearer", expires_in: 900 });
@@ -702,28 +698,6 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     }
     if (path === "/console/v1/me" && method === "GET") {
       return route.fulfill({ status: 200, json: session.user });
-    }
-    if (path === "/console/v1/me/settings" && method === "GET") {
-      return route.fulfill({
-        status: 200,
-        json: {
-          websocket_enabled: websocketEnabled,
-          updated_at: "2026-07-28T00:00:00.000Z",
-        },
-      });
-    }
-    if (path === "/console/v1/me/settings" && method === "PUT") {
-      const input = route.request().postDataJSON() as {
-        websocket_enabled: boolean;
-      };
-      websocketEnabled = input.websocket_enabled;
-      return route.fulfill({
-        status: 200,
-        json: {
-          websocket_enabled: websocketEnabled,
-          updated_at: "2026-07-28T00:00:00.000Z",
-        },
-      });
     }
     if (path === "/console/v1/me/sessions" && method === "GET") {
       return route.fulfill({ status: 200, json: sessions });

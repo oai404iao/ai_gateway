@@ -185,8 +185,6 @@ impl Default for SystemSessionAffinitySettingsInput {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SystemWebSocketSettingsInput {
-    #[serde(default)]
-    pub enabled: bool,
     #[serde(default = "default_websocket_max_idle_connections")]
     pub max_idle_connections: usize,
     #[serde(default = "default_websocket_idle_timeout_seconds")]
@@ -198,7 +196,6 @@ pub struct SystemWebSocketSettingsInput {
 impl Default for SystemWebSocketSettingsInput {
     fn default() -> Self {
         Self {
-            enabled: false,
             max_idle_connections: default_websocket_max_idle_connections(),
             idle_timeout_seconds: default_websocket_idle_timeout_seconds(),
             max_connection_age_seconds: default_websocket_max_connection_age_seconds(),
@@ -295,25 +292,11 @@ pub struct ApiHostsView {
     pub api_hosts: Vec<String>,
 }
 
-#[derive(Clone, Debug, Serialize, FromRow)]
-pub struct UserSettingsView {
-    pub websocket_enabled: bool,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UserSettingsInput {
-    pub websocket_enabled: bool,
-}
-
 #[derive(Deserialize, FromRow)]
 pub struct ApiKeyRecord {
     pub id: Uuid,
     pub user_id: Uuid,
     pub user_status: String,
-    pub user_websocket_enabled: bool,
-    pub user_filter_fast_mode: bool,
     pub secret_value: String,
     pub status: String,
     pub expires_at: Option<DateTime<Utc>>,
@@ -332,8 +315,6 @@ impl fmt::Debug for ApiKeyRecord {
             .field("id", &self.id)
             .field("user_id", &self.user_id)
             .field("user_status", &self.user_status)
-            .field("user_websocket_enabled", &self.user_websocket_enabled)
-            .field("user_filter_fast_mode", &self.user_filter_fast_mode)
             .field("secret_value", &"REDACTED")
             .field("status", &self.status)
             .field("expires_at", &self.expires_at)
@@ -573,8 +554,6 @@ pub struct UserGroupInput {
     pub default_api_key_policy_id: Option<Uuid>,
     #[serde(default)]
     pub visible_codex_quota_group_ids: Vec<Uuid>,
-    #[serde(default)]
-    pub filter_fast_mode: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -647,8 +626,6 @@ pub struct UserUpdateInput {
     pub user_group_id: Option<Uuid>,
     #[serde(default, deserialize_with = "deserialize_optional_uuid")]
     pub default_api_key_policy_id: Option<Option<Uuid>>,
-    #[serde(default)]
-    pub websocket_enabled: Option<bool>,
 }
 
 impl UserUpdateInput {
@@ -660,7 +637,6 @@ impl UserUpdateInput {
             && self.balance_amount.is_none()
             && self.user_group_id.is_none()
             && self.default_api_key_policy_id.is_none()
-            && self.websocket_enabled.is_none()
     }
 }
 
@@ -1089,7 +1065,6 @@ pub struct ControlPlaneUser {
     pub user_group_id: Uuid,
     pub default_api_key_policy_id: Option<Uuid>,
     pub effective_api_key_policy_id: Option<Uuid>,
-    pub websocket_enabled: bool,
     pub balance_amount: rust_decimal::Decimal,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -1101,7 +1076,6 @@ pub struct ControlPlaneUserGroup {
     pub description: Option<String>,
     pub default_api_key_policy_id: Option<Uuid>,
     pub visible_codex_quota_group_ids: Vec<Uuid>,
-    pub filter_fast_mode: bool,
     pub system_role: Option<String>,
     pub member_count: i64,
     pub created_at: DateTime<Utc>,

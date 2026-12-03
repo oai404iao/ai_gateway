@@ -473,10 +473,8 @@ export const adminSystemPluginsUsersZhCN = {
   Formats: "格式",
   "Keep unchanged": "保持不变",
   "Batch update failed": "批量更新失败",
-  "WebSocket forwarding requires the system, user, and selected Responses channel to be enabled. Pool settings apply process-wide.":
-    "WebSocket 转发要求系统、用户和选中的 Responses 渠道均已启用。连接池设置对当前进程全局生效。",
-  "Disabled systems reject new WebSocket upgrades and discard idle upstream connections.":
-    "系统开关关闭后会拒绝新的 WebSocket 升级，并丢弃空闲上游连接。",
+  "WebSocket forwarding is enabled per channel via the responses-ws capability. Pool settings apply process-wide.":
+    "WebSocket 转发按渠道通过 responses-ws 能力开启。连接池设置对当前进程全局生效。",
   "Maximum idle connections": "最大空闲连接数",
   "Set to zero to disable upstream connection reuse.": "设置为 0 可禁用上游连接复用。",
   "Idle timeout (seconds)": "空闲超时（秒）",
