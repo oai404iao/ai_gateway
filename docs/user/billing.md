@@ -31,7 +31,7 @@ Key 的额度是软上限：只检查已结算金额，不为在途请求预留�
 
 1. 在模型价格同步页取得 models.dev 报价预览，选择要导入或更新的模型。
 2. 确认批量应用。API 调用须带回每个条目的 `provider_id`、`model_id` 和 `preview_token`。所选目录项或其预览字段变化，或本地模型在预览后被创建、修改、删除，均返回 `409`，整批不写入。重新预览、核对后再提交。
-3. 检查可选倍率。若目录中 `experimental.modes.*.provider.body.service_tier` 对输入、缓存和输出使用统一倍率，导入会生成 `/service_tier` 规则；无法表达时仍可导入基础价格。更新只替换相同匹配条件的目录倍率，保留其他本地请求倍率及管理员设置的 UTC 时段。
+3. 检查可选服务档位。若目录中 `experimental.modes.*.provider.body.service_tier` 具有合法档位 ID 且对输入、缓存和输出使用统一正倍率，导入会生成 `advanced_billing.service_tiers` 条目（不额外插入未声明的 `default`）；无法表达时仍可导入基础价格。更新只刷新同名档位的倍率，保留已有档位的启停与说明、其他本地档位、本地请求倍率及管理员设置的 UTC 时段。
 
 ## 核对结果
 

@@ -17,7 +17,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::{
-    domain::{AdvancedBilling, LongContextTier, RequestBillingMultiplier},
+    domain::{AdvancedBilling, LongContextTier, ServiceTierConfig, normalize_service_tier},
     runtime_config::ModelsSyncConfig,
 };
 
@@ -282,19 +282,21 @@ fn parse_advanced_billing(
     };
     Ok(AdvancedBilling {
         long_context_tiers,
-        request_multipliers: parse_service_tier_multipliers(model, cost),
+        service_tiers: parse_service_tiers(model, cost),
         ..AdvancedBilling::default()
     })
 }
 
-/// Converts models.dev modes such as OpenAI's `fast` mode into the existing
-/// whole-request multiplier representation when every token price supported
-/// by the gateway changes by one uniform ratio. Optional, malformed, or
-/// non-uniform mode pricing is ignored without excluding the base model.
-fn parse_service_tier_multipliers(
+/// Converts models.dev modes such as OpenAI's `fast` mode into per-model
+/// `service_tiers` entries when the tier ID is valid (`^[a-z][a-z0-9_-]{0,31}$`)
+/// and every token price supported by the gateway changes by one uniform
+/// positive ratio. Optional, malformed, invalid-ID, or non-uniform mode
+/// pricing is ignored without excluding the base model, and no implicit
+/// `default = 1` entry is synthesized when models.dev does not declare one.
+fn parse_service_tiers(
     model: &Map<String, Value>,
     base_cost: &Map<String, Value>,
-) -> Vec<RequestBillingMultiplier> {
+) -> Vec<ServiceTierConfig> {
     let Some(modes) = model
         .get("experimental")
         .and_then(Value::as_object)
@@ -316,19 +318,21 @@ fn parse_service_tier_multipliers(
             .and_then(Value::as_object)
             .and_then(|body| body.get("service_tier"))
             .and_then(Value::as_str)
-            .filter(|value| !value.is_empty() && value.len() <= 200)
+            .and_then(normalize_service_tier)
         else {
             continue;
         };
         let Some(mode_cost) = mode.get("cost").and_then(Value::as_object) else {
             continue;
         };
-        let Some(multiplier) = uniform_billing_multiplier(base_cost, mode_cost) else {
+        let Some(multiplier) =
+            uniform_billing_multiplier(base_cost, mode_cost).filter(|ratio| *ratio > Decimal::ZERO)
+        else {
             continue;
         };
 
         service_tiers
-            .entry(service_tier.to_owned())
+            .entry(service_tier)
             .and_modify(|existing| {
                 if existing.is_some_and(|value| value != multiplier) {
                     *existing = None;
@@ -339,11 +343,12 @@ fn parse_service_tier_multipliers(
 
     service_tiers
         .into_iter()
-        .filter_map(|(service_tier, multiplier)| {
-            multiplier.map(|multiplier| RequestBillingMultiplier {
-                json_pointer: "/service_tier".into(),
-                value: Value::String(service_tier),
+        .filter_map(|(id, multiplier)| {
+            multiplier.map(|multiplier| ServiceTierConfig {
+                id,
+                enabled: true,
                 multiplier,
+                description: None,
             })
         })
         .collect()
@@ -559,12 +564,19 @@ mod tests {
             catalog.models[0].advanced_billing.long_context_tiers[1].cache_write_unit_price,
             rust_decimal::Decimal::ZERO
         );
+        assert!(
+            catalog.models[0]
+                .advanced_billing
+                .request_multipliers
+                .is_empty()
+        );
         assert_eq!(
-            catalog.models[0].advanced_billing.request_multipliers,
-            vec![crate::domain::RequestBillingMultiplier {
-                json_pointer: "/service_tier".into(),
-                value: json!("priority"),
+            catalog.models[0].advanced_billing.service_tiers,
+            vec![crate::domain::ServiceTierConfig {
+                id: "priority".into(),
+                enabled: true,
                 multiplier: rust_decimal::Decimal::from(2),
+                description: None,
             }]
         );
         let compiled = crate::domain::CompiledAdvancedBilling::compile(
@@ -572,8 +584,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            compiled.request_multiplier(&json!({"service_tier": "priority"})),
+            compiled.service_tier_multiplier(Some("priority")),
             rust_decimal::Decimal::from(2)
+        );
+        assert_eq!(
+            compiled.service_tier_multiplier(None),
+            rust_decimal::Decimal::ONE
+        );
+        assert_eq!(
+            compiled.service_tier_multiplier(Some("default")),
+            rust_decimal::Decimal::ONE
         );
         assert_eq!(catalog.excluded_missing_prices, 1);
         assert_eq!(catalog.excluded_invalid_models, 1);
@@ -654,12 +674,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(catalog.models.len(), 2);
-        assert!(
-            catalog
-                .models
-                .iter()
-                .all(|model| model.advanced_billing.request_multipliers.is_empty())
-        );
+        assert!(catalog.models.iter().all(|model| {
+            model.advanced_billing.service_tiers.is_empty()
+                && model.advanced_billing.request_multipliers.is_empty()
+        }));
     }
 
     #[test]
@@ -701,12 +719,92 @@ mod tests {
         )
         .unwrap();
 
+        assert!(
+            catalog.models[0]
+                .advanced_billing
+                .request_multipliers
+                .is_empty()
+        );
         assert_eq!(
-            catalog.models[0].advanced_billing.request_multipliers,
-            vec![crate::domain::RequestBillingMultiplier {
-                json_pointer: "/service_tier".into(),
-                value: json!("priority"),
+            catalog.models[0].advanced_billing.service_tiers,
+            vec![crate::domain::ServiceTierConfig {
+                id: "priority".into(),
+                enabled: true,
                 multiplier: rust_decimal::Decimal::new(25, 1),
+                description: None,
+            }]
+        );
+    }
+
+    #[test]
+    fn parser_normalizes_service_tier_ids_and_filters_invalid_or_nonpositive_modes() {
+        let too_long = "a".repeat(33);
+        let catalog = parse_catalog(
+            json!({
+                "openai": {
+                    "id": "openai",
+                    "models": {
+                        "gpt-5.6": {
+                            "id": "gpt-5.6",
+                            "cost": {
+                                "input": 2,
+                                "output": 10
+                            },
+                            "experimental": {
+                                "modes": {
+                                    "fast": {
+                                        "cost": {"input": 4, "output": 20},
+                                        "provider": {"body": {"service_tier": "  Priority  "}}
+                                    },
+                                    "zero-cost": {
+                                        "cost": {"input": 0, "output": 0},
+                                        "provider": {"body": {"service_tier": "free"}}
+                                    },
+                                    "bad-digit": {
+                                        "cost": {"input": 4, "output": 20},
+                                        "provider": {"body": {"service_tier": "1fast"}}
+                                    },
+                                    "bad-space": {
+                                        "cost": {"input": 4, "output": 20},
+                                        "provider": {"body": {"service_tier": "bad tier"}}
+                                    },
+                                    "too-long": {
+                                        "cost": {"input": 4, "output": 20},
+                                        "provider": {"body": {"service_tier": too_long}}
+                                    },
+                                    "flex-lower": {
+                                        "cost": {"input": 1, "output": 5},
+                                        "provider": {"body": {"service_tier": "flex"}}
+                                    },
+                                    "flex-upper-conflict": {
+                                        "cost": {"input": 1.5, "output": 7.5},
+                                        "provider": {"body": {"service_tier": "FLEX"}}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }),
+            &HashSet::new(),
+            4_096,
+        )
+        .unwrap();
+
+        assert_eq!(catalog.models.len(), 1);
+        assert!(
+            catalog.models[0]
+                .advanced_billing
+                .request_multipliers
+                .is_empty()
+        );
+        assert_eq!(
+            catalog.models[0].advanced_billing.service_tiers,
+            vec![crate::domain::ServiceTierConfig {
+                id: "priority".into(),
+                enabled: true,
+                multiplier: rust_decimal::Decimal::from(2),
+                description: None,
             }]
         );
     }
