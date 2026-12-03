@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "ai-gateway"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "ai-gateway-connector-host",
  "ai-gateway-connector-sdk",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "ai-gateway-perf"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "ai-gateway",
  "arc-swap",

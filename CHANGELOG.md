@@ -7,6 +7,21 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-03
+
+### Added
+
+- **Raw response diagnostics (`#263`):** Added dual-mode zero-redaction raw upstream response diagnostics capture with Console UI support for diagnostics system settings and admin request-log diagnostics inspection.
+- **Per-model `service_tiers` & Codex `/v1/models` (`#264`):** Added per-model `service_tiers` validation and actual-tier billing, Codex-compatible `/v1/models` with `ETag`/`304` support, and Console UI `service_tiers` editor, badges, and Codex `client_capabilities` overrides.
+
+### Changed
+
+- **Validation relaxations (`#263`):** Relaxed backend request/response validations.
+
+### Removed
+
+- **Legacy WebSocket toggles & `filter_fast_mode` (`#265`):** Removed legacy system/user WebSocket enable toggles and per-user-group `filter_fast_mode`.
+
 ## [0.14.0] - 2026-12-02
 
 ### Removed
