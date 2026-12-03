@@ -6,14 +6,22 @@ mod request_parsing;
 mod response_stream;
 mod websocket;
 
-use std::{collections::BTreeSet, sync::Arc, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Instant,
+};
 
 use axum::{
     body::{Body, Bytes},
-    http::{HeaderMap, Request, StatusCode},
+    http::{
+        HeaderMap, HeaderValue, Request, StatusCode, Uri,
+        header::{CONTENT_TYPE, ETAG, IF_NONE_MATCH},
+    },
     response::Response as AxumResponse,
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use tokio::time::timeout;
 use uuid::Uuid;
 
@@ -25,9 +33,10 @@ pub use error::ProxyError;
 use error::proxy_error_with_source;
 use http_attempt::HttpRequestInput;
 use request_parsing::{
-    RequestLogMetadata, forward_request_headers, match_session_affinity, parse_bearer_token,
-    parse_request, read_json_request_body, request_billing_multiplier_for_body,
-    request_log_metadata, trace_unlogged,
+    OPENAI_SERVICE_TIER_HEADER, RequestLogMetadata, RequestedServiceTier,
+    extract_requested_service_tier, forward_request_headers, match_session_affinity,
+    parse_bearer_token, parse_request, read_json_request_body, request_billing_multiplier_for_body,
+    request_log_metadata, trace_unlogged, validate_requested_service_tier,
 };
 use response_stream::{response_from_upstream, sse_terminal_request_outcome};
 
@@ -38,8 +47,9 @@ use crate::{
         UpstreamConnectorRegistry,
     },
     domain::{
-        ApiFormat, ApiKeyPermission, ApiOperation, CompiledApiKey, CompiledModelRule,
-        RequestLogEvent, RequestLogOutcome, RequestLogSource, RequestProtocol,
+        ApiFormat, ApiKeyPermission, ApiOperation, CodexModelInfo, CompiledApiKey,
+        CompiledModelRule, RequestLogEvent, RequestLogOutcome, RequestLogSource, RequestProtocol,
+        build_codex_model_info,
     },
     request_policy::{RequestInterface, filter_client_headers},
     routing::{RoutingRuntime, SelectionResult, SessionAffinityMatch, SessionAffinitySelection},
@@ -349,19 +359,41 @@ impl ProxyService {
                     return Err(ProxyError::request_policy(error));
                 }
             };
-        let parsed = match parse_request(api_operation, &original_body) {
+        let mut client_headers = match filter_client_headers(interface, &parts.headers) {
+            Ok(headers) => headers,
+            Err(error) => {
+                trace_unlogged("request_policy_rejected");
+                return Err(ProxyError::request_policy(error));
+            }
+        };
+        if api_key.filter_fast_mode() {
+            client_headers.remove(OPENAI_SERVICE_TIER_HEADER);
+        }
+        let parsed = match parse_request(api_operation, &original_body, &client_headers) {
             Ok(value) => value,
             Err(error) => {
                 trace_unlogged("malformed_or_overlength_model");
                 return Err(error);
             }
         };
-        let client_headers = match filter_client_headers(interface, &parts.headers) {
-            Ok(headers) => headers,
-            Err(error) => {
-                trace_unlogged("request_policy_rejected");
-                return Err(ProxyError::request_policy(error));
+        let resolved_service_tier = if matches!(
+            api_operation,
+            ApiOperation::ChatCompletions | ApiOperation::Responses
+        ) {
+            if let Some(rule) = snapshot
+                .operation_rule(api_operation, &parsed.model)
+                .filter(|rule| api_key.permits_route(rule.route_slot()))
+            {
+                validate_requested_service_tier(
+                    rule.advanced_billing(),
+                    &parsed.model,
+                    &parsed.requested_service_tier,
+                )?
+            } else {
+                None
             }
+        } else {
+            None
         };
         let session_affinity = match_session_affinity(
             snapshot.system_settings().session_affinity(),
@@ -449,6 +481,7 @@ impl ProxyService {
             snapshot.system_settings().automatic_disable().clone(),
             current_session_affinity.as_ref(),
             request_multiplier,
+            resolved_service_tier,
             self.diagnostics.clone(),
             snapshot.system_settings().diagnostics(),
             original_body.json_bytes().cloned(),
@@ -826,12 +859,201 @@ impl ProxyService {
                 .collect(),
         })
     }
+
+    pub fn list_models_response(
+        &self,
+        headers: &HeaderMap,
+        uri: &Uri,
+    ) -> Result<AxumResponse, ProxyError> {
+        let client_key = parse_bearer_token(headers)?;
+        let snapshot = self.runtime.snapshot();
+        let api_key = snapshot
+            .authenticate(client_key)
+            .ok_or_else(ProxyError::invalid_api_key)?;
+
+        if !api_key.can_list_models() {
+            return Err(ProxyError::forbidden("This API key cannot list models."));
+        }
+
+        if !is_codex_models_request(headers, uri) {
+            let models = ApiFormat::ALL
+                .into_iter()
+                .flat_map(|api_format| snapshot.models_for(&api_key, api_format))
+                .collect::<BTreeSet<_>>();
+            let payload = ModelsResponse {
+                object: "list",
+                data: models
+                    .into_iter()
+                    .map(|id| ModelResponse {
+                        id: id.to_string(),
+                        object: "model",
+                        owned_by: "ai-gateway",
+                    })
+                    .collect(),
+            };
+            let body = serde_json::to_vec(&payload).expect("models response serializes");
+            return Ok(AxumResponse::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
+                .body(Body::from(body))
+                .expect("models HTTP response builds"));
+        }
+
+        let mut accessible_by_slug = BTreeMap::<String, Arc<CompiledModelRule>>::new();
+        for rule in snapshot.model_rules() {
+            if api_key.permits_route(rule.route_slot()) && api_key.permits_model_capable_route(rule)
+            {
+                let slug = rule.client_model().to_owned();
+                accessible_by_slug
+                    .entry(slug)
+                    .and_modify(|existing| {
+                        if rule.api_operation() == ApiOperation::Responses
+                            && existing.api_operation() != ApiOperation::Responses
+                        {
+                            *existing = Arc::clone(rule);
+                        }
+                    })
+                    .or_insert_with(|| Arc::clone(rule));
+            }
+        }
+
+        let data = accessible_by_slug
+            .keys()
+            .map(|id| ModelResponse {
+                id: id.clone(),
+                object: "model",
+                owned_by: "ai-gateway",
+            })
+            .collect::<Vec<_>>();
+
+        let mut codex_models = accessible_by_slug
+            .iter()
+            .enumerate()
+            .map(|(index, (slug, rule))| {
+                let prefer_websockets = snapshot
+                    .operation_rule(ApiOperation::ResponsesWebSocket, slug)
+                    .is_some_and(|ws_rule| {
+                        api_key.permits_route(ws_rule.route_slot())
+                            && api_key.permits_model_capable_route(&ws_rule)
+                    });
+                let advanced = rule.advanced_billing();
+                build_codex_model_info(
+                    slug,
+                    rule.display_name(),
+                    i32::try_from(index).unwrap_or(i32::MAX),
+                    prefer_websockets,
+                    advanced.service_tiers(),
+                    advanced.client_capabilities(),
+                )
+            })
+            .collect::<Vec<_>>();
+        codex_models.sort_by(|left, right| {
+            left.priority
+                .cmp(&right.priority)
+                .then_with(|| left.slug.cmp(&right.slug))
+        });
+
+        let payload = CodexModelsListResponse {
+            object: "list",
+            data,
+            models: codex_models,
+        };
+        let body = serde_json::to_vec(&payload).expect("codex models response serializes");
+        let etag = compute_models_etag(&body);
+        let etag_value =
+            HeaderValue::from_str(&etag).expect("hex ETag is a valid HTTP header value");
+
+        if if_none_match_matches(headers, &etag) {
+            return Ok(AxumResponse::builder()
+                .status(StatusCode::NOT_MODIFIED)
+                .header(ETAG, etag_value)
+                .body(Body::empty())
+                .expect("304 response builds"));
+        }
+
+        Ok(AxumResponse::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, HeaderValue::from_static("application/json"))
+            .header(ETAG, etag_value)
+            .body(Body::from(body))
+            .expect("codex models HTTP response builds"))
+    }
+}
+
+fn is_codex_models_request(headers: &HeaderMap, uri: &Uri) -> bool {
+    if uri.query().is_some_and(|query| {
+        query.split('&').any(|pair| {
+            let key = pair.split('=').next().unwrap_or("");
+            key == "client_version"
+        })
+    }) {
+        return true;
+    }
+    if headers
+        .get("originator")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .trim()
+                .get(..5)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("codex"))
+        })
+    {
+        return true;
+    }
+    if headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("codex"))
+    {
+        return true;
+    }
+    headers
+        .keys()
+        .any(|name| name.as_str().starts_with("x-codex-"))
+}
+
+fn compute_models_etag(body: &[u8]) -> String {
+    let digest = Sha256::digest(body);
+    let mut hex = String::with_capacity(34);
+    hex.push('"');
+    for byte in &digest[..16] {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex.push('"');
+    hex
+}
+
+fn if_none_match_matches(headers: &HeaderMap, etag: &str) -> bool {
+    let target = strip_weak_prefix(etag);
+    headers.get_all(IF_NONE_MATCH).iter().any(|value| {
+        value.to_str().is_ok_and(|raw| {
+            raw.split(',').any(|candidate| {
+                let candidate = candidate.trim();
+                candidate == "*" || strip_weak_prefix(candidate) == target
+            })
+        })
+    })
+}
+
+fn strip_weak_prefix(etag: &str) -> &str {
+    etag.strip_prefix("W/")
+        .or_else(|| etag.strip_prefix("w/"))
+        .unwrap_or(etag)
 }
 
 #[derive(Serialize)]
 pub struct ModelsResponse {
     object: &'static str,
     data: Vec<ModelResponse>,
+}
+
+#[derive(Serialize)]
+struct CodexModelsListResponse {
+    object: &'static str,
+    data: Vec<ModelResponse>,
+    models: Vec<CodexModelInfo>,
 }
 
 #[derive(Serialize)]

@@ -295,6 +295,7 @@ fn compiler_resolves_scheduled_test_pricing_independently_by_id() {
     records.models.push(ModelRecord {
         id: model_id,
         source_model_id: "independent-pricing-model".into(),
+        display_name: "Independent Pricing Model".into(),
         currency: "USD".into(),
         price_unit_tokens: 1_000_000,
         price_effective_at: chrono::Utc::now(),

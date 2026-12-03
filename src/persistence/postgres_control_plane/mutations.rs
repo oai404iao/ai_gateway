@@ -1610,6 +1610,7 @@ mod synced_advanced_billing_tests {
                 end_time: "04:00".into(),
                 multiplier: Decimal::from(2),
             }],
+            ..AdvancedBilling::default()
         })
         .unwrap();
         let merged = merge_synced_advanced_billing(
@@ -1622,8 +1623,7 @@ mod synced_advanced_billing_tests {
                     cache_write_unit_price: Decimal::ZERO,
                     output_unit_price: Some(Decimal::from(6)),
                 }],
-                request_multipliers: vec![],
-                time_multipliers: vec![],
+                ..AdvancedBilling::default()
             },
         )
         .unwrap();

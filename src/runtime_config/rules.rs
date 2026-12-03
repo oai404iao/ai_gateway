@@ -8,6 +8,7 @@ pub(super) struct CompiledRules {
 #[allow(clippy::too_many_arguments)] // immutable route compilation consumes prebuilt indexes
 pub(super) fn compile_rules(
     records: Vec<ModelRuleRecord>,
+    models_by_id: &HashMap<Uuid, ModelRecord>,
     all_groups: &HashMap<Uuid, ChannelGroupRecord>,
     all_channels: &HashMap<Uuid, ChannelRecord>,
     channel_slots: &HashMap<Uuid, usize>,
@@ -156,11 +157,17 @@ pub(super) fn compile_rules(
         }
         let price_snapshot = compile_model_price_snapshot(&record)?;
         let advanced_billing = compile_advanced_billing(&record)?;
+        let display_name = models_by_id
+            .get(&record.model_id)
+            .map(|model| model.display_name.as_str())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(&record.client_model);
         let rule = Arc::new(CompiledModelRule::new_with_unavailable_candidates(
             route_slot,
             record.id,
             record.model_id,
-            Arc::from(record.client_model),
+            Arc::from(record.client_model.as_str()),
+            Arc::from(display_name),
             operation,
             price_snapshot,
             advanced_billing,
@@ -224,6 +231,9 @@ pub(super) fn maximum_effective_billing_multiplier(
 ) -> Option<rust_decimal::Decimal> {
     channel_multiplier
         .checked_mul(advanced_billing.maximum_request_multiplier())
+        .and_then(|multiplier| {
+            multiplier.checked_mul(advanced_billing.maximum_service_tier_multiplier())
+        })
         .and_then(|multiplier| multiplier.checked_mul(advanced_billing.maximum_time_multiplier()))
 }
 

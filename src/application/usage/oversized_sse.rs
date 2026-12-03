@@ -349,7 +349,15 @@ impl Envelope {
 
 fn selected_key(parent: &str, key: &str) -> &'static str {
     let keys: &[&str] = match parent {
-        "$" => &["type", "response", "error", "code", "message", "usage"],
+        "$" => &[
+            "type",
+            "response",
+            "error",
+            "code",
+            "message",
+            "usage",
+            "service_tier",
+        ],
         "response" => &[
             "id",
             "usage",
@@ -357,6 +365,7 @@ fn selected_key(parent: &str, key: &str) -> &'static str {
             "usage_metadata",
             "error",
             "incomplete_details",
+            "service_tier",
         ],
         "message" => &["usage"],
         "error" => &["code", "type", "message"],

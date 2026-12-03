@@ -158,6 +158,7 @@ fn parses_deepseek_reasoning_effort_and_openai_fast_mode_from_chat_requests() {
             "service_tier":"priority"
         }"#,
         )),
+        &HeaderMap::new(),
     )
     .unwrap();
 
@@ -177,6 +178,7 @@ fn parses_openai_nested_reasoning_effort_before_the_compatible_fallback() {
             "service_tier":"default"
         }"#,
         )),
+        &HeaderMap::new(),
     )
     .unwrap();
 
@@ -199,6 +201,7 @@ fn ignores_unbounded_or_non_string_request_mode_metadata_without_rejecting() {
             "service_tier":42
         }"#,
         )),
+        &HeaderMap::new(),
     )
     .unwrap();
 
@@ -213,6 +216,7 @@ fn rejects_image_streaming_until_the_protocol_is_supported() {
         &PreparedRequestBody::Json(Bytes::from_static(
             br#"{"model":"gpt-image-2","prompt":"test","stream":true}"#,
         )),
+        &HeaderMap::new(),
     ) else {
         panic!("streaming Images request should be rejected");
     };
@@ -550,6 +554,7 @@ fn applies_context_tier_then_time_channel_and_request_multipliers() {
             end_time: "04:00".into(),
             multiplier: Decimal::from(2),
         }],
+        ..AdvancedBilling::default()
     })
     .unwrap();
     let billing = request_billing(

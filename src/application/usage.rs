@@ -254,6 +254,7 @@ pub struct UsageCollector {
     sse_terminal_outcome: Option<SseTerminalOutcome>,
     response_error: Option<ResponseErrorDetails>,
     error_body: Option<ErrorBodyCapture>,
+    observed_service_tier: Option<String>,
 }
 
 enum CollectorMode {
@@ -334,6 +335,7 @@ impl UsageCollector {
             sse_terminal_outcome: None,
             response_error: None,
             error_body: None,
+            observed_service_tier: None,
         }
     }
 
@@ -371,6 +373,9 @@ impl UsageCollector {
         }
         if let CollectorMode::Json(scanner) = &mut self.mode {
             let values = scanner.push(bytes);
+            if let Some(tier) = scanner.take_observed_service_tier() {
+                self.observed_service_tier = Some(tier);
+            }
             self.record(values, true, false);
             return;
         }
@@ -483,6 +488,9 @@ impl UsageCollector {
     }
 
     fn record_value(&mut self, value: &Value, usage_objects: bool, terminal: bool) {
+        if !usage_objects && let Some(tier) = extract_observed_service_tier(value) {
+            self.observed_service_tier = Some(tier);
+        }
         let Some(source) = (if usage_objects {
             Some(value)
         } else {
@@ -536,6 +544,11 @@ impl UsageCollector {
     #[must_use]
     pub(crate) fn terminal_frame(&self) -> Option<&str> {
         self.terminal_frame.as_deref()
+    }
+
+    #[must_use]
+    pub fn observed_service_tier(&self) -> Option<&str> {
+        self.observed_service_tier.as_deref()
     }
 
     /// Returns the first application-level SSE terminal event observed.
@@ -623,6 +636,31 @@ fn is_terminal_usage_event(api_format: ApiFormat, value: &Value) -> bool {
     }
 }
 
+const MAX_SERVICE_TIER_JSON_STRING_BYTES: usize = 64;
+
+fn extract_observed_service_tier(value: &Value) -> Option<String> {
+    value
+        .get("service_tier")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            value
+                .pointer("/response/service_tier")
+                .and_then(Value::as_str)
+        })
+        .and_then(normalize_observed_service_tier)
+}
+
+fn normalize_observed_service_tier(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    (!trimmed.is_empty() && trimmed.len() <= 32).then(|| trimmed.to_ascii_lowercase())
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TopLevelField {
+    Usage,
+    ServiceTier,
+}
+
 #[derive(Default)]
 struct TopLevelUsageScanner {
     depth: usize,
@@ -630,13 +668,20 @@ struct TopLevelUsageScanner {
     escaped: bool,
     key: Vec<u8>,
     reading_top_level_key: bool,
+    pending_field: Option<TopLevelField>,
     expecting_colon: bool,
     expecting_value: bool,
     capture: Option<JsonObjectCapture>,
+    string_capture: Option<JsonStringCapture>,
+    observed_service_tier: Option<String>,
     disabled: bool,
 }
 
 impl TopLevelUsageScanner {
+    fn take_observed_service_tier(&mut self) -> Option<String> {
+        self.observed_service_tier.take()
+    }
+
     fn push(&mut self, bytes: &Bytes) -> Vec<Value> {
         let mut values = Vec::new();
         if self.disabled {
@@ -656,6 +701,27 @@ impl TopLevelUsageScanner {
                 }
                 continue;
             }
+            if let Some(string_capture) = &mut self.string_capture {
+                match string_capture.push(*byte) {
+                    StringCaptureStep::InProgress => continue,
+                    StringCaptureStep::Complete(raw) => {
+                        self.string_capture = None;
+                        if let Ok(parsed) = serde_json::from_slice::<String>(&raw)
+                            && let Some(tier) = normalize_observed_service_tier(&parsed)
+                        {
+                            self.observed_service_tier = Some(tier);
+                        }
+                        continue;
+                    }
+                    StringCaptureStep::Overflow => {
+                        let escaped = string_capture.escaped;
+                        self.string_capture = None;
+                        self.in_string = true;
+                        self.escaped = escaped;
+                        // Fall through so `*byte` is processed by the normal string state machine.
+                    }
+                }
+            }
             if self.expecting_colon {
                 if byte.is_ascii_whitespace() {
                     continue;
@@ -665,17 +731,27 @@ impl TopLevelUsageScanner {
                     self.expecting_value = true;
                     continue;
                 }
+                self.pending_field = None;
             }
             if self.expecting_value {
                 if byte.is_ascii_whitespace() {
                     continue;
                 }
                 self.expecting_value = false;
-                if *byte == b'{' {
-                    self.capture = JsonObjectCapture::new(*byte);
-                    continue;
+                match self.pending_field.take() {
+                    Some(TopLevelField::Usage) => {
+                        if *byte == b'{' {
+                            self.capture = JsonObjectCapture::new(*byte);
+                            continue;
+                        }
+                        values.push(Value::Null);
+                    }
+                    Some(TopLevelField::ServiceTier) if *byte == b'"' => {
+                        self.string_capture = Some(JsonStringCapture::new(*byte));
+                        continue;
+                    }
+                    Some(TopLevelField::ServiceTier) | None => {}
                 }
-                values.push(Value::Null);
             }
             if self.in_string {
                 if self.escaped {
@@ -689,8 +765,14 @@ impl TopLevelUsageScanner {
                     b'\\' => self.escaped = true,
                     b'"' => {
                         self.in_string = false;
-                        if self.reading_top_level_key && self.key == b"usage" {
-                            self.expecting_colon = true;
+                        if self.reading_top_level_key {
+                            if self.key == b"usage" {
+                                self.pending_field = Some(TopLevelField::Usage);
+                                self.expecting_colon = true;
+                            } else if self.key == b"service_tier" {
+                                self.pending_field = Some(TopLevelField::ServiceTier);
+                                self.expecting_colon = true;
+                            }
                         }
                         self.reading_top_level_key = false;
                     }
@@ -714,7 +796,7 @@ impl TopLevelUsageScanner {
     }
 
     fn push_key(&mut self, byte: u8) {
-        if self.key.len() < b"usage".len() {
+        if self.key.len() < b"service_tier".len() {
             self.key.push(byte);
         } else {
             self.reading_top_level_key = false;
@@ -722,14 +804,54 @@ impl TopLevelUsageScanner {
     }
 
     fn finalize(&mut self) -> Vec<Value> {
-        if !self.disabled
-            && (self.capture.is_some() || self.expecting_value || self.expecting_colon)
-        {
+        let pending_usage = self.capture.is_some()
+            || (self.pending_field == Some(TopLevelField::Usage)
+                && (self.expecting_value || self.expecting_colon));
+        if !self.disabled && pending_usage {
             self.capture = None;
             self.disabled = true;
             vec![Value::Null]
         } else {
             Vec::new()
+        }
+    }
+}
+
+enum StringCaptureStep {
+    InProgress,
+    Complete(Vec<u8>),
+    Overflow,
+}
+
+struct JsonStringCapture {
+    bytes: Vec<u8>,
+    escaped: bool,
+}
+
+impl JsonStringCapture {
+    fn new(first: u8) -> Self {
+        Self {
+            bytes: vec![first],
+            escaped: false,
+        }
+    }
+
+    fn push(&mut self, byte: u8) -> StringCaptureStep {
+        if self.bytes.len() >= MAX_SERVICE_TIER_JSON_STRING_BYTES {
+            return StringCaptureStep::Overflow;
+        }
+        self.bytes.push(byte);
+        if self.escaped {
+            self.escaped = false;
+            return StringCaptureStep::InProgress;
+        }
+        match byte {
+            b'\\' => {
+                self.escaped = true;
+                StringCaptureStep::InProgress
+            }
+            b'"' => StringCaptureStep::Complete(std::mem::take(&mut self.bytes)),
+            _ => StringCaptureStep::InProgress,
         }
     }
 }
@@ -2459,5 +2581,33 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
             usage.observe(&Bytes::from_static(br#"{"usage":{"input_tokens":5,"output_tokens":2,"input_tokens_details":{"cached_tokens":3}}}"#));
             assert!(usage.latest().is_none(), "{result}");
         }
+    }
+
+    #[test]
+    fn observes_service_tier_across_json_sse_and_websocket_events() {
+        let mut json_collector = UsageCollector::new(ApiFormat::OpenAiChatCompletions, false);
+        json_collector.observe(&Bytes::from_static(
+            br#"{"id":"cmpl_1","service_tier":"  Priority ","usage":{"prompt_tokens":4,"completion_tokens":2}}"#,
+        ));
+        assert_eq!(json_collector.observed_service_tier(), Some("priority"));
+        assert_eq!(json_collector.latest().unwrap().input_tokens, 4);
+
+        let mut sse_collector = UsageCollector::new(ApiFormat::OpenAiResponses, true);
+        sse_collector.observe(&Bytes::from_static(
+            b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"service_tier\":\"default\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3}}}\n\n",
+        ));
+        assert_eq!(sse_collector.observed_service_tier(), Some("default"));
+        assert_eq!(sse_collector.latest().unwrap().input_tokens, 5);
+
+        let mut ws_collector = UsageCollector::new(ApiFormat::OpenAiResponses, false);
+        let outcome = ws_collector.observe_websocket_event(
+            &Bytes::from_static(
+                br#"{"type":"response.completed","response":{"id":"resp_2","service_tier":"ultrafast","usage":{"input_tokens":7,"output_tokens":4}}}"#,
+            ),
+            false,
+        );
+        assert_eq!(outcome, Some(SseTerminalOutcome::Completed));
+        assert_eq!(ws_collector.observed_service_tier(), Some("ultrafast"));
+        assert_eq!(ws_collector.latest().unwrap().output_tokens, 4);
     }
 }

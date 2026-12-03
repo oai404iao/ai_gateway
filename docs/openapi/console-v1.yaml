@@ -6255,7 +6255,7 @@ components:
     AdvancedBilling:
       type: object
       required: [long_context_tiers, request_multipliers]
-      description: Model-level pricing rules. Long-context tiers replace base input/cache prices and optionally the output price at or above their threshold; all matching request multipliers are multiplied together; one matching weekly UTC time multiplier applies according to the logical request start time. These multipliers combine with the selected channel multiplier and apply to the whole request cost.
+      description: Model-level pricing and client capability rules. Long-context tiers replace base input/cache prices and optionally the output price at or above their threshold; all matching request multipliers are multiplied together; one matching weekly UTC time multiplier applies according to the logical request start time; per-model service tiers govern accepted `service_tier` values and actual-tier billing; and optional client capabilities override Codex `/v1/models` metadata. Multipliers combine with the selected channel multiplier and apply to the whole request cost.
       properties:
         long_context_tiers:
           type: array
@@ -6263,13 +6263,145 @@ components:
           items: { $ref: "#/components/schemas/LongContextTier" }
         request_multipliers:
           type: array
-          description: Exact JSON Pointer matches evaluated against the original client request body before request transforms.
+          description: Exact JSON Pointer matches evaluated against the original client request body before request transforms. When `service_tiers` is non-empty, legacy `/service_tier` request multipliers are skipped to avoid double-multiplying.
           items: { $ref: "#/components/schemas/RequestBillingMultiplier" }
         time_multipliers:
           type: array
           maxItems: 32
           description: Optional non-overlapping weekly UTC windows. Missing or empty means every time uses multiplier 1.
           items: { $ref: "#/components/schemas/TimeBillingMultiplier" }
+        service_tiers:
+          type: array
+          maxItems: 32
+          description: Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted, and billing uses the upstream executed tier when reported.
+          items: { $ref: "#/components/schemas/ServiceTierConfig" }
+        client_capabilities:
+          allOf: [{ $ref: "#/components/schemas/ModelClientCapabilities" }]
+          description: Optional per-model overrides for Codex-compatible `/v1/models` capability metadata.
+
+    ServiceTierConfig:
+      type: object
+      additionalProperties: false
+      required: [id, multiplier]
+      description: One per-model `service_tier` entry governing request admission and actual-tier billing multiplier.
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z][a-z0-9_-]{0,31}$'
+          description: Canonical lowercase service tier identifier (e.g. `default`, `priority`, `flex`, `ultrafast`), unique per model.
+        enabled:
+          type: boolean
+          default: true
+          description: Whether this service tier is currently accepted on incoming requests.
+        multiplier:
+          allOf: [{ $ref: "#/components/schemas/Decimal" }]
+          description: Strictly positive (> 0) billing multiplier applied when this tier is executed.
+        description:
+          type: string
+          maxLength: 256
+          description: Optional human-readable description surfaced in Codex `/v1/models` `service_tiers`.
+
+    ReasoningLevelCapability:
+      type: object
+      additionalProperties: false
+      required: [effort, description]
+      properties:
+        effort:
+          type: string
+          minLength: 1
+          maxLength: 64
+        description:
+          type: string
+          maxLength: 1024
+
+    TruncationPolicyCapability:
+      type: object
+      additionalProperties: false
+      required: [mode, limit]
+      properties:
+        mode:
+          type: string
+          enum: [tokens, bytes]
+        limit:
+          type: integer
+          format: int64
+          minimum: 1
+
+    ModelClientCapabilities:
+      type: object
+      additionalProperties: false
+      description: Optional per-model overrides for Codex-compatible `/v1/models` `ModelInfo` fields. Any omitted field falls back to auto-derived or model-family defaults.
+      properties:
+        description:
+          type: string
+          maxLength: 1024
+        priority:
+          type: integer
+          format: int32
+        default_service_tier:
+          type: string
+          pattern: '^[a-z][a-z0-9_-]{0,31}$'
+        prefer_websockets:
+          type: boolean
+        context_window:
+          type: integer
+          format: int64
+          minimum: 1
+        effective_context_window_percent:
+          type: integer
+          minimum: 1
+          maximum: 100
+        default_reasoning_level:
+          type: string
+          minLength: 1
+          maxLength: 64
+        supported_reasoning_levels:
+          type: array
+          maxItems: 16
+          items: { $ref: "#/components/schemas/ReasoningLevelCapability" }
+        supports_reasoning_summary_parameter:
+          type: boolean
+        default_reasoning_summary:
+          type: string
+          minLength: 1
+          maxLength: 64
+        supports_reasoning_effort_updates:
+          type: boolean
+        truncation_policy:
+          $ref: "#/components/schemas/TruncationPolicyCapability"
+        shell_type:
+          type: string
+          minLength: 1
+          maxLength: 64
+        apply_patch_tool_type:
+          type: string
+          minLength: 1
+          maxLength: 64
+        web_search_tool_type:
+          type: string
+          minLength: 1
+          maxLength: 64
+        supports_search_tool:
+          type: boolean
+        supports_parallel_tool_calls:
+          type: boolean
+        input_modalities:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+        supports_image_detail_original:
+          type: boolean
+        support_verbosity:
+          type: boolean
+        default_verbosity:
+          type: string
+          minLength: 1
+          maxLength: 64
+        use_responses_lite:
+          type: boolean
 
     LongContextTier:
       type: object

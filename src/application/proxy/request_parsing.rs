@@ -26,7 +26,8 @@ use crate::{
     },
     domain::{
         ApiFormat, ApiOperation, CompiledAdvancedBilling, RequestProtocol,
-        SessionAffinityKeySource, SessionAffinitySettings,
+        SessionAffinityKeySource, SessionAffinitySettings, is_fast_service_tier,
+        normalize_service_tier,
     },
     request_policy::client_header_explicitly_ignored,
     routing::SessionAffinityMatch,
@@ -46,10 +47,21 @@ struct RequestProbe {
     service_tier: Value,
 }
 
+pub(super) const OPENAI_SERVICE_TIER_HEADER: &str = "openai-service-tier";
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) enum RequestedServiceTier {
+    #[default]
+    Omitted,
+    Value(String),
+    Invalid,
+}
+
 pub(super) struct ParsedRequest {
     pub(super) model: String,
     pub(super) log_metadata: RequestLogMetadata,
     pub(super) request_protocol: RequestProtocol,
+    pub(super) requested_service_tier: RequestedServiceTier,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -58,9 +70,66 @@ pub(super) struct RequestLogMetadata {
     pub(super) fast_mode: bool,
 }
 
+pub(super) fn extract_requested_service_tier(
+    body_service_tier: &Value,
+    headers: &HeaderMap,
+    ignore_header: bool,
+) -> RequestedServiceTier {
+    match body_service_tier {
+        Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                RequestedServiceTier::Invalid
+            } else {
+                RequestedServiceTier::Value(trimmed.to_owned())
+            }
+        }
+        Value::Null => {
+            if ignore_header {
+                return RequestedServiceTier::Omitted;
+            }
+            match headers.get(OPENAI_SERVICE_TIER_HEADER) {
+                None => RequestedServiceTier::Omitted,
+                Some(header) => match header.to_str() {
+                    Ok(raw) if !raw.trim().is_empty() => {
+                        RequestedServiceTier::Value(raw.trim().to_owned())
+                    }
+                    _ => RequestedServiceTier::Invalid,
+                },
+            }
+        }
+        _ => RequestedServiceTier::Invalid,
+    }
+}
+
+pub(super) fn validate_requested_service_tier(
+    advanced_billing: &CompiledAdvancedBilling,
+    model: &str,
+    requested: &RequestedServiceTier,
+) -> Result<Option<String>, ProxyError> {
+    match requested {
+        RequestedServiceTier::Omitted => advanced_billing
+            .validate_service_tier(None)
+            .map(Some)
+            .map_err(|supported| {
+                ProxyError::unsupported_service_tier(model, "default", &supported)
+            }),
+        RequestedServiceTier::Value(raw) => advanced_billing
+            .validate_service_tier(Some(raw))
+            .map(Some)
+            .map_err(|supported| ProxyError::unsupported_service_tier(model, raw, &supported)),
+        RequestedServiceTier::Invalid => Err(ProxyError::unsupported_service_tier(
+            model,
+            "<invalid>",
+            &advanced_billing.supported_service_tier_ids(),
+        )),
+    }
+}
+
 pub(super) fn parse_request(
     api_operation: ApiOperation,
     body: &PreparedRequestBody,
+    headers: &HeaderMap,
 ) -> Result<ParsedRequest, ProxyError> {
     let api_format = api_operation.api_format();
     if let Some(edit) = body.image_edit() {
@@ -73,6 +142,7 @@ pub(super) fn parse_request(
             model: edit.model().to_owned(),
             log_metadata: RequestLogMetadata::default(),
             request_protocol: RequestProtocol::NonStream,
+            requested_service_tier: RequestedServiceTier::Omitted,
         });
     }
     let body = body
@@ -100,15 +170,21 @@ pub(super) fn parse_request(
             "image_streaming_unsupported",
         ));
     }
+    let requested_service_tier = if api_operation.is_images() {
+        RequestedServiceTier::Omitted
+    } else {
+        extract_requested_service_tier(&probe.service_tier, headers, false)
+    };
     Ok(ParsedRequest {
         model: probe.model,
         log_metadata: request_log_metadata(
             api_format,
             &probe.reasoning_effort,
             &probe.reasoning,
-            &probe.service_tier,
+            &requested_service_tier,
         ),
         request_protocol: RequestProtocol::from_http_streamed(probe.stream),
+        requested_service_tier,
     })
 }
 
@@ -129,7 +205,7 @@ pub(super) fn request_log_metadata(
     api_format: ApiFormat,
     reasoning_effort: &Value,
     reasoning: &Value,
-    service_tier: &Value,
+    requested_service_tier: &RequestedServiceTier,
 ) -> RequestLogMetadata {
     let top_level_effort = normalized_request_label(reasoning_effort);
     let nested_effort = reasoning.get("effort").and_then(normalized_request_label);
@@ -138,10 +214,14 @@ pub(super) fn request_log_metadata(
         ApiFormat::OpenAiResponses => nested_effort.or(top_level_effort),
         ApiFormat::OpenAiImages => None,
     };
+    let normalized_tier = match requested_service_tier {
+        RequestedServiceTier::Value(raw) => normalize_service_tier(raw),
+        RequestedServiceTier::Omitted | RequestedServiceTier::Invalid => None,
+    };
     RequestLogMetadata {
         reasoning_effort,
         fast_mode: api_format != ApiFormat::OpenAiImages
-            && normalized_request_label(service_tier).as_deref() == Some("priority"),
+            && is_fast_service_tier(normalized_tier.as_deref()),
     }
 }
 

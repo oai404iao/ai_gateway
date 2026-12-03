@@ -26,6 +26,7 @@
       "openai-beta",
       "openai-organization",
       "openai-project",
+      "openai-service-tier",
       "originator",
       "range",
       "repr-digest",

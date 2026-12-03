@@ -30,7 +30,7 @@ pub async fn pg_load_control_plane(
         models: super::pg_decode(
             connection,
             "SELECT row_to_json(record)::text FROM (
-                SELECT id,source_model_id,currency,price_unit_tokens,price_effective_at,
+                SELECT id,source_model_id,display_name,currency,price_unit_tokens,price_effective_at,
                     input_unit_price::text,cached_input_unit_price::text,
                     cache_write_unit_price::text,output_unit_price::text,advanced_billing
                 FROM models WHERE deleted_at IS NULL ORDER BY id
@@ -89,7 +89,7 @@ pub async fn sqlite_load_control_plane(
         models: super::sqlite_decode(
             connection,
             "SELECT json_object(
-                'id',id,'source_model_id',source_model_id,'currency',currency,
+                'id',id,'source_model_id',source_model_id,'display_name',display_name,'currency',currency,
                 'price_unit_tokens',price_unit_tokens,'price_effective_at',price_effective_at,
                 'input_unit_price',input_unit_price,'cached_input_unit_price',cached_input_unit_price,
                 'cache_write_unit_price',cache_write_unit_price,'output_unit_price',output_unit_price,

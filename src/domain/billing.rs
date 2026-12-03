@@ -8,18 +8,28 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+use super::codex_models::ModelClientCapabilities;
+
 const MAX_JSON_POINTER_BYTES: usize = 512;
 const MAX_MATCH_VALUE_BYTES: usize = 4 * 1024;
 const MAX_TIME_MULTIPLIERS: usize = 32;
 const MAX_TIME_MULTIPLIER_LABEL_CHARS: usize = 80;
+const MAX_SERVICE_TIERS: usize = 32;
+const MAX_SERVICE_TIER_ID_BYTES: usize = 32;
+const MAX_SERVICE_TIER_DESCRIPTION_CHARS: usize = 256;
 const DAYS_PER_WEEK: usize = 7;
 const MINUTES_PER_DAY: usize = 24 * 60;
 const MINUTES_PER_WEEK: usize = DAYS_PER_WEEK * MINUTES_PER_DAY;
 
+fn default_true() -> bool {
+    true
+}
+
 /// Persisted model-level billing configuration. Long-context prices replace
 /// the base input prices when the reported input-token count reaches a tier;
-/// request multipliers are matched against the original client JSON body; and
-/// recurring UTC windows multiply all selected unit prices.
+/// request multipliers are matched against the original client JSON body;
+/// recurring UTC windows multiply all selected unit prices; and per-model
+/// service tiers govern accepted `service_tier` values and actual-tier billing.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdvancedBilling {
@@ -29,6 +39,23 @@ pub struct AdvancedBilling {
     pub request_multipliers: Vec<RequestBillingMultiplier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub time_multipliers: Vec<TimeBillingMultiplier>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub service_tiers: Vec<ServiceTierConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_capabilities: Option<ModelClientCapabilities>,
+}
+
+/// One per-model `service_tier` policy entry (e.g., `"default"`, `"priority"`,
+/// `"flex"`, `"ultrafast"`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceTierConfig {
+    pub id: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    pub multiplier: Decimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -149,8 +176,11 @@ pub struct CompiledAdvancedBilling {
     long_context_tiers: Arc<[LongContextTier]>,
     request_multipliers: Arc<[RequestBillingMultiplier]>,
     time_multipliers: Arc<[CompiledTimeBillingMultiplier]>,
+    service_tiers: Arc<[ServiceTierConfig]>,
+    client_capabilities: Option<Arc<ModelClientCapabilities>>,
     maximum_request_multiplier: Decimal,
     maximum_time_multiplier: Decimal,
+    maximum_service_tier_multiplier: Decimal,
 }
 
 impl CompiledAdvancedBilling {
@@ -249,9 +279,36 @@ impl CompiledAdvancedBilling {
             compiled_time_multipliers.push(compiled);
         }
 
+        if value.service_tiers.len() > MAX_SERVICE_TIERS {
+            return Err(AdvancedBillingError);
+        }
+        for (index, tier) in value.service_tiers.iter().enumerate() {
+            if !valid_service_tier_id(&tier.id)
+                || tier.multiplier <= Decimal::ZERO
+                || tier
+                    .description
+                    .as_ref()
+                    .is_some_and(|desc| desc.chars().count() > MAX_SERVICE_TIER_DESCRIPTION_CHARS)
+                || value.service_tiers[..index]
+                    .iter()
+                    .any(|previous| previous.id == tier.id)
+            {
+                return Err(AdvancedBillingError);
+            }
+        }
+        if value
+            .client_capabilities
+            .as_ref()
+            .is_some_and(|caps| !caps.is_valid())
+        {
+            return Err(AdvancedBillingError);
+        }
+
+        let has_service_tiers = !value.service_tiers.is_empty();
         let maximum_request_multiplier = value
             .request_multipliers
             .iter()
+            .filter(|rule| !(has_service_tiers && rule.json_pointer == "/service_tier"))
             .filter(|rule| rule.multiplier > Decimal::ONE)
             .try_fold(Decimal::ONE, |total, rule| {
                 total.checked_mul(rule.multiplier)
@@ -264,13 +321,23 @@ impl CompiledAdvancedBilling {
             .filter(|multiplier| *multiplier > Decimal::ONE)
             .max()
             .unwrap_or(Decimal::ONE);
+        let maximum_service_tier_multiplier = value
+            .service_tiers
+            .iter()
+            .map(|tier| tier.multiplier)
+            .filter(|multiplier| *multiplier > Decimal::ONE)
+            .max()
+            .unwrap_or(Decimal::ONE);
 
         Ok(Self {
             long_context_tiers: Arc::from(value.long_context_tiers),
             request_multipliers: Arc::from(value.request_multipliers),
             time_multipliers: Arc::from(compiled_time_multipliers),
+            service_tiers: Arc::from(value.service_tiers),
+            client_capabilities: value.client_capabilities.map(Arc::new),
             maximum_request_multiplier,
             maximum_time_multiplier,
+            maximum_service_tier_multiplier,
         })
     }
 
@@ -307,16 +374,140 @@ impl CompiledAdvancedBilling {
 
     /// Multiplies all exact JSON Pointer matches. The request body is the
     /// unmodified client payload, not the later transformed upstream body.
+    /// When per-model `service_tiers` are configured, legacy `/service_tier`
+    /// request multipliers are skipped to avoid double-multiplying.
     #[must_use]
     pub fn request_multiplier(&self, request: &Value) -> Decimal {
+        let has_service_tiers = !self.service_tiers.is_empty();
         self.request_multipliers
             .iter()
+            .filter(|rule| !(has_service_tiers && rule.json_pointer == "/service_tier"))
             .filter(|rule| request.pointer(&rule.json_pointer) == Some(&rule.value))
             .fold(Decimal::ONE, |total, rule| {
                 total
                     .checked_mul(rule.multiplier)
                     .expect("compiled request billing multiplier product fits")
             })
+    }
+
+    #[must_use]
+    pub fn service_tiers(&self) -> &[ServiceTierConfig] {
+        &self.service_tiers
+    }
+
+    #[must_use]
+    pub fn client_capabilities(&self) -> Option<&ModelClientCapabilities> {
+        self.client_capabilities.as_deref()
+    }
+
+    #[must_use]
+    pub fn maximum_service_tier_multiplier(&self) -> Decimal {
+        self.maximum_service_tier_multiplier
+    }
+
+    /// Finds a configured `service_tier` entry by exact ID first, then by the
+    /// `"fast"` <-> `"priority"` alias.
+    #[must_use]
+    fn find_service_tier(&self, normalized_tier: &str) -> Option<&ServiceTierConfig> {
+        self.service_tiers
+            .iter()
+            .find(|tier| tier.id == normalized_tier)
+            .or_else(|| {
+                let alias = service_tier_alias(normalized_tier)?;
+                self.service_tiers.iter().find(|tier| tier.id == alias)
+            })
+    }
+
+    /// Lists the model's currently supported canonical `service_tier` IDs for
+    /// error reporting.
+    #[must_use]
+    pub fn supported_service_tier_ids(&self) -> Vec<String> {
+        let mut supported = Vec::new();
+        if !self.service_tiers.is_empty() {
+            let has_default_entry = self.service_tiers.iter().any(|tier| tier.id == "default");
+            if !has_default_entry {
+                supported.push("default".to_owned());
+            }
+            for tier in &*self.service_tiers {
+                if tier.enabled {
+                    supported.push(tier.id.clone());
+                }
+            }
+            return supported;
+        }
+        supported.push("default".to_owned());
+        for rule in &*self.request_multipliers {
+            if rule.json_pointer == "/service_tier"
+                && let Some(tier) = rule.value.as_str().and_then(normalize_service_tier)
+                && !supported.contains(&tier)
+            {
+                supported.push(tier);
+            }
+        }
+        supported
+    }
+
+    /// Validates a requested `service_tier` (already trimmed/lowercased or
+    /// omitted). Returns the resolved canonical tier ID on success, or the
+    /// list of supported tier IDs on rejection.
+    pub fn validate_service_tier(&self, requested: Option<&str>) -> Result<String, Vec<String>> {
+        let normalized = match requested {
+            None => "default".to_owned(),
+            Some(raw) => match normalize_service_tier(raw) {
+                Some(tier) => tier,
+                None => return Err(self.supported_service_tier_ids()),
+            },
+        };
+        if !self.service_tiers.is_empty() {
+            if let Some(tier) = self.find_service_tier(&normalized) {
+                if tier.enabled {
+                    return Ok(tier.id.clone());
+                }
+                return Err(self.supported_service_tier_ids());
+            }
+            if normalized == "default"
+                && !self.service_tiers.iter().any(|tier| tier.id == "default")
+            {
+                return Ok("default".to_owned());
+            }
+            return Err(self.supported_service_tier_ids());
+        }
+        if normalized == "default" {
+            return Ok("default".to_owned());
+        }
+        let legacy_match = self.request_multipliers.iter().any(|rule| {
+            rule.json_pointer == "/service_tier"
+                && rule
+                    .value
+                    .as_str()
+                    .and_then(normalize_service_tier)
+                    .is_some_and(|configured| {
+                        configured == normalized
+                            || service_tier_alias(&normalized)
+                                .is_some_and(|alias| configured == alias)
+                    })
+        });
+        if legacy_match {
+            Ok(normalized)
+        } else {
+            Err(self.supported_service_tier_ids())
+        }
+    }
+
+    /// Resolves the billing multiplier for the effective executed
+    /// `service_tier`. Returns `1.0` when per-model `service_tiers` are not
+    /// configured (leaving legacy `/service_tier` `request_multipliers` in
+    /// charge) or when `"default"` is not explicitly listed.
+    #[must_use]
+    pub fn service_tier_multiplier(&self, effective_tier: Option<&str>) -> Decimal {
+        if self.service_tiers.is_empty() {
+            return Decimal::ONE;
+        }
+        let normalized = effective_tier
+            .and_then(normalize_service_tier)
+            .unwrap_or_else(|| "default".to_owned());
+        self.find_service_tier(&normalized)
+            .map_or(Decimal::ONE, |tier| tier.multiplier)
     }
 
     /// Selects the one matching weekly UTC window for the logical request
@@ -380,10 +571,68 @@ impl Default for CompiledAdvancedBilling {
             long_context_tiers: Arc::from([]),
             request_multipliers: Arc::from([]),
             time_multipliers: Arc::from([]),
+            service_tiers: Arc::from([]),
+            client_capabilities: None,
             maximum_request_multiplier: Decimal::ONE,
             maximum_time_multiplier: Decimal::ONE,
+            maximum_service_tier_multiplier: Decimal::ONE,
         }
     }
+}
+
+/// Validates a canonical `service_tier` identifier (`^[a-z][a-z0-9_-]{0,31}$`).
+#[must_use]
+pub(crate) fn valid_service_tier_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.is_empty() || bytes.len() > MAX_SERVICE_TIER_ID_BYTES {
+        return false;
+    }
+    if !bytes[0].is_ascii_lowercase() {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(*b, b'_' | b'-'))
+}
+
+fn service_tier_alias(tier: &str) -> Option<&'static str> {
+    match tier {
+        "fast" => Some("priority"),
+        "priority" => Some("fast"),
+        _ => None,
+    }
+}
+
+/// Normalizes a raw `service_tier` string (trimmed, ASCII-lowercase, mapping
+/// `"auto"` to `"default"`). Returns `None` if empty or invalid.
+#[must_use]
+pub fn normalize_service_tier(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    if lowered == "auto" {
+        return Some("default".to_owned());
+    }
+    valid_service_tier_id(&lowered).then_some(lowered)
+}
+
+/// Resolves the effective `service_tier` from upstream observed tier (if any)
+/// falling back to the client-requested tier, normalizing `"auto"` to
+/// `"default"`.
+#[must_use]
+pub fn effective_service_tier(observed: Option<&str>, requested: Option<&str>) -> Option<String> {
+    observed
+        .and_then(normalize_service_tier)
+        .or_else(|| requested.and_then(normalize_service_tier))
+}
+
+/// Returns whether an effective `service_tier` represents a fast/priority tier
+/// for request log reporting.
+#[must_use]
+pub fn is_fast_service_tier(tier: Option<&str>) -> bool {
+    matches!(tier, Some("priority" | "fast" | "ultrafast"))
 }
 
 /// A deliberately value-free validation error for persisted billing policy.
@@ -476,7 +725,7 @@ mod tests {
                     multiplier: Decimal::new(15, 1),
                 },
             ],
-            time_multipliers: vec![],
+            ..AdvancedBilling::default()
         })
         .unwrap();
 
@@ -519,7 +768,7 @@ mod tests {
                     },
                 ],
                 request_multipliers: vec![],
-                time_multipliers: vec![],
+                ..AdvancedBilling::default()
             })
             .is_err()
         );
@@ -531,7 +780,7 @@ mod tests {
                     value: json!(true),
                     multiplier: Decimal::ONE,
                 }],
-                time_multipliers: vec![],
+                ..AdvancedBilling::default()
             })
             .is_err()
         );
@@ -800,6 +1049,174 @@ mod tests {
                     "multiplier": "2"
                 }]
             })
+        );
+    }
+
+    #[test]
+    fn validates_service_tiers_aliases_defaults_and_skips_legacy_double_multiplication() {
+        let billing = CompiledAdvancedBilling::compile(AdvancedBilling {
+            request_multipliers: vec![
+                RequestBillingMultiplier {
+                    json_pointer: "/service_tier".into(),
+                    value: json!("priority"),
+                    multiplier: Decimal::from(2),
+                },
+                RequestBillingMultiplier {
+                    json_pointer: "/reasoning/effort".into(),
+                    value: json!("high"),
+                    multiplier: Decimal::new(15, 1),
+                },
+            ],
+            service_tiers: vec![
+                super::ServiceTierConfig {
+                    id: "default".into(),
+                    enabled: true,
+                    multiplier: Decimal::ONE,
+                    description: Some("Standard tier".into()),
+                },
+                super::ServiceTierConfig {
+                    id: "priority".into(),
+                    enabled: true,
+                    multiplier: Decimal::from(2),
+                    description: Some("Fast tier".into()),
+                },
+                super::ServiceTierConfig {
+                    id: "ultrafast".into(),
+                    enabled: true,
+                    multiplier: Decimal::from(6),
+                    description: Some("Ultra fast tier".into()),
+                },
+                super::ServiceTierConfig {
+                    id: "flex".into(),
+                    enabled: false,
+                    multiplier: Decimal::new(5, 1),
+                    description: None,
+                },
+            ],
+            ..AdvancedBilling::default()
+        })
+        .unwrap();
+
+        assert_eq!(billing.validate_service_tier(None).unwrap(), "default");
+        assert_eq!(
+            billing.validate_service_tier(Some("auto")).unwrap(),
+            "default"
+        );
+        assert_eq!(
+            billing.validate_service_tier(Some("fast")).unwrap(),
+            "priority"
+        );
+        assert_eq!(
+            billing.validate_service_tier(Some("ULTRAFAST")).unwrap(),
+            "ultrafast"
+        );
+        assert_eq!(
+            billing.validate_service_tier(Some("flex")).unwrap_err(),
+            vec!["default", "priority", "ultrafast"]
+        );
+        assert!(billing.validate_service_tier(Some("unknown")).is_err());
+
+        // Legacy `/service_tier` request multiplier is skipped when `service_tiers` is configured.
+        assert_eq!(
+            billing.request_multiplier(&json!({
+                "service_tier": "priority",
+                "reasoning": {"effort": "high"},
+            })),
+            Decimal::new(15, 1)
+        );
+        assert_eq!(
+            billing.service_tier_multiplier(Some("fast")),
+            Decimal::from(2)
+        );
+        assert_eq!(
+            billing.service_tier_multiplier(Some("default")),
+            Decimal::ONE
+        );
+        assert_eq!(
+            billing.service_tier_multiplier(Some("ultrafast")),
+            Decimal::from(6)
+        );
+        assert_eq!(billing.maximum_service_tier_multiplier(), Decimal::from(6));
+    }
+
+    #[test]
+    fn rejects_invalid_service_tier_configs_and_enforces_disabled_default() {
+        for invalid in [
+            super::ServiceTierConfig {
+                id: "Priority".into(),
+                enabled: true,
+                multiplier: Decimal::from(2),
+                description: None,
+            },
+            super::ServiceTierConfig {
+                id: "1fast".into(),
+                enabled: true,
+                multiplier: Decimal::from(2),
+                description: None,
+            },
+            super::ServiceTierConfig {
+                id: "priority".into(),
+                enabled: true,
+                multiplier: Decimal::ZERO,
+                description: None,
+            },
+            super::ServiceTierConfig {
+                id: "priority".into(),
+                enabled: true,
+                multiplier: Decimal::from(-1),
+                description: None,
+            },
+        ] {
+            assert!(
+                CompiledAdvancedBilling::compile(AdvancedBilling {
+                    service_tiers: vec![invalid],
+                    ..AdvancedBilling::default()
+                })
+                .is_err()
+            );
+        }
+
+        let disabled_default = CompiledAdvancedBilling::compile(AdvancedBilling {
+            service_tiers: vec![
+                super::ServiceTierConfig {
+                    id: "default".into(),
+                    enabled: false,
+                    multiplier: Decimal::ONE,
+                    description: None,
+                },
+                super::ServiceTierConfig {
+                    id: "priority".into(),
+                    enabled: true,
+                    multiplier: Decimal::from(2),
+                    description: None,
+                },
+            ],
+            ..AdvancedBilling::default()
+        })
+        .unwrap();
+        assert!(disabled_default.validate_service_tier(None).is_err());
+        assert!(
+            disabled_default
+                .validate_service_tier(Some("default"))
+                .is_err()
+        );
+        assert_eq!(
+            disabled_default
+                .validate_service_tier(Some("priority"))
+                .unwrap(),
+            "priority"
+        );
+
+        // Unconfigured/legacy model allows default/auto and rejects unconfigured tiers.
+        let legacy = CompiledAdvancedBilling::default();
+        assert_eq!(legacy.validate_service_tier(None).unwrap(), "default");
+        assert_eq!(
+            legacy.validate_service_tier(Some("auto")).unwrap(),
+            "default"
+        );
+        assert_eq!(
+            legacy.validate_service_tier(Some("ultrafast")).unwrap_err(),
+            vec!["default"]
         );
     }
 }

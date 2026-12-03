@@ -351,6 +351,8 @@ impl fmt::Debug for ApiKeyRecord {
 pub struct ModelRecord {
     pub id: Uuid,
     pub source_model_id: String,
+    #[serde(default)]
+    pub display_name: String,
     pub currency: String,
     pub price_unit_tokens: i64,
     pub price_effective_at: DateTime<Utc>,

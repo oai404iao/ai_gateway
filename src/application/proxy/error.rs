@@ -376,6 +376,29 @@ impl ProxyError {
         }
     }
 
+    pub(super) fn unsupported_service_tier(
+        model: &str,
+        requested: &str,
+        supported: &[String],
+    ) -> Self {
+        let supported_list = if supported.is_empty() {
+            "none".to_owned()
+        } else {
+            supported.join(", ")
+        };
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            message: format!(
+                "Service tier `{requested}` is not supported for model `{model}`. Supported service tiers: {supported_list}."
+            ),
+            error_type: "invalid_request_error",
+            param: Some("service_tier"),
+            code: Some("unsupported_service_tier"),
+            authenticate: false,
+            retry_after: None,
+        }
+    }
+
     pub(super) fn upstream_unavailable() -> Self {
         Self {
             status: StatusCode::BAD_GATEWAY,

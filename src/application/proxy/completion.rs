@@ -28,7 +28,8 @@ use crate::{
         ApiFormat, ApiOperation, AutomaticDisableSettings, AutomaticDisableTrigger,
         CompiledAdvancedBilling, CompiledApiKey, CompiledChannel, CompiledModelRule,
         DiagnosticsSettings, MAX_REQUEST_RETRIES, ModelPriceSnapshot, RequestLogEvent,
-        RequestLogOutcome, RequestLogSource, RequestProtocol,
+        RequestLogOutcome, RequestLogSource, RequestProtocol, effective_service_tier,
+        is_fast_service_tier,
     },
     routing::{ChannelLease, SessionAffinitySelection},
 };
@@ -268,6 +269,7 @@ pub(super) struct CompletionContext {
     client_model: String,
     reasoning_effort: Option<String>,
     fast_mode: bool,
+    requested_service_tier: Option<String>,
     upstream_model: String,
     model_rule_id: Uuid,
     channel_group_id: Uuid,
@@ -402,6 +404,7 @@ impl CompletionGuard {
         automatic_disable_settings: AutomaticDisableSettings,
         session_affinity: Option<&SessionAffinitySelection>,
         request_billing_multiplier: Decimal,
+        requested_service_tier: Option<String>,
         diagnostics_recorder: DiagnosticsRecorder,
         diagnostics_settings: DiagnosticsSettings,
         request_body: Option<Bytes>,
@@ -414,6 +417,7 @@ impl CompletionGuard {
                 client_model: client_model.to_owned(),
                 reasoning_effort: log_metadata.reasoning_effort.clone(),
                 fast_mode: log_metadata.fast_mode,
+                requested_service_tier,
                 upstream_model: upstream_model.to_owned(),
                 model_rule_id: rule.id(),
                 channel_group_id: channel.group_id(),
@@ -945,6 +949,20 @@ impl CompletionGuard {
         let billing_ttft_ms = (!context.api_operation.is_images())
             .then(|| context.first_byte_at.map(clamp_duration_ms))
             .flatten();
+        let effective_tier = effective_service_tier(
+            context.usage.observed_service_tier(),
+            context.requested_service_tier.as_deref(),
+        );
+        let service_tier_multiplier = context
+            .advanced_billing
+            .service_tier_multiplier(effective_tier.as_deref());
+        let fast_mode = if context.api_format == ApiFormat::OpenAiImages {
+            false
+        } else if effective_tier.is_some() {
+            is_fast_service_tier(effective_tier.as_deref())
+        } else {
+            context.fast_mode
+        };
         let billing = request_billing(
             &context.price_snapshot,
             &context.advanced_billing,
@@ -952,7 +970,8 @@ impl CompletionGuard {
                 context.started_wall_at,
                 context.billing_multiplier,
                 context.request_billing_multiplier,
-            ),
+            )
+            .with_service_tier_multiplier(service_tier_multiplier),
             usage,
             total_duration_ms,
             billing_ttft_ms,
@@ -993,7 +1012,7 @@ impl CompletionGuard {
             request_protocol: context.request_protocol,
             client_model: context.client_model,
             reasoning_effort: context.reasoning_effort,
-            fast_mode: context.fast_mode,
+            fast_mode,
             upstream_model: Some(context.upstream_model),
             model_rule_id: Some(context.model_rule_id),
             channel_group_id: Some(context.channel_group_id),

@@ -826,6 +826,7 @@ mod tests {
         ModelRecord {
             id: Uuid::from_u128(id),
             source_model_id: "client-model".into(),
+            display_name: "Client Model".into(),
             currency: "USD".into(),
             price_unit_tokens: 1_000_000,
             price_effective_at: at(),

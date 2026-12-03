@@ -1005,6 +1005,7 @@ pub struct CompiledModelRule {
     id: Uuid,
     model_id: Uuid,
     client_model: Arc<str>,
+    display_name: Arc<str>,
     api_operation: ApiOperation,
     price_snapshot: ModelPriceSnapshot,
     advanced_billing: CompiledAdvancedBilling,
@@ -1100,6 +1101,10 @@ impl CompiledModelRule {
         &self.client_model
     }
     #[must_use]
+    pub fn display_name(&self) -> &str {
+        &self.display_name
+    }
+    #[must_use]
     pub const fn api_operation(&self) -> ApiOperation {
         self.api_operation
     }
@@ -1160,6 +1165,7 @@ impl CompiledModelRule {
         id: Uuid,
         model_id: Uuid,
         client_model: Arc<str>,
+        display_name: Arc<str>,
         api_operation: ApiOperation,
         price_snapshot: ModelPriceSnapshot,
         advanced_billing: CompiledAdvancedBilling,
@@ -1175,6 +1181,7 @@ impl CompiledModelRule {
             id,
             model_id,
             client_model,
+            display_name,
             api_operation,
             price_snapshot,
             advanced_billing,
