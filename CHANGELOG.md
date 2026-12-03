@@ -7,6 +7,16 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-03
+
+### Added
+
+- **`models.dev` `service_tiers` sync (`#267`):** Synced catalog `service_tiers` pricing into `advanced_billing.service_tiers` during `models.dev` model catalog imports.
+
+### Fixed
+
+- **Large `usage` parsing & `usage.attribution` stripping (`#268`):** Removed the 64 KiB rejection in general usage parsing, preserved projected known token fields on oversized Responses SSE frames, raised `TopLevelUsageScanner` limit to 2 MiB for non-streaming JSON, skipped `succeeded_without_usage` anomaly diagnostics for `web_search`, and stripped bulky `usage.attribution` / `response.usage.attribution` fields from OpenAI Responses SSE, WebSocket, and non-streaming JSON payloads before forwarding to clients.
+
 ## [0.15.0] - 2026-12-03
 
 ### Added
