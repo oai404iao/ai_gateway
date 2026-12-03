@@ -551,6 +551,9 @@ impl ResponsesWebSocketSession {
             snapshot.system_settings().automatic_disable().clone(),
             session_affinity.as_ref(),
             request_multiplier,
+            self.proxy.diagnostics.clone(),
+            snapshot.system_settings().diagnostics(),
+            Some(original_body.clone()),
         );
         if let Err(error) = completion.admit_request_log() {
             send_proxy_error(client, error).await;
@@ -816,6 +819,7 @@ impl ResponsesWebSocketSession {
                 return reject_upstream_size_limit(client, &mut completion).await;
             }
             completion.set_upstream_status(200);
+            completion.configure_websocket_diagnostics();
             completion.begin_dispatch();
             match tokio::time::timeout(
                 prepared.policy.timeouts().stream_idle(),
@@ -1165,6 +1169,8 @@ async fn relay_upstream_response(
                 match message {
                     UpstreamMessage::Text(text) => {
                         let original: Bytes = text.into();
+                        completion.observe_diagnostic_body_chunk(&original);
+                        completion.observe_diagnostic_body_chunk(b"\n");
                         let event = inspect_event(&original);
                         if event.control.is_some_and(|control| upstream.connection.discard_detached_control(control, event.response_id)) {
                             continue;
@@ -1535,20 +1541,28 @@ fn matching_interrupt_id(
     created_id: Option<[u8; 32]>,
 ) -> Option<std::borrow::Cow<'_, str>> {
     #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
     struct Interrupt<'a> {
         #[serde(rename = "type")]
         kind: &'a str,
-        mode: &'a str,
+        #[serde(default)]
+        mode: Option<&'a str>,
         #[serde(borrow)]
         response_id: std::borrow::Cow<'a, str>,
     }
     let id = created_id?;
     let frame = serde_json::from_str::<Interrupt<'_>>(text).ok()?;
-    (frame.kind == "response.interrupt"
-        && frame.mode == "discard_partial_items"
-        && response_id_digest(Some(&frame.response_id)) == Some(id))
-    .then_some(frame.response_id)
+    if frame.kind != "response.interrupt"
+        || response_id_digest(Some(&frame.response_id)) != Some(id)
+    {
+        return None;
+    }
+    if frame.mode != Some("discard_partial_items") {
+        tracing::warn!(
+            mode = ?frame.mode,
+            "tolerating non-standard WebSocket response.interrupt mode"
+        );
+    }
+    Some(frame.response_id)
 }
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
@@ -1775,4 +1789,34 @@ async fn close_client(client: &mut WebSocket, code: u16, reason: &'static str) {
         }))),
     )
     .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_interrupt_id_tolerates_extra_fields_and_unknown_mode() {
+        let created_id = response_id_digest(Some("resp_123"));
+        let standard = r#"{"type":"response.interrupt","mode":"discard_partial_items","response_id":"resp_123"}"#;
+        assert_eq!(
+            matching_interrupt_id(standard, created_id).as_deref(),
+            Some("resp_123")
+        );
+
+        let extra_fields = r#"{"type":"response.interrupt","mode":"future_mode","response_id":"resp_123","extra_key":{"nested":true}}"#;
+        assert_eq!(
+            matching_interrupt_id(extra_fields, created_id).as_deref(),
+            Some("resp_123")
+        );
+
+        let missing_mode = r#"{"type":"response.interrupt","response_id":"resp_123"}"#;
+        assert_eq!(
+            matching_interrupt_id(missing_mode, created_id).as_deref(),
+            Some("resp_123")
+        );
+
+        let wrong_id = r#"{"type":"response.interrupt","mode":"discard_partial_items","response_id":"resp_other"}"#;
+        assert_eq!(matching_interrupt_id(wrong_id, created_id), None);
+    }
 }

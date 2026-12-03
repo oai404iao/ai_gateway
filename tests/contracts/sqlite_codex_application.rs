@@ -55,6 +55,7 @@ async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
+        diagnostics: Default::default(),
     })
     .await
     .unwrap();
@@ -247,6 +248,7 @@ async fn model_discovery_fetches_supported_codex_models_for_the_credential() {
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
+        diagnostics: Default::default(),
     })
     .await
     .unwrap();

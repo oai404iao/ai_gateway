@@ -226,6 +226,22 @@ const websocketSchema = z
     }
   });
 
+const diagnosticsSchema = z.object({
+  capture_anomalies: z.boolean(),
+  capture_upstream_response: z.boolean(),
+  skip_image_operations: z.boolean(),
+  max_response_body_bytes: z
+    .number()
+    .int()
+    .min(1, "Max response body size must be between 1 and 67108864 bytes.")
+    .max(67_108_864, "Max response body size must be between 1 and 67108864 bytes."),
+  stream_tail_bytes: z
+    .number()
+    .int()
+    .min(1, "Stream tail buffer size must be between 1 and 4194304 bytes.")
+    .max(4_194_304, "Stream tail buffer size must be between 1 and 4194304 bytes."),
+});
+
 const systemSettingsSchema = z.object({
   api_hosts: apiHostsSchema,
   upstream: upstreamSchema,
@@ -235,6 +251,7 @@ const systemSettingsSchema = z.object({
   scheduled_testing: scheduledTestingSchema,
   session_affinity: sessionAffinitySchema,
   websocket: websocketSchema,
+  diagnostics: diagnosticsSchema,
 });
 
 const passthroughSystemShape = {
@@ -246,6 +263,7 @@ const passthroughSystemShape = {
   scheduled_testing: z.any(),
   session_affinity: z.any(),
   websocket: z.any(),
+  diagnostics: z.any(),
 };
 
 export function sectionSettingsSchema(section: SettingsSection) {
@@ -267,6 +285,8 @@ export function sectionSettingsSchema(section: SettingsSection) {
       return z.object({ ...passthroughSystemShape, websocket: websocketSchema });
     case "affinity":
       return z.object({ ...passthroughSystemShape, session_affinity: sessionAffinitySchema });
+    case "diagnostics":
+      return z.object({ ...passthroughSystemShape, diagnostics: diagnosticsSchema });
     case "maintenance":
       return z.object(passthroughSystemShape);
   }
@@ -316,5 +336,12 @@ export const defaultValues: SystemSettingsValues = {
     max_idle_connections: 128,
     idle_timeout_seconds: 300,
     max_connection_age_seconds: 3300,
+  },
+  diagnostics: {
+    capture_anomalies: true,
+    capture_upstream_response: false,
+    skip_image_operations: true,
+    max_response_body_bytes: 4_194_304,
+    stream_tail_bytes: 65_536,
   },
 };

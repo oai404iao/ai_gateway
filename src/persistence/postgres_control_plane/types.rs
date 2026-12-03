@@ -49,7 +49,6 @@ pub struct SystemSettingsRecord {
 
 /// JSON value persisted under [`FORWARDING_SETTINGS_KEY`].
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemSettingsInput {
     /// User-facing HTTP(S) base URLs for the OpenAI-compatible data plane.
     #[serde(default)]
@@ -65,10 +64,37 @@ pub struct SystemSettingsInput {
     pub session_affinity: SystemSessionAffinitySettingsInput,
     #[serde(default)]
     pub websocket: SystemWebSocketSettingsInput,
+    #[serde(default)]
+    pub diagnostics: SystemDiagnosticsSettingsInput,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+pub struct SystemDiagnosticsSettingsInput {
+    #[serde(default = "default_diagnostics_capture_anomalies")]
+    pub capture_anomalies: bool,
+    #[serde(default)]
+    pub capture_upstream_response: bool,
+    #[serde(default = "default_diagnostics_skip_image_operations")]
+    pub skip_image_operations: bool,
+    #[serde(default = "default_diagnostics_max_response_body_bytes")]
+    pub max_response_body_bytes: usize,
+    #[serde(default = "default_diagnostics_stream_tail_bytes")]
+    pub stream_tail_bytes: usize,
+}
+
+impl Default for SystemDiagnosticsSettingsInput {
+    fn default() -> Self {
+        Self {
+            capture_anomalies: default_diagnostics_capture_anomalies(),
+            capture_upstream_response: false,
+            skip_image_operations: default_diagnostics_skip_image_operations(),
+            max_response_body_bytes: default_diagnostics_max_response_body_bytes(),
+            stream_tail_bytes: default_diagnostics_stream_tail_bytes(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SystemUpstreamSettingsInput {
     pub connect_timeout_seconds: u64,
     pub response_header_timeout_seconds: u64,
@@ -80,7 +106,6 @@ pub struct SystemUpstreamSettingsInput {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemRequestRetrySettingsInput {
     #[serde(default = "default_request_retry_enabled")]
     pub enabled: bool,
@@ -101,14 +126,12 @@ impl Default for SystemRequestRetrySettingsInput {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemPassiveHealthSettingsInput {
     pub connection_failure_threshold: u32,
     pub cooldown_seconds: u64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemAutomaticDisableSettingsInput {
     #[serde(default)]
     pub enabled: bool,
@@ -119,7 +142,6 @@ pub struct SystemAutomaticDisableSettingsInput {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemScheduledTestingSettingsInput {
     #[serde(default = "default_scheduled_testing_mode")]
     pub mode: String,
@@ -143,7 +165,6 @@ impl Default for SystemScheduledTestingSettingsInput {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemSessionAffinitySettingsInput {
     pub enabled: bool,
     pub max_entries: usize,
@@ -163,7 +184,6 @@ impl Default for SystemSessionAffinitySettingsInput {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemWebSocketSettingsInput {
     #[serde(default)]
     pub enabled: bool,
@@ -187,7 +207,6 @@ impl Default for SystemWebSocketSettingsInput {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct SystemSessionAffinityRuleInput {
     pub name: String,
     pub enabled: bool,
@@ -199,7 +218,7 @@ pub struct SystemSessionAffinityRuleInput {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum SystemSessionAffinityKeySourceInput {
     RequestHeader { name: String },
     JsonPointer { pointer: String },
@@ -246,6 +265,22 @@ pub(super) const fn default_websocket_idle_timeout_seconds() -> u64 {
 
 pub(super) const fn default_websocket_max_connection_age_seconds() -> u64 {
     55 * 60
+}
+
+pub(super) const fn default_diagnostics_capture_anomalies() -> bool {
+    true
+}
+
+pub(super) const fn default_diagnostics_skip_image_operations() -> bool {
+    true
+}
+
+pub(super) const fn default_diagnostics_max_response_body_bytes() -> usize {
+    4 * 1_024 * 1_024
+}
+
+pub(super) const fn default_diagnostics_stream_tail_bytes() -> usize {
+    64 * 1_024
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -326,7 +361,6 @@ pub struct ModelRecord {
     pub advanced_billing: Value,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct ModelRuleRouteCandidate {
     pub channel_id: Uuid,
     pub upstream_model: String,
@@ -334,7 +368,6 @@ pub struct ModelRuleRouteCandidate {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct ModelRuleRoutingTier {
     pub priority: i32,
     pub selection_strategy: String,

@@ -70,6 +70,8 @@ function buildSectionPatch(
       return values.scheduled_testing;
     case "affinity":
       return values.session_affinity;
+    case "diagnostics":
+      return values.diagnostics;
   }
 }
 
@@ -120,6 +122,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
         scheduled_testing: data.scheduled_testing,
         session_affinity: data.session_affinity,
         websocket: data.websocket,
+        diagnostics: data.diagnostics,
       });
     },
     [reset],

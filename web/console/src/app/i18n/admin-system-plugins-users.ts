@@ -506,4 +506,26 @@ export const adminSystemPluginsUsersZhCN = {
   Revision: "修订版",
   "Select an option": "请选择",
   Version: "版本",
+  Diagnostics: "原始响应与诊断",
+  "Administrator-only zero-redaction diagnostic capture. Requires [diagnostics].directory to be configured on the gateway host.":
+    "仅管理员可见的零脱敏诊断抓包。需在网关主机配置 [diagnostics].directory 后生效。",
+  "Automatic anomaly capture": "异常自动抓包",
+  "Automatically persist raw diagnostic context on upstream HTTP errors, stream errors, clamped usage, or missing usage.":
+    "在上游 HTTP 错误、流错误、用量被截断或缺失用量时自动落盘原始诊断上下文。",
+  "Capture raw upstream response headers and body": "记录上游原始响应头与响应体",
+  "Hot-toggle raw upstream response header and body capture for every completed request without restarting the gateway.":
+    "无需重启网关即可热切换，为每个已完成的请求记录上游原始响应头与响应体。",
+  "Skip image operation response bodies": "跳过图片路径响应体",
+  "Skip response body capture for image generation and image edit operations to avoid storing large binary payloads.":
+    "跳过图片生成与图片编辑接口的响应体抓包，避免存储大型二进制内容。",
+  "Max response body size (bytes)": "最大响应体大小（字节）",
+  "Stream tail buffer size (bytes)": "流尾部缓冲大小（字节）",
+  "Range: 1 B – 64 MiB (67,108,864 bytes). Default: 4 MiB (4,194,304).":
+    "范围：1 B – 64 MiB（67,108,864 字节）。默认：4 MiB（4,194,304）。",
+  "Range: 1 B – 4 MiB (4,194,304 bytes). Default: 64 KiB (65,536).":
+    "范围：1 B – 4 MiB（4,194,304 字节）。默认：64 KiB（65,536）。",
+  "Max response body size must be between 1 and 67108864 bytes.":
+    "最大响应体大小必须在 1 至 67108864 字节之间。",
+  "Stream tail buffer size must be between 1 and 4194304 bytes.":
+    "流尾部缓冲大小必须在 1 至 4194304 字节之间。",
 } as const satisfies Record<string, string>;

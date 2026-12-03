@@ -24,10 +24,10 @@ use crate::{
         ChannelModelDiscoveryResponse, ChannelModelDiscoveryService, CodexConnectorError,
         CodexConnectorService, CodexOauthCompleteInput, CodexOauthStartResponse,
         CodexQuotaResetResponse, ConsoleAuthService, ControlPlaneCoordinator, ControlPlaneError,
-        IssuedInvitation, IssuedRegistrationInvitationCode, IssuedSession, IssuedTemporaryPassword,
-        ModelImportRequest, ModelSyncError, ModelSyncPreview, ModelSyncPreviewRequest,
-        ModelSyncResponse, ModelSyncService, ProxyTestError, ProxyTestInput, ProxyTestResponse,
-        ProxyTestService, RegistrationInvitationCodeCreateInput,
+        DiagnosticsRecorder, IssuedInvitation, IssuedRegistrationInvitationCode, IssuedSession,
+        IssuedTemporaryPassword, ModelImportRequest, ModelSyncError, ModelSyncPreview,
+        ModelSyncPreviewRequest, ModelSyncResponse, ModelSyncService, ProxyTestError,
+        ProxyTestInput, ProxyTestResponse, ProxyTestService, RegistrationInvitationCodeCreateInput,
         RegistrationInvitationCodeUpdateInput, SelfRegistrationInput, SystemLoadReport,
         SystemMetricsService,
     },
@@ -59,6 +59,7 @@ pub struct ConsoleState {
     pub auth: ConsoleAuthService,
     pub request_logs: crate::persistence::RequestLogQueries,
     pub system_metrics: SystemMetricsService,
+    pub diagnostics: DiagnosticsRecorder,
     pub console_body_bytes: usize,
     pub auth_body_bytes: usize,
     pub allowed_origins: Vec<String>,
@@ -339,6 +340,10 @@ pub fn router(state: ConsoleState) -> Router {
         )
         .route("/console/v1/request-logs", get(list_all_request_logs))
         .route("/console/v1/request-logs/{id}", get(get_request_log))
+        .route(
+            "/console/v1/request-logs/{id}/diagnostics",
+            get(get_request_log_diagnostics),
+        )
         .route("/console/v1/audit-logs", get(list_audit_logs))
         .route("/console/v1/search", get(search_console_entities))
         .route(
@@ -368,6 +373,10 @@ pub fn router(state: ConsoleState) -> Router {
         .route(
             "/console/v1/system/settings/affinity",
             axum::routing::patch(patch_system_settings_affinity),
+        )
+        .route(
+            "/console/v1/system/settings/diagnostics",
+            axum::routing::patch(patch_system_settings_diagnostics),
         )
         .route(
             "/console/v1/system/session-affinity/cache",
@@ -570,3 +579,141 @@ use handlers_admin_routing::*;
 use handlers_admin_system::*;
 use handlers_admin_users::*;
 use handlers_self::*;
+
+#[cfg(test)]
+mod diagnostics_endpoint_tests {
+    use super::*;
+    use crate::{
+        application::{DiagnosticRecord, DiagnosticTriggerKind},
+        domain::ConsoleSessionPurpose,
+        runtime_config::DiagnosticsFileConfig,
+    };
+    use axum::body::Body;
+    use tower::ServiceExt;
+
+    fn test_diagnostics_router(
+        diagnostics: DiagnosticsRecorder,
+        principal: ConsolePrincipal,
+    ) -> Router {
+        Router::new()
+            .route(
+                "/console/v1/request-logs/{id}/diagnostics",
+                get(
+                    |State(diag): State<DiagnosticsRecorder>, Path(id): Path<Uuid>| async move {
+                        diag.read_record(id)
+                            .await
+                            .map_err(|_| ConsoleError::Internal)?
+                            .map(Json)
+                            .ok_or(ConsoleError::NotFound)
+                    },
+                ),
+            )
+            .route_layer(middleware::from_fn(require_admin))
+            .layer(Extension(principal))
+            .with_state(diagnostics)
+    }
+
+    #[tokio::test]
+    async fn diagnostics_endpoint_enforces_admin_role_and_strict_uuid() {
+        let temp = tempfile::tempdir().unwrap();
+        let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
+            directory: Some(temp.path().to_path_buf()),
+            queue_capacity: 8,
+            retention_days: 7,
+            max_total_bytes: 1024 * 1024,
+        });
+        let id = Uuid::new_v4();
+        recorder.try_record(DiagnosticRecord {
+            request_id: id,
+            captured_at: Utc::now(),
+            trigger_kind: DiagnosticTriggerKind::CompletedUpstreamCapture,
+            client_model: "gpt-test".to_owned(),
+            upstream_model: Some("gpt-test".to_owned()),
+            api_operation: "chat_completion".to_owned(),
+            request_protocol: "http_json".to_owned(),
+            outcome: "succeeded".to_owned(),
+            upstream_status: Some(200),
+            upstream_headers: vec![],
+            upstream_body: Some("{\"ok\":true}".to_owned()),
+            upstream_body_encoding: "utf8".to_owned(),
+            upstream_body_bytes: 11,
+            upstream_body_truncated: false,
+            terminal_frame: None,
+            stream_tail: None,
+            usage_diagnostic: None,
+            request_body: None,
+        });
+        worker.unwrap().shutdown().await;
+
+        let user_principal = ConsolePrincipal::new(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            UserRole::User,
+            1,
+            ConsoleSessionPurpose::Normal,
+        );
+        let user_app = test_diagnostics_router(recorder.clone(), user_principal);
+        let user_resp = user_app
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/console/v1/request-logs/{id}/diagnostics"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(user_resp.status(), StatusCode::FORBIDDEN);
+
+        let admin_principal = ConsolePrincipal::new(
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            UserRole::Admin,
+            1,
+            ConsoleSessionPurpose::Normal,
+        );
+        let admin_app = test_diagnostics_router(recorder, admin_principal);
+        let ok_resp = admin_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/console/v1/request-logs/{id}/diagnostics"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(ok_resp.into_body(), 65_536)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["request_id"], id.to_string());
+        assert_eq!(json["upstream_body"], "{\"ok\":true}");
+
+        let missing_resp = admin_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!(
+                        "/console/v1/request-logs/{}/diagnostics",
+                        Uuid::new_v4()
+                    ))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);
+
+        let invalid_resp = admin_app
+            .oneshot(
+                Request::builder()
+                    .uri("/console/v1/request-logs/not-a-uuid/diagnostics")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invalid_resp.status(), StatusCode::BAD_REQUEST);
+    }
+}

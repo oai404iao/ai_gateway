@@ -730,4 +730,109 @@ describe("RequestLogsView", () => {
       clearSpy.mockRestore();
     }
   });
+
+  it("hides the diagnostics tab from regular users", async () => {
+    seedUserSession();
+    let diagnosticsRequested = false;
+    server.use(
+      http.get("/console/v1/me/request-logs", () =>
+        HttpResponse.json({ items: [REQUEST_LOG], next_cursor: null }),
+      ),
+      http.get("/console/v1/me/request-logs/:id", () => HttpResponse.json(REQUEST_LOG)),
+      http.get("/console/v1/request-logs/:id/diagnostics", () => {
+        diagnosticsRequested = true;
+        return HttpResponse.json({ error: "forbidden" }, { status: 403 });
+      }),
+    );
+
+    const user = userEvent.setup();
+    await renderAppAt("/usage/request-logs");
+    await user.click(await screen.findByText(REQUEST_LOG.client_model));
+    await screen.findByLabelText("Request ID");
+
+    expect(
+      screen.queryByRole("tab", { name: "Raw response / Diagnostics" }),
+    ).not.toBeInTheDocument();
+    expect(diagnosticsRequested).toBe(false);
+  });
+
+  it("shows admin diagnostics tab with raw headers and body", async () => {
+    seedAuthenticatedSession();
+    let diagnosticsCalls = 0;
+    server.use(
+      http.get("/console/v1/request-logs", () =>
+        HttpResponse.json({ items: [REQUEST_LOG], next_cursor: null }),
+      ),
+      http.get("/console/v1/request-logs/:id", () => HttpResponse.json(REQUEST_LOG)),
+      http.get("/console/v1/request-logs/:id/diagnostics", () => {
+        diagnosticsCalls += 1;
+        return HttpResponse.json({
+          request_id: REQUEST_LOG.id,
+          captured_at: "2026-12-03T02:00:00Z",
+          trigger_kind: "usage_clamped",
+          client_model: REQUEST_LOG.client_model,
+          upstream_model: REQUEST_LOG.upstream_model,
+          api_operation: "chat_completion",
+          request_protocol: "http_sse",
+          outcome: "succeeded",
+          upstream_status: 200,
+          upstream_headers: [["x-upstream-trace", "trace-999"]],
+          upstream_body: '{"id":"cmpl-raw"}',
+          upstream_body_encoding: "utf8",
+          upstream_body_bytes: 2048,
+          upstream_body_truncated: true,
+          terminal_frame: "data: [DONE]",
+          stream_tail: "tail-chunk",
+          usage_diagnostic: { was_clamped: true },
+          request_body: '{"model":"gpt-5"}',
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    await renderAppAt("/admin/request-logs");
+    await user.click(await screen.findByText(REQUEST_LOG.client_model));
+    await screen.findByLabelText("Request ID");
+
+    // Lazy fetch: not requested until tab is clicked.
+    expect(diagnosticsCalls).toBe(0);
+    await user.click(screen.getByRole("tab", { name: "Raw response / Diagnostics" }));
+
+    expect(await screen.findByText("x-upstream-trace")).toBeVisible();
+    expect(screen.getByText("trace-999")).toBeVisible();
+    expect(screen.getByText('{"id":"cmpl-raw"}')).toBeVisible();
+    expect(screen.getByText("Truncated")).toBeVisible();
+    expect(screen.getByText("data: [DONE]")).toBeVisible();
+    expect(screen.getByText("tail-chunk")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy body" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download JSON" })).toBeVisible();
+  });
+
+  it("shows a friendly empty state when diagnostics returns 404", async () => {
+    seedAuthenticatedSession();
+    const secondId = "00000000-0000-0000-0000-000000000099";
+    server.use(
+      http.get("/console/v1/request-logs", () =>
+        HttpResponse.json({
+          items: [{ ...REQUEST_LOG, id: secondId }],
+          next_cursor: null,
+        }),
+      ),
+      http.get("/console/v1/request-logs/:id", () =>
+        HttpResponse.json({ ...REQUEST_LOG, id: secondId }),
+      ),
+      http.get("/console/v1/request-logs/:id/diagnostics", () =>
+        HttpResponse.json({ error: "not_found" }, { status: 404 }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    await renderAppAt(`/admin/request-logs?id=${secondId}`);
+    await user.click(await screen.findByRole("tab", { name: "Raw response / Diagnostics" }));
+    expect(
+      await screen.findByText(
+        "No raw response or anomaly diagnostics were recorded for this request.",
+      ),
+    ).toBeVisible();
+  });
 });

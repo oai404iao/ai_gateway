@@ -94,11 +94,24 @@ impl UsageParseOutput {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParsedGeneralUsage {
+    pub usage: CanonicalUsage,
+    pub was_clamped: bool,
+}
+
 pub fn parse_general_usage(format: UsageFormat, usage: &Value) -> Option<CanonicalUsage> {
+    parse_general_usage_with_diagnostics(format, usage).map(|parsed| parsed.usage)
+}
+
+pub fn parse_general_usage_with_diagnostics(
+    format: UsageFormat,
+    usage: &Value,
+) -> Option<ParsedGeneralUsage> {
     if !usage.is_object() || !crate::response::serialized_within(usage, MAX_USAGE_BYTES) {
         return None;
     }
-    let parsed = match format {
+    let mut parsed = match format {
         UsageFormat::AnthropicMessages => {
             let uncached = token(usage.get("input_tokens"))?;
             let cached = optional_token(usage, "cache_read_input_tokens")
@@ -155,7 +168,31 @@ pub fn parse_general_usage(format: UsageFormat, usage: &Value) -> Option<Canonic
             }
         }
     };
-    parsed.validate().then_some(parsed)
+    if parsed.input_tokens < 0
+        || parsed.cached_input_tokens < 0
+        || parsed.cache_write_tokens < 0
+        || parsed.output_tokens < 0
+        || parsed.reasoning_tokens < 0
+    {
+        return None;
+    }
+    let mut was_clamped = false;
+    if parsed.cached_input_tokens > parsed.input_tokens {
+        parsed.cached_input_tokens = parsed.input_tokens;
+        was_clamped = true;
+    }
+    if parsed.cache_write_tokens > parsed.input_tokens {
+        parsed.cache_write_tokens = parsed.input_tokens;
+        was_clamped = true;
+    }
+    if parsed.reasoning_tokens > parsed.output_tokens {
+        parsed.reasoning_tokens = parsed.output_tokens;
+        was_clamped = true;
+    }
+    parsed.validate().then_some(ParsedGeneralUsage {
+        usage: parsed,
+        was_clamped,
+    })
 }
 
 fn valid_interface(interface: &str) -> bool {
@@ -172,10 +209,10 @@ fn token(value: Option<&Value>) -> Option<i64> {
 }
 
 fn optional_token(usage: &Value, key: &str) -> Result<Option<i64>, ()> {
-    usage
-        .get(key)
-        .map(|value| token(Some(value)).ok_or(()))
-        .transpose()
+    match usage.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => token(Some(value)).map(Some).ok_or(()),
+    }
 }
 
 fn details<'a>(usage: &'a Value, key: &str) -> Result<Option<&'a Value>, ()> {
@@ -259,13 +296,7 @@ mod tests {
 
     #[test]
     fn malformed_or_overflowing_counters_are_unknown() {
-        for malformed in [
-            json!(-1),
-            json!(1.5),
-            json!("2"),
-            json!(null),
-            json!(u64::MAX),
-        ] {
+        for malformed in [json!(-1), json!(1.5), json!("2"), json!(u64::MAX)] {
             for key in [
                 "input_tokens",
                 "output_tokens",
@@ -281,16 +312,128 @@ mod tests {
             usage["prompt_cache_hit_tokens"] = malformed.clone();
             assert!(parse_general_usage(UsageFormat::OpenAiChatCompletions, &usage).is_none());
         }
+        // Required totals still reject null.
+        for key in ["input_tokens", "output_tokens"] {
+            let mut usage = json!({"input_tokens":2,"output_tokens":4});
+            usage[key] = json!(null);
+            assert!(parse_general_usage(UsageFormat::AnthropicMessages, &usage).is_none());
+        }
         let usage = json!({"input_tokens":i64::MAX,"output_tokens":1,"cache_read_input_tokens":1});
         assert!(parse_general_usage(UsageFormat::AnthropicMessages, &usage).is_none());
-        for usage in [
-            json!({"input_tokens":1,"output_tokens":1,"input_tokens_details":{"cached_tokens":2}}),
-            json!({"input_tokens":1,"output_tokens":1,"input_tokens_details":{"cache_write_tokens":2}}),
-            json!({"input_tokens":1,"output_tokens":1,"output_tokens_details":{"reasoning_tokens":2}}),
-            json!({"input_tokens":1}),
-        ] {
-            assert!(parse_general_usage(UsageFormat::OpenAiResponses, &usage).is_none());
-        }
+        assert!(
+            parse_general_usage(UsageFormat::OpenAiResponses, &json!({"input_tokens":1})).is_none()
+        );
+    }
+
+    #[test]
+    fn null_optional_and_detail_fields_default_to_zero() {
+        let anthropic = json!({
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "cache_read_input_tokens": null,
+            "cache_creation_input_tokens": null
+        });
+        assert_eq!(
+            parse_general_usage_with_diagnostics(UsageFormat::AnthropicMessages, &anthropic),
+            Some(ParsedGeneralUsage {
+                usage: CanonicalUsage {
+                    input_tokens: 10,
+                    cached_input_tokens: 0,
+                    cache_write_tokens: 0,
+                    output_tokens: 5,
+                    reasoning_tokens: 0,
+                },
+                was_clamped: false,
+            })
+        );
+
+        let chat = json!({
+            "prompt_tokens": 100,
+            "completion_tokens": 30,
+            "prompt_cache_hit_tokens": null,
+            "prompt_cache_miss_tokens": null,
+            "prompt_tokens_details": {
+                "cached_tokens": null,
+                "cache_write_tokens": null,
+                "cache_creation_tokens": null
+            },
+            "completion_tokens_details": {
+                "reasoning_tokens": null
+            }
+        });
+        assert_eq!(
+            parse_general_usage_with_diagnostics(UsageFormat::OpenAiChatCompletions, &chat),
+            Some(ParsedGeneralUsage {
+                usage: CanonicalUsage {
+                    input_tokens: 100,
+                    cached_input_tokens: 0,
+                    cache_write_tokens: 0,
+                    output_tokens: 30,
+                    reasoning_tokens: 0,
+                },
+                was_clamped: false,
+            })
+        );
+    }
+
+    #[test]
+    fn subset_counters_exceeding_totals_are_clamped_with_diagnostic_flag() {
+        let cached_over = json!({
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "input_tokens_details": {"cached_tokens": 15}
+        });
+        assert_eq!(
+            parse_general_usage_with_diagnostics(UsageFormat::OpenAiResponses, &cached_over),
+            Some(ParsedGeneralUsage {
+                usage: CanonicalUsage {
+                    input_tokens: 10,
+                    cached_input_tokens: 10,
+                    cache_write_tokens: 0,
+                    output_tokens: 5,
+                    reasoning_tokens: 0,
+                },
+                was_clamped: true,
+            })
+        );
+
+        let write_over = json!({
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "input_tokens_details": {"cache_write_tokens": 12}
+        });
+        assert_eq!(
+            parse_general_usage_with_diagnostics(UsageFormat::OpenAiResponses, &write_over),
+            Some(ParsedGeneralUsage {
+                usage: CanonicalUsage {
+                    input_tokens: 10,
+                    cached_input_tokens: 0,
+                    cache_write_tokens: 10,
+                    output_tokens: 5,
+                    reasoning_tokens: 0,
+                },
+                was_clamped: true,
+            })
+        );
+
+        let reasoning_over = json!({
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "output_tokens_details": {"reasoning_tokens": 9}
+        });
+        assert_eq!(
+            parse_general_usage_with_diagnostics(UsageFormat::OpenAiResponses, &reasoning_over),
+            Some(ParsedGeneralUsage {
+                usage: CanonicalUsage {
+                    input_tokens: 10,
+                    cached_input_tokens: 0,
+                    cache_write_tokens: 0,
+                    output_tokens: 5,
+                    reasoning_tokens: 5,
+                },
+                was_clamped: true,
+            })
+        );
     }
 
     #[test]

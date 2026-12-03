@@ -636,6 +636,13 @@ export const SYSTEM_SETTINGS: SystemSettings = {
     idle_timeout_seconds: 300,
     max_connection_age_seconds: 3_300,
   },
+  diagnostics: {
+    capture_anomalies: true,
+    capture_upstream_response: false,
+    skip_image_operations: true,
+    max_response_body_bytes: 4_194_304,
+    stream_tail_bytes: 65_536,
+  },
   updated_at: "2026-01-02T00:00:00.000Z",
 };
 

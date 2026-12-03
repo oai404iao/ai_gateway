@@ -735,6 +735,149 @@ export function SystemSettingsFormSections({
           />
         </div>
       ) : null}
+
+      {section === "diagnostics" ? (
+        <Card variant="section">
+          <CardHeader>
+            <CardDescription>
+              {t(
+                "Administrator-only zero-redaction diagnostic capture. Requires [diagnostics].directory to be configured on the gateway host.",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup>
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="diagnostics_capture_anomalies">
+                    {t(settingsLabels["diagnostics.capture_anomalies"])}
+                  </FieldLabel>
+                  <FieldDescription>
+                    {t(
+                      "Automatically persist raw diagnostic context on upstream HTTP errors, stream errors, clamped usage, or missing usage.",
+                    )}
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="diagnostics_capture_anomalies"
+                  disabled={fieldsLocked}
+                  checked={form.watch("diagnostics.capture_anomalies")}
+                  onCheckedChange={(checked) =>
+                    form.setValue("diagnostics.capture_anomalies", Boolean(checked), {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                />
+              </Field>
+
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="diagnostics_capture_upstream_response">
+                    {t(settingsLabels["diagnostics.capture_upstream_response"])}
+                  </FieldLabel>
+                  <FieldDescription>
+                    {t(
+                      "Hot-toggle raw upstream response header and body capture for every completed request without restarting the gateway.",
+                    )}
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="diagnostics_capture_upstream_response"
+                  disabled={fieldsLocked}
+                  checked={form.watch("diagnostics.capture_upstream_response")}
+                  onCheckedChange={(checked) =>
+                    form.setValue("diagnostics.capture_upstream_response", Boolean(checked), {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                />
+              </Field>
+
+              <Field orientation="horizontal">
+                <FieldContent>
+                  <FieldLabel htmlFor="diagnostics_skip_image_operations">
+                    {t(settingsLabels["diagnostics.skip_image_operations"])}
+                  </FieldLabel>
+                  <FieldDescription>
+                    {t(
+                      "Skip response body capture for image generation and image edit operations to avoid storing large binary payloads.",
+                    )}
+                  </FieldDescription>
+                </FieldContent>
+                <Switch
+                  id="diagnostics_skip_image_operations"
+                  disabled={fieldsLocked}
+                  checked={form.watch("diagnostics.skip_image_operations")}
+                  onCheckedChange={(checked) =>
+                    form.setValue("diagnostics.skip_image_operations", Boolean(checked), {
+                      shouldDirty: true,
+                      shouldValidate: true,
+                    })
+                  }
+                />
+              </Field>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field
+                  data-invalid={Boolean(form.formState.errors.diagnostics?.max_response_body_bytes)}
+                >
+                  <FieldLabel htmlFor="diagnostics_max_response_body_bytes">
+                    {t(settingsLabels["diagnostics.max_response_body_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="diagnostics_max_response_body_bytes"
+                    type="number"
+                    min={1}
+                    max={67_108_864}
+                    aria-invalid={Boolean(
+                      form.formState.errors.diagnostics?.max_response_body_bytes,
+                    )}
+                    {...form.register("diagnostics.max_response_body_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t("Range: 1 B – 64 MiB (67,108,864 bytes). Default: 4 MiB (4,194,304).")}
+                  </FieldDescription>
+                  {form.formState.errors.diagnostics?.max_response_body_bytes ? (
+                    <FieldError>
+                      {errorMessage(
+                        form.formState.errors.diagnostics.max_response_body_bytes.message,
+                      )}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field data-invalid={Boolean(form.formState.errors.diagnostics?.stream_tail_bytes)}>
+                  <FieldLabel htmlFor="diagnostics_stream_tail_bytes">
+                    {t(settingsLabels["diagnostics.stream_tail_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="diagnostics_stream_tail_bytes"
+                    type="number"
+                    min={1}
+                    max={4_194_304}
+                    aria-invalid={Boolean(form.formState.errors.diagnostics?.stream_tail_bytes)}
+                    {...form.register("diagnostics.stream_tail_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t("Range: 1 B – 4 MiB (4,194,304 bytes). Default: 64 KiB (65,536).")}
+                  </FieldDescription>
+                  {form.formState.errors.diagnostics?.stream_tail_bytes ? (
+                    <FieldError>
+                      {errorMessage(form.formState.errors.diagnostics.stream_tail_bytes.message)}
+                    </FieldError>
+                  ) : null}
+                </Field>
+              </div>
+            </FieldGroup>
+          </CardContent>
+        </Card>
+      ) : null}
     </>
   );
 }

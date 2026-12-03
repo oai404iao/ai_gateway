@@ -13,7 +13,6 @@ const QUOTA_WINDOW_IDENTITY_TOLERANCE: Duration = Duration::seconds(90);
 const MANUAL_RESET_MATCH_WINDOW: Duration = Duration::minutes(15);
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CodexOauthStartInput {
     pub label: String,
     #[serde(default)]
@@ -23,7 +22,6 @@ pub struct CodexOauthStartInput {
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CodexCredentialImportInput {
     pub label: String,
     #[serde(default = "default_enabled")]
@@ -43,7 +41,6 @@ pub struct CodexCredentialImportInput {
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CodexCredentialExportInput {
     #[serde(default)]
     pub credential_ids: Vec<Uuid>,
@@ -89,7 +86,6 @@ pub struct CodexCredentialExportItem {
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CodexCredentialUpdateInput {
     pub label: String,
     pub enabled: bool,
@@ -99,14 +95,12 @@ pub struct CodexCredentialUpdateInput {
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CodexCredentialBatchInput {
     pub items: Vec<CodexCredentialBatchTarget>,
     pub operation: CodexCredentialBatchOperation,
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct CodexCredentialBatchTarget {
     pub id: Uuid,
     pub updated_at: DateTime<Utc>,

@@ -80,6 +80,11 @@ pub(super) async fn response_from_upstream(
         && !upstream_status.is_success()
         && response_error_body_is_textual(original_upstream_headers);
     completion.configure_usage_collector(response_is_sse, capture_error_body);
+    completion.capture_upstream_headers(
+        original_upstream_headers,
+        response_is_sse,
+        upstream_status.is_success(),
+    );
     let mut upstream_headers = original_upstream_headers.clone();
     if let Err(apply_error) = apply_response_header_plan(&mut upstream_headers, response_headers) {
         let error = ProxyError::response_transform_failed();
@@ -131,6 +136,7 @@ pub(super) async fn response_from_upstream(
             };
             match next {
                 Some(Ok(bytes)) => {
+                    completion.observe_diagnostic_body_chunk(&bytes);
                     completion.observe_upstream_error_body(&bytes);
                     completion.observe_usage(&bytes);
                     if body.len().saturating_add(bytes.len()) > MAX_RESPONSE_JSON_BYTES {
@@ -368,6 +374,7 @@ pub(super) fn timed_upstream_stream(
 
                 match next {
                     Ok(Some(Ok(bytes))) => {
+                        state.completion.observe_diagnostic_body_chunk(&bytes);
                         if let Some(transformer) = &mut state.sse_transformer {
                             transformer.push(bytes);
                             continue;

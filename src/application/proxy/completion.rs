@@ -3,7 +3,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{body::Bytes, http::StatusCode};
+use axum::{
+    body::Bytes,
+    http::{HeaderMap, StatusCode},
+};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
@@ -15,15 +18,17 @@ use super::{
 use crate::{
     admission::AdmissionLease,
     application::{
-        AutomaticDisableService, ErrorKeywordMatcher, RequestBillingFactors, RequestLogSink,
+        AutomaticDisableService, DiagnosticRecord, DiagnosticTriggerKind, DiagnosticsRecorder,
+        ErrorKeywordMatcher, RequestBillingFactors, RequestLogSink,
+        diagnostics::{BoundedBodyCapture, StreamTailBuffer},
         request_billing,
         usage::{ResponseErrorDetails, SseTerminalOutcome, UsageCollector, UsageParserConfig},
     },
     domain::{
         ApiFormat, ApiOperation, AutomaticDisableSettings, AutomaticDisableTrigger,
         CompiledAdvancedBilling, CompiledApiKey, CompiledChannel, CompiledModelRule,
-        MAX_REQUEST_RETRIES, ModelPriceSnapshot, RequestLogEvent, RequestLogOutcome,
-        RequestLogSource, RequestProtocol,
+        DiagnosticsSettings, MAX_REQUEST_RETRIES, ModelPriceSnapshot, RequestLogEvent,
+        RequestLogOutcome, RequestLogSource, RequestProtocol,
     },
     routing::{ChannelLease, SessionAffinitySelection},
 };
@@ -291,6 +296,49 @@ pub(super) struct CompletionContext {
     attempt_phase: &'static str,
     dispatch_attempts: u32,
     error_details: Option<ResponseErrorDetails>,
+    diagnostics: DiagnosticsCaptureState,
+}
+
+struct DiagnosticsCaptureState {
+    recorder: DiagnosticsRecorder,
+    settings: DiagnosticsSettings,
+    upstream_headers: Vec<(String, String)>,
+    body_capture: Option<BoundedBodyCapture>,
+    stream_tail: Option<StreamTailBuffer>,
+    request_body: Option<Bytes>,
+}
+
+impl DiagnosticsCaptureState {
+    fn new(
+        recorder: DiagnosticsRecorder,
+        settings: DiagnosticsSettings,
+        request_body: Option<Bytes>,
+    ) -> Self {
+        let request_body = if recorder.is_enabled() && settings.capture_anomalies() {
+            request_body
+        } else {
+            None
+        };
+        Self {
+            recorder,
+            settings,
+            upstream_headers: Vec::new(),
+            body_capture: None,
+            stream_tail: None,
+            request_body,
+        }
+    }
+
+    fn reset_attempt(&mut self) {
+        self.upstream_headers.clear();
+        self.body_capture = None;
+        self.stream_tail = None;
+    }
+
+    fn should_capture_full_body(&self, api_operation: ApiOperation) -> bool {
+        self.settings.capture_upstream_response()
+            && !(self.settings.skip_image_operations() && api_operation.is_images())
+    }
 }
 
 /// Emits exactly one event, including when Axum drops an in-flight response
@@ -354,6 +402,9 @@ impl CompletionGuard {
         automatic_disable_settings: AutomaticDisableSettings,
         session_affinity: Option<&SessionAffinitySelection>,
         request_billing_multiplier: Decimal,
+        diagnostics_recorder: DiagnosticsRecorder,
+        diagnostics_settings: DiagnosticsSettings,
+        request_body: Option<Bytes>,
     ) -> Self {
         Self {
             context: Some(CompletionContext {
@@ -392,6 +443,11 @@ impl CompletionGuard {
                 attempt_phase: "preparation",
                 dispatch_attempts: 0,
                 error_details: None,
+                diagnostics: DiagnosticsCaptureState::new(
+                    diagnostics_recorder,
+                    diagnostics_settings,
+                    request_body,
+                ),
             }),
             lease: Some(lease),
             _admission: Some(admission),
@@ -465,6 +521,7 @@ impl CompletionGuard {
                 session_affinity.map(SessionAffinitySelection::cache_hit);
             context.preserve_affinity_on_failure = false;
             context.error_details = None;
+            context.diagnostics.reset_attempt();
         }
         self.lease = Some(lease);
         self.automatic_disable = automatic_disable_context(
@@ -541,6 +598,75 @@ impl CompletionGuard {
             if capture_error_body {
                 context.usage.capture_error_body();
             }
+        }
+    }
+
+    pub(super) fn capture_upstream_headers(
+        &mut self,
+        headers: &HeaderMap,
+        is_sse: bool,
+        upstream_succeeded: bool,
+    ) {
+        let Some(context) = &mut self.context else {
+            return;
+        };
+        if !context.diagnostics.recorder.is_enabled() {
+            return;
+        }
+        context.diagnostics.upstream_headers = headers
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_owned(),
+                    String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                )
+            })
+            .collect();
+        let settings = context.diagnostics.settings;
+        if context
+            .diagnostics
+            .should_capture_full_body(context.api_operation)
+            || (settings.capture_anomalies() && !upstream_succeeded)
+        {
+            context.diagnostics.body_capture =
+                Some(BoundedBodyCapture::new(settings.max_response_body_bytes()));
+        }
+        if is_sse && settings.capture_anomalies() {
+            context.diagnostics.stream_tail =
+                Some(StreamTailBuffer::new(settings.stream_tail_bytes()));
+        }
+    }
+
+    pub(super) fn configure_websocket_diagnostics(&mut self) {
+        let Some(context) = &mut self.context else {
+            return;
+        };
+        if !context.diagnostics.recorder.is_enabled() {
+            return;
+        }
+        let settings = context.diagnostics.settings;
+        if context
+            .diagnostics
+            .should_capture_full_body(context.api_operation)
+        {
+            context.diagnostics.body_capture =
+                Some(BoundedBodyCapture::new(settings.max_response_body_bytes()));
+        }
+        if settings.capture_anomalies() {
+            context.diagnostics.stream_tail =
+                Some(StreamTailBuffer::new(settings.stream_tail_bytes()));
+        }
+    }
+
+    pub(super) fn observe_diagnostic_body_chunk(&mut self, bytes: &[u8]) {
+        let Some(context) = &mut self.context else {
+            return;
+        };
+        if let Some(capture) = &mut context.diagnostics.body_capture {
+            capture.push(bytes);
+        }
+        if let Some(tail) = &mut context.diagnostics.stream_tail {
+            tail.push(bytes);
         }
     }
 
@@ -676,6 +802,136 @@ impl CompletionGuard {
             }
         }
         let usage = context.usage.latest();
+        let succeeded_without_usage =
+            matches!(outcome, RequestOutcome::Succeeded) && usage.is_none();
+        let usage_clamped = context.usage.usage_clamped();
+        let oversized_sse = context.usage.oversized_sse_frame();
+        if succeeded_without_usage {
+            tracing::warn!(
+                event = "proxy_usage_anomaly",
+                request_id = %context.event_id,
+                trigger_kind = DiagnosticTriggerKind::SucceededWithoutUsage.as_str(),
+                client_model = %context.client_model,
+                upstream_model = %context.upstream_model,
+                api_operation = context.api_operation.as_str(),
+                "succeeded request completed without parsed usage"
+            );
+        } else if usage_clamped {
+            tracing::warn!(
+                event = "proxy_usage_anomaly",
+                request_id = %context.event_id,
+                trigger_kind = DiagnosticTriggerKind::UsageClamped.as_str(),
+                client_model = %context.client_model,
+                upstream_model = %context.upstream_model,
+                api_operation = context.api_operation.as_str(),
+                "upstream usage subset counters exceeded totals and were clamped"
+            );
+        }
+
+        if context.diagnostics.recorder.is_enabled() {
+            let settings = context.diagnostics.settings;
+            let trigger_kind = if settings.capture_anomalies() {
+                match outcome {
+                    RequestOutcome::UpstreamHttpError => {
+                        Some(DiagnosticTriggerKind::UpstreamHttpError)
+                    }
+                    RequestOutcome::UpstreamSseError
+                    | RequestOutcome::UpstreamBodyError
+                    | RequestOutcome::StreamIdleTimeout => {
+                        Some(DiagnosticTriggerKind::StreamTerminalError)
+                    }
+                    RequestOutcome::ResponseTransformFailed
+                    | RequestOutcome::ClientRequestError
+                    | RequestOutcome::UpstreamContentEncodingUnsupported => {
+                        Some(DiagnosticTriggerKind::PluginOrPolicyError)
+                    }
+                    _ if oversized_sse => Some(DiagnosticTriggerKind::OversizedSseFrame),
+                    _ if succeeded_without_usage => {
+                        Some(DiagnosticTriggerKind::SucceededWithoutUsage)
+                    }
+                    _ if usage_clamped => Some(DiagnosticTriggerKind::UsageClamped),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+            .or_else(|| {
+                context
+                    .diagnostics
+                    .should_capture_full_body(context.api_operation)
+                    .then_some(DiagnosticTriggerKind::CompletedUpstreamCapture)
+            });
+
+            if let Some(trigger_kind) = trigger_kind {
+                let is_anomaly = trigger_kind != DiagnosticTriggerKind::CompletedUpstreamCapture;
+                let (
+                    upstream_body,
+                    upstream_body_encoding,
+                    upstream_body_bytes,
+                    upstream_body_truncated,
+                ) = context
+                    .diagnostics
+                    .body_capture
+                    .map(BoundedBodyCapture::into_encoded)
+                    .unwrap_or_else(|| (None, "utf8".to_owned(), 0, false));
+                let stream_tail = is_anomaly
+                    .then(|| {
+                        context
+                            .diagnostics
+                            .stream_tail
+                            .and_then(StreamTailBuffer::into_string)
+                    })
+                    .flatten();
+                let usage_diagnostic = (usage_clamped
+                    || succeeded_without_usage
+                    || context.usage.last_raw_usage().is_some())
+                .then(|| {
+                    serde_json::json!({
+                        "raw_usage": context.usage.last_raw_usage(),
+                        "parsed_usage": usage.map(|u| serde_json::json!({
+                            "input_tokens": u.input_tokens,
+                            "cached_input_tokens": u.cached_input_tokens,
+                            "cache_write_tokens": u.cache_write_tokens,
+                            "output_tokens": u.output_tokens,
+                            "reasoning_tokens": u.reasoning_tokens,
+                        })),
+                        "was_clamped": usage_clamped,
+                        "oversized_sse_frame": oversized_sse,
+                    })
+                });
+                let request_body = is_anomaly
+                    .then(|| {
+                        context.diagnostics.request_body.map(|bytes| {
+                            let limit = settings.max_response_body_bytes();
+                            let slice = &bytes[..bytes.len().min(limit)];
+                            String::from_utf8_lossy(slice).into_owned()
+                        })
+                    })
+                    .flatten();
+                let record = DiagnosticRecord {
+                    request_id: context.event_id,
+                    captured_at: chrono::Utc::now(),
+                    trigger_kind,
+                    client_model: context.client_model.clone(),
+                    upstream_model: Some(context.upstream_model.clone()),
+                    api_operation: context.api_operation.as_str().to_owned(),
+                    request_protocol: context.request_protocol.as_str().to_owned(),
+                    outcome: outcome.tracing_outcome().to_owned(),
+                    upstream_status: context.upstream_status,
+                    upstream_headers: context.diagnostics.upstream_headers,
+                    upstream_body,
+                    upstream_body_encoding,
+                    upstream_body_bytes,
+                    upstream_body_truncated,
+                    terminal_frame: context.usage.terminal_frame().map(str::to_owned),
+                    stream_tail,
+                    usage_diagnostic,
+                    request_body,
+                };
+                context.diagnostics.recorder.try_record(record);
+            }
+        }
+
         let upstream_error = context.usage.error_details().unwrap_or_default();
         let explicit_error = context.error_details.unwrap_or_default();
         let error_summary = upstream_error

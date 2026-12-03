@@ -12,7 +12,7 @@ use std::sync::Arc;
 use ai_gateway_connector_host::Plugin;
 use ai_gateway_connector_sdk::{
     CanonicalUsage, MAX_USAGE_BYTES, USAGE_PARSE, UsageDescriptor, UsageFormat, UsageParseInput,
-    UsageParseOutput, parse_general_usage,
+    UsageParseOutput, parse_general_usage_with_diagnostics,
 };
 use axum::body::Bytes;
 use serde::Deserialize;
@@ -40,11 +40,11 @@ pub struct ResponseUsage {
 impl ResponseUsage {
     #[cfg(test)]
     fn from_value(api_format: ApiFormat, value: &Value) -> Option<Self> {
-        parse_general_usage(
+        parse_general_usage_with_diagnostics(
             default_usage_format(api_format),
             usage_object(value).unwrap_or(value),
         )
-        .map(Into::into)
+        .map(|parsed| parsed.usage.into())
     }
 }
 
@@ -92,7 +92,11 @@ impl UsageParserConfig {
         }
     }
 
-    fn parse(&self, usage: &Value, partial: &mut AnthropicUsageSnapshot) -> Option<ResponseUsage> {
+    fn parse(
+        &self,
+        usage: &Value,
+        partial: &mut AnthropicUsageSnapshot,
+    ) -> Option<(ResponseUsage, bool)> {
         let usage = match self {
             Self::General(UsageFormat::AnthropicMessages) => {
                 if bounded_usage_body(usage).is_none() {
@@ -101,7 +105,10 @@ impl UsageParserConfig {
                 }
                 partial.observe(usage)?
             }
-            Self::General(format) => return parse_general_usage(*format, usage).map(Into::into),
+            Self::General(format) => {
+                return parse_general_usage_with_diagnostics(*format, usage)
+                    .map(|parsed| (parsed.usage.into(), parsed.was_clamped));
+            }
             Self::Plugin {
                 plugin,
                 operation,
@@ -126,10 +133,11 @@ impl UsageParserConfig {
                 return output
                     .validate_bounds()
                     .then_some(output.usage)?
-                    .map(Into::into);
+                    .map(|usage| (usage.into(), false));
             }
         };
-        parse_general_usage(UsageFormat::AnthropicMessages, &usage).map(Into::into)
+        parse_general_usage_with_diagnostics(UsageFormat::AnthropicMessages, &usage)
+            .map(|parsed| (parsed.usage.into(), parsed.was_clamped))
     }
 }
 
@@ -142,18 +150,19 @@ fn default_usage_format(api_format: ApiFormat) -> UsageFormat {
 }
 
 fn usage_object(value: &Value) -> Option<&Value> {
-    value
-        .get("usage")
-        .or_else(|| {
-            value
-                .get("response")
-                .and_then(|response| response.get("usage"))
-        })
-        .or_else(|| {
-            value
-                .get("message")
-                .and_then(|message| message.get("usage"))
-        })
+    let top = value.get("usage");
+    let response = value
+        .get("response")
+        .and_then(|response| response.get("usage"));
+    let message = value
+        .get("message")
+        .and_then(|message| message.get("usage"));
+    top.filter(|usage| !usage.is_null())
+        .or_else(|| response.filter(|usage| !usage.is_null()))
+        .or_else(|| message.filter(|usage| !usage.is_null()))
+        .or(top)
+        .or(response)
+        .or(message)
 }
 
 fn bounded_usage_body(value: &Value) -> Option<Vec<u8>> {
@@ -206,13 +215,16 @@ impl AnthropicUsageSnapshot {
 
     fn observe(&mut self, value: &Value) -> Option<Value> {
         // Anthropic stream counters are cumulative snapshots, not increments.
-        for (key, counter) in [
-            ("input_tokens", &mut self.input),
-            ("cache_read_input_tokens", &mut self.cached),
-            ("cache_creation_input_tokens", &mut self.written),
-            ("output_tokens", &mut self.output),
+        for (key, required, counter) in [
+            ("input_tokens", true, &mut self.input),
+            ("cache_read_input_tokens", false, &mut self.cached),
+            ("cache_creation_input_tokens", false, &mut self.written),
+            ("output_tokens", true, &mut self.output),
         ] {
             if let Some(value) = value.get(key) {
+                if !required && value.is_null() {
+                    continue;
+                }
                 *counter = value.as_i64().filter(|value| *value >= 0);
             }
         }
@@ -235,6 +247,10 @@ pub struct UsageCollector {
     terminal: Option<ResponseUsage>,
     // An invalid terminal summary must not fall back to earlier counts.
     terminal_usage_seen: bool,
+    usage_clamped: bool,
+    last_raw_usage: Option<Value>,
+    oversized_sse_frame: bool,
+    terminal_frame: Option<String>,
     sse_terminal_outcome: Option<SseTerminalOutcome>,
     response_error: Option<ResponseErrorDetails>,
     error_body: Option<ErrorBodyCapture>,
@@ -311,6 +327,10 @@ impl UsageCollector {
             latest: None,
             terminal: None,
             terminal_usage_seen: false,
+            usage_clamped: false,
+            last_raw_usage: None,
+            oversized_sse_frame: false,
+            terminal_frame: None,
             sse_terminal_outcome: None,
             response_error: None,
             error_body: None,
@@ -361,8 +381,16 @@ impl UsageCollector {
             if let Some(observation) =
                 scanner.push_line_part(part, self.api_format, self.codex_responses)
             {
+                if observation.oversized_frame {
+                    self.oversized_sse_frame = true;
+                }
                 self.response_error = observation.error;
                 self.sse_terminal_outcome = observation.terminal_outcome;
+                if self.sse_terminal_outcome.is_some()
+                    && let Some(raw_frame) = observation.raw_frame
+                {
+                    self.terminal_frame = Some(raw_frame);
+                }
                 if let Some(value) = observation.value {
                     self.record_value(&value, false, self.sse_terminal_outcome.is_some());
                 }
@@ -417,6 +445,7 @@ impl UsageCollector {
         let terminal_outcome = observation.terminal_outcome?;
         self.sse_terminal_outcome = Some(terminal_outcome);
         self.response_error = observation.error;
+        self.terminal_frame = Some(String::from_utf8_lossy(bytes).into_owned());
         if let Some(value) = observation.value {
             self.record_value(&value, false, true);
         }
@@ -432,13 +461,16 @@ impl UsageCollector {
         }
         let api_format = self.api_format;
         let usage_objects = matches!(self.mode, CollectorMode::Json(_));
-        let (values, terminal_outcome, error) = match &mut self.mode {
-            CollectorMode::Json(scanner) => (scanner.finalize(), None, None),
+        let (values, terminal_outcome, error, raw_frame) = match &mut self.mode {
+            CollectorMode::Json(scanner) => (scanner.finalize(), None, None, None),
             CollectorMode::Sse(scanner) => scanner.finalize(api_format, self.codex_responses),
         };
         if self.sse_terminal_outcome.is_none() {
             self.sse_terminal_outcome = terminal_outcome;
             self.response_error = error;
+            if terminal_outcome.is_some() && raw_frame.is_some() {
+                self.terminal_frame = raw_frame;
+            }
         }
         self.record(values, usage_objects, terminal_outcome.is_some());
     }
@@ -458,12 +490,21 @@ impl UsageCollector {
         }) else {
             return;
         };
-        let usage = self.parser.parse(source, &mut self.partial);
+        self.last_raw_usage = Some(source.clone());
+        let parsed = self.parser.parse(source, &mut self.partial);
+        let usage = parsed.map(|(usage, _)| usage);
+        let was_clamped = parsed.is_some_and(|(_, clamped)| clamped);
         if is_terminal_usage_event(self.api_format, value) || terminal {
             self.terminal_usage_seen = true;
             self.terminal = usage;
-        } else if usage.is_none() {
-            self.terminal = None;
+            self.usage_clamped = was_clamped;
+        } else {
+            if usage.is_none() {
+                self.terminal = None;
+            }
+            if was_clamped {
+                self.usage_clamped = true;
+            }
         }
         self.latest = usage;
     }
@@ -475,6 +516,26 @@ impl UsageCollector {
         } else {
             self.latest
         }
+    }
+
+    #[must_use]
+    pub(crate) fn usage_clamped(&self) -> bool {
+        self.usage_clamped
+    }
+
+    #[must_use]
+    pub(crate) fn oversized_sse_frame(&self) -> bool {
+        self.oversized_sse_frame
+    }
+
+    #[must_use]
+    pub(crate) fn last_raw_usage(&self) -> Option<&Value> {
+        self.last_raw_usage.as_ref()
+    }
+
+    #[must_use]
+    pub(crate) fn terminal_frame(&self) -> Option<&str> {
+        self.terminal_frame.as_deref()
     }
 
     /// Returns the first application-level SSE terminal event observed.
@@ -759,6 +820,7 @@ impl SseUsageScanner {
                 self.oversized = true;
                 observation = Some(SseFrameObservation {
                     value: Some(serde_json::json!({"usage":null})),
+                    oversized_frame: true,
                     ..Default::default()
                 });
             }
@@ -789,6 +851,7 @@ impl SseUsageScanner {
         Vec<Value>,
         Option<SseTerminalOutcome>,
         Option<ResponseErrorDetails>,
+        Option<String>,
     ) {
         self.line_has_data = false;
         self.after_cr = false;
@@ -805,6 +868,7 @@ impl SseUsageScanner {
             observation.value.into_iter().collect(),
             observation.terminal_outcome,
             observation.error,
+            observation.raw_frame,
         )
     }
 }
@@ -814,6 +878,8 @@ struct SseFrameObservation {
     value: Option<Value>,
     terminal_outcome: Option<SseTerminalOutcome>,
     error: Option<ResponseErrorDetails>,
+    raw_frame: Option<String>,
+    oversized_frame: bool,
 }
 
 fn observe_sse_frame(
@@ -847,7 +913,11 @@ fn observe_sse_frame(
     let value: Option<Value> = has_data
         .then(|| serde_json::from_slice(&data).ok())
         .flatten();
-    observe_sse_payload(value, event, &data, api_format, codex_responses)
+    let mut observation = observe_sse_payload(value, event, &data, api_format, codex_responses);
+    if observation.terminal_outcome.is_some() && !frame.is_empty() {
+        observation.raw_frame = Some(String::from_utf8_lossy(frame).into_owned());
+    }
+    observation
 }
 
 fn observe_sse_payload(
@@ -910,6 +980,7 @@ fn observe_sse_payload(
         value,
         terminal_outcome,
         error,
+        ..Default::default()
     }
 }
 
@@ -939,6 +1010,7 @@ fn observe_responses_json(
                 terminal_outcome: Some(SseTerminalOutcome::Failed),
                 error: Some(extract_response_error(Some(&value))),
                 value: None,
+                ..Default::default()
             };
         }
     }
@@ -947,6 +1019,7 @@ fn observe_responses_json(
         error: (terminal == SseTerminalOutcome::Failed)
             .then(|| extract_response_error(Some(&value))),
         value: Some(value),
+        ..Default::default()
     }
 }
 
@@ -1021,25 +1094,31 @@ struct CodexUsageMetadata<'a> {
 #[allow(dead_code)]
 struct CodexCompletionUsage {
     input_tokens: i64,
+    #[serde(default)]
     input_tokens_details: Option<CodexInputTokensDetails>,
     output_tokens: i64,
+    #[serde(default)]
     output_tokens_details: Option<CodexOutputTokensDetails>,
-    total_tokens: i64,
+    #[serde(default)]
+    total_tokens: Option<i64>,
+    #[serde(default)]
     codex_rollout_budget_units: Option<serde_json::Number>,
 }
 
 #[derive(Deserialize)]
 #[allow(dead_code)]
 struct CodexInputTokensDetails {
-    cached_tokens: i64,
     #[serde(default)]
-    cache_write_tokens: i64,
+    cached_tokens: Option<i64>,
+    #[serde(default)]
+    cache_write_tokens: Option<i64>,
 }
 
 #[derive(Deserialize)]
 #[allow(dead_code)]
 struct CodexOutputTokensDetails {
-    reasoning_tokens: i64,
+    #[serde(default)]
+    reasoning_tokens: Option<i64>,
 }
 
 fn codex_statusless_failure(code: &str) -> bool {
@@ -1639,7 +1718,11 @@ data: [DONE]
                 ),
                 (
                     json!({"usage":{"input_tokens":3,"output_tokens":1}}),
-                    SseTerminalOutcome::Failed,
+                    SseTerminalOutcome::Completed,
+                ),
+                (
+                    json!({"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":null,"input_tokens_details":{"cached_tokens":null,"cache_write_tokens":null},"output_tokens_details":{"reasoning_tokens":null}}}),
+                    SseTerminalOutcome::Completed,
                 ),
                 (
                     json!({"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":"4"}}),
@@ -1647,7 +1730,7 @@ data: [DONE]
                 ),
                 (
                     json!({"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4,"input_tokens_details":{}}}),
-                    SseTerminalOutcome::Failed,
+                    SseTerminalOutcome::Completed,
                 ),
                 (
                     json!({"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4,"output_tokens_details":{"reasoning_tokens":false}}}),
@@ -1995,8 +2078,49 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
 
         assert_eq!(
             ResponseUsage::from_value(ApiFormat::OpenAiResponses, &value),
-            None
+            Some(ResponseUsage {
+                input_tokens: 1,
+                cached_input_tokens: 0,
+                cache_write_tokens: 0,
+                output_tokens: 2,
+                reasoning_tokens: 2,
+            })
         );
+    }
+
+    #[test]
+    fn top_level_null_usage_falls_back_to_response_and_message_usage() {
+        let mut response_collector = UsageCollector::new(ApiFormat::OpenAiResponses, true);
+        response_collector.observe(&Bytes::from_static(
+            b"event: response.completed\ndata: {\"usage\":null,\"response\":{\"usage\":{\"input_tokens\":12,\"output_tokens\":4,\"input_tokens_details\":{\"cached_tokens\":null}}}}\n\n",
+        ));
+        assert_eq!(
+            response_collector.latest(),
+            Some(ResponseUsage {
+                input_tokens: 12,
+                cached_input_tokens: 0,
+                cache_write_tokens: 0,
+                output_tokens: 4,
+                reasoning_tokens: 0,
+            })
+        );
+        assert!(!response_collector.usage_clamped());
+
+        let mut message_collector = UsageCollector::new(ApiFormat::OpenAiResponses, true);
+        message_collector.observe(&Bytes::from_static(
+            b"data: {\"usage\":null,\"message\":{\"usage\":{\"input_tokens\":7,\"output_tokens\":3,\"input_tokens_details\":{\"cached_tokens\":10}}}}\n\n",
+        ));
+        assert_eq!(
+            message_collector.latest(),
+            Some(ResponseUsage {
+                input_tokens: 7,
+                cached_input_tokens: 7,
+                cache_write_tokens: 0,
+                output_tokens: 3,
+                reasoning_tokens: 0,
+            })
+        );
+        assert!(message_collector.usage_clamped());
     }
 
     #[test]
@@ -2097,7 +2221,7 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
             b"data: {\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}\n\n",
         ));
         assert!(usage.latest().is_some());
-        usage.observe(&Bytes::from_static(b"event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2,\"input_tokens_details\":{\"cached_tokens\":9}}}}\n\n"));
+        usage.observe(&Bytes::from_static(b"event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2,\"input_tokens_details\":{\"cached_tokens\":-1}}}}\n\n"));
         assert_eq!(
             usage.sse_terminal_outcome(),
             Some(SseTerminalOutcome::Completed)

@@ -46,7 +46,6 @@ impl fmt::Debug for CredentialRecord {
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct UpstreamCredentialInput {
     pub name: String,
     pub kind: String,

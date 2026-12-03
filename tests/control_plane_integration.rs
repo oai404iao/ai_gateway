@@ -127,6 +127,7 @@ fn system_settings() -> SystemSettingsInput {
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
+        diagnostics: Default::default(),
     }
 }
 
@@ -5530,6 +5531,7 @@ async fn admin_app_with_models_dev(
                 auth,
                 request_logs: RequestLogRepository::new(pool.clone()).queries(),
                 system_metrics: SystemMetricsService::new(pool.into(), 5),
+                diagnostics: ai_gateway::application::DiagnosticsRecorder::disabled(),
                 console_body_bytes: 1_048_576,
                 auth_body_bytes: 16_384,
                 allowed_origins: vec![],

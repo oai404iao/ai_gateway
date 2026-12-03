@@ -136,6 +136,19 @@ pub(super) async fn get_request_log(
         .ok_or(ConsoleError::NotFound)
 }
 
+pub(super) async fn get_request_log_diagnostics(
+    State(state): State<ConsoleState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<serde_json::Value>, ConsoleError> {
+    state
+        .diagnostics
+        .read_record(id)
+        .await
+        .map_err(|_| ConsoleError::Internal)?
+        .map(Json)
+        .ok_or(ConsoleError::NotFound)
+}
+
 pub(super) async fn get_channel_group_status(
     State(state): State<ConsoleState>,
     Query(query): Query<ChannelGroupStatusQuery>,
@@ -569,6 +582,18 @@ pub(super) async fn patch_system_settings_affinity(
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
         input.session_affinity = session_affinity;
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_diagnostics(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    Json(diagnostics): Json<crate::persistence::SystemDiagnosticsSettingsInput>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.diagnostics = diagnostics;
     })
     .await
 }

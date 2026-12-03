@@ -13,18 +13,18 @@ use ai_gateway::{
     admission::AdmissionRuntime,
     application::{
         AutomaticDisableWorker, ChannelModelDiscoveryService, CodexConnectorService,
-        ConsoleAuthService, ControlPlaneCoordinator, ModelSyncService, ProxyService,
-        ProxyTestService, RequestLogSink, SystemMetricsService, UpstreamConnectorRegistry,
-        hash_console_password,
+        ConsoleAuthService, ControlPlaneCoordinator, DiagnosticsRecorder, ModelSyncService,
+        ProxyService, ProxyTestService, RequestLogSink, SystemMetricsService,
+        UpstreamConnectorRegistry, hash_console_password,
     },
     http,
     models_dev::ModelsDevClient,
     observability,
     persistence::{
-        SystemAutomaticDisableSettingsInput, SystemPassiveHealthSettingsInput,
-        SystemRequestRetrySettingsInput, SystemScheduledTestingSettingsInput,
-        SystemSessionAffinitySettingsInput, SystemSettingsInput, SystemUpstreamSettingsInput,
-        SystemWebSocketSettingsInput,
+        SystemAutomaticDisableSettingsInput, SystemDiagnosticsSettingsInput,
+        SystemPassiveHealthSettingsInput, SystemRequestRetrySettingsInput,
+        SystemScheduledTestingSettingsInput, SystemSessionAffinitySettingsInput,
+        SystemSettingsInput, SystemUpstreamSettingsInput, SystemWebSocketSettingsInput,
     },
     routing::{PassiveHealthPolicy, RoutingRuntime},
     runtime_config::{
@@ -210,6 +210,7 @@ async fn serve_connected(
                 rules: config.session_affinity.rules,
             },
             websocket: SystemWebSocketSettingsInput::default(),
+            diagnostics: SystemDiagnosticsSettingsInput::default(),
         })
         .await?;
     let system_probe_identity = repository.ensure_system_probe_identity().await?;
@@ -264,6 +265,8 @@ async fn serve_connected(
     )
     .await?;
     let codex_credential_worker = CodexCredentialWorker::start(codex_connector.clone());
+    let (diagnostics_recorder, diagnostics_worker) =
+        DiagnosticsRecorder::start(&config.diagnostics);
     let connectors = UpstreamConnectorRegistry::default().with_codex(codex_connector.clone());
     let proxy = ProxyService::with_dependencies_and_registry_and_automation(
         Arc::clone(&runtime),
@@ -274,6 +277,7 @@ async fn serve_connected(
         admission.clone(),
         Some(automatic_disable_service.clone()),
     )?
+    .with_diagnostics(diagnostics_recorder.clone())
     .with_connector_registry(connectors);
     let system_metrics = SystemMetricsService::new_at(
         database.health(),
@@ -334,6 +338,7 @@ async fn serve_connected(
             auth,
             request_logs: database.logs().queries(),
             system_metrics,
+            diagnostics: diagnostics_recorder.clone(),
             console_body_bytes: config.request_limits.console_body_bytes,
             auth_body_bytes: config.request_limits.auth_body_bytes,
             allowed_origins: console.allowed_origins.clone(),
@@ -369,6 +374,9 @@ async fn serve_connected(
         worker.shutdown().await;
     }
     request_log_worker.shutdown().await;
+    if let Some(worker) = diagnostics_worker {
+        worker.shutdown().await;
+    }
     background_tasks.shutdown().await;
     serve_result?;
     Ok(())

@@ -436,7 +436,8 @@ mod tests {
     fn oversized_usage_preserves_codex_validation_but_is_not_metered() {
         for (total, expected) in [
             ("8", SseTerminalOutcome::Completed),
-            ("null", SseTerminalOutcome::Failed),
+            ("null", SseTerminalOutcome::Completed),
+            ("\"bad\"", SseTerminalOutcome::Failed),
         ] {
             let observed = project(
                 &format!(

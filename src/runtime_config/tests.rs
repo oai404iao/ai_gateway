@@ -541,6 +541,7 @@ fn compiler_uses_database_backed_forwarding_settings() {
                 },
                 session_affinity: Default::default(),
                 websocket: Default::default(),
+                diagnostics: Default::default(),
             })
             .unwrap(),
             updated_at: chrono::Utc::now(),
@@ -628,6 +629,7 @@ fn compiler_prevalidates_session_affinity_rules() {
             }],
         },
         websocket: Default::default(),
+        diagnostics: Default::default(),
     })
     .unwrap();
 
