@@ -306,6 +306,9 @@ export const handlers = [
       correlation_id: "11111111-0000-0000-0000-000000000000",
     }),
   ),
+  http.get("/console/v1/request-logs/:id/diagnostics", () =>
+    HttpResponse.json({ error: "not_found" }, { status: 404 }),
+  ),
 
   http.get("/console/v1/routing/groups", () => HttpResponse.json([ROUTING_GROUP])),
   http.get("/console/v1/routing/groups/:id", () =>

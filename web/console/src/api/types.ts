@@ -88,6 +88,9 @@ export type SystemSessionAffinityKeySource = S["SystemSessionAffinityKeySource"]
 export type SystemSessionAffinityRule = S["SystemSessionAffinityRule"];
 export type SystemSessionAffinitySettings = S["SystemSessionAffinitySettings"];
 export type SystemWebSocketSettings = S["SystemWebSocketSettings"];
+export type SystemDiagnosticsSettings = S["SystemDiagnosticsSettings"];
+export type DiagnosticTriggerKind = S["DiagnosticTriggerKind"];
+export type RequestLogDiagnostics = S["RequestLogDiagnostics"];
 export type SessionAffinityCacheReport = S["SessionAffinityCacheReport"];
 export type SessionAffinityCacheClearResponse = S["SessionAffinityCacheClearResponse"];
 

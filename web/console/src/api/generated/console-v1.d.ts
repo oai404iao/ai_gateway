@@ -1379,6 +1379,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/request-logs/{id}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Administrator-only zero-redaction raw upstream response and anomaly
+         *     diagnostics record for a request log entry. Returns 404 when no
+         *     diagnostic record was captured or diagnostic persistence is disabled.
+         */
+        get: operations["getRequestLogDiagnostics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/statistics/channel-group-status": {
         parameters: {
             query?: never;
@@ -2220,6 +2241,45 @@ export interface components {
              */
             max_connection_age_seconds: number;
         };
+        SystemDiagnosticsSettings: {
+            /** @default true */
+            capture_anomalies: boolean;
+            /** @default false */
+            capture_upstream_response: boolean;
+            /** @default true */
+            skip_image_operations: boolean;
+            /** @default 4194304 */
+            max_response_body_bytes: number;
+            /** @default 65536 */
+            stream_tail_bytes: number;
+        };
+        /** @enum {string} */
+        DiagnosticTriggerKind: "completed_upstream_capture" | "succeeded_without_usage" | "usage_clamped" | "upstream_http_error" | "stream_terminal_error" | "plugin_or_policy_error" | "oversized_sse_frame";
+        RequestLogDiagnostics: {
+            /** Format: uuid */
+            request_id: string;
+            captured_at: components["schemas"]["DateTime"];
+            trigger_kind: components["schemas"]["DiagnosticTriggerKind"];
+            client_model: string;
+            upstream_model?: string | null;
+            api_operation: string;
+            request_protocol: string;
+            outcome: string;
+            upstream_status?: number | null;
+            upstream_headers: string[][];
+            upstream_body?: string | null;
+            /** @enum {string} */
+            upstream_body_encoding: "utf8" | "base64";
+            /** Format: int64 */
+            upstream_body_bytes: number;
+            upstream_body_truncated: boolean;
+            terminal_frame?: string | null;
+            stream_tail?: string | null;
+            usage_diagnostic?: {
+                [key: string]: unknown;
+            } | null;
+            request_body?: string | null;
+        };
         SystemSettingsInput: {
             /** @description User-visible HTTP(S) base URLs for the OpenAI-compatible data plane. */
             api_hosts: string[];
@@ -2230,6 +2290,7 @@ export interface components {
             scheduled_testing: components["schemas"]["SystemScheduledTestingSettings"];
             session_affinity: components["schemas"]["SystemSessionAffinitySettings"];
             websocket: components["schemas"]["SystemWebSocketSettings"];
+            diagnostics: components["schemas"]["SystemDiagnosticsSettings"];
         };
         SystemSettings: components["schemas"]["SystemSettingsInput"] & {
             updated_at: components["schemas"]["DateTime"];
@@ -3923,7 +3984,7 @@ export interface components {
             request_retry: components["schemas"]["SystemRequestRetrySettings"];
             passive_health: components["schemas"]["SystemPassiveHealthSettings"];
             automatic_disable: components["schemas"]["SystemAutomaticDisableSettings"];
-        } | components["schemas"]["SystemScheduledTestingSettings"] | components["schemas"]["SystemSessionAffinitySettings"];
+        } | components["schemas"]["SystemScheduledTestingSettings"] | components["schemas"]["SystemSessionAffinitySettings"] | components["schemas"]["SystemDiagnosticsSettings"];
     };
     responses: {
         /** @description Malformed or unrecognized query parameter. */
@@ -7556,6 +7617,31 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    getRequestLogDiagnostics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Request diagnostic record. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestLogDiagnostics"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getChannelGroupStatusStatistics: {
         parameters: {
             query?: {
@@ -8214,7 +8300,7 @@ export interface operations {
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
-                section: "general" | "upstream" | "websocket" | "reliability" | "testing" | "affinity";
+                section: "general" | "upstream" | "websocket" | "reliability" | "testing" | "affinity" | "diagnostics";
             };
             cookie?: never;
         };

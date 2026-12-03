@@ -1,9 +1,11 @@
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { apiGet, buildQuery } from "@/api/client";
+import { ApiError } from "@/api/errors";
 import type { paths } from "@/api/generated/console-v1";
 import type {
   AdminRequestLogQuery,
   OwnRequestLogQuery,
+  RequestLogDiagnostics,
   RequestLogPage,
   RequestLogView,
 } from "@/api/types";
@@ -52,5 +54,28 @@ export function useRequestLog(basePath: string, id: string | null) {
     queryKey: ["console", basePath, id] as const,
     queryFn: ({ signal }) => apiGet<RequestLogView>(`${basePath}/${id}`, signal),
     enabled: Boolean(id),
+  });
+}
+
+export async function getRequestLogDiagnostics(
+  id: string,
+  signal?: AbortSignal,
+): Promise<RequestLogDiagnostics | null> {
+  try {
+    return await apiGet<RequestLogDiagnostics>(`/request-logs/${id}/diagnostics`, signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export function useRequestLogDiagnostics(id: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["console", "request-logs", id, "diagnostics"] as const,
+    queryFn: ({ signal }) => getRequestLogDiagnostics(id!, signal),
+    enabled: Boolean(id) && enabled,
+    retry: false,
   });
 }

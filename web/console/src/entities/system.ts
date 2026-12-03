@@ -13,6 +13,7 @@ import type {
   ReloadResponse,
   SessionAffinityCacheClearResponse,
   SessionAffinityCacheReport,
+  SystemDiagnosticsSettings,
   SystemSettings,
   SystemSettingsInput,
   SystemSettingsSectionPatch,
@@ -67,6 +68,10 @@ export function useUpdateSystemSettings() {
       void queryClient.invalidateQueries({ queryKey: systemKeys.settings });
     },
   });
+}
+
+export function patchSystemSettingsDiagnostics(input: SystemDiagnosticsSettings, ifMatch: string) {
+  return apiSend<MutationResponse>("/system/settings/diagnostics", "PATCH", input, { ifMatch });
 }
 
 export function usePatchSystemSettingsSection() {

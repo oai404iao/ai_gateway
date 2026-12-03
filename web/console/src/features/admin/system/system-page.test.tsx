@@ -448,4 +448,49 @@ describe("SystemPage", () => {
     expect(section).toBe("upstream");
     expect(savedBody).toEqual({ ...SYSTEM_SETTINGS.upstream, connect_timeout_seconds: 12 });
   });
+
+  it("saves the diagnostics section via PATCH with ETag", async () => {
+    seedAuthenticatedSession();
+    let section: string | null = null;
+    let ifMatch: string | null = null;
+    let savedBody: SystemSettingsSectionPatch | null = null;
+    server.use(
+      http.get("/console/v1/system/settings", () =>
+        HttpResponse.json(SYSTEM_SETTINGS, { headers: { ETag: '"diag-v1"' } }),
+      ),
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        section = String(params.section);
+        ifMatch = request.headers.get("if-match");
+        savedBody = (await request.json()) as SystemSettingsSectionPatch;
+        return HttpResponse.json({ id: "settings", correlation_id: "diag-updated" });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("diagnostics");
+
+    const captureUpstream = await screen.findByRole("switch", {
+      name: "Capture raw upstream response headers and body",
+    });
+    await user.click(captureUpstream);
+    const maxBody = screen.getByLabelText("Max response body size (bytes)");
+    await user.clear(maxBody);
+    await user.type(maxBody, "8388608");
+    const streamTail = screen.getByLabelText("Stream tail buffer size (bytes)");
+    await user.clear(streamTail);
+    await user.type(streamTail, "131072");
+
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    await waitFor(() => expect(savedBody).not.toBeNull());
+    expect(section).toBe("diagnostics");
+    expect(ifMatch).toBe('"diag-v1"');
+    expect(savedBody).toEqual({
+      capture_anomalies: true,
+      capture_upstream_response: true,
+      skip_image_operations: true,
+      max_response_body_bytes: 8_388_608,
+      stream_tail_bytes: 131_072,
+    });
+  });
 });

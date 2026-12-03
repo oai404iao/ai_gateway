@@ -26,4 +26,9 @@ export const settingsLabels = {
   "websocket.max_idle_connections": "Maximum idle connections",
   "websocket.idle_timeout_seconds": "Idle timeout (seconds)",
   "websocket.max_connection_age_seconds": "Maximum connection age (seconds)",
+  "diagnostics.capture_anomalies": "Automatic anomaly capture",
+  "diagnostics.capture_upstream_response": "Capture raw upstream response headers and body",
+  "diagnostics.skip_image_operations": "Skip image operation response bodies",
+  "diagnostics.max_response_body_bytes": "Max response body size (bytes)",
+  "diagnostics.stream_tail_bytes": "Stream tail buffer size (bytes)",
 } as const;
