@@ -6105,12 +6105,16 @@ async fn models_dev_catalog_apply_is_explicit_and_updates_selected_existing_pric
         "5.0"
     );
     assert_eq!(
-        preview["models"][0]["advanced_billing"]["request_multipliers"][0],
+        preview["models"][0]["advanced_billing"]["service_tiers"][0],
         serde_json::json!({
-            "json_pointer": "/service_tier",
-            "value": "priority",
+            "id": "priority",
+            "enabled": true,
             "multiplier": "2"
         })
+    );
+    assert_eq!(
+        preview["models"][0]["advanced_billing"]["request_multipliers"],
+        serde_json::json!([])
     );
     assert_eq!(preview["excluded_missing_prices"], 1);
     assert!(preview["models"][0].get("source_payload").is_none());
@@ -6236,12 +6240,16 @@ async fn models_dev_catalog_apply_is_explicit_and_updates_selected_existing_pric
         "5.0"
     );
     assert_eq!(
-        imported_billing["request_multipliers"][0],
+        imported_billing["service_tiers"][0],
         serde_json::json!({
-            "json_pointer": "/service_tier",
-            "value": "priority",
+            "id": "priority",
+            "enabled": true,
             "multiplier": "2"
         })
+    );
+    assert_eq!(
+        imported_billing["request_multipliers"],
+        serde_json::json!([])
     );
 
     let model_id: Uuid =
@@ -6384,14 +6392,21 @@ async fn models_dev_catalog_apply_is_explicit_and_updates_selected_existing_pric
         128_000
     );
     assert_eq!(
+        updated_billing["request_multipliers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
         updated_billing["request_multipliers"][0]["json_pointer"],
         "/reasoning/effort"
     );
     assert_eq!(
-        updated_billing["request_multipliers"][1],
+        updated_billing["service_tiers"][0],
         serde_json::json!({
-            "json_pointer": "/service_tier",
-            "value": "priority",
+            "id": "priority",
+            "enabled": true,
             "multiplier": "2"
         })
     );

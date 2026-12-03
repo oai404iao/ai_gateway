@@ -1237,8 +1237,8 @@ pub(in crate::persistence) async fn import_model(
     })
 }
 /// Refreshes catalog-owned price facts, long-context tiers, and any available
-/// request multipliers for a local source model. Display name, provider label,
-/// enabled state, and unmatched local request-multiplier rules remain
+/// service tiers or request multipliers for a local source model. Display name,
+/// provider label, enabled state, and unmatched local billing rules remain
 /// administrator-managed.
 pub(super) async fn sync_model_price(
     transaction: &mut Transaction<'_, Postgres>,
@@ -1319,6 +1319,19 @@ pub(super) fn merge_synced_advanced_billing(
         merged
             .request_multipliers
             .extend(synced.request_multipliers);
+    }
+    if !synced.service_tiers.is_empty() {
+        for catalog in synced.service_tiers {
+            if let Some(existing) = merged
+                .service_tiers
+                .iter_mut()
+                .find(|tier| tier.id == catalog.id)
+            {
+                existing.multiplier = catalog.multiplier;
+            } else {
+                merged.service_tiers.push(catalog);
+            }
+        }
     }
     crate::domain::CompiledAdvancedBilling::compile(merged.clone())
         .map_err(|_| RepositoryError::Validation)?;
@@ -1578,7 +1591,7 @@ mod synced_advanced_billing_tests {
     use super::merge_synced_advanced_billing;
     use crate::domain::{
         AdvancedBilling, BillingWeekday, LongContextTier, RequestBillingMultiplier,
-        TimeBillingMultiplier,
+        ServiceTierConfig, TimeBillingMultiplier,
     };
 
     #[test]
@@ -1603,6 +1616,20 @@ mod synced_advanced_billing_tests {
                 end_time: "04:00".into(),
                 multiplier: Decimal::from(2),
             }],
+            service_tiers: vec![
+                ServiceTierConfig {
+                    id: "priority".into(),
+                    enabled: false,
+                    multiplier: Decimal::new(15, 1),
+                    description: Some("Fast lane".into()),
+                },
+                ServiceTierConfig {
+                    id: "flex".into(),
+                    enabled: true,
+                    multiplier: Decimal::new(5, 1),
+                    description: None,
+                },
+            ],
             ..AdvancedBilling::default()
         })
         .unwrap();
@@ -1616,6 +1643,20 @@ mod synced_advanced_billing_tests {
                     cache_write_unit_price: Decimal::ZERO,
                     output_unit_price: Some(Decimal::from(6)),
                 }],
+                service_tiers: vec![
+                    ServiceTierConfig {
+                        id: "priority".into(),
+                        enabled: true,
+                        multiplier: Decimal::from(2),
+                        description: None,
+                    },
+                    ServiceTierConfig {
+                        id: "scale".into(),
+                        enabled: true,
+                        multiplier: Decimal::new(12, 1),
+                        description: None,
+                    },
+                ],
                 ..AdvancedBilling::default()
             },
         )
@@ -1638,6 +1679,29 @@ mod synced_advanced_billing_tests {
                 BillingWeekday::Wednesday,
                 BillingWeekday::Thursday,
                 BillingWeekday::Friday,
+            ]
+        );
+        assert_eq!(
+            merged.service_tiers,
+            vec![
+                ServiceTierConfig {
+                    id: "priority".into(),
+                    enabled: false,
+                    multiplier: Decimal::from(2),
+                    description: Some("Fast lane".into()),
+                },
+                ServiceTierConfig {
+                    id: "flex".into(),
+                    enabled: true,
+                    multiplier: Decimal::new(5, 1),
+                    description: None,
+                },
+                ServiceTierConfig {
+                    id: "scale".into(),
+                    enabled: true,
+                    multiplier: Decimal::new(12, 1),
+                    description: None,
+                },
             ]
         );
     }
