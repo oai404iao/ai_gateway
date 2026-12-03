@@ -4842,7 +4842,6 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
         }],
     });
     input["websocket"] = serde_json::json!({
-        "enabled": true,
         "max_idle_connections": 64,
         "idle_timeout_seconds": 120,
         "max_connection_age_seconds": 3300,
