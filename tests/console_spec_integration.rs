@@ -145,6 +145,7 @@ fn bootstrap_system_settings() -> SystemSettingsInput {
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
+        diagnostics: Default::default(),
     }
 }
 
@@ -280,6 +281,7 @@ async fn app_with_catalog_config(
         auth: auth.clone(),
         request_logs: RequestLogRepository::new(pool.clone()).queries(),
         system_metrics: SystemMetricsService::new(pool.into(), 5),
+        diagnostics: ai_gateway::application::DiagnosticsRecorder::disabled(),
         console_body_bytes: 1_048_576,
         auth_body_bytes: 16_384,
         allowed_origins: vec![],
@@ -643,6 +645,7 @@ async fn system_settings_bootstrap_initializes_once_without_overwriting_database
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
+        diagnostics: Default::default(),
     };
 
     repository

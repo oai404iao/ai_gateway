@@ -34,7 +34,8 @@ use response_stream::{response_from_upstream, sse_terminal_request_outcome};
 use crate::{
     admission::{AdmissionError, AdmissionRuntime},
     application::{
-        AutomaticDisableService, NoopRequestLogSink, RequestLogSink, UpstreamConnectorRegistry,
+        AutomaticDisableService, DiagnosticsRecorder, NoopRequestLogSink, RequestLogSink,
+        UpstreamConnectorRegistry,
     },
     domain::{
         ApiFormat, ApiKeyPermission, ApiOperation, CompiledApiKey, CompiledModelRule,
@@ -65,6 +66,7 @@ pub struct ProxyService {
     routing: RoutingRuntime,
     admission: AdmissionRuntime,
     automatic_disable: Option<AutomaticDisableService>,
+    diagnostics: DiagnosticsRecorder,
     connectors: UpstreamConnectorRegistry,
     websocket_lifecycle: websocket::WebSocketLifecycle,
 }
@@ -198,9 +200,16 @@ impl ProxyService {
             routing,
             admission,
             automatic_disable,
+            diagnostics: DiagnosticsRecorder::disabled(),
             connectors: UpstreamConnectorRegistry::default(),
             websocket_lifecycle: websocket::WebSocketLifecycle::new(),
         })
+    }
+
+    #[must_use]
+    pub fn with_diagnostics(mut self, diagnostics: DiagnosticsRecorder) -> Self {
+        self.diagnostics = diagnostics;
+        self
     }
 
     #[must_use]
@@ -440,6 +449,9 @@ impl ProxyService {
             snapshot.system_settings().automatic_disable().clone(),
             current_session_affinity.as_ref(),
             request_multiplier,
+            self.diagnostics.clone(),
+            snapshot.system_settings().diagnostics(),
+            original_body.json_bytes().cloned(),
         );
         completion.admit_request_log()?;
         let retry_settings = snapshot.system_settings().request_retry();

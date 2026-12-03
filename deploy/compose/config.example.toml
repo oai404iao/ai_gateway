@@ -212,6 +212,15 @@ key_id = "primary-2026"
 signing_key_path = "/run/ai-gateway/secrets/console_jwt_private"
 verification_key_path = "/run/ai-gateway/secrets/console_jwt_public"
 
+[diagnostics]
+# Optional on-disk storage for admin-only diagnostic captures (anomalies and
+# hot-toggleable raw upstream response capture). Omit `directory` to disable
+# diagnostic file persistence.
+directory = "/var/lib/ai-gateway/diagnostics"
+queue_capacity = 512
+retention_days = 7
+max_total_bytes = 4_294_967_296
+
 [observability]
 # Keep lifecycle, control-plane, and anomaly/recovery INFO records while
 # suppressing the per-request proxy completion event in production.

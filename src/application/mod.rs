@@ -7,6 +7,7 @@ mod channel_models;
 mod codex;
 mod connector;
 mod control_plane;
+pub mod diagnostics;
 mod model_sync;
 mod proxy;
 mod proxy_test;
@@ -44,6 +45,9 @@ pub use control_plane::{
     ChannelBatchUpdateResult, CodexCredentialBatchResult, ControlPlaneCoordinator,
     ControlPlaneError, ManagedPluginSettingsView, ManagedPluginView, ModelSyncResult,
     UserBatchUpdateResult, plugin_etag,
+};
+pub use diagnostics::{
+    DiagnosticRecord, DiagnosticTriggerKind, DiagnosticsRecorder, DiagnosticsWorker,
 };
 pub use model_sync::{
     ModelImportRequest, ModelSyncError, ModelSyncPreview, ModelSyncPreviewRequest,

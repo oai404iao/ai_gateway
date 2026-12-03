@@ -424,6 +424,7 @@ pub fn compile_system_settings_input(
     let scheduled_testing = &input.scheduled_testing;
     let session_affinity = compile_session_affinity_settings(&input.session_affinity)?;
     let websocket = &input.websocket;
+    let diagnostics = &input.diagnostics;
     if !valid_api_hosts(&input.api_hosts)
         || upstream.connect_timeout_seconds == 0
         || upstream.response_header_timeout_seconds <= upstream.connect_timeout_seconds
@@ -454,6 +455,10 @@ pub fn compile_system_settings_input(
         || websocket.max_connection_age_seconds < 60
         || websocket.max_connection_age_seconds > 3_600
         || websocket.idle_timeout_seconds >= websocket.max_connection_age_seconds
+        || diagnostics.max_response_body_bytes == 0
+        || diagnostics.max_response_body_bytes > 64 * 1_024 * 1_024
+        || diagnostics.stream_tail_bytes == 0
+        || diagnostics.stream_tail_bytes > 4 * 1_024 * 1_024
     {
         return Err(ConfigError::Compile("invalid system settings".into()));
     }
@@ -518,7 +523,14 @@ pub fn compile_system_settings_input(
             std::time::Duration::from_secs(websocket.idle_timeout_seconds),
             std::time::Duration::from_secs(websocket.max_connection_age_seconds),
         ),
-    ))
+    )
+    .with_diagnostics(DiagnosticsSettings::new(
+        diagnostics.capture_anomalies,
+        diagnostics.capture_upstream_response,
+        diagnostics.skip_image_operations,
+        diagnostics.max_response_body_bytes,
+        diagnostics.stream_tail_bytes,
+    )))
 }
 
 pub(super) const MAX_SESSION_AFFINITY_ENTRIES: usize = 1_000_000;

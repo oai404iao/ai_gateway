@@ -520,6 +520,66 @@ impl Default for ResponsesWebSocketSettings {
     }
 }
 
+/// Immutable process-wide diagnostics and raw upstream response capture policy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DiagnosticsSettings {
+    capture_anomalies: bool,
+    capture_upstream_response: bool,
+    skip_image_operations: bool,
+    max_response_body_bytes: usize,
+    stream_tail_bytes: usize,
+}
+
+impl DiagnosticsSettings {
+    #[must_use]
+    pub const fn new(
+        capture_anomalies: bool,
+        capture_upstream_response: bool,
+        skip_image_operations: bool,
+        max_response_body_bytes: usize,
+        stream_tail_bytes: usize,
+    ) -> Self {
+        Self {
+            capture_anomalies,
+            capture_upstream_response,
+            skip_image_operations,
+            max_response_body_bytes,
+            stream_tail_bytes,
+        }
+    }
+
+    #[must_use]
+    pub const fn capture_anomalies(self) -> bool {
+        self.capture_anomalies
+    }
+
+    #[must_use]
+    pub const fn capture_upstream_response(self) -> bool {
+        self.capture_upstream_response
+    }
+
+    #[must_use]
+    pub const fn skip_image_operations(self) -> bool {
+        self.skip_image_operations
+    }
+
+    #[must_use]
+    pub const fn max_response_body_bytes(self) -> usize {
+        self.max_response_body_bytes
+    }
+
+    #[must_use]
+    pub const fn stream_tail_bytes(self) -> usize {
+        self.stream_tail_bytes
+    }
+}
+
+impl Default for DiagnosticsSettings {
+    fn default() -> Self {
+        Self::new(true, false, true, 4 * 1_024 * 1_024, 64 * 1_024)
+    }
+}
+
 /// Immutable global runtime policy published with each configuration snapshot.
 #[derive(Clone, Debug)]
 pub struct SystemRuntimeSettings {
@@ -530,6 +590,7 @@ pub struct SystemRuntimeSettings {
     scheduled_testing: ScheduledTestingSettings,
     session_affinity: SessionAffinitySettings,
     websocket: ResponsesWebSocketSettings,
+    diagnostics: DiagnosticsSettings,
 }
 
 impl SystemRuntimeSettings {
@@ -546,6 +607,7 @@ impl SystemRuntimeSettings {
             scheduled_testing: ScheduledTestingSettings::default(),
             session_affinity: SessionAffinitySettings::default(),
             websocket: ResponsesWebSocketSettings::default(),
+            diagnostics: DiagnosticsSettings::default(),
         }
     }
 
@@ -563,6 +625,7 @@ impl SystemRuntimeSettings {
             scheduled_testing: ScheduledTestingSettings::default(),
             session_affinity: SessionAffinitySettings::default(),
             websocket,
+            diagnostics: DiagnosticsSettings::default(),
         }
     }
 
@@ -581,6 +644,7 @@ impl SystemRuntimeSettings {
             scheduled_testing,
             session_affinity: SessionAffinitySettings::default(),
             websocket: ResponsesWebSocketSettings::default(),
+            diagnostics: DiagnosticsSettings::default(),
         }
     }
 
@@ -601,6 +665,7 @@ impl SystemRuntimeSettings {
             scheduled_testing,
             session_affinity,
             websocket: ResponsesWebSocketSettings::default(),
+            diagnostics: DiagnosticsSettings::default(),
         }
     }
 
@@ -623,7 +688,14 @@ impl SystemRuntimeSettings {
             scheduled_testing,
             session_affinity,
             websocket,
+            diagnostics: DiagnosticsSettings::default(),
         }
+    }
+
+    #[must_use]
+    pub const fn with_diagnostics(mut self, diagnostics: DiagnosticsSettings) -> Self {
+        self.diagnostics = diagnostics;
+        self
     }
 
     #[must_use]
@@ -659,6 +731,11 @@ impl SystemRuntimeSettings {
     #[must_use]
     pub const fn websocket(&self) -> ResponsesWebSocketSettings {
         self.websocket
+    }
+
+    #[must_use]
+    pub const fn diagnostics(&self) -> DiagnosticsSettings {
+        self.diagnostics
     }
 }
 

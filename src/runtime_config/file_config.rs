@@ -29,6 +29,8 @@ pub struct AppConfig {
     pub console: ConsoleFileConfig,
     #[serde(default)]
     pub auth: AuthFileConfig,
+    #[serde(default)]
+    pub diagnostics: DiagnosticsFileConfig,
     pub observability: ObservabilityConfig,
 }
 impl AppConfig {
@@ -117,6 +119,19 @@ impl AppConfig {
         validate_automatic_disable_config(&self.automatic_disable)?;
         validate_scheduled_testing_config(&self.scheduled_testing)?;
         validate_session_affinity_config(&self.session_affinity)?;
+        if self
+            .diagnostics
+            .directory
+            .as_ref()
+            .is_some_and(|dir| dir.as_os_str().is_empty())
+            || self.diagnostics.queue_capacity == 0
+            || self.diagnostics.retention_days == 0
+            || self.diagnostics.max_total_bytes == 0
+        {
+            return Err(ConfigError::Compile(
+                "diagnostics limits must be nonzero and directory, if set, must be nonempty".into(),
+            ));
+        }
         require("observability filter", &self.observability.filter)?;
         Ok(BootstrapConfig {
             plugins: self.plugins,
@@ -133,6 +148,7 @@ impl AppConfig {
             models_sync: self.models_sync,
             request_limits,
             console,
+            diagnostics: self.diagnostics,
             observability: self.observability,
         })
     }
@@ -153,7 +169,32 @@ pub struct BootstrapConfig {
     pub models_sync: ModelsSyncConfig,
     pub request_limits: RequestLimitsConfig,
     pub console: Option<ConsoleListenerConfig>,
+    pub diagnostics: DiagnosticsFileConfig,
     pub observability: ObservabilityConfig,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiagnosticsFileConfig {
+    #[serde(default)]
+    pub directory: Option<PathBuf>,
+    #[serde(default = "default_diagnostics_queue_capacity")]
+    pub queue_capacity: usize,
+    #[serde(default = "default_diagnostics_retention_days")]
+    pub retention_days: u32,
+    #[serde(default = "default_diagnostics_max_total_bytes")]
+    pub max_total_bytes: u64,
+}
+
+impl Default for DiagnosticsFileConfig {
+    fn default() -> Self {
+        Self {
+            directory: None,
+            queue_capacity: default_diagnostics_queue_capacity(),
+            retention_days: default_diagnostics_retention_days(),
+            max_total_bytes: default_diagnostics_max_total_bytes(),
+        }
+    }
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -711,4 +752,13 @@ pub(super) const fn default_models_sync_max_metadata_bytes() -> usize {
 }
 pub(super) const fn default_models_sync_max_selections() -> usize {
     100
+}
+pub(super) const fn default_diagnostics_queue_capacity() -> usize {
+    512
+}
+pub(super) const fn default_diagnostics_retention_days() -> u32 {
+    7
+}
+pub(super) const fn default_diagnostics_max_total_bytes() -> u64 {
+    4_294_967_296
 }

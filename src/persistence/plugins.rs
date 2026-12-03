@@ -25,7 +25,6 @@ pub struct PluginArtifactRecord {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct PluginArtifactInput {
     pub plugin_id: String,
     pub digest: String,
@@ -52,14 +51,12 @@ pub struct PluginSettingsRecord {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct PluginSettingsInput {
     pub schema_version: i32,
     pub values: Value,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
 pub struct PluginSaveInput {
     pub enabled: bool,
     pub artifact_digest: Option<String>,
