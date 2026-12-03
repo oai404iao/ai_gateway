@@ -121,24 +121,13 @@ impl ResponsesProjection {
         } else {
             &[]
         };
-        let mut observation = observe_sse_payload(
+        let observation = observe_sse_payload(
             value,
             Some(&self.event),
             data,
             ApiFormat::OpenAiResponses,
             codex,
         );
-        if let Some(value) = &mut observation.value {
-            for (oversized, path) in self.projection.oversized_usage.into_iter().zip([
-                "/usage",
-                "/response/usage",
-                "/message/usage",
-            ]) {
-                if oversized && let Some(usage) = value.pointer_mut(path) {
-                    *usage = Value::Null;
-                }
-            }
-        }
         Some(observation)
     }
 }
@@ -151,7 +140,6 @@ struct Envelope {
     token: Option<Vec<u8>>,
     escapes: StringEscapes,
     number: JsonNumber,
-    oversized_usage: [bool; 3],
     raw_usage: Option<RawUsage>,
     invalid: bool,
 }
@@ -164,7 +152,6 @@ struct Container {
 struct RawUsage {
     start: u64,
     depth: usize,
-    slot: usize,
     bytes: Option<Vec<u8>>,
 }
 
@@ -199,15 +186,9 @@ impl Envelope {
                     std::mem::take(&mut self.key)
                 };
                 if key == "usage" && object {
-                    let slot = match self.stack.last().map(|parent| parent.name) {
-                        Some("response") => 1,
-                        Some("message") => 2,
-                        _ => 0,
-                    };
                     self.raw_usage = Some(RawUsage {
                         start: offset,
                         depth: self.stack.len() + 1,
-                        slot,
                         bytes: Some(Vec::new()),
                     });
                 }
@@ -234,7 +215,6 @@ impl Envelope {
                 {
                     let mut raw = self.raw_usage.take().unwrap();
                     raw.append(input, base, offset + 1);
-                    self.oversized_usage[raw.slot] = raw.bytes.is_none();
                     if let Some(bytes) = raw.bytes {
                         match serde_json::from_slice(&bytes) {
                             Ok(value) => closed.value = value,
@@ -379,7 +359,11 @@ fn selected_key(parent: &str, key: &str) -> &'static str {
             "output_tokens_details",
             "codex_rollout_budget_units",
         ],
-        "input_tokens_details" => &["cached_tokens", "cache_write_tokens"],
+        "input_tokens_details" => &[
+            "cached_tokens",
+            "cache_write_tokens",
+            "cache_creation_tokens",
+        ],
         "output_tokens_details" => &["reasoning_tokens"],
         _ => &[],
     };
@@ -442,7 +426,7 @@ mod tests {
     }
 
     #[test]
-    fn oversized_usage_preserves_codex_validation_but_is_not_metered() {
+    fn oversized_usage_preserves_codex_validation_and_known_fields() {
         for (total, expected) in [
             ("8", SseTerminalOutcome::Completed),
             ("null", SseTerminalOutcome::Completed),
@@ -450,19 +434,30 @@ mod tests {
         ] {
             let observed = project(
                 &format!(
-                    r#"data: {{"response":{{"id":"r","end_turn":true,"usage":{{"other":"{}","input_tokens":6,"output_tokens":2,"total_tokens":{total}}}}},"type":"response.completed"}}"#,
+                    r#"data: {{"response":{{"id":"r","end_turn":true,"usage":{{"other":"{}","input_tokens":6,"output_tokens":2,"total_tokens":{total},"input_tokens_details":{{"cached_tokens":4}},"output_tokens_details":{{"reasoning_tokens":1}}}}}},"type":"response.completed"}}"#,
                     "x".repeat(MAX_USAGE_BYTES)
                 ),
                 true,
             );
             assert_eq!(observed.terminal_outcome, Some(expected));
-            assert!(
-                observed
+            if expected == SseTerminalOutcome::Completed {
+                let usage = observed
                     .value
                     .as_ref()
                     .and_then(|v| v.pointer("/response/usage"))
-                    .is_none_or(Value::is_null)
-            );
+                    .expect("projected usage preserved");
+                assert_eq!(usage.get("input_tokens"), Some(&serde_json::json!(6)));
+                assert_eq!(usage.get("output_tokens"), Some(&serde_json::json!(2)));
+                assert_eq!(
+                    usage.pointer("/input_tokens_details/cached_tokens"),
+                    Some(&serde_json::json!(4))
+                );
+                assert_eq!(
+                    usage.pointer("/output_tokens_details/reasoning_tokens"),
+                    Some(&serde_json::json!(1))
+                );
+                assert!(usage.get("other").is_none());
+            }
         }
     }
 

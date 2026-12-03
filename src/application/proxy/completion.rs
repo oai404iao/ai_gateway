@@ -767,6 +767,12 @@ impl CompletionGuard {
         })
     }
 
+    pub(super) fn is_openai_responses(&self) -> bool {
+        self.context
+            .as_ref()
+            .is_some_and(|context| context.api_format == ApiFormat::OpenAiResponses)
+    }
+
     pub(super) fn record_first_byte(&mut self) {
         if let Some(context) = &mut self.context {
             context
@@ -806,8 +812,9 @@ impl CompletionGuard {
             }
         }
         let usage = context.usage.latest();
-        let succeeded_without_usage =
-            matches!(outcome, RequestOutcome::Succeeded) && usage.is_none();
+        let succeeded_without_usage = matches!(outcome, RequestOutcome::Succeeded)
+            && usage.is_none()
+            && context.api_operation != ApiOperation::StandaloneWebSearch;
         let usage_clamped = context.usage.usage_clamped();
         let oversized_sse = context.usage.oversized_sse_frame();
         if succeeded_without_usage {

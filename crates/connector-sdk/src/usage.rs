@@ -108,7 +108,7 @@ pub fn parse_general_usage_with_diagnostics(
     format: UsageFormat,
     usage: &Value,
 ) -> Option<ParsedGeneralUsage> {
-    if !usage.is_object() || !crate::response::serialized_within(usage, MAX_USAGE_BYTES) {
+    if !usage.is_object() {
         return None;
     }
     let mut parsed = match format {
@@ -492,14 +492,54 @@ mod tests {
             serde_json::from_value::<UsageParseOutput>(json!({"usage":null,"cost_amount":1}))
                 .is_err()
         );
-        assert!(
+        assert_eq!(
             parse_general_usage(
                 UsageFormat::OpenAiResponses,
                 &json!({
                     "input_tokens":1,"output_tokens":2,"irrelevant":"x".repeat(MAX_USAGE_BYTES)
                 })
-            )
-            .is_none()
+            ),
+            Some(CanonicalUsage {
+                input_tokens: 1,
+                cached_input_tokens: 0,
+                cache_write_tokens: 0,
+                output_tokens: 2,
+                reasoning_tokens: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn large_usage_with_attribution_items_parses_cleanly() {
+        let mut items = serde_json::Map::new();
+        for i in 0..1200 {
+            items.insert(
+                format!("item_{i:04}"),
+                json!({
+                    "input_tokens": 100,
+                    "output_tokens": 50,
+                    "metadata": "a".repeat(80),
+                }),
+            );
+        }
+        let usage = json!({
+            "input_tokens": 120_000,
+            "input_tokens_details": {"cached_tokens": 90_000},
+            "output_tokens": 4_500,
+            "output_tokens_details": {"reasoning_tokens": 1_200},
+            "total_tokens": 124_500,
+            "attribution": {"items": items},
+        });
+        assert!(serde_json::to_vec(&usage).unwrap().len() > 100 * 1024);
+        assert_eq!(
+            parse_general_usage(UsageFormat::OpenAiResponses, &usage),
+            Some(CanonicalUsage {
+                input_tokens: 120_000,
+                cached_input_tokens: 90_000,
+                cache_write_tokens: 0,
+                output_tokens: 4_500,
+                reasoning_tokens: 1_200,
+            })
         );
     }
 }
