@@ -927,6 +927,11 @@ fn configured_proxy_with_policy_and_transforms(
                 serde_json::json!({
                     "long_context_tiers": [],
                     "request_multipliers": [],
+                    "service_tiers": [{
+                        "id": "priority",
+                        "enabled": true,
+                        "multiplier": "1"
+                    }],
                 })
             },
             routing_tiers: vec![ModelRuleRoutingTier {

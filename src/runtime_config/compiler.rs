@@ -373,6 +373,7 @@ pub(crate) fn compile_control_plane_for_plugins(
         routes_by_channel_slot,
     } = compile_rules(
         records.model_rules,
+        &models_by_id,
         &all_groups,
         &all_channels,
         &channel_slots,

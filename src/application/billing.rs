@@ -16,6 +16,7 @@ pub(crate) struct RequestBillingFactors {
     started_at: DateTime<Utc>,
     channel_multiplier: Decimal,
     request_multiplier: Decimal,
+    service_tier_multiplier: Decimal,
 }
 
 impl RequestBillingFactors {
@@ -28,7 +29,13 @@ impl RequestBillingFactors {
             started_at,
             channel_multiplier,
             request_multiplier,
+            service_tier_multiplier: Decimal::ONE,
         }
+    }
+
+    pub(crate) fn with_service_tier_multiplier(mut self, service_tier_multiplier: Decimal) -> Self {
+        self.service_tier_multiplier = service_tier_multiplier;
+        self
     }
 }
 
@@ -95,6 +102,7 @@ pub(crate) fn request_billing(
     let billing_multiplier = factors
         .channel_multiplier
         .checked_mul(factors.request_multiplier)
+        .and_then(|multiplier| multiplier.checked_mul(factors.service_tier_multiplier))
         .and_then(|multiplier| multiplier.checked_mul(time_multiplier))
         .expect("compiled billing multiplier product fits");
     let price = RequestPriceSnapshot {

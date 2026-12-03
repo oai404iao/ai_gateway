@@ -7,7 +7,7 @@ pub mod console_ui;
 mod content_coding;
 
 use axum::{
-    Json, Router,
+    Router,
     extract::{OriginalUri, Request, State, ws::WebSocketUpgrade},
     http::{HeaderMap, StatusCode},
     middleware,
@@ -16,7 +16,7 @@ use axum::{
 };
 
 use crate::{
-    application::{ModelsResponse, ProxyError, ProxyService},
+    application::{ProxyError, ProxyService},
     domain::ApiOperation,
     upstream::{MAX_UPSTREAM_MESSAGE_BYTES, WEBSOCKET_MAX_MESSAGE_HEADER},
 };
@@ -44,9 +44,10 @@ async fn health() -> StatusCode {
 
 async fn models(
     State(proxy): State<ProxyService>,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
-) -> Result<Json<ModelsResponse>, ProxyError> {
-    Ok(Json(proxy.list_models(&headers)?))
+) -> Result<Response, ProxyError> {
+    proxy.list_models_response(&headers, &uri)
 }
 
 async fn chat_completions(

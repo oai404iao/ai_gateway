@@ -37,6 +37,7 @@ import {
   safeAdminReturnPath,
   validResourceId,
 } from "@/features/admin/model-setup/model-setup-navigation";
+import { ServiceTierBadges } from "./service-tier-badges";
 
 const schema = z.object({
   source_model_id: z.string().min(1, "Client model id is required."),
@@ -388,6 +389,21 @@ function ModelEditor({ id }: { id: string }) {
                       <span className="tabular-nums">
                         {formatInteger(data.data.advanced_billing.time_multipliers?.length ?? 0)}
                       </span>
+                    }
+                  />
+                  <DetailField
+                    label={t("Service tiers")}
+                    value={
+                      data.data.advanced_billing.service_tiers?.some(
+                        (tier) => tier.enabled !== false,
+                      ) ? (
+                        <ServiceTierBadges
+                          tiers={data.data.advanced_billing.service_tiers}
+                          compact
+                        />
+                      ) : (
+                        "—"
+                      )
                     }
                   />
                 </dl>

@@ -5,6 +5,7 @@ mod api_key;
 mod api_operation;
 mod billing;
 mod channel_capability;
+mod codex_models;
 mod compiled_routing;
 mod connector;
 mod console_auth;
@@ -17,9 +18,14 @@ pub use api_key::ApiKeyHash;
 pub use api_operation::ApiOperation;
 pub use billing::{
     AdvancedBilling, AdvancedBillingError, BillingWeekday, CompiledAdvancedBilling,
-    LongContextTier, RequestBillingMultiplier, TimeBillingMultiplier,
+    LongContextTier, RequestBillingMultiplier, ServiceTierConfig, TimeBillingMultiplier,
+    effective_service_tier, is_fast_service_tier, normalize_service_tier,
 };
 pub use channel_capability::{CapabilityError, CapabilitySettings, CapabilityTransport};
+pub use codex_models::{
+    CodexModelInfo, CodexServiceTier, ModelClientCapabilities, ReasoningLevelCapability,
+    TruncationPolicyCapability, build_codex_model_info,
+};
 pub(crate) use compiled_routing::ChannelIdentity;
 pub use compiled_routing::{
     ApiKeyPermission, AuthorizationProfile, ChannelTimeoutPolicy, CompiledApiKey,

@@ -838,6 +838,11 @@ async fn gateway_harness_with_records(
                 json!({
                     "long_context_tiers": [],
                     "request_multipliers": [],
+                    "service_tiers": [{
+                        "id": "priority",
+                        "enabled": true,
+                        "multiplier": "1"
+                    }],
                 })
             },
             routing_tiers: vec![ModelRuleRoutingTier {

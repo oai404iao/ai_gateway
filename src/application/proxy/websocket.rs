@@ -48,11 +48,12 @@ use crate::{
 
 use super::super::connector::PreparedUpstreamAttempt as PreparedConnectorAttempt;
 use super::{
-    AttemptedCandidateSlots, CompletionGuard, ProxyError, ProxyService, RequestOutcome,
-    WebSocketRuntimeSnapshot,
+    AttemptedCandidateSlots, CompletionGuard, OPENAI_SERVICE_TIER_HEADER, ProxyError, ProxyService,
+    RequestOutcome, RequestedServiceTier, WebSocketRuntimeSnapshot,
     candidate::{self, JsonPreparationError},
-    forward_request_headers, match_session_affinity, parse_bearer_token,
-    request_billing_multiplier, request_log_metadata, sse_terminal_request_outcome,
+    extract_requested_service_tier, forward_request_headers, match_session_affinity,
+    parse_bearer_token, request_billing_multiplier, request_log_metadata,
+    sse_terminal_request_outcome, validate_requested_service_tier,
 };
 pub(super) use lifecycle::WebSocketLifecycle;
 use lifecycle::WebSocketSessionGuard;
@@ -375,12 +376,35 @@ impl ResponsesWebSocketSession {
         };
         let original_body = filtered.body;
 
-        let parsed = match parse_websocket_request(&original_body) {
+        let parsed = match parse_websocket_request(
+            &original_body,
+            &self.request_headers,
+            api_key.filter_fast_mode(),
+        ) {
             Ok(parsed) => parsed,
             Err(error) => {
                 send_proxy_error(client, error).await;
                 return SessionAction::Close;
             }
+        };
+
+        let resolved_service_tier = if let Some(rule) = snapshot
+            .operation_rule(ApiOperation::ResponsesWebSocket, &parsed.model)
+            .filter(|rule| api_key.permits_route(rule.route_slot()))
+        {
+            match validate_requested_service_tier(
+                rule.advanced_billing(),
+                &parsed.model,
+                &parsed.requested_service_tier,
+            ) {
+                Ok(tier) => tier,
+                Err(error) => {
+                    send_proxy_error(client, error).await;
+                    return SessionAction::Close;
+                }
+            }
+        } else {
+            None
         };
 
         let affinity = match_session_affinity(
@@ -551,6 +575,7 @@ impl ResponsesWebSocketSession {
             snapshot.system_settings().automatic_disable().clone(),
             session_affinity.as_ref(),
             request_multiplier,
+            resolved_service_tier,
             self.proxy.diagnostics.clone(),
             snapshot.system_settings().diagnostics(),
             Some(original_body.clone()),
@@ -920,6 +945,9 @@ impl ResponsesWebSocketSession {
         )
         .map_err(|_| ProxyError::transform_failed())?;
         let mut headers = forward_websocket_request_headers(&headers);
+        if api_key.filter_fast_mode() {
+            headers.remove(OPENAI_SERVICE_TIER_HEADER);
+        }
         headers
             .entry("openai-beta")
             .or_insert(HeaderValue::from_static(OPENAI_RESPONSES_WEBSOCKET_BETA));
@@ -1024,6 +1052,7 @@ struct ParsedWebSocketRequest {
     model: String,
     log_metadata: super::RequestLogMetadata,
     previous_response_id: Option<[u8; 32]>,
+    requested_service_tier: RequestedServiceTier,
 }
 
 #[derive(Deserialize)]
@@ -1043,7 +1072,11 @@ impl ParsedWebSocketRequest {
     }
 }
 
-fn parse_websocket_request(body: &[u8]) -> Result<ParsedWebSocketRequest, ProxyError> {
+fn parse_websocket_request(
+    body: &[u8],
+    headers: &HeaderMap,
+    filter_fast_mode: bool,
+) -> Result<ParsedWebSocketRequest, ProxyError> {
     let probe = serde_json::from_slice::<WebSocketRequestProbe<'_>>(body).map_err(|_| {
         ProxyError::invalid_request(
             "WebSocket message must be a response.create JSON object.",
@@ -1069,15 +1102,18 @@ fn parse_websocket_request(body: &[u8]) -> Result<ParsedWebSocketRequest, ProxyE
             "model",
         ));
     }
+    let requested_service_tier =
+        extract_requested_service_tier(&probe.service_tier, headers, filter_fast_mode);
     Ok(ParsedWebSocketRequest {
         model: model.to_owned(),
         log_metadata: request_log_metadata(
             OPENAI_RESPONSES_FORMAT,
             &probe.reasoning_effort,
             &probe.reasoning,
-            &probe.service_tier,
+            &requested_service_tier,
         ),
         previous_response_id: response_id_digest(probe.previous_response_id.as_deref()),
+        requested_service_tier,
     })
 }
 
@@ -1734,12 +1770,13 @@ async fn send_previous_response_not_found(client: &mut WebSocket) {
 }
 
 async fn send_proxy_error(client: &mut WebSocket, error: ProxyError) {
-    send_error(
+    send_error_with_param(
         client,
         error.status.as_u16(),
         error.error_type,
         error.code.unwrap_or("invalid_request"),
         &error.message,
+        error.param,
         error.retry_after,
     )
     .await;
@@ -1753,18 +1790,33 @@ async fn send_error(
     message: &str,
     retry_after: Option<u64>,
 ) {
+    send_error_with_param(client, status, error_type, code, message, None, retry_after).await;
+}
+
+async fn send_error_with_param(
+    client: &mut WebSocket,
+    status: u16,
+    error_type: &'static str,
+    code: &'static str,
+    message: &str,
+    param: Option<&'static str>,
+    retry_after: Option<u64>,
+) {
     let mut headers = serde_json::Map::new();
     if let Some(retry_after) = retry_after {
         headers.insert("retry-after".into(), json!(retry_after));
     }
+    let mut error = serde_json::Map::new();
+    error.insert("type".into(), json!(error_type));
+    error.insert("code".into(), json!(code));
+    error.insert("message".into(), json!(message));
+    if let Some(param) = param {
+        error.insert("param".into(), json!(param));
+    }
     let payload = json!({
         "type": "error",
         "status": status,
-        "error": {
-            "type": error_type,
-            "code": code,
-            "message": message,
-        },
+        "error": error,
         "headers": headers,
     });
     send_json(client, payload).await;

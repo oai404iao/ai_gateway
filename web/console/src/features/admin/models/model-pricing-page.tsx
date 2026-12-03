@@ -52,6 +52,9 @@ import { formatDateTime } from "@/lib/dates";
 import { formatPricingTokens } from "./pricing-tokens";
 import { cn } from "@/lib/utils";
 import { ModelPriceComparison } from "./model-price-comparison";
+import { ServiceTiersCard } from "./service-tiers-card";
+import { ClientCapabilitiesCard } from "./client-capabilities-card";
+import { ServiceTierBadges } from "./service-tier-badges";
 
 import {
   ALL_WEEKDAYS,
@@ -60,10 +63,13 @@ import {
   empty,
   emptyCalculator,
   fromLocalInput,
+  hasClientCapabilityOverrides,
   PRICE_FIELDS,
   pricingFormForModel,
   sameWeekdays,
   schema,
+  serializeClientCapabilities,
+  serializeServiceTiers,
   toLocalInput,
   WEEKDAY_LABELS,
   WEEKEND,
@@ -111,6 +117,7 @@ export function ModelPricingPage() {
     priceUnitTokens,
     priceEffectiveAt,
     watchedWindows,
+    watchedServiceTiers,
   ] = useWatch({
     control: form.control,
     name: [
@@ -121,6 +128,7 @@ export function ModelPricingPage() {
       "price_unit_tokens",
       "price_effective_at",
       "time_multipliers",
+      "service_tiers",
     ],
   });
   const { reset: resetCalculator } = calculator;
@@ -132,6 +140,10 @@ export function ModelPricingPage() {
   const windows = useFieldArray({
     control: form.control,
     name: "time_multipliers",
+  });
+  const serviceTiers = useFieldArray({
+    control: form.control,
+    name: "service_tiers",
   });
   const pricingIsDirty = form.formState.isDirty;
   const formIsDirty = pricingIsDirty || calculator.formState.isDirty;
@@ -234,6 +246,13 @@ export function ModelPricingPage() {
     async (values) => {
       if (!data || reloadRequired) return;
       const model = data.data;
+      const serializedTiers = serializeServiceTiers(values.service_tiers);
+      const serializedCapabilities = serializeClientCapabilities(
+        values.client_capabilities,
+        model.advanced_billing.client_capabilities,
+      );
+      const includeServiceTiers =
+        serializedTiers.length > 0 || (model.advanced_billing.service_tiers?.length ?? 0) > 0;
       const input: ModelInput = {
         source_model_id: model.source_model_id,
         display_name: model.display_name,
@@ -252,6 +271,8 @@ export function ModelPricingPage() {
           long_context_tiers: model.advanced_billing.long_context_tiers,
           request_multipliers: model.advanced_billing.request_multipliers,
           time_multipliers: values.time_multipliers,
+          ...(includeServiceTiers ? { service_tiers: serializedTiers } : {}),
+          ...(serializedCapabilities ? { client_capabilities: serializedCapabilities } : {}),
         },
       };
       try {
@@ -402,7 +423,13 @@ export function ModelPricingPage() {
                     </CardContent>
                   </Card>
 
-                  <Card variant="section" className="min-w-0 lg:col-start-1 lg:row-start-2">
+                  <ServiceTiersCard
+                    form={form}
+                    serviceTiers={serviceTiers}
+                    watchedServiceTiers={watchedServiceTiers}
+                  />
+
+                  <Card variant="section" className="min-w-0 lg:col-start-1 lg:row-start-3">
                     <CardHeader>
                       <CardTitle>{t("UTC peak and off-peak windows")}</CardTitle>
                       <CardDescription>
@@ -642,10 +669,18 @@ export function ModelPricingPage() {
                       )}
                     </CardContent>
                   </Card>
+
+                  <ClientCapabilitiesCard
+                    key={data.data.id}
+                    form={form}
+                    defaultOpen={hasClientCapabilityOverrides(
+                      data.data.advanced_billing.client_capabilities,
+                    )}
+                  />
                 </fieldset>
               </form>
 
-              <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+              <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-span-4 lg:row-start-1">
                 <Card variant="section">
                   <CardHeader>
                     <CardTitle className="hidden lg:block">
@@ -750,6 +785,17 @@ export function ModelPricingPage() {
                       />
                       <DetailField label={t("Price windows")} value={watchedWindows.length} />
                       <DetailField label={t("Window start weekdays")} value={weekdaySummary} />
+                      <DetailField
+                        label={t("Service tiers")}
+                        value={
+                          watchedServiceTiers.some((tier) => tier.enabled) ? (
+                            <ServiceTierBadges tiers={watchedServiceTiers} compact />
+                          ) : (
+                            t("None")
+                          )
+                        }
+                        className="col-span-2"
+                      />
                       <DetailField
                         label={t("Effective")}
                         value={formatDateTime(fromLocalInput(priceEffectiveAt))}
