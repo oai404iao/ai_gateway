@@ -3262,6 +3262,16 @@ async fn codex_connector_forwards_responses_and_images_with_shared_credentials()
         .unwrap();
     sqlx::query("UPDATE channel_capabilities SET enabled=true,available_models=ARRAY['gpt-image-2'] WHERE id=ANY($1)")
         .bind(vec![images_channel, images_edit_channel]).execute(&database.pool).await.unwrap();
+    sqlx::query("UPDATE models SET advanced_billing=$1 WHERE id=$2")
+        .bind(serde_json::json!({
+            "long_context_tiers": [],
+            "request_multipliers": [],
+            "service_tiers": [{"id": "priority", "enabled": true, "multiplier": "1"}],
+        }))
+        .bind(seed.model)
+        .execute(&database.pool)
+        .await
+        .unwrap();
     let client_model = format!("codex-client-{}", Uuid::new_v4());
     let responses_rule = Uuid::new_v4();
     insert_model_rule_fixture(
@@ -8631,6 +8641,16 @@ async fn proxy_request_logs_reach_postgres_for_terminal_and_rejected_requests() 
     sqlx::query("UPDATE upstream_accesses SET base_url = $1 WHERE id = $2")
         .bind(format!("http://{}", upstream_server.address))
         .bind(seed.channel)
+        .execute(&database.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE models SET advanced_billing = $1 WHERE id = $2")
+        .bind(serde_json::json!({
+            "long_context_tiers": [],
+            "request_multipliers": [],
+            "service_tiers": [{"id": "priority", "enabled": true, "multiplier": "1"}],
+        }))
+        .bind(seed.model)
         .execute(&database.pool)
         .await
         .unwrap();
