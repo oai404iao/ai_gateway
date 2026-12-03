@@ -57,6 +57,8 @@ fn build_runtime(upstream_base: &str, diagnostics: DiagnosticsSettings) -> Arc<R
     let access_id = Uuid::new_v4();
     let chat_channel_id = Uuid::new_v4();
     let images_channel_id = Uuid::new_v4();
+    let responses_channel_id = Uuid::new_v4();
+    let search_channel_id = Uuid::new_v4();
     let model_id = Uuid::new_v4();
     let now = chrono::Utc::now();
 
@@ -145,6 +147,68 @@ fn build_runtime(upstream_base: &str, diagnostics: DiagnosticsSettings) -> Arc<R
                 credential: None,
                 credential_binding_revision: Uuid::new_v4(),
             },
+            ChannelRecord {
+                id: responses_channel_id,
+                channel_group_id: group_id,
+                logical_channel_id,
+                access_id,
+                api_operation: ApiOperation::Responses,
+                connector_kind: ai_gateway::domain::ConnectorKind::OpenAiCompatible,
+                request_compression: ai_gateway::domain::RequestCompression::default(),
+                access_revision: Uuid::new_v4(),
+                capability_revision: Uuid::new_v4(),
+                name: "responses-upstream".into(),
+                base_url: upstream_base.into(),
+                enabled: true,
+                auto_disabled: false,
+                auto_disable_allowed: false,
+                billing_multiplier: Decimal::ONE,
+                proxy_id: None,
+                config_template_id: None,
+                override_document: json!({}),
+                connect_timeout_ms: None,
+                response_header_timeout_ms: None,
+                stream_idle_timeout_ms: None,
+                upstream_auth_kind: "bearer".into(),
+                upstream_auth_header_name: None,
+                upstream_api_key: Some("up-secret".into()),
+                available_models: vec!["gpt-resp".into()],
+                test_model: None,
+                test_pricing_model_id: None,
+                credential: None,
+                credential_binding_revision: Uuid::new_v4(),
+            },
+            ChannelRecord {
+                id: search_channel_id,
+                channel_group_id: group_id,
+                logical_channel_id,
+                access_id,
+                api_operation: ApiOperation::StandaloneWebSearch,
+                connector_kind: ai_gateway::domain::ConnectorKind::OpenAiCompatible,
+                request_compression: ai_gateway::domain::RequestCompression::default(),
+                access_revision: Uuid::new_v4(),
+                capability_revision: Uuid::new_v4(),
+                name: "search-upstream".into(),
+                base_url: upstream_base.into(),
+                enabled: true,
+                auto_disabled: false,
+                auto_disable_allowed: false,
+                billing_multiplier: Decimal::ONE,
+                proxy_id: None,
+                config_template_id: None,
+                override_document: json!({}),
+                connect_timeout_ms: None,
+                response_header_timeout_ms: None,
+                stream_idle_timeout_ms: None,
+                upstream_auth_kind: "bearer".into(),
+                upstream_auth_header_name: None,
+                upstream_api_key: Some("up-secret".into()),
+                available_models: vec!["gpt-search".into()],
+                test_model: None,
+                test_pricing_model_id: None,
+                credential: None,
+                credential_binding_revision: Uuid::new_v4(),
+            },
         ],
         model_rules: vec![
             ModelRuleRecord {
@@ -194,6 +258,58 @@ fn build_runtime(upstream_base: &str, diagnostics: DiagnosticsSettings) -> Arc<R
                     candidates: vec![ModelRuleRouteCandidate {
                         channel_id: images_channel_id,
                         upstream_model: "gpt-image-1".into(),
+                        weight: 1,
+                    }],
+                }],
+                enabled: true,
+            },
+            ModelRuleRecord {
+                id: Uuid::new_v4(),
+                client_model: "gpt-resp".into(),
+                api_format: ApiFormat::OpenAiResponses.as_str().into(),
+                api_operation: ApiOperation::Responses,
+                model_id,
+                model_enabled: true,
+                model_currency: "USD".into(),
+                price_unit_tokens: 1_000_000,
+                price_effective_at: now,
+                input_unit_price: Decimal::ONE,
+                cached_input_unit_price: Decimal::ZERO,
+                cache_write_unit_price: Decimal::ZERO,
+                output_unit_price: Decimal::ONE,
+                advanced_billing: json!({}),
+                routing_tiers: vec![ModelRuleRoutingTier {
+                    priority: 1,
+                    selection_strategy: "weighted_round_robin".into(),
+                    candidates: vec![ModelRuleRouteCandidate {
+                        channel_id: responses_channel_id,
+                        upstream_model: "gpt-resp".into(),
+                        weight: 1,
+                    }],
+                }],
+                enabled: true,
+            },
+            ModelRuleRecord {
+                id: Uuid::new_v4(),
+                client_model: "gpt-search".into(),
+                api_format: ApiFormat::OpenAiResponses.as_str().into(),
+                api_operation: ApiOperation::StandaloneWebSearch,
+                model_id,
+                model_enabled: true,
+                model_currency: "USD".into(),
+                price_unit_tokens: 1_000_000,
+                price_effective_at: now,
+                input_unit_price: Decimal::ONE,
+                cached_input_unit_price: Decimal::ZERO,
+                cache_write_unit_price: Decimal::ZERO,
+                output_unit_price: Decimal::ONE,
+                advanced_billing: json!({}),
+                routing_tiers: vec![ModelRuleRoutingTier {
+                    priority: 1,
+                    selection_strategy: "weighted_round_robin".into(),
+                    candidates: vec![ModelRuleRouteCandidate {
+                        channel_id: search_channel_id,
+                        upstream_model: "gpt-search".into(),
                         weight: 1,
                     }],
                 }],
@@ -435,4 +551,188 @@ async fn anomalies_capture_succeeded_without_usage_usage_clamped_http_error_and_
     assert_eq!(http_err["upstream_body_truncated"], true);
     assert_eq!(http_err["upstream_body"].as_str().unwrap().len(), 24);
     assert!(http_err["upstream_body_bytes"].as_u64().unwrap() > 24);
+}
+
+#[tokio::test]
+async fn responses_large_usage_attribution_is_billed_and_stripped_from_sse_and_json() {
+    let mut items = serde_json::Map::new();
+    for i in 0..1200 {
+        items.insert(
+            format!("item_{i:04}"),
+            json!({"input_tokens": 100, "output_tokens": 50, "metadata": "a".repeat(80)}),
+        );
+    }
+    let large_usage = json!({
+        "input_tokens": 120_000,
+        "input_tokens_details": {"cached_tokens": 90_000},
+        "output_tokens": 4_500,
+        "output_tokens_details": {"reasoning_tokens": 1_200},
+        "total_tokens": 124_500,
+        "attribution": {"items": items},
+    });
+    assert!(serde_json::to_vec(&large_usage).unwrap().len() > 100 * 1024);
+
+    let sse_usage = large_usage.clone();
+    let json_usage = large_usage.clone();
+    let upstream = spawn_upstream(Router::new().route(
+        "/v1/responses",
+        post(move |req: Request<Body>| {
+            let sse_usage = sse_usage.clone();
+            let json_usage = json_usage.clone();
+            async move {
+                let body = to_bytes(req.into_body(), 1024 * 1024).await.unwrap();
+                let payload: Value = serde_json::from_slice(&body).unwrap();
+                if payload["stream"] == Value::Bool(true) {
+                    let completed = json!({
+                        "type": "response.completed",
+                        "response": {
+                            "id": "resp_sse_1",
+                            "status": "completed",
+                            "usage": sse_usage,
+                        }
+                    });
+                    let sse = format!(
+                        "event: response.output_text.delta\ndata: {{\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}}\n\nevent: response.completed\ndata: {completed}\n\n"
+                    );
+                    let mut resp = Response::new(Body::from(sse));
+                    resp.headers_mut()
+                        .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+                    resp
+                } else {
+                    let json_body = serde_json::to_vec(&json!({
+                        "id": "resp_json_1",
+                        "status": "completed",
+                        "usage": json_usage,
+                    }))
+                    .unwrap();
+                    let mut resp = Response::new(Body::from(json_body));
+                    resp.headers_mut()
+                        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                    resp
+                }
+            }
+        }),
+    ))
+    .await;
+
+    let temp = tempfile::tempdir().unwrap();
+    let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
+        directory: Some(temp.path().to_path_buf()),
+        queue_capacity: 32,
+        retention_days: 7,
+        max_total_bytes: 10 * 1024 * 1024,
+    });
+    let sink = Arc::new(RecordingRequestLogSink::default());
+    let runtime = build_runtime(
+        &format!("http://{}", upstream.addr),
+        DiagnosticsSettings::new(true, false, true, 64 * 1024, 32 * 1024),
+    );
+    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, sink.clone())
+        .unwrap()
+        .with_diagnostics(recorder.clone());
+    let app = http::router(proxy);
+
+    // 1) SSE request
+    let (sse_status, sse_bytes) = send_proxy_request(
+        &app,
+        "/v1/responses",
+        json!({"model": "gpt-resp", "input": "hi", "stream": true}),
+    )
+    .await;
+    assert_eq!(sse_status, StatusCode::OK);
+    let sse_text = String::from_utf8(sse_bytes).unwrap();
+    assert!(!sse_text.contains("\"attribution\""));
+    assert!(sse_text.contains("\"delta\":\"hi\""));
+    let completed_data = sse_text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .next_back()
+        .unwrap();
+    let completed_json: Value = serde_json::from_str(completed_data).unwrap();
+    assert_eq!(completed_json["response"]["id"], "resp_sse_1");
+    assert_eq!(completed_json["response"]["usage"]["input_tokens"], 120_000);
+    assert_eq!(completed_json["response"]["usage"]["output_tokens"], 4_500);
+    assert!(
+        completed_json["response"]["usage"]
+            .get("attribution")
+            .is_none()
+    );
+
+    // 2) Non-streaming JSON request
+    let (json_status, json_bytes) = send_proxy_request(
+        &app,
+        "/v1/responses",
+        json!({"model": "gpt-resp", "input": "hi", "stream": false}),
+    )
+    .await;
+    assert_eq!(json_status, StatusCode::OK);
+    let parsed_json: Value = serde_json::from_slice(&json_bytes).unwrap();
+    assert_eq!(parsed_json["id"], "resp_json_1");
+    assert_eq!(parsed_json["usage"]["input_tokens"], 120_000);
+    assert_eq!(parsed_json["usage"]["output_tokens"], 4_500);
+    assert!(parsed_json["usage"].get("attribution").is_none());
+
+    worker.unwrap().shutdown().await;
+    let events = sink.events();
+    assert_eq!(events.len(), 2);
+    for event in &events {
+        let billing = event.billing.as_ref().expect("billing present");
+        let usage = billing.usage.as_ref().expect("large usage must be metered");
+        assert_eq!(usage.input_tokens, 120_000);
+        assert_eq!(usage.cached_input_tokens, 90_000);
+        assert_eq!(usage.output_tokens, 4_500);
+        assert_eq!(usage.reasoning_tokens, 1_200);
+        assert!(
+            recorder.read_record(event.id).await.unwrap().is_none(),
+            "no anomaly diagnostic should be emitted for parsed large usage"
+        );
+    }
+}
+
+#[tokio::test]
+async fn standalone_web_search_does_not_emit_succeeded_without_usage_diagnostic() {
+    let upstream = spawn_upstream(Router::new().route(
+        "/v1/alpha/search",
+        post(|| async move {
+            let mut resp = Response::new(Body::from(r#"{"results":[{"title":"ok"}]}"#));
+            resp.headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            resp
+        }),
+    ))
+    .await;
+
+    let temp = tempfile::tempdir().unwrap();
+    let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
+        directory: Some(temp.path().to_path_buf()),
+        queue_capacity: 32,
+        retention_days: 7,
+        max_total_bytes: 10 * 1024 * 1024,
+    });
+    let sink = Arc::new(RecordingRequestLogSink::default());
+    let runtime = build_runtime(
+        &format!("http://{}", upstream.addr),
+        DiagnosticsSettings::new(true, false, true, 64 * 1024, 32 * 1024),
+    );
+    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, sink.clone())
+        .unwrap()
+        .with_diagnostics(recorder.clone());
+    let app = http::router(proxy);
+
+    let (status, _) = send_proxy_request(
+        &app,
+        "/v1/alpha/search",
+        json!({"model": "gpt-search", "query": "rust"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    worker.unwrap().shutdown().await;
+    let events = sink.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].api_operation, ApiOperation::StandaloneWebSearch);
+    assert!(
+        recorder.read_record(events[0].id).await.unwrap().is_none(),
+        "web_search must not emit succeeded_without_usage diagnostic"
+    );
 }

@@ -110,6 +110,7 @@ async fn response_adapter_errors_end_the_body_stream_on_the_next_poll() {
                 ApiFormat::OpenAiResponses,
             )),
             SseEventPatchPlan::empty(ApiFormat::OpenAiResponses),
+            false,
         );
         let mut body = Box::pin(body);
         assert!(body.next().await.unwrap().is_err());

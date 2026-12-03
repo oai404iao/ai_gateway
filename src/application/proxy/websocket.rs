@@ -35,7 +35,7 @@ use crate::{
     },
     request_policy::{RequestInterface, apply_json_body_policy, filter_client_headers},
     routing::{SelectionResult, SessionAffinityMatch},
-    transforms::apply_websocket_event_plan,
+    transforms::{apply_websocket_event_plan, strip_responses_json_usage_attribution},
     upstream::{
         InterruptControl, MAX_UPSTREAM_MESSAGE_BYTES, ResolvedUpstreamPolicy, UpstreamWebSocket,
         UpstreamWebSocketError, UpstreamWebSocketKey, WebSocketClientIdentity,
@@ -1231,6 +1231,7 @@ async fn relay_upstream_response(
                                 return SessionAction::Close;
                             }
                         };
+                        let transformed = strip_responses_json_usage_attribution(transformed).0;
                         let text = match ClientUtf8Bytes::try_from(transformed) {
                             Ok(text) => text,
                             Err(_) => {

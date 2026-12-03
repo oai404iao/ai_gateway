@@ -102,6 +102,8 @@ pub struct SseTransformer {
     pub(super) source_offset: usize,
     pub(super) line_has_content: bool,
     pub(super) pending_cr: bool,
+    pub(super) passthrough_oversized: bool,
+    pub(super) dropping_oversized_frame: bool,
 }
 
 impl SseTransformer {
@@ -116,7 +118,19 @@ impl SseTransformer {
             source_offset: 0,
             line_has_content: false,
             pending_cr: false,
+            passthrough_oversized: false,
+            dropping_oversized_frame: false,
         }
+    }
+
+    /// Creates a framing-only transformer that streams frames exceeding
+    /// [`Self::MAX_FRAME_BYTES`] through in bounded chunks rather than failing
+    /// the stream.
+    #[must_use]
+    pub fn new_passthrough_oversized(plan: SseEventPatchPlan) -> Self {
+        let mut transformer = Self::new(plan);
+        transformer.passthrough_oversized = true;
+        transformer
     }
 
     #[must_use]
@@ -150,7 +164,14 @@ impl SseTransformer {
             if self.source_offset == source_len {
                 self.source = None;
                 self.source_offset = 0;
+                if self.dropping_oversized_frame && !self.frame.is_empty() {
+                    return Ok(Some(self.take_frame()));
+                }
                 return Ok(None);
+            }
+            if self.passthrough_oversized && self.frame.len() == Self::MAX_FRAME_BYTES {
+                self.dropping_oversized_frame = true;
+                return Ok(Some(self.take_frame()));
             }
 
             // A CR is ambiguous until its successor is available. Resolve it
@@ -164,6 +185,10 @@ impl SseTransformer {
                     self.source_offset += 1;
                 }
                 if self.finish_line() {
+                    if self.dropping_oversized_frame {
+                        self.dropping_oversized_frame = false;
+                        return Ok(Some(self.take_frame()));
+                    }
                     return transform_sse_frame(self.take_frame(), &self.plan).map(Some);
                 }
                 if byte == b'\n' {
@@ -171,12 +196,20 @@ impl SseTransformer {
                 }
             }
 
+            if self.passthrough_oversized && self.frame.len() == Self::MAX_FRAME_BYTES {
+                self.dropping_oversized_frame = true;
+                return Ok(Some(self.take_frame()));
+            }
             let byte = self.source.as_ref().expect("source checked above")[self.source_offset];
             self.append(byte)?;
             self.source_offset += 1;
             match byte {
                 b'\n' => {
                     if self.finish_line() {
+                        if self.dropping_oversized_frame {
+                            self.dropping_oversized_frame = false;
+                            return Ok(Some(self.take_frame()));
+                        }
                         return transform_sse_frame(self.take_frame(), &self.plan).map(Some);
                     }
                 }
@@ -255,10 +288,96 @@ pub(super) struct SseLine {
     pub(super) end: usize,
 }
 
+const ATTRIBUTION_KEY: &[u8] = b"\"attribution\"";
+
+fn contains_attribution_key(bytes: &[u8]) -> bool {
+    bytes
+        .windows(ATTRIBUTION_KEY.len())
+        .any(|window| window == ATTRIBUTION_KEY)
+}
+
+fn strip_usage_attribution_from_value(value: &mut Value) -> bool {
+    let mut removed = false;
+    if let Some(usage) = value.get_mut("usage").and_then(Value::as_object_mut) {
+        removed |= usage.remove("attribution").is_some();
+    }
+    if let Some(usage) = value
+        .get_mut("response")
+        .and_then(Value::as_object_mut)
+        .and_then(|response| response.get_mut("usage"))
+        .and_then(Value::as_object_mut)
+    {
+        removed |= usage.remove("attribution").is_some();
+    }
+    removed
+}
+
+/// Strips `usage.attribution` and `response.usage.attribution` from a Responses
+/// JSON body or WebSocket event payload. Returns the original `Bytes` untouched
+/// without JSON parsing when `"attribution"` is absent.
+#[must_use]
+pub fn strip_responses_json_usage_attribution(payload: Bytes) -> (Bytes, bool) {
+    if !contains_attribution_key(&payload) {
+        return (payload, false);
+    }
+    let Ok(mut value) = serde_json::from_slice::<Value>(&payload) else {
+        return (payload, false);
+    };
+    if !value.is_object() || !strip_usage_attribution_from_value(&mut value) {
+        return (payload, false);
+    }
+    match serde_json::to_vec(&value) {
+        Ok(bytes) => (Bytes::from(bytes), true),
+        Err(_) => (payload, false),
+    }
+}
+
+/// Strips `usage.attribution` and `response.usage.attribution` from a complete
+/// Responses SSE frame. Returns the original `Bytes` untouched without JSON
+/// parsing when `"attribution"` is absent.
+#[must_use]
+pub fn strip_responses_sse_frame_usage_attribution(frame: Bytes) -> Bytes {
+    if !contains_attribution_key(&frame) {
+        return frame;
+    }
+    let mut data = Vec::new();
+    let mut has_data = false;
+    let mut cursor = 0;
+    while let Some(line) = next_sse_line(&frame, &mut cursor) {
+        if line.start == line.content_end {
+            break;
+        }
+        let content = &frame[line.start..line.content_end];
+        if let Some((b"data", value)) = sse_field(content) {
+            if has_data {
+                data.push(b'\n');
+            }
+            data.extend_from_slice(value);
+            has_data = true;
+        }
+    }
+    if !has_data {
+        return frame;
+    }
+    let Ok(mut value) = serde_json::from_slice::<Value>(&data) else {
+        return frame;
+    };
+    if !value.is_object() || !strip_usage_attribution_from_value(&mut value) {
+        return frame;
+    }
+    let Ok(json) = serde_json::to_vec(&value) else {
+        return frame;
+    };
+    Bytes::from(rewrite_sse_data_lines(&frame, &json))
+}
+
 pub(crate) fn transform_sse_frame(
     frame: Bytes,
     plan: &SseEventPatchPlan,
 ) -> Result<Bytes, TransformApplyError> {
+    if !plan.has_operations() {
+        return Ok(frame);
+    }
     let mut event = None;
     let mut data = Vec::new();
     let mut has_data = false;

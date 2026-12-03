@@ -22,7 +22,11 @@ use crate::{
         response_adapter::{ResponseAdapterConfig, SseResponseAdapter},
         usage::SseTerminalOutcome,
     },
-    transforms::{SseEventPatchPlan, SseTransformer, apply_response_header_plan},
+    domain::ApiFormat,
+    transforms::{
+        SseEventPatchPlan, SseTransformer, apply_response_header_plan,
+        strip_responses_json_usage_attribution, strip_responses_sse_frame_usage_attribution,
+    },
     upstream::{DecodedBodyError, ResponseContentCodings, decode_response_body},
 };
 
@@ -75,6 +79,9 @@ pub(super) async fn response_from_upstream(
         completion.finish_with_proxy_error(RequestOutcome::ResponseTransformFailed, &error);
         return Err(error);
     }
+    let strip_responses_attribution =
+        completion.is_openai_responses() && upstream_status.is_success();
+    let strip_responses_sse = strip_responses_attribution && response_is_sse;
     let transform_sse = sse_event_patches.has_operations() && response_is_sse;
     let capture_error_body = !response_is_sse
         && !upstream_status.is_success()
@@ -103,13 +110,15 @@ pub(super) async fn response_from_upstream(
         remove_decoded_entity_headers(&mut upstream_headers);
     }
     let mut headers = forward_response_headers(&upstream_headers);
-    if transform_sse || response_adapter.is_some() {
+    if transform_sse || strip_responses_sse || response_adapter.is_some() {
         remove_transformed_entity_headers(&mut headers);
     }
-    let expected_body_bytes =
-        (!transform_sse && response_adapter.is_none() && !content_codings.is_encoded())
-            .then(|| upstream_response.content_length())
-            .flatten();
+    let expected_body_bytes = (!transform_sse
+        && !strip_responses_sse
+        && response_adapter.is_none()
+        && !content_codings.is_encoded())
+    .then(|| upstream_response.content_length())
+    .flatten();
     if response_has_no_body(status) || expected_body_bytes == Some(0) {
         completion.finish_transport(upstream_status.is_success());
         let mut response = Response::new(Body::empty());
@@ -169,10 +178,96 @@ pub(super) async fn response_from_upstream(
                 return Err(error);
             }
         };
+        let adapted = if strip_responses_attribution {
+            strip_responses_json_usage_attribution(adapted).0
+        } else {
+            adapted
+        };
         completion.record_first_byte();
         completion.finalize_usage();
         completion.finish(RequestOutcome::Succeeded);
         let mut response = Response::new(Body::from(adapted));
+        *response.status_mut() = status;
+        *response.headers_mut() = headers;
+        return Ok(response);
+    }
+    if strip_responses_attribution
+        && !response_is_sse
+        && response_adapter.is_none()
+        && is_json_response(original_upstream_headers)
+        && expected_body_bytes.is_none_or(|len| len <= MAX_RESPONSE_JSON_BYTES as u64)
+    {
+        let mut upstream = Box::pin(decode_response_body(upstream_response, &content_codings));
+        let mut body = Vec::new();
+        let mut overflowed = None;
+        loop {
+            let next = match timeout(stream_idle_timeout, upstream.next()).await {
+                Ok(next) => next,
+                Err(_) => {
+                    let error = ProxyError::response_header_timeout();
+                    completion.set_client_visible_status(StatusCode::GATEWAY_TIMEOUT.as_u16());
+                    completion.finish_with_message(
+                        RequestOutcome::StreamIdleTimeout,
+                        Some("stream_idle_timeout"),
+                        "The upstream response stream was idle for too long.",
+                    );
+                    return Err(error);
+                }
+            };
+            match next {
+                Some(Ok(bytes)) => {
+                    if !bytes.is_empty() {
+                        completion.record_first_byte();
+                    }
+                    if body.len().saturating_add(bytes.len()) > MAX_RESPONSE_JSON_BYTES {
+                        overflowed = Some(bytes);
+                        break;
+                    }
+                    body.extend_from_slice(&bytes);
+                }
+                Some(Err(error)) => {
+                    let proxy_error = ProxyError::upstream_unavailable();
+                    completion.set_client_visible_status(StatusCode::BAD_GATEWAY.as_u16());
+                    completion.finish_with_message(
+                        RequestOutcome::UpstreamBodyError,
+                        Some("upstream_body_error"),
+                        &format_error_chain(error.as_ref()),
+                    );
+                    return Err(proxy_error);
+                }
+                None => break,
+            }
+        }
+        if let Some(overflow_chunk) = overflowed {
+            let prefix = stream::iter([Ok(Bytes::from(body)), Ok(overflow_chunk)]);
+            let stream = timed_upstream_stream(
+                prefix.chain(upstream),
+                stream_idle_timeout,
+                completion,
+                upstream_status.is_success(),
+                expected_body_bytes,
+                None,
+                None,
+                sse_event_patches,
+                false,
+            );
+            let mut response = Response::new(Body::from_stream(stream));
+            *response.status_mut() = status;
+            *response.headers_mut() = headers;
+            return Ok(response);
+        }
+        let raw = Bytes::from(body);
+        if !raw.is_empty() {
+            completion.observe_diagnostic_body_chunk(&raw);
+            completion.observe_upstream_error_body(&raw);
+            completion.observe_usage(&raw);
+        }
+        let (stripped_body, stripped) = strip_responses_json_usage_attribution(raw);
+        if stripped {
+            remove_transformed_entity_headers(&mut headers);
+        }
+        completion.finish_transport(upstream_status.is_success());
+        let mut response = Response::new(Body::from(stripped_body));
         *response.status_mut() = status;
         *response.headers_mut() = headers;
         return Ok(response);
@@ -191,8 +286,14 @@ pub(super) async fn response_from_upstream(
         Some(SseTransformer::new(SseEventPatchPlan::empty(
             adapter_format.expect("adapter format"),
         )))
+    } else if transform_sse {
+        Some(SseTransformer::new(sse_event_patches.clone()))
+    } else if strip_responses_sse {
+        Some(SseTransformer::new_passthrough_oversized(
+            SseEventPatchPlan::empty(ApiFormat::OpenAiResponses),
+        ))
     } else {
-        transform_sse.then(|| SseTransformer::new(sse_event_patches.clone()))
+        None
     };
     let stream = timed_upstream_stream(
         decode_response_body(upstream_response, &content_codings),
@@ -203,6 +304,7 @@ pub(super) async fn response_from_upstream(
         framer,
         adapter,
         sse_event_patches,
+        strip_responses_sse,
     );
     let mut response = Response::new(Body::from_stream(stream));
     *response.status_mut() = status;
@@ -216,6 +318,19 @@ fn is_sse_response(headers: &HeaderMap) -> bool {
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
         .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("text/event-stream"))
+}
+
+fn is_json_response(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .map(str::trim)
+        .is_some_and(|media_type| {
+            media_type.eq_ignore_ascii_case("application/json")
+                || (media_type.len() > 5
+                    && media_type[media_type.len() - 5..].eq_ignore_ascii_case("+json"))
+        })
 }
 
 pub(super) fn response_error_body_is_textual(headers: &HeaderMap) -> bool {
@@ -288,6 +403,7 @@ struct StreamState {
     sse_transformer: Option<SseTransformer>,
     response_adapter: Option<SseResponseAdapter>,
     adapter_patches: SseEventPatchPlan,
+    strip_responses_attribution: bool,
     adapted_frames: VecDeque<Bytes>,
     adapted_terminal: Option<SseTerminalOutcome>,
     yield_after_sse_frame: bool,
@@ -303,6 +419,7 @@ pub(super) fn timed_upstream_stream(
     sse_transformer: Option<SseTransformer>,
     response_adapter: Option<SseResponseAdapter>,
     adapter_patches: SseEventPatchPlan,
+    strip_responses_attribution: bool,
 ) -> impl Stream<Item = Result<Bytes, BodyStreamError>> + Send {
     stream::unfold(
         StreamState {
@@ -314,6 +431,7 @@ pub(super) fn timed_upstream_stream(
             sse_transformer,
             response_adapter,
             adapter_patches,
+            strip_responses_attribution,
             adapted_frames: VecDeque::new(),
             adapted_terminal: None,
             yield_after_sse_frame: false,
@@ -347,6 +465,11 @@ pub(super) fn timed_upstream_stream(
                                 continue;
                             }
                             record_stream_bytes(&mut state, &frame);
+                            let frame = if state.strip_responses_attribution {
+                                strip_responses_sse_frame_usage_attribution(frame)
+                            } else {
+                                frame
+                            };
                             state.yield_after_sse_frame = true;
                             return Some((Ok(frame), state));
                         }
@@ -405,6 +528,11 @@ pub(super) fn timed_upstream_stream(
                             }
                             record_stream_bytes(&mut state, &residual);
                             state.completion.finish_transport(state.upstream_succeeded);
+                            let residual = if state.strip_responses_attribution {
+                                strip_responses_sse_frame_usage_attribution(residual)
+                            } else {
+                                residual
+                            };
                             return Some((Ok(residual), state));
                         }
                         return finish_stream(&mut state).map(|error| (Err(error), state));
@@ -457,6 +585,11 @@ fn adapt_stream_frame(
     for frame in frames {
         let frame = crate::transforms::transform_sse_frame(frame, &state.adapter_patches)
             .map_err(|_| crate::application::response_adapter::ResponseAdaptationError)?;
+        let frame = if state.strip_responses_attribution {
+            strip_responses_sse_frame_usage_attribution(frame)
+        } else {
+            frame
+        };
         state.adapted_frames.push_back(frame);
     }
     state.adapted_terminal = terminal;

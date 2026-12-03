@@ -890,3 +890,130 @@ fn response_header_plans_apply_in_layer_order_and_protect_static_and_dynamic_hop
         Err(TransformApplyError::ProtectedHeader)
     ));
 }
+
+#[test]
+fn strip_responses_json_usage_attribution_uses_fast_path_and_preserves_other_fields() {
+    let without =
+        Bytes::from_static(br#"{"id":"resp_1","usage":{"input_tokens":10,"output_tokens":5}}"#);
+    let (out, stripped) = strip_responses_json_usage_attribution(without.clone());
+    assert!(!stripped);
+    assert!(std::ptr::eq(without.as_ptr(), out.as_ptr()));
+
+    // Mentions "attribution" only in output text, not in usage.
+    let decoy = Bytes::from_static(
+        br#"{"id":"resp_2","output":[{"text":"\"attribution\" text"}],"usage":{"input_tokens":10,"output_tokens":5}}"#,
+    );
+    let (out, stripped) = strip_responses_json_usage_attribution(decoy.clone());
+    assert!(!stripped);
+    assert!(std::ptr::eq(decoy.as_ptr(), out.as_ptr()));
+
+    // Top-level usage.attribution (non-streaming JSON)
+    let json_body = Bytes::from(
+        serde_json::to_vec(&json!({
+            "id": "resp_3",
+            "status": "completed",
+            "usage": {
+                "input_tokens": 100,
+                "input_tokens_details": {"cached_tokens": 40},
+                "output_tokens": 25,
+                "output_tokens_details": {"reasoning_tokens": 5},
+                "total_tokens": 125,
+                "attribution": {"items": {"a": {"input_tokens": 100}}}
+            }
+        }))
+        .unwrap(),
+    );
+    let (out, stripped) = strip_responses_json_usage_attribution(json_body);
+    assert!(stripped);
+    let parsed: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["id"], "resp_3");
+    assert_eq!(parsed["usage"]["input_tokens"], 100);
+    assert_eq!(parsed["usage"]["output_tokens"], 25);
+    assert_eq!(parsed["usage"]["input_tokens_details"]["cached_tokens"], 40);
+    assert!(parsed["usage"].get("attribution").is_none());
+
+    // Nested response.usage.attribution (WebSocket event)
+    let ws_event = Bytes::from(
+        serde_json::to_vec(&json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp_ws",
+                "usage": {
+                    "input_tokens": 50,
+                    "output_tokens": 10,
+                    "attribution": {"items": {"x": 1}}
+                }
+            }
+        }))
+        .unwrap(),
+    );
+    let (out, stripped) = strip_responses_json_usage_attribution(ws_event);
+    assert!(stripped);
+    let parsed: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["type"], "response.completed");
+    assert_eq!(parsed["response"]["id"], "resp_ws");
+    assert_eq!(parsed["response"]["usage"]["input_tokens"], 50);
+    assert_eq!(parsed["response"]["usage"]["output_tokens"], 10);
+    assert!(parsed["response"]["usage"].get("attribution").is_none());
+}
+
+#[test]
+fn strip_responses_sse_frame_usage_attribution_strips_only_attribution_and_keeps_fast_path() {
+    let delta = Bytes::from_static(
+        b"event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n",
+    );
+    let out = strip_responses_sse_frame_usage_attribution(delta.clone());
+    assert!(std::ptr::eq(delta.as_ptr(), out.as_ptr()));
+
+    let completed = Bytes::from(format!(
+        "event: response.completed\ndata: {}\n\n",
+        json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp_sse",
+                "usage": {
+                    "input_tokens": 80,
+                    "output_tokens": 20,
+                    "attribution": {"items": {"k": "v"}}
+                }
+            }
+        })
+    ));
+    let out = strip_responses_sse_frame_usage_attribution(completed);
+    let text = std::str::from_utf8(&out).unwrap();
+    assert!(text.starts_with("event: response.completed\ndata: "));
+    assert!(text.ends_with("\n\n"));
+    let data = text
+        .lines()
+        .find_map(|line| line.strip_prefix("data: "))
+        .unwrap();
+    let parsed: Value = serde_json::from_str(data).unwrap();
+    assert_eq!(parsed["response"]["id"], "resp_sse");
+    assert_eq!(parsed["response"]["usage"]["input_tokens"], 80);
+    assert_eq!(parsed["response"]["usage"]["output_tokens"], 20);
+    assert!(parsed["response"]["usage"].get("attribution").is_none());
+}
+
+#[test]
+fn sse_transformer_passthrough_oversized_streams_large_frame_and_resumes_framing() {
+    let mut transformer = SseTransformer::new_passthrough_oversized(SseEventPatchPlan::empty(
+        ApiFormat::OpenAiResponses,
+    ));
+    let mut oversized = Vec::with_capacity(SseTransformer::MAX_FRAME_BYTES + 64);
+    oversized.extend_from_slice(b"data: ");
+    oversized.resize(SseTransformer::MAX_FRAME_BYTES + 16, b'x');
+    oversized.extend_from_slice(b"\n\ndata: {\"ok\":true}\n\n");
+    transformer.push(Bytes::from(oversized.clone()));
+
+    let mut reassembled = Vec::new();
+    let mut frames = Vec::new();
+    while let Some(chunk) = transformer.next_frame().unwrap() {
+        reassembled.extend_from_slice(&chunk);
+        frames.push(chunk);
+    }
+    assert_eq!(reassembled, oversized);
+    assert_eq!(
+        frames.last().unwrap(),
+        &Bytes::from_static(b"data: {\"ok\":true}\n\n")
+    );
+}

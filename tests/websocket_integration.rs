@@ -2733,5 +2733,88 @@ async fn codex_cli_falls_back_to_http_for_unavailable_websocket_routes() {
     }
 }
 
+#[tokio::test]
+async fn websocket_strips_large_usage_attribution_while_billing_accurately() {
+    let mut items = serde_json::Map::new();
+    for i in 0..1200 {
+        items.insert(
+            format!("item_{i:04}"),
+            json!({"input_tokens": 100, "output_tokens": 50, "metadata": "a".repeat(80)}),
+        );
+    }
+    let completed = json!({
+        "type": "response.completed",
+        "response": {
+            "id": "resp_ws_attr_1",
+            "status": "completed",
+            "usage": {
+                "input_tokens": 120_000,
+                "input_tokens_details": {"cached_tokens": 90_000},
+                "output_tokens": 4_500,
+                "output_tokens_details": {"reasoning_tokens": 1_200},
+                "total_tokens": 124_500,
+                "attribution": {"items": items},
+            }
+        }
+    });
+    let completed_text = completed.to_string();
+    assert!(completed_text.len() > 100 * 1024);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut config = WebSocketConfig::default();
+        config.extensions.permessage_deflate = Some(DeflateConfig::default());
+        let mut ws = tokio_tungstenite::accept_async_with_config(stream, Some(config))
+            .await
+            .unwrap();
+        let _ = ws.next().await;
+        ws.send(Message::Text(
+            r#"{"type":"response.created","response":{"id":"resp_ws_attr_1"}}"#.into(),
+        ))
+        .await
+        .unwrap();
+        ws.send(Message::Text(completed_text.into())).await.unwrap();
+    });
+    let upstream = MockResponsesWebSocket {
+        address,
+        handshakes: Arc::new(Mutex::new(Vec::new())),
+        requests: Arc::new(Mutex::new(Vec::new())),
+        task,
+    };
+    let gateway = gateway_harness(&upstream).await;
+    let (mut socket, _) = connect_async(websocket_request(
+        gateway.server.address,
+        CLIENT_KEY,
+        "ws-usage-attribution",
+    ))
+    .await
+    .unwrap();
+    let events = response_create(&mut socket, None).await;
+    close_and_wait(socket).await;
+
+    let terminal = events
+        .iter()
+        .find(|event| event["type"] == "response.completed")
+        .expect("missing response.completed");
+    assert_eq!(terminal["response"]["id"], "resp_ws_attr_1");
+    assert_eq!(terminal["response"]["usage"]["input_tokens"], 120_000);
+    assert_eq!(terminal["response"]["usage"]["output_tokens"], 4_500);
+    assert!(terminal["response"]["usage"].get("attribution").is_none());
+
+    let logs = gateway.logs.events();
+    assert_eq!(logs.len(), 1);
+    let usage = logs[0]
+        .billing
+        .as_ref()
+        .and_then(|billing| billing.usage.as_ref())
+        .expect("large websocket usage must be metered");
+    assert_eq!(usage.input_tokens, 120_000);
+    assert_eq!(usage.cached_input_tokens, 90_000);
+    assert_eq!(usage.output_tokens, 4_500);
+    assert_eq!(usage.reasoning_tokens, 1_200);
+}
+
 #[path = "support/ws_state_recovery.rs"]
 mod ws_state_recovery;

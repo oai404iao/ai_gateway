@@ -23,7 +23,7 @@ use crate::domain::{ApiFormat, ApiOperation, ConnectorKind};
 mod oversized_sse;
 use oversized_sse::ResponsesProjection;
 
-const MAX_USAGE_OBJECT_BYTES: usize = 64 * 1_024;
+const MAX_USAGE_OBJECT_BYTES: usize = 2 * 1_024 * 1_024;
 const MAX_SSE_FRAME_BYTES: usize = 8 * 1_024 * 1_024;
 const MAX_ERROR_CODE_BYTES: usize = 100;
 const MAX_ERROR_SUMMARY_BYTES: usize = 16 * 1_024;
@@ -2358,13 +2358,9 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
     #[test]
     fn explicit_nonobject_or_oversized_usage_invalidates_earlier_counts() {
         for invalid in [
-            "null".into(),
-            r#""invalid""#.into(),
-            r#"[{"usage":{"input_tokens":99,"output_tokens":99}}]"#.into(),
-            format!(
-                "{{\"input_tokens\":5,\"output_tokens\":2,\"padding\":\"{}\"}}",
-                "x".repeat(super::MAX_USAGE_OBJECT_BYTES)
-            ),
+            "null",
+            r#""invalid""#,
+            r#"[{"usage":{"input_tokens":99,"output_tokens":99}}]"#,
         ] {
             let mut usage = UsageCollector::new(ApiFormat::OpenAiResponses, true);
             usage.observe(&Bytes::from_static(
@@ -2381,6 +2377,79 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
             usage.observe(&Bytes::from(format!("\"usage\":{invalid}}}")));
             assert!(usage.latest().is_none(), "{invalid:.20}");
         }
+        // Non-streaming JSON TopLevelUsageScanner still drops usage objects above 2 MiB.
+        let oversized = format!(
+            "{{\"input_tokens\":5,\"output_tokens\":2,\"padding\":\"{}\"}}",
+            "x".repeat(super::MAX_USAGE_OBJECT_BYTES)
+        );
+        let mut usage = UsageCollector::new(ApiFormat::OpenAiResponses, false);
+        usage.observe(&Bytes::from_static(
+            br#"{"usage":{"input_tokens":5,"output_tokens":2},"#,
+        ));
+        usage.observe(&Bytes::from(format!("\"usage\":{oversized}}}")));
+        assert!(usage.latest().is_none());
+    }
+
+    #[test]
+    fn large_usage_with_attribution_is_parsed_across_all_transports() {
+        let mut items = serde_json::Map::new();
+        for i in 0..1200 {
+            items.insert(
+                format!("item_{i:04}"),
+                serde_json::json!({
+                    "input_tokens": 100,
+                    "output_tokens": 50,
+                    "metadata": "a".repeat(80),
+                }),
+            );
+        }
+        let usage_json = serde_json::json!({
+            "input_tokens": 120_000,
+            "input_tokens_details": {"cached_tokens": 90_000},
+            "output_tokens": 4_500,
+            "output_tokens_details": {"reasoning_tokens": 1_200},
+            "total_tokens": 124_500,
+            "attribution": {"items": items},
+        });
+        assert!(serde_json::to_vec(&usage_json).unwrap().len() > 100 * 1024);
+        let expected = ResponseUsage {
+            input_tokens: 120_000,
+            cached_input_tokens: 90_000,
+            cache_write_tokens: 0,
+            output_tokens: 4_500,
+            reasoning_tokens: 1_200,
+        };
+
+        // Non-streaming JSON
+        let body = serde_json::to_vec(&serde_json::json!({
+            "id": "resp_large_json",
+            "usage": usage_json,
+        }))
+        .unwrap();
+        let mut json_collector = UsageCollector::new(ApiFormat::OpenAiResponses, false);
+        json_collector.observe(&Bytes::from(body));
+        json_collector.finalize();
+        assert_eq!(json_collector.latest(), Some(expected));
+
+        // SSE
+        let sse_payload = serde_json::to_string(&serde_json::json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp_large_sse",
+                "usage": usage_json,
+            }
+        }))
+        .unwrap();
+        let mut sse_collector = UsageCollector::new(ApiFormat::OpenAiResponses, true);
+        sse_collector.observe(&Bytes::from(format!(
+            "event: response.completed\ndata: {sse_payload}\n\n"
+        )));
+        assert_eq!(sse_collector.latest(), Some(expected));
+
+        // WebSocket
+        let mut ws_collector = UsageCollector::new(ApiFormat::OpenAiResponses, false);
+        ws_collector.observe_websocket_event(&Bytes::from(sse_payload), false);
+        assert_eq!(ws_collector.latest(), Some(expected));
     }
 
     #[test]
