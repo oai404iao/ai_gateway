@@ -3736,14 +3736,69 @@ export interface components {
             advanced_billing?: components["schemas"]["AdvancedBilling"];
             source_payload?: components["schemas"]["JsonValue"];
         };
-        /** @description Model-level pricing rules. Long-context tiers replace base input/cache prices and optionally the output price at or above their threshold; all matching request multipliers are multiplied together; one matching weekly UTC time multiplier applies according to the logical request start time. These multipliers combine with the selected channel multiplier and apply to the whole request cost. */
+        /** @description Model-level pricing and client capability rules. Long-context tiers replace base input/cache prices and optionally the output price at or above their threshold; all matching request multipliers are multiplied together; one matching weekly UTC time multiplier applies according to the logical request start time; per-model service tiers govern accepted `service_tier` values and actual-tier billing; and optional client capabilities override Codex `/v1/models` metadata. Multipliers combine with the selected channel multiplier and apply to the whole request cost. */
         AdvancedBilling: {
             /** @description Strictly ascending input-token thresholds. A threshold selects the complete request's tier prices, including an optional output price. */
             long_context_tiers: components["schemas"]["LongContextTier"][];
-            /** @description Exact JSON Pointer matches evaluated against the original client request body before request transforms. */
+            /** @description Exact JSON Pointer matches evaluated against the original client request body before request transforms. When `service_tiers` is non-empty, legacy `/service_tier` request multipliers are skipped to avoid double-multiplying. */
             request_multipliers: components["schemas"]["RequestBillingMultiplier"][];
             /** @description Optional non-overlapping weekly UTC windows. Missing or empty means every time uses multiplier 1. */
             time_multipliers?: components["schemas"]["TimeBillingMultiplier"][];
+            /** @description Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted, and billing uses the upstream executed tier when reported. */
+            service_tiers?: components["schemas"]["ServiceTierConfig"][];
+            /** @description Optional per-model overrides for Codex-compatible `/v1/models` capability metadata. */
+            client_capabilities?: components["schemas"]["ModelClientCapabilities"];
+        };
+        /** @description One per-model `service_tier` entry governing request admission and actual-tier billing multiplier. */
+        ServiceTierConfig: {
+            /** @description Canonical lowercase service tier identifier (e.g. `default`, `priority`, `flex`, `ultrafast`), unique per model. */
+            id: string;
+            /**
+             * @description Whether this service tier is currently accepted on incoming requests.
+             * @default true
+             */
+            enabled: boolean;
+            /** @description Strictly positive (> 0) billing multiplier applied when this tier is executed. */
+            multiplier: components["schemas"]["Decimal"];
+            /** @description Optional human-readable description surfaced in Codex `/v1/models` `service_tiers`. */
+            description?: string;
+        };
+        ReasoningLevelCapability: {
+            effort: string;
+            description: string;
+        };
+        TruncationPolicyCapability: {
+            /** @enum {string} */
+            mode: "tokens" | "bytes";
+            /** Format: int64 */
+            limit: number;
+        };
+        /** @description Optional per-model overrides for Codex-compatible `/v1/models` `ModelInfo` fields. Any omitted field falls back to auto-derived or model-family defaults. */
+        ModelClientCapabilities: {
+            description?: string;
+            /** Format: int32 */
+            priority?: number;
+            default_service_tier?: string;
+            prefer_websockets?: boolean;
+            /** Format: int64 */
+            context_window?: number;
+            effective_context_window_percent?: number;
+            default_reasoning_level?: string;
+            supported_reasoning_levels?: components["schemas"]["ReasoningLevelCapability"][];
+            supports_reasoning_summary_parameter?: boolean;
+            default_reasoning_summary?: string;
+            supports_reasoning_effort_updates?: boolean;
+            truncation_policy?: components["schemas"]["TruncationPolicyCapability"];
+            shell_type?: string;
+            apply_patch_tool_type?: string;
+            web_search_tool_type?: string;
+            supports_search_tool?: boolean;
+            supports_parallel_tool_calls?: boolean;
+            input_modalities?: string[];
+            supports_image_detail_original?: boolean;
+            support_verbosity?: boolean;
+            default_verbosity?: string;
+            use_responses_lite?: boolean;
         };
         LongContextTier: {
             /** @description Applies when reported input tokens are greater than or equal to this value. */

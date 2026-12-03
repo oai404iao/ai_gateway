@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { BrowserRouter } from "react-router";
@@ -419,5 +419,80 @@ describe("ModelPricingPage", () => {
 
     expect(await screen.findByText(/select at least one utc weekday/i)).toBeInTheDocument();
     expect(updateCount).toBe(0);
+  });
+
+  it("adds service tier presets, edits fields, and serializes service_tiers on save", async () => {
+    seedAuthenticatedSession();
+    let submitted: ModelInput | undefined;
+    server.use(
+      http.put("/console/v1/models/:id", async ({ request }) => {
+        submitted = (await request.json()) as ModelInput;
+        return HttpResponse.json({
+          id: MODEL.id,
+          correlation_id: "33333333-0000-0000-0000-000000000008",
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+
+    await screen.findByText(/^service tiers$/i, { selector: '[data-slot="card-title"]' });
+    await user.click(screen.getByRole("button", { name: "priority 2×" }));
+    await user.click(screen.getByRole("button", { name: "ultrafast 6×" }));
+    await user.click(screen.getByRole("button", { name: "flex 0.5×" }));
+
+    const descriptionInputs = screen.getAllByLabelText("Description (optional)");
+    await user.type(descriptionInputs[1], "Ultra-fast execution");
+
+    await user.click(screen.getByRole("button", { name: /save model pricing/i }));
+
+    await waitFor(() => expect(submitted).toBeDefined());
+    expect(submitted?.advanced_billing?.service_tiers).toEqual([
+      { id: "priority", enabled: true, multiplier: "2" },
+      {
+        id: "ultrafast",
+        enabled: true,
+        multiplier: "6",
+        description: "Ultra-fast execution",
+      },
+      { id: "flex", enabled: true, multiplier: "0.5" },
+    ]);
+    expect(submitted?.advanced_billing?.client_capabilities).toBeUndefined();
+  });
+
+  it("serializes only explicitly set Codex client_capabilities overrides and omits unset fields", async () => {
+    seedAuthenticatedSession();
+    let submitted: ModelInput | undefined;
+    server.use(
+      http.put("/console/v1/models/:id", async ({ request }) => {
+        submitted = (await request.json()) as ModelInput;
+        return HttpResponse.json({
+          id: MODEL.id,
+          correlation_id: "33333333-0000-0000-0000-000000000009",
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+
+    await user.click(await screen.findByRole("button", { name: /^expand$/i }));
+    await user.type(screen.getByLabelText("Context window"), "400000");
+    await user.type(screen.getByLabelText("Effective context window (%)"), "90");
+    await user.type(screen.getByLabelText("Input modalities"), "text, image");
+
+    const wsGroup = screen.getByRole("group", { name: "Prefer WebSockets" });
+    await user.click(within(wsGroup).getByRole("button", { name: "true" }));
+
+    await user.click(screen.getByRole("button", { name: /save model pricing/i }));
+
+    await waitFor(() => expect(submitted).toBeDefined());
+    expect(submitted?.advanced_billing?.client_capabilities).toEqual({
+      context_window: 400000,
+      effective_context_window_percent: 90,
+      prefer_websockets: true,
+      input_modalities: ["text", "image"],
+    });
   });
 });

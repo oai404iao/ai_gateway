@@ -29,6 +29,7 @@ import type { ModelDirectoryContext } from "./model-workspace-layout";
 import { adminPath } from "@/features/admin/model-setup/model-setup-navigation";
 import { formatUsdAmount } from "@/lib/formatters";
 import { formatPricingTokens } from "./pricing-tokens";
+import { ServiceTierBadges } from "./service-tier-badges";
 import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
 import type { ControlPlaneModel } from "@/api/types";
 import styles from "./models-page.module.css";
@@ -326,6 +327,10 @@ export function ModelsPage() {
                                   </span>
                                 )}
                                 <ModelPrices model={model} compact />
+                                <ServiceTierBadges
+                                  tiers={model.advanced_billing.service_tiers}
+                                  compact
+                                />
                               </span>
                             </Button>
                           );
@@ -409,6 +414,7 @@ export function ModelsPage() {
                             </NavigationLink>
                           </div>
                           <ModelPrices model={selected} />
+                          <ServiceTierBadges tiers={selected.advanced_billing.service_tiers} />
                         </CardContent>
                       </Card>
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
