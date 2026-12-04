@@ -63,7 +63,7 @@ usage 或必要总量缺失、已知字段损坏、负值或溢出时为 unknown
 {"usage":{"parser":"plugin","interface":"provider.interface/v1"}}
 ```
 
-宿主为内置通用解析捕获至多 2 MiB（`MAX_USAGE_OBJECT_BYTES`）的原始 usage JSON 对象；使用自定义插件解析时，宿主验证插件声明了 `usage.parse/v1`，并按 ABI 上限传入至多 64 KiB（`MAX_USAGE_BYTES`）的原始 usage JSON
+宿主为内置通用解析捕获至多 2 MiB（`MAX_USAGE_OBJECT_BYTES`）的原始 usage JSON 对象；使用自定义插件解析时，宿主验证插件声明了 `usage.parse/v1`，并按 ABI 上限传入至多 2 MiB（`MAX_USAGE_BYTES`）的原始 usage JSON
 对象，而不是完整响应、图片、对话内容、凭证或价格。插件返回五项规范计数或
 `usage:null`；输出 body 必须为空，不允许附带金额、结算或其他字段。
 错误、无效计数和超限输出成为 unknown，不能回退另一种解析器。

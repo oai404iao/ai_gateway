@@ -262,8 +262,10 @@ export const adminModelsRoutingZhCN = {
   "Client model id is required.": "客户端模型 ID 不能为空。",
   "Advanced billing": "高级计费",
   "Advanced billing configuration is required.": "高级计费配置不能为空。",
-  "Advanced billing and source payload must be valid JSON objects.":
-    "高级计费配置和来源数据必须是有效的 JSON 对象。",
+  "Source payload is not valid JSON: {error}": "来源数据不是有效的 JSON：{error}",
+  "Source payload must be a JSON object.": "来源数据必须是 JSON 对象。",
+  "Advanced billing is not valid JSON: {error}": "高级计费配置不是有效的 JSON：{error}",
+  "Advanced billing must be a JSON object.": "高级计费配置必须是 JSON 对象。",
   "UTC price windows": "UTC 峰谷时段",
   "Configure pricing": "配置价格",
   "Configure pricing for {model}": "配置 {model} 的价格",

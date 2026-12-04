@@ -192,7 +192,9 @@ export_plugin!(manifest, dispatch);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ai_gateway_connector_sdk::{ByteSlice, CallOutput, CanonicalUsage, STATUS_OK};
+    use ai_gateway_connector_sdk::{
+        ByteSlice, CallOutput, CanonicalUsage, MAX_USAGE_BYTES, STATUS_OK,
+    };
 
     fn metadata(profile: &str) -> Value {
         json!({"operation":"responses","interface":INTERFACE,"settings":{"profile":profile}})
@@ -269,7 +271,14 @@ mod tests {
         assert!(!result.validate_bounds());
         assert!(result.usage.unwrap().cached_input_tokens > canonical().input_tokens);
         assert!(dispatch(USAGE_PARSE, metadata("custom"), b"[]").is_err());
-        assert!(dispatch(USAGE_PARSE, metadata("custom"), &vec![b' '; 65537]).is_err());
+        assert!(
+            dispatch(
+                USAGE_PARSE,
+                metadata("custom"),
+                &vec![b' '; MAX_USAGE_BYTES + 1]
+            )
+            .is_err()
+        );
         assert!(dispatch(USAGE_PARSE, metadata("openai"), raw).is_err());
         let mut wrong = metadata("custom");
         wrong["interface"] = json!("wrong.interface/v1");

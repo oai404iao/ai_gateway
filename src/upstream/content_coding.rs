@@ -43,7 +43,7 @@ impl ResponseContentCodings {
             for token in value.split(',') {
                 let token = token.trim();
                 if token.is_empty() {
-                    return Err(UnsupportedContentEncoding);
+                    continue;
                 }
                 let coding = match token.to_ascii_lowercase().as_str() {
                     "identity" => continue,
@@ -148,8 +148,34 @@ mod tests {
     }
 
     #[test]
+    fn ignores_empty_list_elements_per_rfc9110() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip, "));
+        assert_eq!(
+            ResponseContentCodings::parse(&headers).unwrap(),
+            ResponseContentCodings {
+                codings: vec![ContentCoding::Gzip].into_boxed_slice(),
+            }
+        );
+
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static(", gzip, , br,"));
+        assert_eq!(
+            ResponseContentCodings::parse(&headers).unwrap(),
+            ResponseContentCodings {
+                codings: vec![ContentCoding::Gzip, ContentCoding::Brotli].into_boxed_slice(),
+            }
+        );
+
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static(" , "));
+        assert_eq!(
+            ResponseContentCodings::parse(&headers).unwrap(),
+            ResponseContentCodings::default()
+        );
+    }
+
+    #[test]
     fn rejects_unknown_invalid_or_excessive_content_codings() {
-        for value in ["compress", "gzip,", "gzip, deflate, br, zstd, gzip"] {
+        for value in ["compress", "gzip, deflate, br, zstd, gzip"] {
             let mut headers = HeaderMap::new();
             headers.insert(CONTENT_ENCODING, HeaderValue::from_static(value));
             assert_eq!(

@@ -476,7 +476,7 @@ Input metadata is `UsageParseInput`:
 {"operation":"responses","interface":"vendor.messages/v1"}
 ```
 
-The raw body is one usage JSON object of at most `MAX_USAGE_BYTES` (64 KiB).
+The raw body is one usage JSON object of at most `MAX_USAGE_BYTES` (2 MiB).
 The host owns bounded usage extraction, stream aggregation, and terminal
 state. Parsing is synchronous and pure: no I/O, request-global state,
 credentials, monetary calculations, or settlement side effects.

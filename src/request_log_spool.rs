@@ -35,7 +35,15 @@ const JOURNAL_DIRECTORY: &str = "journal";
 pub(crate) fn validate_layout(root: &Path) -> Result<(), SpoolError> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
-        match entry.file_name().to_str() {
+        let file_name = entry.file_name();
+        if file_name.to_str().is_some_and(|name| name.starts_with('.')) {
+            tracing::warn!(
+                path = %entry.path().display(),
+                "ignoring dotfile entry in request-log spool root"
+            );
+            continue;
+        }
+        match file_name.to_str() {
             Some(LOCK_FILE) if entry.file_type()?.is_file() => (),
             Some(JOURNAL_DIRECTORY) if entry.file_type()?.is_dir() => (),
             _ => return Err(SpoolError::Corrupt("unrecognized request-log spool layout")),
@@ -938,6 +946,27 @@ mod tests {
             Err(SpoolError::Corrupt(_))
         ));
         assert!(!root.path().join(super::EVENTS_FILE).exists());
+    }
+
+    #[test]
+    fn ignores_dotfile_os_metadata_entries_in_spool_and_admissions() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join(".DS_Store"), b"macos finder metadata").unwrap();
+        let admissions = root
+            .path()
+            .join(super::JOURNAL_DIRECTORY)
+            .join("admissions");
+        fs::create_dir_all(&admissions).unwrap();
+        fs::write(admissions.join(".DS_Store"), b"macos finder metadata").unwrap();
+
+        let spool = RequestLogSpool::open(root.path(), u64::MAX).unwrap();
+        drop(spool);
+
+        fs::write(admissions.join("stray.txt"), b"unexpected").unwrap();
+        assert!(matches!(
+            RequestLogSpool::open(root.path(), u64::MAX),
+            Err(SpoolError::Corrupt(_))
+        ));
     }
 
     #[tokio::test]

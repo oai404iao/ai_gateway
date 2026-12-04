@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -39,42 +40,46 @@ export function PluginSettingsForm({
   onSave: (values: PluginSettingsValues) => void;
 }) {
   const { t, locale } = useI18n();
-  const schema = z
-    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]).optional())
-    .superRefine((values, context) => {
-      for (const field of settings.descriptor.fields) {
-        const value = values[field.key];
-        if (value === undefined) {
-          if (field.required)
-            context.addIssue({
-              code: "custom",
-              path: [field.key],
-              message: t("This setting is required."),
-            });
-          continue;
-        }
-        const valid =
-          field.type === "string"
-            ? typeof value === "string" &&
-              Array.from(value).length <= field.max_length &&
-              !/\p{Cc}/u.test(value)
-            : field.type === "boolean"
-              ? typeof value === "boolean"
-              : field.type === "integer"
-                ? typeof value === "number" &&
-                  Number.isSafeInteger(value) &&
-                  value >= field.minimum &&
-                  value <= field.maximum
-                : typeof value === "string" &&
-                  field.options.some((option) => option.value === value);
-        if (!valid)
-          context.addIssue({
-            code: "custom",
-            path: [field.key],
-            message: t("Invalid setting value."),
-          });
-      }
-    });
+  const schema = useMemo(
+    () =>
+      z
+        .record(z.string(), z.union([z.string(), z.number(), z.boolean()]).optional())
+        .superRefine((values, context) => {
+          for (const field of settings.descriptor.fields) {
+            const value = values[field.key];
+            if (value === undefined) {
+              if (field.required)
+                context.addIssue({
+                  code: "custom",
+                  path: [field.key],
+                  message: t("This setting is required."),
+                });
+              continue;
+            }
+            const valid =
+              field.type === "string"
+                ? typeof value === "string" &&
+                  Array.from(value).length <= field.max_length &&
+                  !/\p{Cc}/u.test(value)
+                : field.type === "boolean"
+                  ? typeof value === "boolean"
+                  : field.type === "integer"
+                    ? typeof value === "number" &&
+                      Number.isSafeInteger(value) &&
+                      value >= field.minimum &&
+                      value <= field.maximum
+                    : typeof value === "string" &&
+                      field.options.some((option) => option.value === value);
+            if (!valid)
+              context.addIssue({
+                code: "custom",
+                path: [field.key],
+                message: t("Invalid setting value."),
+              });
+          }
+        }),
+    [settings.descriptor, t],
+  );
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: Object.fromEntries(

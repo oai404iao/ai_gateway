@@ -73,7 +73,7 @@ static uint32_t dispatch(
     memset(output, 0, sizeof(*output));
 #ifdef FIXTURE_USAGE_PARSE
     if (equals(command, "usage.parse/v1")) {
-        if (body.len > 65536) return AI_GATEWAY_CONNECTOR_ERROR;
+        if (body.len > 2097152) return AI_GATEWAY_CONNECTOR_ERROR;
         char *input = malloc((size_t)body.len + 1);
         if (input == NULL) abort();
         memcpy(input, body.ptr, (size_t)body.len);

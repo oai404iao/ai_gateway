@@ -249,25 +249,27 @@ pub fn apply_websocket_event_plan(
     if !plan.has_operations() {
         return Ok(payload);
     }
-    if payload.len() > SseTransformer::MAX_FRAME_BYTES {
+    if payload.len() > crate::upstream::MAX_UPSTREAM_MESSAGE_BYTES {
         return Err(TransformApplyError::SseFrameTooLarge);
     }
     let SseEventPatchPlan::OpenAiResponses { entries } = plan else {
         return Ok(payload);
     };
-    let Ok(mut value) = serde_json::from_slice::<Value>(&payload) else {
+    let Ok(value) = serde_json::from_slice::<Value>(&payload) else {
         return Ok(payload);
     };
     if !value.is_object() {
         return Ok(payload);
     }
-    let Some(event_type) = value.get("type").and_then(Value::as_str) else {
+    let Some(selector) = value
+        .get("type")
+        .and_then(Value::as_str)
+        .and_then(response_selector)
+    else {
         return Ok(payload);
     };
-    let Some(selector) = response_selector(event_type) else {
-        return Ok(payload);
-    };
-    if !apply_matching_response_entries(&mut value, entries, selector)? {
+    let (value, changed) = apply_matching_response_entries(value, entries, selector)?;
+    if !changed {
         return Ok(payload);
     }
     serde_json::to_vec(&value)
@@ -398,37 +400,45 @@ pub(crate) fn transform_sse_frame(
     if !has_data {
         return Ok(frame);
     }
-    let Ok(mut value) = serde_json::from_slice::<Value>(&data) else {
+    let Ok(value) = serde_json::from_slice::<Value>(&data) else {
         return Ok(frame);
     };
     if !value.is_object() {
         return Ok(frame);
     }
 
-    let changed = match plan {
+    let (value, changed) = match plan {
         SseEventPatchPlan::OpenAiChatCompletions { entries } => {
             let chat_chunk =
                 value.get("object").and_then(Value::as_str) == Some("chat.completion.chunk");
             if !chat_chunk || event.is_some_and(|name| !name.is_empty()) {
-                false
+                (value, false)
             } else {
-                apply_matching_chat_entries(&mut value, entries)?
+                apply_matching_chat_entries(value, entries)?
             }
         }
         SseEventPatchPlan::OpenAiResponses { entries } => {
-            let Some(event_type) = value.get("type").and_then(Value::as_str) else {
+            let Some((selector, event_mismatch)) = value
+                .get("type")
+                .and_then(Value::as_str)
+                .and_then(|event_type| {
+                    response_selector(event_type).map(|selector| {
+                        (
+                            selector,
+                            event.is_some_and(|name| name != event_type.as_bytes()),
+                        )
+                    })
+                })
+            else {
                 return Ok(frame);
             };
-            let Some(selector) = response_selector(event_type) else {
-                return Ok(frame);
-            };
-            if event.is_some_and(|name| name != event_type.as_bytes()) {
-                false
+            if event_mismatch {
+                (value, false)
             } else {
-                apply_matching_response_entries(&mut value, entries, selector)?
+                apply_matching_response_entries(value, entries, selector)?
             }
         }
-        SseEventPatchPlan::OpenAiImages => false,
+        SseEventPatchPlan::OpenAiImages => (value, false),
     };
     if !changed {
         return Ok(frame);
@@ -500,32 +510,32 @@ pub(super) fn sse_field(line: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 pub(super) fn apply_matching_chat_entries(
-    value: &mut Value,
+    mut value: Value,
     entries: &[ChatCompletionsSsePatchEntry],
-) -> Result<bool, TransformApplyError> {
+) -> Result<(Value, bool), TransformApplyError> {
     let mut changed = false;
     for entry in entries {
         if entry.event == ChatCompletionsSseEvent::ChatCompletionChunk && !entry.json.is_empty() {
-            apply_json_patch_value(value, &entry.json)?;
+            value = apply_json_patch_value_owned(value, &entry.json)?;
             changed = true;
         }
     }
-    Ok(changed)
+    Ok((value, changed))
 }
 
 pub(super) fn apply_matching_response_entries(
-    value: &mut Value,
+    mut value: Value,
     entries: &[ResponsesSsePatchEntry],
     selector: ResponsesSseEvent,
-) -> Result<bool, TransformApplyError> {
+) -> Result<(Value, bool), TransformApplyError> {
     let mut changed = false;
     for entry in entries {
         if entry.event == selector && !entry.json.is_empty() {
-            apply_json_patch_value(value, &entry.json)?;
+            value = apply_json_patch_value_owned(value, &entry.json)?;
             changed = true;
         }
     }
-    Ok(changed)
+    Ok((value, changed))
 }
 
 pub(super) fn response_selector(event: &str) -> Option<ResponsesSseEvent> {

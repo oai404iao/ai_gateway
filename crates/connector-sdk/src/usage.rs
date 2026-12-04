@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const USAGE_PARSE: &str = "usage.parse/v1";
-pub const MAX_USAGE_BYTES: usize = 64 * 1024;
+pub const MAX_USAGE_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_USAGE_INTERFACE_BYTES: usize = 64;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
