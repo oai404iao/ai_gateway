@@ -25,7 +25,7 @@ export function buildRequestLogColumns({
     {
       key: "started",
       header: t("Started"),
-      basis: 7,
+      basis: 6.5,
       render: (log) => (
         <span className="flex flex-col">
           <span>{formatDateTime(log.started_at)}</span>
@@ -36,7 +36,7 @@ export function buildRequestLogColumns({
     {
       key: "model",
       header: t("Model"),
-      basis: 9,
+      basis: 8,
       render: (log) => (
         <div aria-current={selectedId === log.id || undefined}>
           <RequestModel log={log} compact />
@@ -46,7 +46,7 @@ export function buildRequestLogColumns({
     {
       key: "operation-protocol",
       header: t("Operation / protocol"),
-      basis: 6.5,
+      basis: 6,
       render: (log) => (
         <span className="flex flex-col items-start gap-1">
           <span className="font-medium">{apiOperationLabel(log.api_operation)}</span>
@@ -59,7 +59,7 @@ export function buildRequestLogColumns({
     {
       key: "channel-group",
       header: t("Channel group"),
-      basis: 6,
+      basis: 5.5,
       render: (log) => <TruncatedName value={log.channel_group_name} />,
     },
     ...(isSystemView
@@ -67,13 +67,13 @@ export function buildRequestLogColumns({
           {
             key: "channel",
             header: t("Channel"),
-            basis: 5,
+            basis: 4.75,
             render: (log: RequestLogView) => <TruncatedName value={log.channel_name} />,
           },
           {
             key: "user",
             header: t("User"),
-            basis: 5,
+            basis: 4.75,
             render: (log: RequestLogView) => <TruncatedName value={log.user_name} />,
           },
         ]
@@ -81,7 +81,7 @@ export function buildRequestLogColumns({
     {
       key: "outcome",
       header: t("Outcome"),
-      basis: 6,
+      basis: 5.5,
       render: (log) => (
         <Badge variant={outcomeVariant(log.outcome)}>{outcomeLabel(log.outcome)}</Badge>
       ),
@@ -89,19 +89,19 @@ export function buildRequestLogColumns({
     {
       key: "tokens",
       header: t("Tokens"),
-      basis: 6.5,
+      basis: 6,
       render: (log) => <TokenUsage log={log} />,
     },
     {
       key: "cost",
       header: t("Cost"),
-      basis: 5.25,
+      basis: 5,
       render: (log) => <RequestCost log={log} />,
     },
     {
       key: "duration",
       header: t("Duration"),
-      basis: 5.25,
+      basis: 4.75,
       className: "text-right",
       render: (log) => <RequestDuration log={log} />,
     },

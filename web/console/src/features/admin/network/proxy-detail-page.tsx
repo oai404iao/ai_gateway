@@ -65,8 +65,13 @@ const empty: FormState = {
   enabled: true,
 };
 
-export function ProxyDetailPage() {
-  const { id = "" } = useParams();
+export function ProxyDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/network/proxies");
   const { data, etag, isLoading, error } = useProxy(id);
@@ -160,7 +165,8 @@ export function ProxyDetailPage() {
         await create.mutateAsync(input);
         toast.success(t("Proxy created"));
         draft.markSaved();
-        draft.navigate(returnTo, { replace: true });
+        if (embedded) onDone?.();
+        else draft.navigate(returnTo, { replace: true });
       } else {
         // On edit, omit blank credentials to keep current values.
         const input: ProxyInput = {
@@ -193,6 +199,8 @@ export function ProxyDetailPage() {
 
   return (
     <AdminDetailShell
+      embedded={embedded}
+      inDrawer={embedded}
       title={isNew ? t("New proxy") : state.name || t("Proxy")}
       backPath={returnTo}
       navigationGuard={draft.navigationGuard}

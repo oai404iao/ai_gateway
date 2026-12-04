@@ -9,6 +9,7 @@ import {
 } from "@/features/admin/api";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
+import { LogicalChannelDetailPage } from "./logical-channel-detail-page";
 import { Field, FieldLabel } from "@/components/ui/field";
 import {
   Select,
@@ -59,9 +60,14 @@ export function LogicalChannelsPage({ embedded = false }: { embedded?: boolean }
           credentialNames.get(channel.credential_id ?? ""),
         ].join(" ")
       }
-      detailPath={(channel) => `/admin/routing/logical-channels/${channel.id}`}
       createLabel={t("New channel")}
-      createPath="/admin/routing/logical-channels/new"
+      drawerSize="xl"
+      renderEditor={(channel, { close }) => (
+        <LogicalChannelDetailPage key={channel.id} id={channel.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => (
+        <LogicalChannelDetailPage key="new" id="new" embedded onDone={close} />
+      )}
       headerActions={
         <Field orientation="horizontal" className="w-auto">
           <FieldLabel htmlFor="channel-group-filter">{t("Channel group")}</FieldLabel>

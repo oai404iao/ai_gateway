@@ -55,7 +55,7 @@ test("API key actions stay at the table edge while the data columns scroll", asy
   const after = (await action.boundingBox())!;
   expect(Math.abs(after.x - before.x)).toBeLessThan(1);
   await action.click();
-  await expect(page.getByRole("menuitem", { name: "View details" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "e2e key" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(action).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -299,10 +299,11 @@ test("opening a theme menu does not lock scrolling on the overview page", async 
 test("browser Back, tabs and parent links share the same draft protection", async ({ page }) => {
   await login(page);
   const origin = `/admin/routing/channels?group=${E2E_ROUTING_GROUP_ID}`;
-  await page.goto(origin);
-  const channel = page.getByRole("link", { name: "Upstream A", exact: true });
-  await channel.focus();
-  await page.keyboard.press("Enter");
+  await page.goto(
+    `/admin/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}?returnTo=${encodeURIComponent(origin)}`,
+  );
+  await page.getByRole("tab", { name: "Channel capabilities", exact: true }).click();
+  await page.getByRole("tab", { name: "Channel settings" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Unsaved channel");
   await page.evaluate(() => window.history.back());
   const dialog = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
@@ -326,8 +327,9 @@ test("nested capability editing has one parent link and no competing batch edito
   await login(page);
   await page.setViewportSize({ width: 390, height: 844 });
   const origin = `/admin/routing/channels?group=${E2E_ROUTING_GROUP_ID}`;
-  await page.goto(origin);
-  await page.getByRole("link", { name: "Upstream A", exact: true }).click();
+  await page.goto(
+    `/admin/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}?returnTo=${encodeURIComponent(origin)}`,
+  );
   await page.getByRole("tab", { name: "Channel capabilities", exact: true }).click();
   await page.getByRole("link", { name: "Chat Completions", exact: true }).click();
   await expect(page.getByRole("button", { name: "Save capability" })).toBeVisible();
@@ -359,7 +361,7 @@ test("direct detail entry has a safe parent and channel list deep links apply fi
   await expect(page).toHaveURL(
     new RegExp(`/admin/routing/channels\\?group=${E2E_ROUTING_GROUP_ID}$`),
   );
-  await expect(page.getByRole("link", { name: "Upstream A", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Personal Plus", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Upstream A", { exact: true })).toBeVisible();
+  await expect(page.getByText("Personal Plus", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 });

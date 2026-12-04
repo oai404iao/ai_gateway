@@ -143,24 +143,36 @@ export function AuditLogsPage() {
             isFetching,
           }}
           renderProperties={(selected) => (
-            <dl className="mt-3 grid gap-3 border-t pt-3">
-              <DetailField label="Occurred" value={formatDateTime(selected.occurred_at)} />
-              <DetailField label="Event ID" value={selected.id} mono />
-              <DetailField label="Object type" value={selected.object_type} />
-              <DetailField label="Object id" value={selected.object_id} mono />
-              <DetailField label="Actor" value={selected.actor_role ?? selected.actor_type} />
-              <DetailField label="Actor id" value={selected.actor_user_id ?? "—"} mono />
-              <DetailField label="Correlation" value={selected.correlation_id ?? "—"} mono />
-              <DetailField label="Reason" value={selected.reason ?? "—"} />
-              <DetailField
-                label="Before (redacted)"
-                value={<JsonViewer value={selected.before_redacted} />}
-              />
-              <DetailField
-                label="After (redacted)"
-                value={<JsonViewer value={selected.after_redacted} />}
-              />
-            </dl>
+            <div className="flex flex-col gap-4">
+              <div className="rounded-2xl border bg-muted/40 p-1">
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-xl border bg-card p-4 shadow-xs [&>div]:min-w-0">
+                  <DetailField label="Occurred" value={formatDateTime(selected.occurred_at)} />
+                  <DetailField label="Actor" value={selected.actor_role ?? selected.actor_type} />
+                  <DetailField label="Event ID" value={selected.id} mono className="col-span-2" />
+                  <DetailField label="Object type" value={selected.object_type} />
+                  <DetailField label="Object id" value={selected.object_id} mono />
+                  <DetailField label="Actor id" value={selected.actor_user_id ?? "—"} mono />
+                  <DetailField label="Correlation" value={selected.correlation_id ?? "—"} mono />
+                  <DetailField
+                    label="Reason"
+                    value={selected.reason ?? "—"}
+                    className="col-span-2"
+                  />
+                </dl>
+              </div>
+              <div className="rounded-2xl border bg-muted/40 p-1">
+                <dl className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs">
+                  <DetailField
+                    label="Before (redacted)"
+                    value={<JsonViewer value={selected.before_redacted} />}
+                  />
+                  <DetailField
+                    label="After (redacted)"
+                    value={<JsonViewer value={selected.after_redacted} />}
+                  />
+                </dl>
+              </div>
+            </div>
           )}
         />
       </AsyncResource>

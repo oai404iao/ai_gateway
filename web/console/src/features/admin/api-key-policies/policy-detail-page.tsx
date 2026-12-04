@@ -57,8 +57,13 @@ const empty: FormState = {
   enabled: true,
 };
 
-export function ApiKeyPolicyDetailPage() {
-  const { id = "" } = useParams();
+export function ApiKeyPolicyDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/api-key-policies");
   const { data, etag, isLoading, error } = useApiKeyPolicy(id);
@@ -139,7 +144,8 @@ export function ApiKeyPolicyDetailPage() {
         await create.mutateAsync(input);
         toast.success(t("Policy created"));
         draft.markSaved();
-        draft.navigate(returnTo, { replace: true });
+        if (embedded) onDone?.();
+        else draft.navigate(returnTo, { replace: true });
       } else {
         await update.mutateAsync({ input, ifMatch: etag });
         draft.markSaved();
@@ -164,6 +170,8 @@ export function ApiKeyPolicyDetailPage() {
 
   return (
     <AdminDetailShell
+      embedded={embedded}
+      inDrawer={embedded}
       title={isNew ? t("New API key policy") : state.name || t("Policy")}
       backPath={returnTo}
       navigationGuard={draft.navigationGuard}

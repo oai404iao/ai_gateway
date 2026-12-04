@@ -5,6 +5,7 @@ import { useRegistrationInvitationCodes, useUserGroups } from "@/features/admin/
 import { useI18n } from "@/app/i18n";
 import { formatExpiry, formatRelative } from "@/lib/dates";
 import { formatUsd } from "@/lib/formatters";
+import { RegistrationInvitationCodeDetailPage } from "./registration-invitation-code-detail-page";
 
 type CodeStatus = "active" | "disabled" | "expired" | "exhausted";
 
@@ -47,9 +48,13 @@ export function RegistrationInvitationCodesPage() {
       }}
       rowKey={(code) => code.id}
       rowName={(code) => code.name}
-      detailPath={(code) => `/admin/registration-invitation-codes/${code.id}`}
       createLabel={t("New registration code")}
-      createPath="/admin/registration-invitation-codes/new"
+      renderEditor={(code, { close }) => (
+        <RegistrationInvitationCodeDetailPage key={code.id} id={code.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => (
+        <RegistrationInvitationCodeDetailPage key="new" id="new" embedded onDone={close} />
+      )}
       columns={[
         {
           key: "name",

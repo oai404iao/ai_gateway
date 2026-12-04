@@ -84,8 +84,13 @@ function codeStatus(code: RegistrationInvitationCodeView) {
   return { value: "active", label: "Active", variant: "success" as const };
 }
 
-export function RegistrationInvitationCodeDetailPage() {
-  const { id = "" } = useParams();
+export function RegistrationInvitationCodeDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/registration-invitation-codes");
   const detail = useRegistrationInvitationCode(id);
@@ -223,6 +228,8 @@ export function RegistrationInvitationCodeDetailPage() {
   return (
     <>
       <AdminDetailShell
+        embedded={embedded}
+        inDrawer={embedded}
         title={isNew ? t("New registration code") : (code?.name ?? t("Registration code"))}
         backPath={returnTo}
         navigationGuard={draft.navigationGuard}
@@ -424,12 +431,16 @@ export function RegistrationInvitationCodeDetailPage() {
           if (open) return;
           setCreatedSecret(null);
           if (createdId) {
-            draft.navigate(
-              withReturnTo(`/admin/registration-invitation-codes/${createdId}`, returnTo),
-              {
-                replace: true,
-              },
-            );
+            if (embedded) {
+              onDone?.();
+            } else {
+              draft.navigate(
+                withReturnTo(`/admin/registration-invitation-codes/${createdId}`, returnTo),
+                {
+                  replace: true,
+                },
+              );
+            }
           }
         }}
         title={t("Registration invitation code")}

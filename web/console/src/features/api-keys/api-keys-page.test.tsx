@@ -96,7 +96,7 @@ async function confirmDiscard(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("ApiKeysPage", () => {
-  it("filters the owner's inventory and opens an edit sheet from its row menu", async () => {
+  it("filters the owner's inventory and opens an edit drawer from its actions column", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
     renderAppAt("/api-keys");
@@ -112,15 +112,9 @@ describe("ApiKeysPage", () => {
     await user.clear(screen.getByRole("searchbox", { name: "Filter key names" }));
     await screen.findByText(OWN_API_KEY.name);
     await user.click(screen.getByRole("button", { name: `Actions for ${OWN_API_KEY.name}` }));
-    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
-    const editor = within(await screen.findByRole("dialog", { name: "Edit API key" }));
-    expect(editor.getByLabelText("Name")).toHaveValue(OWN_API_KEY.name);
+    const editor = within(await screen.findByRole("complementary", { name: OWN_API_KEY.name }));
+    expect(await editor.findByLabelText("Name")).toHaveValue(OWN_API_KEY.name);
     await user.type(editor.getByLabelText("Name"), " draft");
-    await user.keyboard("{Escape}");
-    const guard = within(
-      await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" }),
-    );
-    await user.click(guard.getByRole("button", { name: "Cancel" }));
     expect(editor.getByLabelText("Name")).toHaveValue(`${OWN_API_KEY.name} draft`);
   });
 

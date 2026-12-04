@@ -1,8 +1,11 @@
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
+import { ContextDrawer, type ContextDrawerSize } from "@/components/shared/context-drawer";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
@@ -21,16 +24,21 @@ interface AdminListPageProps<T> {
   query: ListResult<T>;
   columns: Column<T>[];
   rowKey: (row: T) => string;
-  detailPath: (row: T) => string;
+  detailPath?: (row: T) => string;
   createLabel?: string;
   createPath?: string;
-  headerActions?: React.ReactNode;
+  headerActions?: ReactNode;
   backTo?: string;
   groupBy?: (row: T) => string;
   embedded?: boolean;
   linkColumnKey?: string;
   rowName?: (row: T) => string;
   searchText?: (row: T) => string;
+  /** When supplied, clicking a row or the Actions "Edit" button opens the complete editor in a floating card drawer. */
+  renderEditor?: (row: T, controls: { close: () => void }) => ReactNode;
+  /** When supplied, clicking the primary Create button opens the creator in a floating card drawer. */
+  renderCreator?: (controls: { close: () => void }) => ReactNode;
+  drawerSize?: ContextDrawerSize;
 }
 
 export function AdminListPage<T>({
@@ -48,11 +56,27 @@ export function AdminListPage<T>({
   linkColumnKey,
   rowName,
   searchText,
+  renderEditor,
+  renderCreator,
+  drawerSize = "lg",
 }: AdminListPageProps<T>) {
   const navigate = useNavigate();
   const origin = usePageOrigin();
   const pagination = useListPagination();
-  const href = (row: T) => withReturnTo(detailPath(row), origin);
+  const [createOpen, setCreateOpen] = useState(false);
+  const href = detailPath ? (row: T) => withReturnTo(detailPath(row), origin) : undefined;
+
+  const createAction =
+    createLabel && renderCreator ? (
+      <Button onClick={() => setCreateOpen(true)}>
+        <Plus data-icon="inline-start" /> {createLabel}
+      </Button>
+    ) : createPath && createLabel ? (
+      <NavigationLink to={withReturnTo(createPath, origin)} variant="default" size="default">
+        <Plus data-icon="inline-start" /> {createLabel}
+      </NavigationLink>
+    ) : null;
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
@@ -60,18 +84,10 @@ export function AdminListPage<T>({
         title={title}
         embedded={embedded}
         actions={
-          headerActions || (createPath && createLabel) ? (
+          headerActions || createAction ? (
             <>
               {headerActions}
-              {createPath && createLabel ? (
-                <NavigationLink
-                  to={withReturnTo(createPath, origin)}
-                  variant="default"
-                  size="default"
-                >
-                  <Plus data-icon="inline-start" /> {createLabel}
-                </NavigationLink>
-              ) : null}
+              {createAction}
             </>
           ) : undefined
         }
@@ -83,12 +99,11 @@ export function AdminListPage<T>({
         isEmpty={query.data?.length === 0}
         emptyTitle="No records"
         fallback={
-          <div className="flex flex-col gap-2 rounded-md border bg-card p-3">
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
+          <div className="flex flex-col gap-2 rounded-2xl border bg-muted/40 p-2">
+            <Skeleton className="h-9 w-full rounded-lg" />
+            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="h-10 w-full rounded-lg" />
           </div>
         }
       >
@@ -99,9 +114,12 @@ export function AdminListPage<T>({
             rowKey={rowKey}
             rowName={rowName}
             searchText={searchText}
-            rowHref={href}
+            rowHref={renderEditor ? undefined : href}
             linkColumnKey={linkColumnKey}
             groupBy={groupBy}
+            drawerMode={renderEditor ? "edit" : "view"}
+            drawerSize={drawerSize}
+            renderProperties={renderEditor}
           />
         ) : (
           <ResourceTable
@@ -110,12 +128,22 @@ export function AdminListPage<T>({
             rowKey={rowKey}
             rowHref={href}
             linkColumnKey={linkColumnKey}
-            onRowClick={(row) => navigate(href(row))}
+            onRowClick={href ? (row) => navigate(href(row)) : undefined}
             groupBy={groupBy}
             pagination={pagination}
           />
         )}
       </AsyncResource>
+      {renderCreator && createLabel ? (
+        <ContextDrawer
+          open={createOpen}
+          onClose={() => setCreateOpen(false)}
+          title={createLabel}
+          size={drawerSize}
+        >
+          {renderCreator({ close: () => setCreateOpen(false) })}
+        </ContextDrawer>
+      ) : null}
     </div>
   );
 }

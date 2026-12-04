@@ -23,6 +23,7 @@ interface AdminDetailShellProps {
   navigationGuard?: React.ReactNode;
   actionBar?: React.ReactNode;
   embedded?: boolean;
+  inDrawer?: boolean;
 }
 
 export function AdminDetailShell({
@@ -40,9 +41,10 @@ export function AdminDetailShell({
   navigationGuard,
   actionBar,
   embedded = false,
+  inDrawer = false,
 }: AdminDetailShellProps) {
   const { t } = useI18n();
-  if (embedded) {
+  if (embedded && !inDrawer) {
     return (
       <>
         {navigationGuard}
@@ -54,6 +56,38 @@ export function AdminDetailShell({
           {hasData ? editCard : null}
         </AsyncResource>
       </>
+    );
+  }
+  if (inDrawer) {
+    return (
+      <div className="flex min-w-0 flex-col gap-4">
+        {navigationGuard}
+        {description ? <p className="text-xs text-muted-foreground">{t(description)}</p> : null}
+        {headerActions ? (
+          <div className="flex flex-wrap items-center gap-2">{headerActions}</div>
+        ) : null}
+        <AsyncResource
+          isLoading={isLoading}
+          error={error}
+          fallback={<Skeleton className="h-64 w-full rounded-xl" />}
+        >
+          {hasData ? (
+            <>
+              {editCard}
+              {detailCard}
+              {actionBar}
+              {dangerZone ? (
+                <Card className="border-destructive/30 bg-destructive/[0.03]">
+                  <CardHeader>
+                    <CardTitle className="text-sm text-destructive">{t("Danger zone")}</CardTitle>
+                  </CardHeader>
+                  <CardContent>{dangerZone}</CardContent>
+                </Card>
+              ) : null}
+            </>
+          ) : null}
+        </AsyncResource>
+      </div>
     );
   }
   return (

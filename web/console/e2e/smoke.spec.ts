@@ -70,12 +70,13 @@ test.describe("Console SPA smoke", () => {
     await page.goto("/admin/models");
     await page.getByRole("button", { name: new RegExp(E2E_MODEL.display_name) }).click();
 
-    const pricingAction = page.getByRole("link", {
+    const pricingAction = page.getByRole("button", {
       name: "Configure pricing",
     });
     await expect(pricingAction).toBeVisible();
     await pricingAction.click();
-    await expect(page).toHaveURL(new RegExp(`/admin/models/${E2E_MODEL.id}/pricing\\?returnTo=`));
+    await expect(page.getByRole("complementary", { name: E2E_MODEL.display_name })).toBeVisible();
+    await page.goto(`/admin/models/${E2E_MODEL.id}/pricing`);
 
     const basePrices = page.getByText("Base prices", { exact: true });
     const calculator = page.getByRole("heading", {
@@ -280,7 +281,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("button", { name: /sign in/i }).click();
     await topNav(page).getByRole("link", { name: "API keys", exact: true }).click();
     await page.getByText(E2E_API_KEY.name, { exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/api-keys/${E2E_API_KEY.id}\\?returnTo=`));
+    await expect(page.getByRole("button", { name: "Delete API key" })).toBeVisible();
 
     await page.getByRole("button", { name: "Delete API key" }).click();
     const deleteRequest = page.waitForRequest(
@@ -988,17 +989,13 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
     await managementPage(page, "Users");
-    await page
-      .getByRole("button", { name: `Inspect ${E2E_USER.display_name}`, exact: true })
-      .click();
+    await page.getByRole("button", { name: `Edit ${E2E_USER.display_name}`, exact: true }).click();
     const properties = page.getByRole("complementary", { name: E2E_USER.display_name });
-    await expect(properties.getByText("Default Users", { exact: true })).toBeVisible();
-    await expect(properties.getByText("Inherit group policy", { exact: true })).toBeVisible();
+    await expect(properties.getByLabel("Display name")).toHaveValue(E2E_USER.display_name);
     for (const id of [E2E_USER.id, E2E_USER.user_group_id, E2E_USER.effective_api_key_policy_id]) {
       await expect(properties).not.toContainText(id);
     }
-    await properties.getByRole("link", { name: "Open configuration" }).click();
-    await expect(page).toHaveURL(new RegExp(`/admin/users/${E2E_USER.id}\\?returnTo=`));
+    await expect(properties.getByRole("button", { name: "Save account" })).toBeVisible();
   });
 
   test("administrators create reusable registration invitation codes", async ({ page }) => {
@@ -1008,7 +1005,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
     await managementPage(page, "Registration Codes");
-    await page.getByRole("link", { name: "New registration code" }).click();
+    await page.getByRole("button", { name: "New registration code" }).click();
 
     await page.getByLabel("Name").fill("Community launch");
     await page.getByLabel("Invitation code").fill("COMMUNITY-ACCESS-2026");

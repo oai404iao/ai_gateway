@@ -4,6 +4,7 @@ import { useConfigTemplates } from "@/features/admin/api";
 import { formatRelative } from "@/lib/dates";
 import { apiFormatLabel } from "@/lib/permissions";
 import { useI18n } from "@/app/i18n";
+import { ConfigTemplateDetailPage } from "./template-detail-page";
 
 export function ConfigTemplatesPage() {
   const { data, isLoading, error } = useConfigTemplates();
@@ -14,9 +15,14 @@ export function ConfigTemplatesPage() {
       query={{ data, isLoading, error }}
       rowKey={(template) => template.id}
       rowName={(template) => template.name}
-      detailPath={(template) => `/admin/transforms/templates/${template.id}`}
       createLabel={t("New template")}
-      createPath="/admin/transforms/templates/new"
+      drawerSize="xl"
+      renderEditor={(template, { close }) => (
+        <ConfigTemplateDetailPage key={template.id} id={template.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => (
+        <ConfigTemplateDetailPage key="new" id="new" embedded onDone={close} />
+      )}
       columns={[
         {
           key: "name",

@@ -30,8 +30,13 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 const defaults: FormValues = { name: "", enabled: true };
 
-export function GroupDetailPage() {
-  const { id = "" } = useParams();
+export function GroupDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/routing/channels?view=groups");
   const { t } = useI18n();
@@ -71,7 +76,9 @@ export function GroupDetailPage() {
       if (isNew) {
         const result = await create.mutateAsync(input);
         markSaved();
-        navigate(withReturnTo(`/admin/routing/groups/${result.id}`, returnTo), { replace: true });
+        if (embedded) onDone?.();
+        else
+          navigate(withReturnTo(`/admin/routing/groups/${result.id}`, returnTo), { replace: true });
       } else {
         await update.mutateAsync({ input, ifMatch: query.etag });
       }
@@ -93,7 +100,8 @@ export function GroupDetailPage() {
       await remove.mutateAsync({ ifMatch: query.etag });
       toast.success(t("Group deleted"));
       markSaved();
-      navigate(returnTo, { replace: true });
+      if (embedded) onDone?.();
+      else navigate(returnTo, { replace: true });
     } catch (error) {
       toast.error(t(controlPlaneMutationErrorMessage(error, "Could not delete routing group.")));
     }
@@ -102,6 +110,8 @@ export function GroupDetailPage() {
   return (
     <>
       <AdminDetailShell
+        embedded={embedded}
+        inDrawer={embedded}
         title={isNew ? t("New group") : (group?.name ?? t("Channel group"))}
         backPath={returnTo}
         isLoading={!isNew && query.isLoading}

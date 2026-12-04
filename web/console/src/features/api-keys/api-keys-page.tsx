@@ -1,22 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
-import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
+import { useSearchParams } from "react-router";
+import { ContextDrawer } from "@/components/shared/context-drawer";
+import { ApiKeyDetailPage } from "@/features/api-keys/api-key-detail-page";
 import { useCursorPagination } from "@/lib/use-cursor-pagination";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Check, Copy, Ellipsis, Plus, Search } from "lucide-react";
+import { Check, Copy, Eye, Pencil, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -108,10 +102,9 @@ function createErrorMessage(error: unknown, t: (key: string) => string): string 
 }
 
 export function ApiKeysPage() {
-  const navigate = useNavigate();
-  const origin = usePageOrigin();
   const isMobile = useIsMobile();
   const [params, setParams] = useSearchParams();
+  const [selectedKeyId, setSelectedKeyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
   const trimmedSearch = debouncedSearch.trim();
@@ -328,33 +321,27 @@ export function ApiKeysPage() {
       key: "actions",
       header: t("Actions"),
       pinned: true,
-      basis: 3.75,
-      render: (key) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger
+      basis: 5.5,
+      className: "text-right",
+      render: (key) => {
+        const isSelected = key.id === selectedKeyId;
+        const isRevoked = key.status === "revoked";
+        return (
+          <Button
+            variant={isSelected ? "default" : "outline"}
+            size="xs"
             aria-label={t("Actions for {name}", { name: key.name })}
-            render={<Button variant="ghost" size="icon-sm" />}
+            onClick={() => setSelectedKeyId(key.id)}
           >
-            <Ellipsis />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onClick={(event) => event.stopPropagation()}>
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                onClick={() => navigate(withReturnTo(`/api-keys/${key.id}`, origin))}
-              >
-                {t("View details")}
-              </DropdownMenuItem>
-              {key.status !== "revoked" && (
-                <DropdownMenuItem
-                  onClick={() => navigate(withReturnTo(`/api-keys/${key.id}?edit=1`, origin))}
-                >
-                  {t("Edit")}
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ),
+            {isRevoked ? (
+              <Eye className="size-3" data-icon="inline-start" />
+            ) : (
+              <Pencil className="size-3" data-icon="inline-start" />
+            )}
+            {isRevoked ? t("View details") : t("Edit")}
+          </Button>
+        );
+      },
     },
   ];
 
@@ -431,8 +418,8 @@ export function ApiKeysPage() {
               }
               rows={keys}
               rowKey={(key) => key.id}
-              rowHref={(key) => withReturnTo(`/api-keys/${key.id}`, origin)}
-              onRowClick={(key) => navigate(withReturnTo(`/api-keys/${key.id}`, origin))}
+              selectedRowKey={selectedKeyId}
+              onRowClick={(key) => setSelectedKeyId(key.id)}
               pagination={false}
             />
             <CursorPagination
@@ -491,6 +478,40 @@ export function ApiKeysPage() {
           </AsyncResource>
         </div>
       </section>
+
+      <ContextDrawer
+        open={Boolean(selectedKeyId)}
+        onClose={() => setSelectedKeyId(null)}
+        size="lg"
+        title={keys.find((item) => item.id === selectedKeyId)?.name ?? t("API key")}
+        subtitle={t("Edit API key")}
+        onPrevious={() => {
+          const idx = keys.findIndex((item) => item.id === selectedKeyId);
+          if (idx > 0) setSelectedKeyId(keys[idx - 1].id);
+        }}
+        onNext={() => {
+          const idx = keys.findIndex((item) => item.id === selectedKeyId);
+          if (idx >= 0 && idx + 1 < keys.length) setSelectedKeyId(keys[idx + 1].id);
+        }}
+        hasPrevious={keys.findIndex((item) => item.id === selectedKeyId) > 0}
+        hasNext={(() => {
+          const idx = keys.findIndex((item) => item.id === selectedKeyId);
+          return idx >= 0 && idx + 1 < keys.length;
+        })()}
+        positionLabel={(() => {
+          const idx = keys.findIndex((item) => item.id === selectedKeyId);
+          return idx >= 0 ? `${idx + 1} / ${keys.length}` : undefined;
+        })()}
+      >
+        {selectedKeyId ? (
+          <ApiKeyDetailPage
+            key={selectedKeyId}
+            id={selectedKeyId}
+            embedded
+            onDone={() => setSelectedKeyId(null)}
+          />
+        ) : null}
+      </ContextDrawer>
 
       <Sheet
         open={createOpen}

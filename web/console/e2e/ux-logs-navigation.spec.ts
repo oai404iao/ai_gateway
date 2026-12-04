@@ -58,12 +58,11 @@ test.describe("mobile navigation", () => {
     const heading = page.getByRole("heading", { level: 1, name: "Users" });
     await expect(page.getByRole("main")).toBeFocused();
     await expectFirstViewport(heading);
-    const user = page.getByRole("link", { name: E2E_USER.display_name });
+    const user = page.getByText(E2E_USER.display_name, { exact: true });
     await user.click();
-    await expect(page).toHaveURL(new RegExp(`/admin/users/${E2E_USER.id}`));
-    await expect(
-      page.getByRole("heading", { level: 1, name: E2E_USER.display_name }),
-    ).toBeVisible();
+    await expect(page.getByRole("dialog", { name: E2E_USER.display_name })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: E2E_USER.display_name })).toBeHidden();
 
     await toggle.click();
     await finder.getByRole("combobox").fill("/admin/system/upstream");
@@ -301,7 +300,6 @@ test("system log columns share the table width and keep the action reachable in 
     expect(layout, `viewport ${width}`).toMatchObject({
       width: layout.available,
       overflow: 0,
-      action: 44,
       actionAtEdge: true,
     });
   }
@@ -321,15 +319,13 @@ test("system log columns share the table width and keep the action reachable in 
   const inspector = page.getByRole("complementary", { name: "Request log" });
   const close = inspector.getByRole("button", { name: "Close", exact: true });
   await expect(close).toBeFocused();
-  const split = await tableLayout(table);
-  expect(split.available).toBeLessThan(full.available);
-  expect(split.overflow).toBeGreaterThan(0);
-  expect(split.actionAtEdge).toBe(true);
-  const scroller = table.locator("..");
-  await scroller.evaluate((node) => {
-    node.scrollLeft = node.scrollWidth;
-  });
-  expect(await tableLayout(table)).toMatchObject({ action: full.action, actionAtEdge: true });
+  const floating = await tableLayout(table);
+  expect(floating.available).toBe(full.available);
+  expect(floating.overflow).toBe(0);
+  expect(floating.actionAtEdge).toBe(true);
+  await close.press("Escape");
+  await expect(details).toBeFocused();
+
   await chooser.click();
   for (const name of ["Channel", "User", "Cost"]) {
     await page.getByRole("menuitemcheckbox", { name, exact: true }).click();
@@ -337,16 +333,15 @@ test("system log columns share the table width and keep the action reachable in 
   await page.keyboard.press("Escape");
   await expect(table.getByRole("columnheader")).toHaveCount(7);
   expect(await tableLayout(table)).toMatchObject({
-    available: split.available,
-    width: split.available,
+    available: floating.available,
+    width: floating.available,
     overflow: 0,
     actionAtEdge: true,
   });
 
   await page.setViewportSize({ width: 820, height: 900 });
-  const inspectorRect = (await inspector.boundingBox())!;
-  const tableRect = (await table.boundingBox())!;
-  expect(inspectorRect.y).toBeGreaterThanOrEqual(tableRect.y + tableRect.height);
+  await details.press("Enter");
+  await expect(inspector).toBeVisible();
   expect(await tableLayout(table)).toMatchObject({ actionAtEdge: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(820);
   await close.press("Escape");

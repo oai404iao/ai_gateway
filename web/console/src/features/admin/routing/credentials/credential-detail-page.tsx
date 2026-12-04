@@ -64,8 +64,14 @@ const defaults: FormValues = {
   enabled: true,
 };
 
-export function CredentialDetailPage() {
-  const { id = "" } = useParams();
+export function CredentialDetailPage({
+  id: propId,
+  embedded = false,
+  initialConnector,
+  onDone,
+}: { id?: string; embedded?: boolean; initialConnector?: string; onDone?: () => void } = {}) {
+  const routeParams = useParams();
+  const id = propId ?? routeParams.id ?? "";
   const isNew = id === "new";
   const origin = usePageOrigin();
   const { t } = useI18n();
@@ -82,7 +88,7 @@ export function CredentialDetailPage() {
     defaultValues: {
       ...defaults,
       connector_kind: isNew
-        ? (params.get("connector") ?? defaults.connector_kind)
+        ? (initialConnector ?? params.get("connector") ?? defaults.connector_kind)
         : defaults.connector_kind,
     },
   });
@@ -164,9 +170,11 @@ export function CredentialDetailPage() {
       if (isNew) {
         const result = await create.mutateAsync({ ...input, secret: values.secret });
         markSaved();
-        navigate(withReturnTo(`/admin/routing/upstream-credentials/${result.id}`, returnTo), {
-          replace: true,
-        });
+        if (embedded) onDone?.();
+        else
+          navigate(withReturnTo(`/admin/routing/upstream-credentials/${result.id}`, returnTo), {
+            replace: true,
+          });
       } else {
         await update.mutateAsync({
           input: { ...input, ...(values.secret !== "" ? { secret: values.secret } : {}) },
@@ -183,6 +191,8 @@ export function CredentialDetailPage() {
 
   return (
     <AdminDetailShell
+      embedded={embedded}
+      inDrawer={embedded}
       title={isNew ? t("New credential") : (credential?.name ?? t("Upstream credential"))}
       description={t("Rotating or disabling this credential affects every channel that uses it.")}
       backPath={returnTo}
@@ -389,7 +399,8 @@ export function CredentialDetailPage() {
                   .mutateAsync(query.etag)
                   .then(() => {
                     markSaved();
-                    navigate(returnTo, { replace: true });
+                    if (embedded) onDone?.();
+                    else navigate(returnTo, { replace: true });
                   })
                   .catch(fail);
               }}

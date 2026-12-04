@@ -4,6 +4,7 @@ import { useProxies } from "@/features/admin/api";
 import { formatRelative } from "@/lib/dates";
 import { formatList } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
+import { ProxyDetailPage } from "./proxy-detail-page";
 
 export function ProxiesPage() {
   const { data, isLoading, error } = useProxies();
@@ -14,9 +15,11 @@ export function ProxiesPage() {
       query={{ data, isLoading, error }}
       rowKey={(proxy) => proxy.id}
       rowName={(proxy) => proxy.name}
-      detailPath={(proxy) => `/admin/network/proxies/${proxy.id}`}
       createLabel={t("New proxy")}
-      createPath="/admin/network/proxies/new"
+      renderEditor={(proxy, { close }) => (
+        <ProxyDetailPage key={proxy.id} id={proxy.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => <ProxyDetailPage key="new" id="new" embedded onDone={close} />}
       columns={[
         {
           key: "name",

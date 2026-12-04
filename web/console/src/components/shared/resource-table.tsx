@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
-import { PanelRightOpen } from "lucide-react";
+import { Eye, Pencil } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -28,10 +28,12 @@ interface ResourceTableProps<T> {
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string;
+  selectedRowKey?: string | null;
   onRowClick?: (row: T) => void;
   rowHref?: (row: T) => string;
   linkColumnKey?: string;
   rowActionLabel?: string;
+  rowActionMode?: "view" | "edit";
   empty?: ReactNode;
   groupBy?: (row: T) => string;
   renderToolbar?: (visibleRows: T[]) => ReactNode;
@@ -49,17 +51,20 @@ interface ResourceTableProps<T> {
 
 const DEFAULT_PAGE_SIZE = 20;
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
-const ROW_ACTION_WIDTH = 2.75;
+const ROW_ACTION_EDIT_WIDTH = 5.25;
+const ROW_ACTION_VIEW_WIDTH = 7.25;
 
-/** A compact, clickable, grouped, and paginated data table used by list pages. */
+/** A compact, clickable, grouped, and paginated data table wrapped in a layered Frame surface. */
 export function ResourceTable<T>({
   columns,
   rows,
   rowKey,
+  selectedRowKey,
   onRowClick,
   rowHref,
   linkColumnKey = columns[0]?.key,
   rowActionLabel,
+  rowActionMode = "view",
   empty,
   groupBy,
   renderToolbar,
@@ -112,124 +117,145 @@ export function ResourceTable<T>({
     (sum, column) => sum + (column.pinned ? 0 : (column.basis ?? 0)),
     0,
   );
-  const minWidth = columns.reduce(
-    (sum, column) => sum + (column.basis ?? 0),
-    rowActionLabel ? ROW_ACTION_WIDTH : 0,
-  );
+  const actionWidth = rowActionLabel
+    ? rowActionMode === "edit"
+      ? ROW_ACTION_EDIT_WIDTH
+      : ROW_ACTION_VIEW_WIDTH
+    : 0;
+  const minWidth = columns.reduce((sum, column) => sum + (column.basis ?? 0), actionWidth);
+  const toolbarContent = renderToolbar?.(visibleRows);
+  const ActionIcon = rowActionMode === "edit" ? Pencil : Eye;
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {renderToolbar?.(visibleRows)}
-      <div className="min-w-0 overflow-clip rounded-md border bg-card">
-        <Table
-          className={cn(proportional && "table-fixed")}
-          style={proportional ? { minWidth: `${minWidth}rem` } : undefined}
-        >
-          {proportional && (
-            <colgroup>
-              {columns.map((column) => (
-                <col
-                  key={column.key}
-                  style={{
-                    width: column.pinned
-                      ? `${column.basis}rem`
-                      : `${(100 * column.basis!) / dataBasis}%`,
-                  }}
-                />
-              ))}
-              {rowActionLabel && <col style={{ width: `${ROW_ACTION_WIDTH}rem` }} />}
-            </colgroup>
-          )}
-          <TableHeader>
-            <TableRow>
-              {columns.map((column) => (
-                <TableHead key={column.key} pinned={column.pinned} className={cellClass(column)}>
-                  {column.header}
-                </TableHead>
-              ))}
-              {rowActionLabel ? (
-                <TableHead pinned className="w-11">
-                  <span className="sr-only">{rowActionLabel}</span>
-                </TableHead>
-              ) : null}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {groupedRows.map((group) => (
-              <Fragment key={group.key}>
-                {group.label ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={columns.length + (rowActionLabel ? 1 : 0)}
-                      className="bg-muted/50"
-                    >
-                      <span className="flex items-center gap-2 font-medium">
-                        {group.label}
-                        <Badge variant="secondary">
-                          {rows.filter((row) => groupBy?.(row) === group.key).length}
-                        </Badge>
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ) : null}
-                {group.rows.map((row) => (
-                  <TableRow
-                    key={rowKey(row)}
-                    className={cn(onRowClick && "cursor-pointer")}
-                    onClick={
-                      onRowClick
-                        ? (event) => {
-                            const target = event.target instanceof Element ? event.target : null;
-                            const interactiveTarget = target?.closest(
-                              "a, button, input, select, textarea, [role=button], [role=checkbox], [role=switch], [contenteditable=true], [data-row-click-ignore]",
-                            );
-                            if (
-                              interactiveTarget &&
-                              event.currentTarget.contains(interactiveTarget)
-                            ) {
-                              return;
-                            }
-                            onRowClick(row);
-                          }
-                        : undefined
-                    }
-                  >
-                    {columns.map((column) => (
-                      <TableCell
-                        key={column.key}
-                        pinned={column.pinned}
-                        className={cellClass(column)}
-                      >
-                        {rowHref && column.key === linkColumnKey ? (
-                          <Link
-                            to={rowHref(row)}
-                            className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                          >
-                            {column.render(row)}
-                          </Link>
-                        ) : (
-                          column.render(row)
-                        )}
-                      </TableCell>
-                    ))}
-                    {rowActionLabel ? (
-                      <TableCell pinned>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={rowActionLabel}
-                          title={rowActionLabel}
-                          onClick={() => onRowClick?.(row)}
-                        >
-                          <PanelRightOpen />
-                        </Button>
-                      </TableCell>
-                    ) : null}
-                  </TableRow>
+      <div className="min-w-0 rounded-2xl border bg-muted/40 p-1">
+        {toolbarContent ? <div className="px-2.5 py-2">{toolbarContent}</div> : null}
+        <div className="min-w-0 overflow-clip rounded-xl border bg-card shadow-xs">
+          <Table
+            className={cn(proportional && "table-fixed")}
+            style={proportional ? { minWidth: `${minWidth}rem` } : undefined}
+          >
+            {proportional && (
+              <colgroup>
+                {columns.map((column) => (
+                  <col
+                    key={column.key}
+                    style={{
+                      width: column.pinned
+                        ? `${column.basis}rem`
+                        : `${(100 * column.basis!) / dataBasis}%`,
+                    }}
+                  />
                 ))}
-              </Fragment>
-            ))}
-          </TableBody>
-        </Table>
+                {rowActionLabel && <col style={{ width: `${actionWidth}rem` }} />}
+              </colgroup>
+            )}
+            <TableHeader className="bg-muted/35">
+              <TableRow className="hover:bg-transparent">
+                {columns.map((column) => (
+                  <TableHead key={column.key} pinned={column.pinned} className={cellClass(column)}>
+                    {column.header}
+                  </TableHead>
+                ))}
+                {rowActionLabel ? (
+                  <TableHead
+                    pinned
+                    className={cn("px-2 text-right", rowActionMode === "edit" ? "w-21" : "w-29")}
+                  >
+                    <span className="sr-only">{rowActionLabel}</span>
+                  </TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {groupedRows.map((group) => (
+                <Fragment key={group.key}>
+                  {group.label ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={columns.length + (rowActionLabel ? 1 : 0)}
+                        className="bg-muted/50"
+                      >
+                        <span className="flex items-center gap-2 font-medium">
+                          {group.label}
+                          <Badge variant="secondary">
+                            {rows.filter((row) => groupBy?.(row) === group.key).length}
+                          </Badge>
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
+                  {group.rows.map((row) => {
+                    const key = rowKey(row);
+                    const isSelected = selectedRowKey != null && selectedRowKey === key;
+                    return (
+                      <TableRow
+                        key={key}
+                        data-state={isSelected ? "selected" : undefined}
+                        className={cn(
+                          onRowClick && "cursor-pointer",
+                          isSelected &&
+                            "bg-accent/70 [&>td:first-child]:shadow-[inset_3px_0_0_var(--primary)]",
+                        )}
+                        onClick={
+                          onRowClick
+                            ? (event) => {
+                                const target =
+                                  event.target instanceof Element ? event.target : null;
+                                const interactiveTarget = target?.closest(
+                                  "a, button, input, select, textarea, [role=button], [role=checkbox], [role=switch], [contenteditable=true], [data-row-click-ignore]",
+                                );
+                                if (
+                                  interactiveTarget &&
+                                  event.currentTarget.contains(interactiveTarget)
+                                ) {
+                                  return;
+                                }
+                                onRowClick(row);
+                              }
+                            : undefined
+                        }
+                      >
+                        {columns.map((column) => (
+                          <TableCell
+                            key={column.key}
+                            pinned={column.pinned}
+                            className={cellClass(column)}
+                          >
+                            {rowHref && column.key === linkColumnKey ? (
+                              <Link
+                                to={rowHref(row)}
+                                className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                              >
+                                {column.render(row)}
+                              </Link>
+                            ) : (
+                              column.render(row)
+                            )}
+                          </TableCell>
+                        ))}
+                        {rowActionLabel ? (
+                          <TableCell pinned className="px-2 text-right">
+                            <Button
+                              variant={isSelected ? "default" : "outline"}
+                              size="xs"
+                              aria-label={rowActionLabel}
+                              title={rowActionLabel}
+                              onClick={() => onRowClick?.(row)}
+                            >
+                              <ActionIcon className="size-3" data-icon="inline-start" />
+                              {rowActionLabel}
+                            </Button>
+                          </TableCell>
+                        ) : null}
+                      </TableRow>
+                    );
+                  })}
+                </Fragment>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       </div>
       {showPagination ? (
         <TablePagination

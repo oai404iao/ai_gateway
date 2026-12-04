@@ -56,8 +56,13 @@ import {
   type StatusValues,
   type SubmittingAction,
 } from "./user-detail-schema";
-export function UserDetailPage() {
-  const { id = "" } = useParams();
+export function UserDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const returnTo = useReturnPath("/admin/users");
   const { data, etag, isLoading, error, refetch } = useUser(id);
   const update = useUpdateUser(id);
@@ -281,7 +286,8 @@ export function UserDetailPage() {
       await remove.mutateAsync({ ifMatch: etag });
       toast.success(t("User deleted"));
       draft.markSaved();
-      draft.navigate(returnTo, { replace: true });
+      if (embedded) onDone?.();
+      else draft.navigate(returnTo, { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.code === "cannot_delete_self") {
         toast.error(t("You cannot delete your own administrator account."));
@@ -306,6 +312,8 @@ export function UserDetailPage() {
   return (
     <>
       <AdminDetailShell
+        embedded={embedded}
+        inDrawer={embedded}
         title={user?.display_name ?? t("User")}
         backPath={returnTo}
         navigationGuard={draft.navigationGuard}

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -37,7 +36,7 @@ import { SecretOnceDialog } from "@/components/shared/secret-once-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useApiKeyPolicies, useInviteUser, useUserGroups, useUsers } from "@/features/admin/api";
 import { UserBatchEditDialog } from "@/features/admin/users/user-batch-edit-dialog";
-import { UserQuickEditDrawer } from "@/features/admin/users/user-quick-edit-drawer";
+import { UserDetailPage } from "@/features/admin/users/user-detail-page";
 import { formatUsd } from "@/lib/formatters";
 import { formatRelative } from "@/lib/dates";
 import { ROLES, roleLabel } from "@/lib/permissions";
@@ -50,7 +49,6 @@ import type { ControlPlaneUser, UserRole } from "@/api/types";
 const USER_PAGE_SIZES = [10, 20, 50] as const;
 
 export function UsersPage() {
-  const origin = usePageOrigin();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(() => params.get("q") ?? "");
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -302,7 +300,8 @@ export function UsersPage() {
             }
             linkColumnKey="name"
             selectionColumnKey="selected"
-            rowHref={(user) => withReturnTo(`/admin/users/${user.id}`, origin)}
+            drawerMode="edit"
+            drawerSize="xl"
             server={{
               search,
               onSearchChange: handleSearchChange,
@@ -317,14 +316,8 @@ export function UsersPage() {
               onNext: () => cursorPagination.goNext(users.data?.next_cursor),
               isFetching: users.isFetching,
             }}
-            renderProperties={(user) => (
-              <UserQuickEditDrawer
-                key={user.id}
-                user={user}
-                groups={groups.data ?? []}
-                policies={policies.data ?? []}
-                currentUserId={currentUser?.id}
-              />
+            renderProperties={(user, { close }) => (
+              <UserDetailPage key={user.id} id={user.id} embedded onDone={close} />
             )}
             renderToolbar={(pageUsers) => (
               <div className="flex flex-wrap items-center gap-2">
