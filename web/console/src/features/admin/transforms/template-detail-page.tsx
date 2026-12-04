@@ -39,8 +39,13 @@ const empty: FormState = {
   enabled: true,
 };
 
-export function ConfigTemplateDetailPage() {
-  const { id = "" } = useParams();
+export function ConfigTemplateDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/transforms/templates");
   const { data, etag, isLoading, error } = useConfigTemplate(id);
@@ -117,7 +122,8 @@ export function ConfigTemplateDetailPage() {
         await create.mutateAsync(input);
         toast.success(t("Template created"));
         draft.markSaved();
-        draft.navigate(returnTo, { replace: true });
+        if (embedded) onDone?.();
+        else draft.navigate(returnTo, { replace: true });
       } else {
         const input: ConfigTemplateInput = {
           name: parsed.data.name,
@@ -149,6 +155,8 @@ export function ConfigTemplateDetailPage() {
 
   return (
     <AdminDetailShell
+      embedded={embedded}
+      inDrawer={embedded}
       title={isNew ? t("New template") : state.name || t("Template")}
       backPath={returnTo}
       navigationGuard={draft.navigationGuard}

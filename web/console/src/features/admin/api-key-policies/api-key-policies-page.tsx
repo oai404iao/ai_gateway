@@ -4,6 +4,7 @@ import { useApiKeyPolicies } from "@/features/admin/api";
 import { formatRelative } from "@/lib/dates";
 import { formatInteger } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
+import { ApiKeyPolicyDetailPage } from "./policy-detail-page";
 
 export function ApiKeyPoliciesPage() {
   const { data, isLoading, error } = useApiKeyPolicies();
@@ -14,9 +15,13 @@ export function ApiKeyPoliciesPage() {
       query={{ data, isLoading, error }}
       rowKey={(policy) => policy.id}
       rowName={(policy) => policy.name}
-      detailPath={(policy) => `/admin/api-key-policies/${policy.id}`}
       createLabel={t("New policy")}
-      createPath="/admin/api-key-policies/new"
+      renderEditor={(policy, { close }) => (
+        <ApiKeyPolicyDetailPage key={policy.id} id={policy.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => (
+        <ApiKeyPolicyDetailPage key="new" id="new" embedded onDone={close} />
+      )}
       columns={[
         {
           key: "name",

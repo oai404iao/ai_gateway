@@ -3,7 +3,10 @@ import { useLocation, useNavigate, useOutletContext, useSearchParams } from "rea
 import { ArrowLeft, ArrowRight, Calculator, Check, Copy, Plus, Settings2 } from "lucide-react";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource, ErrorAlert } from "@/components/shared/async-resource";
+import { ContextDrawer } from "@/components/shared/context-drawer";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ModelDetailPage } from "./model-detail-page";
+import { ModelPricingPage } from "./model-pricing-page";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -30,7 +33,7 @@ import { adminPath } from "@/features/admin/model-setup/model-setup-navigation";
 import { formatUsdAmount } from "@/lib/formatters";
 import { formatPricingTokens } from "./pricing-tokens";
 import { ServiceTierBadges } from "./service-tier-badges";
-import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
+import { usePageOrigin } from "@/lib/page-navigation";
 import type { ControlPlaneModel } from "@/api/types";
 import styles from "./models-page.module.css";
 
@@ -110,6 +113,10 @@ export function ModelsPage() {
   const position = useOutletContext<ModelDirectoryContext>();
   const [focusId, setFocusId] = useState<string | null>(null);
   const [missingRow, setMissingRow] = useState(false);
+  const [editorDrawer, setEditorDrawer] = useState<{
+    modelId: string;
+    tab: "settings" | "pricing";
+  } | null>(null);
   const tabStop = [focusId, modelId, visibleIds[0]].find((id) => id && visibleIds.includes(id));
 
   useLayoutEffect(() => {
@@ -181,9 +188,13 @@ export function ModelsPage() {
           title={t("Model configuration")}
           actions={
             <>
-              <NavigationLink to={withReturnTo("/admin/models/new", origin)} variant="outline">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditorDrawer({ modelId: "new", tab: "settings" })}
+              >
                 {t("New client model")}
-              </NavigationLink>
+              </Button>
               <NavigationLink to="/admin/models/onboarding" variant="default" size="default">
                 <Plus data-icon="inline-start" />
                 {t("Onboard model")}
@@ -390,18 +401,25 @@ export function ModelsPage() {
                         </CardHeader>
                         <CardContent className="flex flex-col gap-4">
                           <div className="flex flex-wrap items-center gap-2">
-                            <NavigationLink
-                              to={withReturnTo(`/admin/models/${selected.id}`, origin)}
+                            <Button
+                              type="button"
+                              onClick={() =>
+                                setEditorDrawer({ modelId: selected.id, tab: "settings" })
+                              }
                             >
                               <Settings2 data-icon="inline-start" />
                               {t("Edit model")}
-                            </NavigationLink>
-                            <NavigationLink
-                              to={withReturnTo(`/admin/models/${selected.id}/pricing`, origin)}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() =>
+                                setEditorDrawer({ modelId: selected.id, tab: "pricing" })
+                              }
                             >
                               <Calculator data-icon="inline-start" />
                               {t("Configure pricing")}
-                            </NavigationLink>
+                            </Button>
                             <NavigationLink
                               variant="ghost"
                               to={adminPath("/admin/models/new", {
@@ -480,6 +498,58 @@ export function ModelsPage() {
           </TabsContent>
         </Tabs>
       </div>
+      <ContextDrawer
+        open={Boolean(editorDrawer)}
+        onClose={() => setEditorDrawer(null)}
+        size="xl"
+        title={
+          editorDrawer?.modelId === "new"
+            ? t("New client model")
+            : (models.data?.find((m) => m.id === editorDrawer?.modelId)?.display_name ??
+              t("Client model"))
+        }
+        subtitle={editorDrawer?.tab === "pricing" ? t("Configure pricing") : t("Edit model")}
+      >
+        {editorDrawer ? (
+          editorDrawer.modelId === "new" ? (
+            <ModelDetailPage key="new" id="new" embedded onDone={() => setEditorDrawer(null)} />
+          ) : (
+            <Tabs
+              value={editorDrawer.tab}
+              onValueChange={(nextTab) =>
+                setEditorDrawer((current) =>
+                  current ? { ...current, tab: nextTab as "settings" | "pricing" } : null,
+                )
+              }
+            >
+              <TabsList className="mb-4 w-full">
+                <TabsTrigger value="settings" className="flex-1">
+                  {t("Edit model")}
+                </TabsTrigger>
+                <TabsTrigger value="pricing" className="flex-1">
+                  {t("Configure pricing")}
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="settings">
+                <ModelDetailPage
+                  key={editorDrawer.modelId}
+                  id={editorDrawer.modelId}
+                  embedded
+                  onDone={() => setEditorDrawer(null)}
+                />
+              </TabsContent>
+              <TabsContent value="pricing">
+                <ModelPricingPage
+                  key={editorDrawer.modelId}
+                  id={editorDrawer.modelId}
+                  embedded
+                  onDone={() => setEditorDrawer(null)}
+                />
+              </TabsContent>
+            </Tabs>
+          )
+        ) : null}
+      </ContextDrawer>
     </div>
   );
 }

@@ -77,8 +77,13 @@ import {
   type CalculatorForm,
   type PricingForm,
 } from "./model-pricing-schema";
-export function ModelPricingPage() {
-  const { id = "" } = useParams();
+export function ModelPricingPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const [searchParams] = useSearchParams();
   const returnTo = safeAdminReturnPath(searchParams.get("returnTo"), `/admin/models/${id}`);
   const { data, etag, isLoading, error, refetch } = useModel(id);
@@ -282,7 +287,8 @@ export function ModelPricingPage() {
           resetPricing(refreshed.data.data, refreshed.data.etag);
           toast.success(t("Model pricing updated"));
           markSaved();
-          if (searchParams.has("returnTo")) navigate(returnTo, { replace: true });
+          if (embedded) onDone?.();
+          else if (searchParams.has("returnTo")) navigate(returnTo, { replace: true });
         } else {
           setReloadRequired(true);
           toast.error(t("Pricing was saved, but the latest model version could not be reloaded."));
@@ -330,6 +336,8 @@ export function ModelPricingPage() {
 
   return (
     <AdminDetailShell
+      embedded={embedded}
+      inDrawer={embedded}
       navigationGuard={navigationGuard}
       title={data?.data.display_name || t("Model pricing")}
       backPath={returnTo}

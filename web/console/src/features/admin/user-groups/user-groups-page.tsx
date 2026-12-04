@@ -4,6 +4,7 @@ import { useApiKeyPolicies, useUserGroups } from "@/features/admin/api";
 import { formatRelative } from "@/lib/dates";
 import { roleLabel } from "@/lib/permissions";
 import { useI18n } from "@/app/i18n";
+import { UserGroupDetailPage } from "./user-group-detail-page";
 
 export function UserGroupsPage() {
   const groups = useUserGroups();
@@ -23,9 +24,13 @@ export function UserGroupsPage() {
       }}
       rowKey={(group) => group.id}
       rowName={(group) => group.name}
-      detailPath={(group) => `/admin/user-groups/${group.id}`}
       createLabel={t("New user group")}
-      createPath="/admin/user-groups/new"
+      renderEditor={(group, { close }) => (
+        <UserGroupDetailPage key={group.id} id={group.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => (
+        <UserGroupDetailPage key="new" id="new" embedded onDone={close} />
+      )}
       columns={[
         {
           key: "name",

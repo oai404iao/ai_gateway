@@ -244,34 +244,38 @@ function LatencyBreakdown({ log }: { log: RequestLogView }) {
   const ttftPercent = ttftMs != null ? Math.min(100, (ttftMs / totalMs) * 100) : 0;
 
   return (
-    <div className="mb-4 rounded-lg border bg-muted/30 p-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">{t("Latency breakdown")}</span>
-        <span className="font-mono text-xs font-medium tabular-nums text-foreground">
-          {formatDurationMs(totalMs)}
-        </span>
+    <div className="mb-4 rounded-2xl border bg-muted/40 p-1">
+      <div className="rounded-xl border bg-card p-3.5 shadow-xs">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            {t("Latency breakdown")}
+          </span>
+          <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
+            {formatDurationMs(totalMs)}
+          </span>
+        </div>
+        {ttftMs != null && generationMs != null ? (
+          <>
+            <div
+              className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-muted"
+              aria-hidden="true"
+            >
+              <div className="h-full bg-primary" style={{ width: `${ttftPercent}%` }} />
+              <div className="h-full flex-1 bg-info/70" />
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                {t("Time to first token")}: {formatDurationMs(ttftMs)}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-info/70" aria-hidden="true" />
+                {t("Generation")}: {formatDurationMs(generationMs)}
+              </span>
+            </div>
+          </>
+        ) : null}
       </div>
-      {ttftMs != null && generationMs != null ? (
-        <>
-          <div
-            className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-muted"
-            aria-hidden="true"
-          >
-            <div className="h-full bg-primary" style={{ width: `${ttftPercent}%` }} />
-            <div className="h-full flex-1 bg-info/70" />
-          </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-              {t("Time to first token")}: {formatDurationMs(ttftMs)}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-info/70" aria-hidden="true" />
-              {t("Generation")}: {formatDurationMs(generationMs)}
-            </span>
-          </div>
-        </>
-      ) : null}
     </div>
   );
 }
@@ -331,95 +335,103 @@ export function LogInspectorDrawer({
       {detail.data ? (
         <>
           <LatencyBreakdown log={detail.data} />
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-4 [&>div]:min-w-0 [&>div:has(.whitespace-pre-wrap)]:col-span-2">
-            <DetailField label={t("Started")} value={formatDateTime(detail.data.started_at)} />
-            <DetailField
-              label={t("Model")}
-              value={
-                <div className="flex flex-col items-start gap-1">
-                  <RequestModel log={detail.data} />
-                  {isSystemView ? (
-                    <Link
-                      to={`/admin/models?q=${encodeURIComponent(detail.data.client_model)}`}
-                      className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
-                    >
-                      {t("Inspect model")}
-                      <ExternalLink className="size-3 shrink-0" aria-hidden />
-                    </Link>
-                  ) : null}
-                </div>
-              }
-            />
-            <DetailField
-              label={t("Operation")}
-              value={apiOperationLabel(detail.data.api_operation)}
-            />
-            <DetailField
-              label={t("Protocol")}
-              value={requestProtocolLabel(detail.data.request_protocol, t)}
-            />
-            <DetailField label={t("Channel group")} value={detail.data.channel_group_name ?? "—"} />
-            {isSystemView ? (
-              <>
-                <DetailField
-                  label={t("Channel")}
-                  value={
-                    detail.data.channel_name ? (
+          <div className="rounded-2xl border bg-muted/40 p-1">
+            <dl className="grid grid-cols-2 gap-x-3 gap-y-4 rounded-xl border bg-card p-4 shadow-xs [&>div]:min-w-0 [&>div:has(.whitespace-pre-wrap)]:col-span-2">
+              <DetailField label={t("Started")} value={formatDateTime(detail.data.started_at)} />
+              <DetailField
+                label={t("Model")}
+                value={
+                  <div className="flex flex-col items-start gap-1">
+                    <RequestModel log={detail.data} />
+                    {isSystemView ? (
                       <Link
-                        to="/admin/routing/channels"
-                        title={t("Inspect channel")}
-                        className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+                        to={`/admin/models?q=${encodeURIComponent(detail.data.client_model)}`}
+                        className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
                       >
-                        <span className="break-words">{detail.data.channel_name}</span>
+                        {t("Inspect model")}
                         <ExternalLink className="size-3 shrink-0" aria-hidden />
                       </Link>
-                    ) : (
-                      "—"
-                    )
-                  }
-                />
-                <DetailField
-                  label={t("User")}
-                  value={
-                    detail.data.user_name ? (
-                      <Link
-                        to={`/admin/users?q=${encodeURIComponent(detail.data.user_name)}`}
-                        title={t("Inspect user")}
-                        className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
-                      >
-                        <span className="break-words">{detail.data.user_name}</span>
-                        <ExternalLink className="size-3 shrink-0" aria-hidden />
-                      </Link>
-                    ) : (
-                      "—"
-                    )
-                  }
-                />
-              </>
-            ) : null}
-            <DetailField
-              label={t("Outcome")}
-              value={
-                <Badge variant={outcomeVariant(detail.data.outcome)}>
-                  {outcomeLabel(detail.data.outcome)}
-                </Badge>
-              }
-            />
-            <DetailField label={t("Tokens")} value={<TokenUsage log={detail.data} />} />
-            <DetailField label={t("Cost")} value={<RequestCost log={detail.data} />} />
-            <DetailField label={t("Duration")} value={<RequestDuration log={detail.data} />} />
-            <DetailField label={t("HTTP")} value={detail.data.response_status_code ?? "—"} />
-            <DetailField label={t("Error code")} value={detail.data.error_code ?? "—"} mono />
-            <DetailField
-              label={t("Error detail")}
-              value={
-                <span className="whitespace-pre-wrap break-words">
-                  {detail.data.error_summary ?? "—"}
-                </span>
-              }
-            />
-            <DetailField label={t("Completed")} value={formatDateTime(detail.data.completed_at)} />
-          </dl>
+                    ) : null}
+                  </div>
+                }
+              />
+              <DetailField
+                label={t("Operation")}
+                value={apiOperationLabel(detail.data.api_operation)}
+              />
+              <DetailField
+                label={t("Protocol")}
+                value={requestProtocolLabel(detail.data.request_protocol, t)}
+              />
+              <DetailField
+                label={t("Channel group")}
+                value={detail.data.channel_group_name ?? "—"}
+              />
+              {isSystemView ? (
+                <>
+                  <DetailField
+                    label={t("Channel")}
+                    value={
+                      detail.data.channel_name ? (
+                        <Link
+                          to="/admin/routing/channels"
+                          title={t("Inspect channel")}
+                          className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+                        >
+                          <span className="break-words">{detail.data.channel_name}</span>
+                          <ExternalLink className="size-3 shrink-0" aria-hidden />
+                        </Link>
+                      ) : (
+                        "—"
+                      )
+                    }
+                  />
+                  <DetailField
+                    label={t("User")}
+                    value={
+                      detail.data.user_name ? (
+                        <Link
+                          to={`/admin/users?q=${encodeURIComponent(detail.data.user_name)}`}
+                          title={t("Inspect user")}
+                          className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+                        >
+                          <span className="break-words">{detail.data.user_name}</span>
+                          <ExternalLink className="size-3 shrink-0" aria-hidden />
+                        </Link>
+                      ) : (
+                        "—"
+                      )
+                    }
+                  />
+                </>
+              ) : null}
+              <DetailField
+                label={t("Outcome")}
+                value={
+                  <Badge variant={outcomeVariant(detail.data.outcome)}>
+                    {outcomeLabel(detail.data.outcome)}
+                  </Badge>
+                }
+              />
+              <DetailField label={t("Tokens")} value={<TokenUsage log={detail.data} />} />
+              <DetailField label={t("Cost")} value={<RequestCost log={detail.data} />} />
+              <DetailField label={t("Duration")} value={<RequestDuration log={detail.data} />} />
+              <DetailField label={t("HTTP")} value={detail.data.response_status_code ?? "—"} />
+              <DetailField label={t("Error code")} value={detail.data.error_code ?? "—"} mono />
+              <DetailField
+                label={t("Error detail")}
+                value={
+                  <span className="whitespace-pre-wrap break-words">
+                    {detail.data.error_summary ?? "—"}
+                  </span>
+                }
+              />
+              <DetailField
+                label={t("Completed")}
+                value={formatDateTime(detail.data.completed_at)}
+              />
+            </dl>
+          </div>
         </>
       ) : null}
     </AsyncResource>

@@ -113,7 +113,7 @@ describe("upstream credential management", () => {
     );
     const user = userEvent.setup();
     renderAt("?connector=acme");
-    await user.click(await screen.findByRole("link", { name: "New credential" }));
+    await user.click(await screen.findByRole("button", { name: "New credential" }));
     expect(await screen.findByRole("combobox", { name: "Connector" })).toHaveTextContent("acme");
     await user.type(screen.getByLabelText("Name"), "Scoped to plugin");
     await user.type(screen.getByLabelText("Credential secret"), "test-secret");

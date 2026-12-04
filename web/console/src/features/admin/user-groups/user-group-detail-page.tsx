@@ -64,8 +64,13 @@ const empty: FormState = {
   visible_codex_quota_group_ids: [],
 };
 
-export function UserGroupDetailPage() {
-  const { id = "" } = useParams();
+export function UserGroupDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/user-groups");
   const detail = useUserGroup(id);
@@ -132,7 +137,8 @@ export function UserGroupDetailPage() {
         await create.mutateAsync(input);
         toast.success(t("User group created"));
         draft.markSaved();
-        draft.navigate(returnTo, { replace: true });
+        if (embedded) onDone?.();
+        else draft.navigate(returnTo, { replace: true });
       } else {
         await update.mutateAsync({ input, ifMatch: detail.etag });
         draft.markSaved();
@@ -154,7 +160,8 @@ export function UserGroupDetailPage() {
       await remove.mutateAsync({ ifMatch: detail.etag });
       toast.success(t("User group deleted"));
       draft.markSaved();
-      draft.navigate(returnTo, { replace: true });
+      if (embedded) onDone?.();
+      else draft.navigate(returnTo, { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.code === "protected_user_group") {
         toast.error(t("Built-in default groups cannot be deleted."));
@@ -190,6 +197,8 @@ export function UserGroupDetailPage() {
   return (
     <>
       <AdminDetailShell
+        embedded={embedded}
+        inDrawer={embedded}
         title={isNew ? t("New user group") : state.name || t("User group")}
         backPath={returnTo}
         navigationGuard={draft.navigationGuard}

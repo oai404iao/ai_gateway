@@ -89,12 +89,25 @@ function fromLocalInput(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toISOString();
 }
 
-export function ModelDetailPage() {
-  const { id = "" } = useParams();
-  return <ModelEditor key={id} id={id} />;
+export function ModelDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
+  return <ModelEditor key={id} id={id} embedded={embedded} onDone={onDone} />;
 }
 
-function ModelEditor({ id }: { id: string }) {
+function ModelEditor({
+  id,
+  embedded = false,
+  onDone,
+}: {
+  id: string;
+  embedded?: boolean;
+  onDone?: () => void;
+}) {
   const isNew = id === "new";
   const [searchParams] = useSearchParams();
   const copyFrom = isNew ? validResourceId(searchParams.get("copyFrom")) : null;
@@ -242,12 +255,13 @@ function ModelEditor({ id }: { id: string }) {
         await create.mutateAsync(input);
         markSaved();
         toast.success(t("Client model created"));
-        navigate(returnTo, { replace: true });
+        if (embedded) onDone?.();
+        else navigate(returnTo, { replace: true });
       } else {
         await update.mutateAsync({ input, ifMatch: baselineEtag });
         markSaved();
         toast.success(t("Client model updated"));
-        if (searchParams.has("returnTo")) navigate(returnTo, { replace: true });
+        if (!embedded && searchParams.has("returnTo")) navigate(returnTo, { replace: true });
       }
     } catch (error) {
       if (!isNew && error instanceof ApiError && error.isConflict) {
@@ -271,7 +285,8 @@ function ModelEditor({ id }: { id: string }) {
       await remove.mutateAsync({ ifMatch: baselineEtag });
       markSaved();
       toast.success(t("Client model deleted"));
-      navigate(returnTo, { replace: true });
+      if (embedded) onDone?.();
+      else navigate(returnTo, { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
         setConflict(true);
@@ -299,6 +314,8 @@ function ModelEditor({ id }: { id: string }) {
   return (
     <>
       <AdminDetailShell
+        embedded={embedded}
+        inDrawer={embedded}
         navigationGuard={navigationGuard}
         actionBar={
           <ConfigurationSaveBar dirty={dirty}>

@@ -56,8 +56,13 @@ const defaults: FormValues = {
   enabled: true,
 };
 
-export function LogicalChannelDetailPage() {
-  const { id = "" } = useParams();
+export function LogicalChannelDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const routeParams = useParams();
+  const id = propId ?? routeParams.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/routing/channels");
   const [params, setParams] = useSearchParams();
@@ -141,9 +146,11 @@ export function LogicalChannelDetailPage() {
       if (isNew) {
         const result = await create.mutateAsync(input);
         markSaved();
-        navigate(withReturnTo(`/admin/routing/logical-channels/${result.id}`, returnTo), {
-          replace: true,
-        });
+        if (embedded) onDone?.();
+        else
+          navigate(withReturnTo(`/admin/routing/logical-channels/${result.id}`, returnTo), {
+            replace: true,
+          });
       } else {
         await update.mutateAsync({ input, ifMatch: query.etag });
       }
@@ -165,7 +172,8 @@ export function LogicalChannelDetailPage() {
       await remove.mutateAsync({ ifMatch: query.etag });
       toast.success(t("Channel deleted"));
       markSaved();
-      navigate(returnTo, { replace: true });
+      if (embedded) onDone?.();
+      else navigate(returnTo, { replace: true });
     } catch (error) {
       toast.error(t(controlPlaneMutationErrorMessage(error, "Could not delete logical channel.")));
     }
@@ -174,6 +182,8 @@ export function LogicalChannelDetailPage() {
   return (
     <>
       <AdminDetailShell
+        embedded={embedded}
+        inDrawer={embedded}
         title={isNew ? t("New channel") : (channel?.name ?? t("Logical channel"))}
         backPath={
           editingCapability

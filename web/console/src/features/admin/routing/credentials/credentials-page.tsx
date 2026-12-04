@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConnectorPlugins } from "@/features/admin/connectors/api";
+import { CredentialDetailPage } from "./credential-detail-page";
 
 const CodexCredentials = lazy(
   () => import("@/features/admin/providers/codex-oauth/codex-oauth-page"),
@@ -67,9 +68,24 @@ export function CredentialsPage() {
                 }}
                 rowKey={(credential) => credential.id}
                 rowName={(credential) => credential.name}
-                detailPath={(credential) => `/admin/routing/upstream-credentials/${credential.id}`}
                 createLabel={t("New credential")}
-                createPath={`/admin/routing/upstream-credentials/new?${new URLSearchParams({ connector: item.id })}`}
+                renderEditor={(credential, { close }) => (
+                  <CredentialDetailPage
+                    key={credential.id}
+                    id={credential.id}
+                    embedded
+                    onDone={close}
+                  />
+                )}
+                renderCreator={({ close }) => (
+                  <CredentialDetailPage
+                    key={`new-${item.id}`}
+                    id="new"
+                    embedded
+                    initialConnector={item.id}
+                    onDone={close}
+                  />
+                )}
                 columns={[
                   { key: "name", header: t("Name"), render: (credential) => credential.name },
                   {

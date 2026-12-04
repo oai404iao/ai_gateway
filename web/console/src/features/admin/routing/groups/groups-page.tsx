@@ -2,6 +2,7 @@ import { AdminListPage } from "@/features/admin/components/admin-list-page";
 import { useRoutingGroups } from "@/features/admin/api";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
+import { GroupDetailPage } from "./group-detail-page";
 
 export function GroupsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const query = useRoutingGroups();
@@ -13,9 +14,11 @@ export function GroupsPage({ embedded = false }: { embedded?: boolean } = {}) {
       query={query}
       rowKey={(group) => group.id}
       rowName={(group) => group.name}
-      detailPath={(group) => `/admin/routing/groups/${group.id}`}
       createLabel={t("New group")}
-      createPath="/admin/routing/groups/new"
+      renderEditor={(group, { close }) => (
+        <GroupDetailPage key={group.id} id={group.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => <GroupDetailPage key="new" id="new" embedded onDone={close} />}
       columns={[
         { key: "name", header: t("Name"), render: (group) => group.name },
         {

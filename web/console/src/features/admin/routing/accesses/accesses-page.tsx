@@ -2,6 +2,7 @@ import { AdminListPage } from "@/features/admin/components/admin-list-page";
 import { useUpstreamAccesses } from "@/features/admin/api";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
+import { AccessDetailPage } from "./access-detail-page";
 
 export function AccessesPage() {
   const query = useUpstreamAccesses();
@@ -13,9 +14,11 @@ export function AccessesPage() {
       rowKey={(access) => access.id}
       rowName={(access) => access.name}
       searchText={(access) => `${access.name} ${access.connector_kind} ${access.base_url}`}
-      detailPath={(access) => `/admin/routing/accesses/${access.id}`}
       createLabel={t("New access")}
-      createPath="/admin/routing/accesses/new"
+      renderEditor={(access, { close }) => (
+        <AccessDetailPage key={access.id} id={access.id} embedded onDone={close} />
+      )}
+      renderCreator={({ close }) => <AccessDetailPage key="new" id="new" embedded onDone={close} />}
       columns={[
         { key: "name", header: t("Name"), render: (access) => access.name },
         { key: "connector", header: t("Connector"), render: (access) => access.connector_kind },

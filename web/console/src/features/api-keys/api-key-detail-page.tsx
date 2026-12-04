@@ -96,12 +96,25 @@ const emptyEditValues: EditValues = {
   quota_limit_amount: null,
 };
 
-export function ApiKeyDetailPage() {
-  const { id = "" } = useParams();
-  return <ApiKeyDetail key={id} id={id} />;
+export function ApiKeyDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
+  return <ApiKeyDetail key={id} id={id} embedded={embedded} onDone={onDone} />;
 }
 
-function ApiKeyDetail({ id }: { id: string }) {
+function ApiKeyDetail({
+  id,
+  embedded = false,
+  onDone,
+}: {
+  id: string;
+  embedded?: boolean;
+  onDone?: () => void;
+}) {
   const returnTo = useReturnPath("/api-keys");
   const { data, isLoading, isFetching, error, refetch } = useOwnApiKey(id);
   const [baseline, setBaseline] = useState<KeyVersion>();
@@ -244,7 +257,8 @@ function ApiKeyDetail({ id }: { id: string }) {
       await revoke.mutateAsync({ id, reason: { reason: revokeReason || "revoked by owner" } });
       toast.success(t("API key revoked"));
       markSaved();
-      navigate(returnTo, { replace: true });
+      if (embedded) onDone?.();
+      else navigate(returnTo, { replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("Revoke failed"));
     }
@@ -257,7 +271,8 @@ function ApiKeyDetail({ id }: { id: string }) {
       await remove.mutateAsync({ ifMatch: baseline.etag });
       toast.success(t("API key deleted"));
       markSaved();
-      navigate(returnTo, { replace: true });
+      if (embedded) onDone?.();
+      else navigate(returnTo, { replace: true });
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
         toast.error(t("This key was changed by another session. Reload before deleting it."));
@@ -315,15 +330,19 @@ function ApiKeyDetail({ id }: { id: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {navigationGuard}
-      <PageHeader
-        title={key && !missing ? key.name : t("API key")}
-        backTo={returnTo}
-        actions={
-          key &&
-          !pageError &&
-          key.status !== "revoked" && <Button onClick={() => setEditing(true)}>{t("Edit")}</Button>
-        }
-      />
+      {!embedded ? (
+        <PageHeader
+          title={key && !missing ? key.name : t("API key")}
+          backTo={returnTo}
+          actions={
+            key &&
+            !pageError &&
+            key.status !== "revoked" && (
+              <Button onClick={() => setEditing(true)}>{t("Edit")}</Button>
+            )
+          }
+        />
+      ) : null}
       <AsyncResource isLoading={isLoading} error={pageError}>
         {key && (
           <>
@@ -375,7 +394,182 @@ function ApiKeyDetail({ id }: { id: string }) {
                 <DetailField label={t("Created")} value={formatDateTime(key.created_at)} />
               </dl>
             </section>
-            {key.status !== "revoked" && (
+            {key.status !== "revoked" && embedded && (
+              <section className="flex flex-col gap-4 rounded-2xl border bg-muted/40 p-1">
+                <div className="flex flex-col gap-4 rounded-xl border bg-card p-4 shadow-xs">
+                  <div>
+                    <h3 className="text-sm font-semibold">{t("Edit API key")}</h3>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {t("Renaming or disabling takes effect immediately.")}
+                    </p>
+                  </div>
+                  {reloadRequired && (
+                    <Alert variant="destructive">
+                      <AlertTitle>
+                        {t("This version of the API key can no longer be saved.")}
+                      </AlertTitle>
+                      <AlertDescription>
+                        {error
+                          ? t("The latest version could not be loaded. Your draft has been kept.")
+                          : t(
+                              "Load the latest version before editing again. This will discard your draft.",
+                            )}
+                      </AlertDescription>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="justify-self-start"
+                        disabled={isFetching}
+                        onClick={() => (isDirty ? setDiscardOpen(true) : void reloadLatest())}
+                      >
+                        {isFetching ? <Spinner data-icon="inline-start" /> : null}
+                        {t("Load latest version")}
+                      </Button>
+                    </Alert>
+                  )}
+                  <form
+                    onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+                    className="flex flex-col gap-4"
+                  >
+                    <FieldSet disabled={writeBlocked} className="grid gap-4 sm:grid-cols-2">
+                      <Field data-invalid={Boolean(form.formState.errors.name)}>
+                        <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
+                        <Input
+                          id="name"
+                          aria-invalid={Boolean(form.formState.errors.name)}
+                          {...form.register("name")}
+                        />
+                        {form.formState.errors.name ? (
+                          <FieldError>{t(form.formState.errors.name.message ?? "")}</FieldError>
+                        ) : null}
+                      </Field>
+                      <Controller
+                        control={form.control}
+                        name="status"
+                        render={({ field, fieldState }) => (
+                          <Field data-invalid={fieldState.invalid}>
+                            <FieldLabel htmlFor="status">{t("Status")}</FieldLabel>
+                            <Select value={field.value} onValueChange={field.onChange}>
+                              <SelectTrigger id="status" aria-invalid={fieldState.invalid}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectGroup>
+                                  {API_KEY_STATUSES.filter((status) => status !== "revoked").map(
+                                    (status) => (
+                                      <SelectItem key={status} value={status}>
+                                        {status === "active" ? t("Active") : t("Disabled")}
+                                      </SelectItem>
+                                    ),
+                                  )}
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                            {fieldState.error ? (
+                              <FieldError>{t(fieldState.error.message ?? "")}</FieldError>
+                            ) : null}
+                          </Field>
+                        )}
+                      />
+                      <Field>
+                        <FieldLabel htmlFor="expires_at">{t("Expires at (optional)")}</FieldLabel>
+                        <Input
+                          id="expires_at"
+                          type="datetime-local"
+                          {...form.register("expires_at")}
+                        />
+                      </Field>
+                      {options.error ? (
+                        <FieldError className="sm:col-span-2">
+                          {options.error instanceof Error
+                            ? options.error.message
+                            : t("Unable to load API key target options.")}
+                        </FieldError>
+                      ) : null}
+                      <div className="sm:col-span-2">
+                        <RoutingTargetFields
+                          groups={targetGroups}
+                          channels={targetChannels}
+                          selectedGroupIds={selectedGroupIds}
+                          selectedChannelIds={selectedChannelIds}
+                          onChange={(allowedGroupIds, allowedChannelIds) => {
+                            form.setValue("allowed_group_ids", allowedGroupIds, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            });
+                            form.setValue("allowed_channel_ids", allowedChannelIds, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            });
+                          }}
+                          legend={t("API Key Policy targets")}
+                          description={
+                            options.data?.policy_enabled === false
+                              ? t("Ask an administrator to assign an active API key policy.")
+                              : undefined
+                          }
+                          error={targetError ? t(targetError) : undefined}
+                        />
+                      </div>
+                      <NullableNumberField
+                        id="requests_per_minute"
+                        label={t("Requests / minute")}
+                        value={requestsPerMinute}
+                        onChange={(value) =>
+                          form.setValue("requests_per_minute", value, {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                        }
+                        error={
+                          form.formState.errors.requests_per_minute?.message
+                            ? t(form.formState.errors.requests_per_minute.message)
+                            : undefined
+                        }
+                      />
+                      <NullableNumberField
+                        id="max_concurrent_requests"
+                        label={t("Max concurrent requests")}
+                        value={maxConcurrentRequests}
+                        onChange={(value) =>
+                          form.setValue("max_concurrent_requests", value, {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                        }
+                        error={
+                          form.formState.errors.max_concurrent_requests?.message
+                            ? t(form.formState.errors.max_concurrent_requests.message)
+                            : undefined
+                        }
+                      />
+                      <DecimalField
+                        id="quota_limit_amount"
+                        label={t("Quota limit amount")}
+                        value={quotaLimitAmount}
+                        onChange={(value) =>
+                          form.setValue("quota_limit_amount", value || null, {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                        }
+                        error={
+                          form.formState.errors.quota_limit_amount?.message
+                            ? t(form.formState.errors.quota_limit_amount.message)
+                            : undefined
+                        }
+                        description={t("Leave blank for no per-key quota limit.")}
+                      />
+                    </FieldSet>
+                    <Button type="submit" className="self-start" disabled={writeBlocked}>
+                      {submitting ? <Spinner data-icon="inline-start" /> : null}
+                      {t("Save changes")}
+                    </Button>
+                  </form>
+                </div>
+              </section>
+            )}
+            {key.status !== "revoked" && !embedded && (
               <Sheet
                 open={editing}
                 onOpenChange={(open) => {

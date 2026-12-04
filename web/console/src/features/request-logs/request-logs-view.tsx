@@ -131,7 +131,7 @@ export function RequestLogsView({ title, basePath, useLogs, scope }: RequestLogs
         visibleRows={matchingRows}
         filterToggleRef={filterToggleRef}
       />
-      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start">
+      <div className="flex min-w-0 flex-col gap-4">
         <section
           aria-label={t("Requests")}
           className="min-w-0 flex-1 [&_tr:has([aria-current=true])]:bg-accent/60"
@@ -149,8 +149,10 @@ export function RequestLogsView({ title, basePath, useLogs, scope }: RequestLogs
               }
               rows={matchingRows}
               rowKey={(log) => log.id}
+              selectedRowKey={selectedId}
               onRowClick={(log) => setSelectedId(log.id)}
               rowActionLabel={t("View details")}
+              rowActionMode="view"
               pagination={false}
             />
             <CursorPagination

@@ -36,20 +36,15 @@ describe("Channel configuration", () => {
     const user = userEvent.setup();
     renderAppAt("/admin/routing/channels");
     await user.type(await screen.findByRole("searchbox", { name: "Search records" }), "Archived");
-    expect(screen.queryByRole("link", { name: LOGICAL_CHANNEL.name })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Inspect Archived east" }));
+    expect(screen.queryByText(LOGICAL_CHANNEL.name)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit Archived east" }));
     const panel = screen.getByRole("complementary", { name: "Archived east" });
-    expect(within(panel).getByText(ROUTING_GROUP.name)).toBeVisible();
+    expect(await within(panel).findByRole("button", { name: "Save channel" })).toBeVisible();
     expect(within(panel).queryByText(next.id)).not.toBeInTheDocument();
-    const url = new URL(
-      within(panel).getByRole<HTMLAnchorElement>("link", { name: "Open configuration" }).href,
-    );
-    expect(url.pathname).toBe(`/admin/routing/logical-channels/${next.id}`);
-    expect(url.searchParams.get("returnTo")).toBe("/admin/routing/channels?q=Archived");
     expect(within(panel).getByRole("button", { name: "Next item" })).toBeDisabled();
     await user.click(within(panel).getByRole("button", { name: "Close" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Inspect Archived east" })).toHaveFocus(),
+      expect(screen.getByRole("button", { name: "Edit Archived east" })).toHaveFocus(),
     );
   });
 

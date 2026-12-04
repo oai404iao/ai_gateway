@@ -34,9 +34,9 @@ it("discards fresh personal data when the authenticated owner changes on the sam
       </BrowserRouter>
     </AppProviders>,
   );
-  expect(await screen.findByRole("link", { name: "First owner credential" })).toBeVisible();
+  expect(await screen.findByText("First owner credential")).toBeVisible();
   act(seedUserSession);
   expect(screen.queryByText("First owner credential")).not.toBeInTheDocument();
-  expect(await screen.findByRole("link", { name: "Second owner credential" })).toBeVisible();
+  expect(await screen.findByText("Second owner credential")).toBeVisible();
   expect(screen.queryByRole("link", { name: "Management" })).not.toBeInTheDocument();
 });

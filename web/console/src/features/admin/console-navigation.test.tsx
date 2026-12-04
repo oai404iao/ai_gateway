@@ -33,7 +33,7 @@ describe("Console navigation contracts", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("returns to the filtered list and page through an accessible identity link", async () => {
+  it("preserves the filtered list and page when opening and closing the floating edit drawer", async () => {
     const rows = Array.from({ length: 20 }, (_, i) => ({
       ...LOGICAL_CHANNEL,
       id: `channel-${i}`,
@@ -47,16 +47,15 @@ describe("Console navigation contracts", () => {
     const origin = `/admin/routing/channels?group=${ROUTING_GROUP.id}&page=2`;
     renderAt(origin);
     const user = userEvent.setup();
-    const link = await screen.findByRole("link", { name: LOGICAL_CHANNEL.name });
-    link.focus();
-    await user.keyboard("{Enter}");
-    const back = await screen.findByRole("link", { name: "Back to channels" });
-    expect(back).toHaveAttribute("href", origin);
-    expect(screen.getAllByRole("link", { name: /^Back to/ })).toHaveLength(1);
-    await user.click(back);
-    expect(await screen.findByRole("link", { name: LOGICAL_CHANNEL.name })).toBeInTheDocument();
+    const editButton = await screen.findByRole("button", { name: `Edit ${LOGICAL_CHANNEL.name}` });
+    await user.click(editButton);
+    expect(
+      await screen.findByRole("complementary", { name: LOGICAL_CHANNEL.name }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary", { name: LOGICAL_CHANNEL.name })).toBeNull();
     expect(window.location.search).toBe(`?group=${ROUTING_GROUP.id}&page=2`);
-    expect(screen.queryByRole("link", { name: "Channel 0" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Channel 0")).not.toBeInTheDocument();
   });
 
   it("uses a safe parent after direct entry with a malicious return target", async () => {

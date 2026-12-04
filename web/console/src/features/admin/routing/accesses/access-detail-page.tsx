@@ -62,8 +62,13 @@ const timeoutFields = [
 ] as const;
 const optionalTimeout = (value: string) => (value === "" ? null : Number(value));
 
-export function AccessDetailPage() {
-  const { id = "" } = useParams();
+export function AccessDetailPage({
+  id: propId,
+  embedded = false,
+  onDone,
+}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  const params = useParams();
+  const id = propId ?? params.id ?? "";
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/routing/accesses");
   const { t } = useI18n();
@@ -120,7 +125,11 @@ export function AccessDetailPage() {
       if (isNew) {
         const result = await create.mutateAsync(input);
         markSaved();
-        navigate(withReturnTo(`/admin/routing/accesses/${result.id}`, returnTo), { replace: true });
+        if (embedded) onDone?.();
+        else
+          navigate(withReturnTo(`/admin/routing/accesses/${result.id}`, returnTo), {
+            replace: true,
+          });
       } else {
         await update.mutateAsync({ input, ifMatch: query.etag });
       }
@@ -138,6 +147,8 @@ export function AccessDetailPage() {
   });
   return (
     <AdminDetailShell
+      embedded={embedded}
+      inDrawer={embedded}
       title={isNew ? t("New access") : (access?.name ?? t("Upstream access"))}
       description={
         isNew
