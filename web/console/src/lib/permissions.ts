@@ -29,9 +29,6 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   "images_edit",
 ];
 
-/** Permissions recognized by the data plane. */
-export const PERMISSIONS = ["proxy", "models.read"] as const;
-
 export const ROLES: readonly UserRole[] = ["user", "admin"];
 
 export const USER_STATUSES = ["active", "invited", "suspended", "disabled"] as const;
@@ -85,10 +82,6 @@ export function selectionStrategyLabel(value: SelectionStrategy): string {
   return value === "weighted_random"
     ? translate("Weighted random")
     : translate("Weighted round-robin");
-}
-
-export function requestCompressionLabel(value: RequestCompression): string {
-  return value === "default" ? translate("Default") : "Zstandard (zstd)";
 }
 
 /** OpenAI operation names intentionally remain in English product terms. */

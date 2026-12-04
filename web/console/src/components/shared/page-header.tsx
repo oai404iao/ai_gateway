@@ -1,5 +1,3 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useI18n } from "@/app/i18n";
 import { ArrowLeft } from "lucide-react";
 import { NavigationLink } from "./navigation-link";
@@ -49,20 +47,5 @@ export function PageHeader({
         ) : null}
       </div>
     </div>
-  );
-}
-
-export function PageHeaderSkeleton() {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <Skeleton className="h-5 w-40" />
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Skeleton className="h-4 w-full" />
-      </CardContent>
-    </Card>
   );
 }

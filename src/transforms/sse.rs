@@ -40,14 +40,7 @@ impl SseEventPatchPlan {
         }
     }
 
-    #[must_use]
-    pub fn chat_completions_entries(&self) -> Option<&[ChatCompletionsSsePatchEntry]> {
-        match self {
-            Self::OpenAiChatCompletions { entries } => Some(entries),
-            Self::OpenAiResponses { .. } | Self::OpenAiImages => None,
-        }
-    }
-
+    #[cfg(test)]
     #[must_use]
     pub fn responses_entries(&self) -> Option<&[ResponsesSsePatchEntry]> {
         match self {

@@ -250,22 +250,6 @@ pub enum AutomaticDisableTrigger {
     ErrorMessageKeyword(Arc<str>),
 }
 
-impl AutomaticDisableSettings {
-    #[must_use]
-    pub fn matches_trigger(&self, trigger: &AutomaticDisableTrigger) -> bool {
-        if !self.enabled {
-            return false;
-        }
-        match trigger {
-            AutomaticDisableTrigger::HttpStatus(status) => self.error_status_codes.contains(status),
-            AutomaticDisableTrigger::ErrorMessageKeyword(keyword) => self
-                .error_message_keywords
-                .iter()
-                .any(|candidate| candidate.to_lowercase() == keyword.to_lowercase()),
-        }
-    }
-}
-
 /// Scope for periodic upstream test requests.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScheduledTestingMode {
@@ -597,64 +581,6 @@ impl SystemRuntimeSettings {
             automatic_disable: AutomaticDisableSettings::default(),
             scheduled_testing: ScheduledTestingSettings::default(),
             session_affinity: SessionAffinitySettings::default(),
-            websocket: ResponsesWebSocketSettings::default(),
-            diagnostics: DiagnosticsSettings::default(),
-        }
-    }
-
-    #[must_use]
-    pub fn new_with_websocket(
-        upstream_timeouts: UpstreamTimeoutDefaults,
-        passive_health: PassiveHealthSettings,
-        websocket: ResponsesWebSocketSettings,
-    ) -> Self {
-        Self {
-            upstream_timeouts,
-            request_retry: RequestRetrySettings::default(),
-            passive_health,
-            automatic_disable: AutomaticDisableSettings::default(),
-            scheduled_testing: ScheduledTestingSettings::default(),
-            session_affinity: SessionAffinitySettings::default(),
-            websocket,
-            diagnostics: DiagnosticsSettings::default(),
-        }
-    }
-
-    #[must_use]
-    pub fn new_with_channel_automation(
-        upstream_timeouts: UpstreamTimeoutDefaults,
-        passive_health: PassiveHealthSettings,
-        automatic_disable: AutomaticDisableSettings,
-        scheduled_testing: ScheduledTestingSettings,
-    ) -> Self {
-        Self {
-            upstream_timeouts,
-            request_retry: RequestRetrySettings::default(),
-            passive_health,
-            automatic_disable,
-            scheduled_testing,
-            session_affinity: SessionAffinitySettings::default(),
-            websocket: ResponsesWebSocketSettings::default(),
-            diagnostics: DiagnosticsSettings::default(),
-        }
-    }
-
-    #[must_use]
-    pub fn new_with_all(
-        upstream_timeouts: UpstreamTimeoutDefaults,
-        request_retry: RequestRetrySettings,
-        passive_health: PassiveHealthSettings,
-        automatic_disable: AutomaticDisableSettings,
-        scheduled_testing: ScheduledTestingSettings,
-        session_affinity: SessionAffinitySettings,
-    ) -> Self {
-        Self {
-            upstream_timeouts,
-            request_retry,
-            passive_health,
-            automatic_disable,
-            scheduled_testing,
-            session_affinity,
             websocket: ResponsesWebSocketSettings::default(),
             diagnostics: DiagnosticsSettings::default(),
         }

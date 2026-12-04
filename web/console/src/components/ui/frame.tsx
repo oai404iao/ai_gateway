@@ -69,12 +69,3 @@ export function FrameDescription({
     />
   );
 }
-
-export function FrameFooter({
-  className,
-  ...props
-}: React.ComponentProps<"footer">): React.ReactElement {
-  return (
-    <footer className={cn("px-5 py-4", className)} data-slot="frame-panel-footer" {...props} />
-  );
-}

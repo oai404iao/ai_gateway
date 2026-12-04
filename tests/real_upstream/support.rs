@@ -458,9 +458,13 @@ fn gateway(
     let runtime = Arc::new(RuntimeConfig::new(
         compile_control_plane_with_system_settings(
             records,
-            SystemRuntimeSettings::new_with_websocket(
+            SystemRuntimeSettings::new_with_all_and_websocket(
                 upstream,
+                ai_gateway::domain::RequestRetrySettings::default(),
                 PassiveHealthSettings::default(),
+                ai_gateway::domain::AutomaticDisableSettings::default(),
+                ai_gateway::domain::ScheduledTestingSettings::default(),
+                ai_gateway::domain::SessionAffinitySettings::default(),
                 ResponsesWebSocketSettings::new(
                     128,
                     Duration::from_secs(5 * 60),

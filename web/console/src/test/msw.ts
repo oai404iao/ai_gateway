@@ -285,12 +285,6 @@ export const handlers = [
       headers: { ETag: `"${SYSTEM_SETTINGS.updated_at}"` },
     }),
   ),
-  http.put("/console/v1/system/settings", () =>
-    HttpResponse.json({
-      id: "00000000-0000-0000-0000-0000000000f1",
-      correlation_id: "11111111-0000-0000-0000-000000000000",
-    }),
-  ),
   http.patch("/console/v1/system/settings/:section", () =>
     HttpResponse.json({
       id: "00000000-0000-0000-0000-0000000000f1",

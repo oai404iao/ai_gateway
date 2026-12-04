@@ -1450,7 +1450,7 @@ fn session_affinity_proxy(first_upstream_url: &str, second_upstream_url: &str) -
         proxies: vec![],
         templates: vec![],
     };
-    let system_settings = SystemRuntimeSettings::new_with_all(
+    let system_settings = SystemRuntimeSettings::new_with_all_and_websocket(
         UpstreamTimeoutDefaults::new(
             Duration::from_secs(1),
             Duration::from_secs(2),
@@ -1478,6 +1478,7 @@ fn session_affinity_proxy(first_upstream_url: &str, second_upstream_url: &str) -
             )]
             .into(),
         ),
+        ai_gateway::domain::ResponsesWebSocketSettings::default(),
     );
     ProxyService::with_log_sink(
         Arc::new(RuntimeConfig::new(

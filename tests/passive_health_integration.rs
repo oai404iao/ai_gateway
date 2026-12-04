@@ -299,7 +299,7 @@ fn proxy_fixture_with_retry_and_candidates(
     let runtime = Arc::new(RuntimeConfig::new(
         compile_control_plane_with_system_settings(
             records,
-            SystemRuntimeSettings::new_with_all(
+            SystemRuntimeSettings::new_with_all_and_websocket(
                 UpstreamTimeoutDefaults::new(
                     Duration::from_secs(upstream.connect_timeout_seconds),
                     Duration::from_secs(upstream.response_header_timeout_seconds),
@@ -310,6 +310,7 @@ fn proxy_fixture_with_retry_and_candidates(
                 AutomaticDisableSettings::default(),
                 ScheduledTestingSettings::default(),
                 SessionAffinitySettings::default(),
+                ai_gateway::domain::ResponsesWebSocketSettings::default(),
             ),
         )
         .unwrap(),

@@ -26,8 +26,8 @@ pub struct RequestLogEvent {
     /// Explicit reasoning effort requested by the client. Missing and
     /// unrecognized request shapes remain `None`.
     pub reasoning_effort: Option<String>,
-    /// Whether the client explicitly requested OpenAI Priority processing via
-    /// `service_tier = "priority"`.
+    /// Whether the effective (observed-or-requested) `service_tier` matched
+    /// `is_fast_service_tier` (`priority`, `fast`, or `ultrafast`).
     pub fast_mode: bool,
     pub upstream_model: Option<String>,
     pub model_rule_id: Option<Uuid>,
