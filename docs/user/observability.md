@@ -28,12 +28,18 @@
 
 | 列 | 如何解释 |
 | --- | --- |
-| 模型 | 思考等级来自请求显式指定的 `reasoning.effort` 或 `reasoning_effort`；`Fast` 表示有效的 `service_tier = "priority"`。用户组过滤掉的 `service_tier` 不显示，也不参与倍率匹配。 |
+| 模型 | 思考等级来自请求显式指定的 `reasoning.effort` 或 `reasoning_effort`；`Fast` 由有效 `service_tier`（优先取上游回报值，否则取客户端请求值）判定，命中 `priority`、`fast` 或 `ultrafast` 时显示。 |
 | Tokens | 主数字是未缓存输入和输出总量，缓存命中与 reasoning 单列。reasoning 属于输出，不要重复相加。 |
 | 耗时 | TTFT 是首 Token 耗时；输出 TPS 为 `output_tokens / ((total_duration_ms - ttft_ms) / 1000)`。证据不足时不显示。 |
 | 成本 | 使用请求时价格；`Peak` 表示请求开始时命中的 UTC 时段倍率大于 1。未计价不同于已知零费用。 |
 
 详情中的状态码、错误代码和错误详情用于排障；最多保留 16 KiB 的错误详情，可能含上游原始文本片段或结构化错误，分享前请检查。
+
+## 诊断抓包与原始响应排查
+
+当 TOML 配置了 `[diagnostics].directory`（含 `queue_capacity`、`retention_days`、`max_total_bytes`）时，网关会将异常上下文异步落盘，管理员可通过 `GET /console/v1/request-logs/{id}/diagnostics`（或在全局请求日志详情中）查看关联抓包。
+
+如需临时排查上游原始响应，管理员可在「系统设置 → 诊断（`/admin/system/diagnostics`）」热开关全量原始上游响应抓包（持久化在 `forwarding_policy` 中，无需重启）。**安全警告：诊断文件在磁盘上不做任何脱敏处理（zero-redaction），可能包含完整上游响应正文、工具输出或敏感上下文**；仅在有界排障期间开启，确认目录权限为 `0700`，不要将其纳入常规备份或对外分享，排查完成后立即关闭。
 
 ## 跟踪请求日志与结算
 

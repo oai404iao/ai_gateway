@@ -1,5 +1,11 @@
 import type { Page, Route } from "@playwright/test";
-import type { ConsoleProfile, ConsoleSession, ConsoleUser, RegisterInput } from "../src/api/types";
+import type {
+  ConsoleProfile,
+  ConsoleSession,
+  ConsoleUser,
+  ControlPlaneModel,
+  RegisterInput,
+} from "../src/api/types";
 import {
   CONNECTOR_PLUGINS,
   OWN_COST_STATISTICS_REPORT,
@@ -83,7 +89,7 @@ export const E2E_MODEL = {
   last_synced_at: null,
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-08-24T00:00:00.000Z",
-};
+} satisfies ControlPlaneModel;
 
 const E2E_SEARCH_MODEL = {
   ...E2E_MODEL,
@@ -779,10 +785,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
       const rows = [E2E_USER, E2E_ADMIN_USER].filter(
         (user) =>
-          !q ||
-          [user.display_name, user.email, user.username].some((value) =>
-            value?.toLowerCase().includes(q),
-          ),
+          !q || [user.display_name, user.email].some((value) => value?.toLowerCase().includes(q)),
       );
       return route.fulfill({ status: 200, json: paginateMock(rows, url, true) });
     }

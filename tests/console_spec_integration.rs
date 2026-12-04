@@ -4849,68 +4849,7 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
     assert!(input.get("codex").is_none());
     input.as_object_mut().unwrap().remove("updated_at");
 
-    let mut invalid_retry = input.clone();
-    invalid_retry["request_retry"]["max_retries"] = serde_json::json!(11);
-    let invalid = request(
-        &app,
-        "PUT",
-        "/console/v1/system/settings",
-        invalid_retry,
-        &[("if-match", &etag)],
-    )
-    .await;
-    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
-
-    let mut invalid_retry_status = input.clone();
-    invalid_retry_status["request_retry"]["retryable_status_codes"] = serde_json::json!([399]);
-    let invalid = request(
-        &app,
-        "PUT",
-        "/console/v1/system/settings",
-        invalid_retry_status,
-        &[("if-match", &etag)],
-    )
-    .await;
-    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
-
-    let mut invalid_images_timeout = input.clone();
-    invalid_images_timeout["upstream"]["images_response_header_timeout_seconds"] =
-        serde_json::json!(2);
-    let invalid = request(
-        &app,
-        "PUT",
-        "/console/v1/system/settings",
-        invalid_images_timeout,
-        &[("if-match", &etag)],
-    )
-    .await;
-    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
-
-    let mut invalid_websocket = input.clone();
-    invalid_websocket["websocket"]["max_connection_age_seconds"] = serde_json::json!(120);
-    let invalid = request(
-        &app,
-        "PUT",
-        "/console/v1/system/settings",
-        invalid_websocket,
-        &[("if-match", &etag)],
-    )
-    .await;
-    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
-
-    let mut invalid_api_host = input.clone();
-    invalid_api_host["api_hosts"] = serde_json::json!(["ftp://gateway.example.test"]);
-    let invalid = request(
-        &app,
-        "PUT",
-        "/console/v1/system/settings",
-        invalid_api_host,
-        &[("if-match", &etag)],
-    )
-    .await;
-    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
-
-    let updated = request(
+    let legacy_put = request(
         &app,
         "PUT",
         "/console/v1/system/settings",
@@ -4918,8 +4857,122 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
         &[("if-match", &etag)],
     )
     .await;
-    assert_eq!(updated.status(), StatusCode::OK);
-    assert!(body_json(updated).await["correlation_id"].is_string());
+    assert_eq!(legacy_put.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+    let mut invalid_retry = input["request_retry"].clone();
+    invalid_retry["max_retries"] = serde_json::json!(11);
+    let invalid = request(
+        &app,
+        "PATCH",
+        "/console/v1/system/settings/reliability",
+        serde_json::json!({
+            "request_retry": invalid_retry,
+            "passive_health": input["passive_health"],
+            "automatic_disable": input["automatic_disable"],
+        }),
+        &[("if-match", &etag)],
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let mut invalid_retry_status = input["request_retry"].clone();
+    invalid_retry_status["retryable_status_codes"] = serde_json::json!([399]);
+    let invalid = request(
+        &app,
+        "PATCH",
+        "/console/v1/system/settings/reliability",
+        serde_json::json!({
+            "request_retry": invalid_retry_status,
+            "passive_health": input["passive_health"],
+            "automatic_disable": input["automatic_disable"],
+        }),
+        &[("if-match", &etag)],
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let mut invalid_images_timeout = input["upstream"].clone();
+    invalid_images_timeout["images_response_header_timeout_seconds"] = serde_json::json!(2);
+    let invalid = request(
+        &app,
+        "PATCH",
+        "/console/v1/system/settings/upstream",
+        invalid_images_timeout,
+        &[("if-match", &etag)],
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let mut invalid_websocket = input["websocket"].clone();
+    invalid_websocket["max_connection_age_seconds"] = serde_json::json!(120);
+    let invalid = request(
+        &app,
+        "PATCH",
+        "/console/v1/system/settings/websocket",
+        invalid_websocket,
+        &[("if-match", &etag)],
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let invalid = request(
+        &app,
+        "PATCH",
+        "/console/v1/system/settings/general",
+        serde_json::json!({ "api_hosts": ["ftp://gateway.example.test"] }),
+        &[("if-match", &etag)],
+    )
+    .await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let mut current_etag = etag.clone();
+    for (section, body) in [
+        (
+            "general",
+            serde_json::json!({ "api_hosts": input["api_hosts"] }),
+        ),
+        ("upstream", input["upstream"].clone()),
+        ("websocket", input["websocket"].clone()),
+        (
+            "reliability",
+            serde_json::json!({
+                "request_retry": input["request_retry"],
+                "passive_health": input["passive_health"],
+                "automatic_disable": input["automatic_disable"],
+            }),
+        ),
+        ("testing", input["scheduled_testing"].clone()),
+        ("affinity", input["session_affinity"].clone()),
+        ("diagnostics", input["diagnostics"].clone()),
+    ] {
+        let updated = request(
+            &app,
+            "PATCH",
+            &format!("/console/v1/system/settings/{section}"),
+            body,
+            &[("if-match", &current_etag)],
+        )
+        .await;
+        assert_eq!(updated.status(), StatusCode::OK, "section={section}");
+        assert!(body_json(updated).await["correlation_id"].is_string());
+
+        let refreshed = request(
+            &app,
+            "GET",
+            "/console/v1/system/settings",
+            serde_json::json!({}),
+            &[],
+        )
+        .await;
+        assert_eq!(refreshed.status(), StatusCode::OK);
+        current_etag = refreshed
+            .headers()
+            .get(header::ETAG)
+            .expect("system settings include an ETag")
+            .to_str()
+            .unwrap()
+            .to_owned();
+    }
 
     let api_hosts = request(
         &app,
@@ -4990,9 +5043,9 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
 
     let conflict = request(
         &app,
-        "PUT",
-        "/console/v1/system/settings",
-        input,
+        "PATCH",
+        "/console/v1/system/settings/general",
+        serde_json::json!({ "api_hosts": input["api_hosts"] }),
         &[("if-match", &etag)],
     )
     .await;

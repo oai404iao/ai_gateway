@@ -264,7 +264,7 @@ fn codex_responses_selection_respects_the_compiled_protocol_mask() {
 }
 
 fn affinity_system_settings(fingerprint: [u8; 32], ttl: Duration) -> SystemRuntimeSettings {
-    SystemRuntimeSettings::new_with_all(
+    SystemRuntimeSettings::new_with_all_and_websocket(
         UpstreamTimeoutDefaults::default(),
         crate::domain::RequestRetrySettings::default(),
         PassiveHealthSettings::default(),
@@ -285,6 +285,7 @@ fn affinity_system_settings(fingerprint: [u8; 32], ttl: Duration) -> SystemRunti
             )]
             .into(),
         ),
+        crate::domain::ResponsesWebSocketSettings::default(),
     )
 }
 

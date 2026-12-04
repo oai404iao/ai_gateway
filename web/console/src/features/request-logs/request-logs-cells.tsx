@@ -1,10 +1,7 @@
-import { type ReactNode, type RefObject } from "react";
-import { ArrowDown, ArrowUp, PanelRight, X } from "lucide-react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import type { RequestLogView } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   formatDurationMs,
@@ -194,68 +191,5 @@ export function RequestCost({ log }: { log: RequestLogView }) {
         </Badge>
       ) : null}
     </span>
-  );
-}
-
-export function Inspector({
-  mobile,
-  onClose,
-  closeRef,
-  controls,
-  children,
-}: {
-  mobile: boolean;
-  onClose: () => void;
-  closeRef: RefObject<HTMLButtonElement | null>;
-  controls: ReactNode;
-  children: ReactNode;
-}) {
-  const { t } = useI18n();
-  if (mobile)
-    return (
-      <Sheet
-        open
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-      >
-        <SheetContent className="overflow-y-auto data-[side=right]:w-full">
-          <SheetHeader className="border-b pr-12">
-            <SheetTitle>{t("Request log")}</SheetTitle>
-            {controls}
-          </SheetHeader>
-          {children}
-        </SheetContent>
-      </Sheet>
-    );
-  return (
-    <aside
-      aria-label={t("Request log")}
-      className="order-first min-w-0 self-start border-b bg-background @min-[44rem]:sticky @min-[44rem]:top-3 @min-[44rem]:order-last @min-[44rem]:border-b-0 @min-[44rem]:border-l"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
-      <header className="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
-        <PanelRight className="size-4 text-primary" />
-        <h2 className="mr-auto text-sm font-medium">{t("Request inspector")}</h2>
-        {controls}
-        <Button
-          ref={closeRef}
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("Close inspector")}
-          onClick={onClose}
-        >
-          <X />
-        </Button>
-      </header>
-      <div className="max-h-[55dvh] overflow-y-auto @min-[44rem]:max-h-[calc(100dvh-6rem)]">
-        {children}
-      </div>
-    </aside>
   );
 }

@@ -55,7 +55,7 @@ Response 在途。`previous_response_id` 的增量缓存属于具体连接，断
 - HTTP `Content-Encoding: zstd` 在大小限制内解码后才检查策略；其他 JSON 操作不因此获得 zstd 入口。
 - Responses HTTP 操作能力可显式选择出站 zstd：只编码适配后的最终 HTTP Responses JSON，
   不用于 WS、search 或 Images。
-- JSON/SSE 默认逐块转发。Responses SSE 规则按事件类型选择；WS 可使用相同事件选择器和
+- JSON/SSE 默认逐块转发；若响应包含 `usage.attribution`（或事件中的 `response.usage.attribution`），网关会在发往下游前仅剔除该字段，未出现时保持零改写快路径。Responses SSE 规则按事件类型选择；WS 可使用相同事件选择器和
   JSON patch，但没有 SSE 文本 envelope。显式响应适配仍限定同格式。
 - 内置 Responses usage 支持 `input_tokens`、`output_tokens`、缓存命中/写入和 reasoning
   细分；插件供应商解析见[usage 规范化](../development/usage-normalization.md)。
@@ -69,4 +69,4 @@ Response 在途。`previous_response_id` 的增量缓存属于具体连接，断
 
 `websocket_connection_limit_reached` 和 `previous_response_not_found` 是状态恢复信号：原样转发错误，废弃连接，不禁用渠道。消息发出后不自动重试。客户端收到握手 `426` 或升级后的同码错误帧时，是否改用 HTTP 由客户端决定。
 
-系统开关、Header、消息大小、连接池与超时见[使用 WebSocket](../user/websocket.md)。Codex 选择增量、处理中断和回退的条件见[客户端参考](codex-responses-websocket.md)。
+启用条件、Header、消息大小、连接池与超时见[使用 WebSocket](../user/websocket.md)。Codex 选择增量、处理中断和回退的条件见[客户端参考](codex-responses-websocket.md)。

@@ -16,7 +16,7 @@
     "e2e": "playwright test",
     "e2e:install": "playwright install --with-deps chromium",
     "generate:api": "openapi-typescript ../../docs/openapi/console-v1.yaml -o src/api/generated/console-v1.d.ts",
-    "generate:api:check": "openapi-typescript ../../docs/openapi/console-v1.yaml -o src/api/generated/console-v1.d.ts && git diff --exit-code src/api/generated/console-v1.d.ts",
+    "generate:api:check": "tmp=$(mktemp) && trap 'rm -f \"$tmp\"' EXIT && openapi-typescript ../../docs/openapi/console-v1.yaml -o \"$tmp\" && diff -u src/api/generated/console-v1.d.ts \"$tmp\"",
     "preview": "vite preview"
   },
   "dependencies": {

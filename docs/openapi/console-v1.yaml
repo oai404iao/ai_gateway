@@ -3100,27 +3100,6 @@ paths:
               schema: { $ref: "#/components/schemas/SystemSettings" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-    put:
-      tags: [System]
-      operationId: updateSystemSettings
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: "#/components/parameters/IfMatch"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/SystemSettingsInput" }
-      responses:
-        "200":
-          description: Saved and published to future requests.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/MutationResponse" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
 
   /system/settings/{section}:
     patch:
@@ -5373,7 +5352,7 @@ components:
           description: Normalized explicit client reasoning effort parsed from reasoning.effort or reasoning_effort.
         fast_mode:
           type: boolean
-          description: True when the client explicitly requested service_tier=priority.
+          description: True when the effective service_tier (upstream observed when available, otherwise client requested) is a fast tier (priority, fast, or ultrafast).
         upstream_model: { type: string, nullable: true }
         model_rule_id: { type: string, format: uuid, nullable: true }
         channel_group_id: { type: string, format: uuid, nullable: true }
@@ -6191,7 +6170,7 @@ components:
           items: { $ref: "#/components/schemas/LongContextTier" }
         request_multipliers:
           type: array
-          description: Exact JSON Pointer matches evaluated against the original client request body before request transforms. When `service_tiers` is non-empty, legacy `/service_tier` request multipliers are skipped to avoid double-multiplying.
+          description: Exact JSON Pointer matches evaluated against the original client request body before request transforms. `/service_tier` is rejected; configure `service_tiers` instead.
           items: { $ref: "#/components/schemas/RequestBillingMultiplier" }
         time_multipliers:
           type: array

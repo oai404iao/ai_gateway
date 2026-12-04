@@ -93,10 +93,10 @@ impl SseResponseAdapter {
         };
         self.original.observe(frame);
         self.original.finalize();
-        let output = self.call("event", Some(&input))?;
-        validate_events(&input, &output.events)?;
+        let events = self.call("event", Some(&input))?;
+        validate_events(&input, &events)?;
         let mut frames = VecDeque::new();
-        for event in &output.events {
+        for event in &events {
             let encoded = encode_event(event)?;
             self.adapted.observe(&encoded);
             frames.push_back(encoded);
@@ -110,7 +110,7 @@ impl SseResponseAdapter {
         }
         if self.original.sse_terminal_outcome().is_some() {
             let tail = self.call("finish", None)?;
-            if !tail.events.is_empty() {
+            if !tail.is_empty() {
                 return Err(ResponseAdaptationError);
             }
             self.finished = true;
@@ -131,7 +131,7 @@ impl SseResponseAdapter {
         &mut self,
         phase: &str,
         event: Option<&ResponseEvent>,
-    ) -> Result<ResponseEventOutput, ResponseAdaptationError> {
+    ) -> Result<Vec<ResponseEvent>, ResponseAdaptationError> {
         let body = event.map_or(&[][..], |event| event.data.as_bytes());
         if body.len() > MAX_RESPONSE_EVENT_BYTES {
             return Err(ResponseAdaptationError);
@@ -162,12 +162,12 @@ impl SseResponseAdapter {
         if !output.validate_bounds() {
             return Err(ResponseAdaptationError);
         }
-        self.state = output.state.clone();
+        self.state = output.state;
         self.sequence = self
             .sequence
             .checked_add(1)
             .ok_or(ResponseAdaptationError)?;
-        Ok(output)
+        Ok(output.events)
     }
 }
 

@@ -720,7 +720,8 @@ fn compiler_rejects_images_session_affinity_rules() {
 #[test]
 fn malformed_toml_error_never_retains_or_formats_raw_config() {
     let token = "fake-jwt-key-path-must-never-appear-in-an-error";
-    let path = std::env::temp_dir().join(format!("ai-gateway-invalid-{}.toml", Uuid::new_v4()));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid.toml");
     std::fs::write(
         &path,
         format!("[auth]\nsigning_key_path = '{token}'\nnot valid toml"),
@@ -732,7 +733,6 @@ fn malformed_toml_error_never_retains_or_formats_raw_config() {
     };
     let display = error.to_string();
     let debug = format!("{error:?}");
-    std::fs::remove_file(path).unwrap();
     assert!(!display.contains(token));
     assert!(!debug.contains(token));
 }
@@ -887,19 +887,18 @@ fn bootstrap_rejects_zero_request_log_queue_capacity() {
 
 #[test]
 fn database_password_file_is_applied_without_exposing_it_in_toml() {
-    let path =
-        std::env::temp_dir().join(format!("ai-gateway-database-password-{}", Uuid::new_v4()));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("database-password");
     std::fs::write(&path, "production-secret\r\n").unwrap();
     let config = DatabaseConfig {
         url: "postgres://user@127.0.0.1/database".into(),
-        password_file: Some(path.clone()),
+        password_file: Some(path),
         max_connections: 1,
         connect_timeout_seconds: 1,
     };
 
     validate_database(&config).unwrap();
     config.connect_options().unwrap();
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]

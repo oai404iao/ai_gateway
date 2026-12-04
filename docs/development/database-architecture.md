@@ -79,7 +79,7 @@ SQLSTATE 或任意 executor。接口定位见[持久化操作接口](persistence
 用户匿名化、组成员迁移和秘密擦除见[控制面软删除](soft-deletion.md)。
 
 `system_settings.forwarding_policy` 保存超时、精确候选重试、被动健康、自动禁用、
-定时测试、Session affinity 和 Responses WebSocket 等通用运行时策略。
+定时测试、Session affinity、Responses WebSocket 和 `diagnostics` 开关等通用运行时策略。
 插件设置与提供方隐私策略由插件独立拥有，不作为 host 通用系统设置解释。
 TOML 只在对应设置缺失时初始化，之后以数据库为准。
 
@@ -122,7 +122,7 @@ intent / terminal slot → process-unique spool
 
 ## 迁移与升级
 
-PostgreSQL 和 SQLite 各有一份当前 v1 基线，用于初始化空库。PG 在同一事务持有 advisory lock，初始化 schema 和记录基线；重开只接受唯一匹配且成功的迁移记录。版本号相同不代表校验和与初始化历史相符。SQLite 文件身份与所有权检查独立于业务基线，见[生命周期](sqlite-lifecycle.md)。
+PostgreSQL（`migrations/`）和 SQLite（`migrations/sqlite/`）各自维护有序前向迁移链（从 `0001_baseline.sql` 起按序执行后续版本迁移）。PG 在同一事务持有 advisory lock，校验已应用迁移前缀与校验和并按序应用待执行迁移；重开要求已有历史记录与当前迁移链前缀完全匹配且成功，不允许跳过、篡改或回退。版本号相同不代表校验和与初始化历史相符。SQLite 文件身份与所有权检查独立于业务迁移链，见[生命周期](sqlite-lifecycle.md)。
 
 旧版本数据库不原地升级，也没有数据导入、账本回填或旧 spool 重放路径。切换需新建数据库及独立空 spool，保留旧制品和停写点成对备份；这不是已有余额、Key、配置或计量历史的迁移。回退须停止新写者，由匹配的旧制品恢复原备份，并核对切换后的使用。见[升级与回滚](../user/upgrades.md)。
 

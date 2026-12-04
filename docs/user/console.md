@@ -44,8 +44,8 @@
 | 要做的事 | Console 入口 |
 | --- | --- |
 | 接入服务商、绑定密钥 | 上游接入、[上游凭证](upstream-credentials.md)；订阅账号使用 [Codex](codex.md) |
-| 发布客户端模型 | 渠道配置 → 操作能力；模型配置 → [上架与路由](routing.md#多个上游接入同一模型)或[价格同步](billing.md#导入目录价格) |
-| 设置请求策略 | 系统设置 → 连接与协议、路由与健康；[进程配置与系统设置的区别](production-configuration.md) |
+| 发布客户端模型 | 渠道配置 → 操作能力；模型配置 → [上架与路由](routing.md#多个上游接入同一模型)、[价格与服务档位（`service_tiers`）/ 客户端能力（`client_capabilities`）编辑](billing.md#在-console-编辑价格)或[价格同步](billing.md#导入目录价格) |
+| 设置请求策略 | 系统设置 → 连接与协议、路由与健康、诊断（`/admin/system/diagnostics`）；[进程配置与系统设置的区别](production-configuration.md) |
 | 查看运行状况 | 系统负载、全局请求日志和[花费统计](observability.md)；审计日志用于核对管理操作 |
 
 ### 修改和删除用户

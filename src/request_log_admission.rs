@@ -43,6 +43,17 @@ impl AdmissionStore {
         };
         for entry in fs::read_dir(&store.directory)? {
             let entry = entry?;
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with('.'))
+            {
+                tracing::warn!(
+                    path = %entry.path().display(),
+                    "ignoring dotfile entry in request-log admissions directory"
+                );
+                continue;
+            }
             let path = entry.path();
             let id = path
                 .file_stem()

@@ -262,8 +262,10 @@ export const adminModelsRoutingZhCN = {
   "Client model id is required.": "客户端模型 ID 不能为空。",
   "Advanced billing": "高级计费",
   "Advanced billing configuration is required.": "高级计费配置不能为空。",
-  "Advanced billing and source payload must be valid JSON objects.":
-    "高级计费配置和来源数据必须是有效的 JSON 对象。",
+  "Source payload is not valid JSON: {error}": "来源数据不是有效的 JSON：{error}",
+  "Source payload must be a JSON object.": "来源数据必须是 JSON 对象。",
+  "Advanced billing is not valid JSON: {error}": "高级计费配置不是有效的 JSON：{error}",
+  "Advanced billing must be a JSON object.": "高级计费配置必须是 JSON 对象。",
   "UTC price windows": "UTC 峰谷时段",
   "Configure pricing": "配置价格",
   "Configure pricing for {model}": "配置 {model} 的价格",
@@ -275,8 +277,7 @@ export const adminModelsRoutingZhCN = {
     "配置允许的 service_tier 值及实际执行档位的计费倍率。请求未配置或已禁用的档位将返回 HTTP 400。",
   "Add custom tier": "添加自定义档位",
   "No per-model service tiers configured": "未配置模型级 service_tier",
-  "Only default (or legacy /service_tier request multipliers) are accepted until service tiers are added.":
-    "在添加服务档位前，仅允许 default（或旧版 /service_tier 请求倍率规则）。",
+  "Only default is accepted until service tiers are added.": "在添加服务档位前，仅允许 default。",
   "Service tier {number}": "服务档位 {number}",
   "Service tier ID": "档位 ID",
   "Tier multiplier": "档位倍率",

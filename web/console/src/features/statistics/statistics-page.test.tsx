@@ -1,11 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
 import { seedAuthenticatedSession, seedUserSession, server } from "@/test/msw";
+import { renderConsoleApp } from "@/test/render";
 import {
   CHANNEL,
   CHANNEL_GROUP,
@@ -17,17 +15,13 @@ import {
 } from "@/test/fixtures";
 
 function renderApp(path = "/statistics") {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  return renderConsoleApp(path);
 }
 
 describe("StatisticsPage", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("opens the personal overview at the Console root", async () => {
     seedAuthenticatedSession();
     renderApp("/");
@@ -233,6 +227,8 @@ describe("StatisticsPage", () => {
   });
 
   it("defaults to today and applies week and month ranges with useful granularities", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));
     seedAuthenticatedSession();
     const queries: URLSearchParams[] = [];
     server.use(

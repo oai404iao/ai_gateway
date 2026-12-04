@@ -107,6 +107,32 @@ describe("ModelDetailPage", () => {
     await waitFor(() => expect(submitted?.source_payload).toEqual(payload));
   });
 
+  it("reports separate JSON parse errors for source payload and advanced billing", async () => {
+    seedAuthenticatedSession();
+    const user = userEvent.setup();
+    renderAppAt(`/admin/models/${MODEL.id}`);
+
+    const source = await screen.findByLabelText("Source payload (JSON, optional)");
+    const advanced = screen.getByLabelText(/advanced billing/i);
+
+    fireEvent.change(source, { target: { value: "{invalid" } });
+    await user.click(screen.getByRole("button", { name: "Save client model" }));
+    expect(await screen.findByText(/Source payload is not valid JSON:/)).toBeInTheDocument();
+
+    fireEvent.change(source, { target: { value: "[]" } });
+    await user.click(screen.getByRole("button", { name: "Save client model" }));
+    expect(await screen.findByText("Source payload must be a JSON object.")).toBeInTheDocument();
+
+    fireEvent.change(source, { target: { value: "" } });
+    fireEvent.change(advanced, { target: { value: "{invalid" } });
+    await user.click(screen.getByRole("button", { name: "Save client model" }));
+    expect(await screen.findByText(/Advanced billing is not valid JSON:/)).toBeInTheDocument();
+
+    fireEvent.change(advanced, { target: { value: "[]" } });
+    await user.click(screen.getByRole("button", { name: "Save client model" }));
+    expect(await screen.findByText("Advanced billing must be a JSON object.")).toBeInTheDocument();
+  });
+
   it("keeps a stale draft through cancel and failed reload, then saves against the confirmed revision", async () => {
     seedAuthenticatedSession();
     const path = `/console/v1/models/${MODEL.id}`;

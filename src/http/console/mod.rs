@@ -342,10 +342,7 @@ pub fn router(state: ConsoleState) -> Router {
         )
         .route("/console/v1/audit-logs", get(list_audit_logs))
         .route("/console/v1/search", get(search_console_entities))
-        .route(
-            "/console/v1/system/settings",
-            get(get_system_settings).put(update_system_settings),
-        )
+        .route("/console/v1/system/settings", get(get_system_settings))
         .route(
             "/console/v1/system/settings/general",
             axum::routing::patch(patch_system_settings_general),

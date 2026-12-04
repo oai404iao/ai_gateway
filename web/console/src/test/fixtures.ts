@@ -352,15 +352,6 @@ export const CHANNEL_GROUP: RoutingGroupView = {
   updated_at: "2026-01-02T00:00:00.000Z",
 };
 
-export const CODEX_QUOTA_GROUP: RoutingGroupView = {
-  id: "00000000-0000-0000-0000-00000000c001",
-  name: "Codex subscriptions",
-  enabled: true,
-  deleted_at: null,
-  created_at: "2026-08-03T00:00:00.000Z",
-  updated_at: "2026-08-03T00:00:00.000Z",
-};
-
 export const OWN_CODEX_QUOTA: SelfCodexQuotaCredentialView = {
   id: "00000000-0000-0000-0000-00000000c010",
   name: "00000000-0000-0000-0000-00000000c010",
@@ -478,7 +469,7 @@ export const MODEL: ControlPlaneModel = {
   updated_at: "2026-01-01T00:00:00.000Z",
 };
 
-export const MODEL_RULE: RoutingProfileView = {
+const MODEL_RULE: RoutingProfileView = {
   id: "00000000-0000-0000-0000-000000000024",
   model_id: MODEL.id,
   client_model: MODEL.source_model_id,

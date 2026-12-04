@@ -364,13 +364,7 @@ fn build_records(
 fn service_tier_advanced_billing() -> Value {
     json!({
         "long_context_tiers": [],
-        "request_multipliers": [
-            {
-                "json_pointer": "/service_tier",
-                "value": "priority",
-                "multiplier": "2"
-            }
-        ],
+        "request_multipliers": [],
         "service_tiers": [
             { "id": "default", "enabled": true, "multiplier": "1", "description": "Standard speed" },
             { "id": "priority", "enabled": true, "multiplier": "2", "description": "Fast priority" },
@@ -603,8 +597,8 @@ async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_witho
     );
     assert!(events2[0].fast_mode);
 
-    // Case 3: Client requests `priority` (2x) on a model that ALSO has legacy `/service_tier = "priority"` (2x)
-    // -> billed at 2x (40), NOT 4x (80).
+    // Case 3: Client requests `priority` (2x) via `service_tiers` -> billed at 2x (40),
+    // and legacy `/service_tier` in `request_multipliers` is rejected during compilation.
     let resp3 = app2
         .oneshot(
             Request::post("/v1/chat/completions")
@@ -626,6 +620,26 @@ async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_witho
         Some(Decimal::from(40))
     );
     assert!(events3[1].fast_mode);
+
+    let legacy_compile_err = compile_control_plane(build_records(
+        &format!("http://{addr2}"),
+        json!({
+            "long_context_tiers": [],
+            "request_multipliers": [
+                {
+                    "json_pointer": "/service_tier",
+                    "value": "priority",
+                    "multiplier": "2"
+                }
+            ]
+        }),
+        false,
+    ))
+    .unwrap_err();
+    assert!(
+        legacy_compile_err.to_string().contains("service_tiers"),
+        "expected compile error pointing to service_tiers, got: {legacy_compile_err}"
+    );
 }
 
 #[tokio::test]

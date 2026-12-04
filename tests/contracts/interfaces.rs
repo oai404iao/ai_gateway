@@ -61,11 +61,9 @@ fn driver_references(source: &str) -> syn::Result<Vec<String>> {
                 name.as_str(),
                 "sqlx"
                     | "PgPool"
-                    | "Postgres"
                     | "PgConnection"
                     | "PgRow"
                     | "SqlitePool"
-                    | "Sqlite"
                     | "SqliteConnection"
                     | "SqliteRow"
                     | "as_database_error"
@@ -115,14 +113,18 @@ fn application_and_http_do_not_depend_guard_checks_syntax_not_text() {
         // use sqlx::{PgPool, Postgres};
         /// Avoid calling `.as_database_error()` outside persistence.
         const STORAGE_DESCRIPTION: &str = "Postgres";
-        fn handle(err: RepositoryError) {}
+        enum StorageBackend { Postgres, Sqlite }
+        fn handle(err: RepositoryError, backend: StorageBackend) {
+            let _ = (StorageBackend::Postgres, StorageBackend::Sqlite, backend);
+        }
     "#;
     assert!(driver_references(allowed).unwrap().is_empty());
 
     for (source, forbidden) in [
         ("use ::sqlx as driver;", "sqlx"),
         ("type Pool = crate::persistence::PgPool;", "PgPool"),
-        ("type Tx = Transaction<'static, Postgres>;", "Postgres"),
+        ("type Tx = Transaction<'static, sqlx::Postgres>;", "sqlx"),
+        ("use sqlx::Sqlite;", "sqlx"),
         ("type Pool = crate::persistence::SqlitePool;", "SqlitePool"),
         (
             "fn check() { err.as_database_error (); }",

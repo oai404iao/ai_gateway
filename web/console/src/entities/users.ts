@@ -10,10 +10,8 @@ import type {
   AdminApiKeyListQuery,
   AdminApiKeyPage,
   AdminApiKeyView,
-  ApiKeyCreateInput,
   ApiKeyPolicyInput,
   ApiKeyPolicyView,
-  ApiKeyUpdateInput,
   ControlPlaneUser,
   InvitationResponse,
   InviteUserInput,
@@ -282,37 +280,3 @@ export function useAdminApiKeys(
 }
 
 export const useAdminApiKey = makeDetail(adminApiKeyQueryOptions);
-export const useCreateAdminApiKey = makeCreate<ApiKeyCreateInput, MutationResponse>(
-  "/api-keys",
-  userKeys.adminApiKeys,
-);
-export const useUpdateAdminApiKey = makeUpdate<ApiKeyUpdateInput>(
-  "/api-keys",
-  userKeys.adminApiKeys,
-  userKeys.adminApiKeyDetail,
-);
-
-export function useRevokeAdminApiKey() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: { reason: string } }) =>
-      apiPost<MutationResponse>(`/api-keys/${id}/revoke`, reason),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: userKeys.adminApiKeys });
-    },
-  });
-}
-
-export function useDeleteAdminApiKey(id: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ ifMatch }: { ifMatch: string }) =>
-      apiSend<MutationResponse>(`/api-keys/${id}`, "DELETE", undefined, {
-        ifMatch,
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: userKeys.adminApiKeys });
-      queryClient.removeQueries({ queryKey: userKeys.adminApiKeyDetail(id) });
-    },
-  });
-}

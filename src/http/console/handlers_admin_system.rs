@@ -472,23 +472,6 @@ pub(super) async fn search_console_entities(
     Ok(Json(ConsoleSearchResponse { items }))
 }
 
-pub(super) async fn update_system_settings(
-    State(state): State<ConsoleState>,
-    Extension(principal): Extension<ConsolePrincipal>,
-    headers: HeaderMap,
-    Json(input): Json<SystemSettingsInput>,
-) -> Result<Json<MutationResponse>, ConsoleError> {
-    mutate(
-        &state,
-        principal,
-        ControlPlaneMutation::UpdateSystemSettings {
-            input,
-            expected_updated_at: if_match(&headers)?,
-        },
-    )
-    .await
-}
-
 async fn apply_system_settings_patch<F>(
     state: ConsoleState,
     principal: ConsolePrincipal,

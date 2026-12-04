@@ -47,7 +47,7 @@ curl "$GATEWAY_BASE_URL/v1/chat/completions" \
 `messages`、tools 等允许字段内部不递归校验。`thinking`、`enable_thinking` 已列入入口
 白名单，但网关不解释值，也不替目标上游实现思考模式。
 
-只有在策略未删字段、Fast 过滤未改 body、无模型别名且无请求变换/适配时，原始 JSON
+只有在策略未删字段、无模型别名且无请求变换/适配时，原始 JSON
 字节才保持不变。模型别名只改顶层 `model`，不会改嵌套同名字段。
 
 **响应处理**：默认不重写上游状态和业务 body；HTTP 压缩由网关独立协商。

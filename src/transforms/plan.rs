@@ -256,9 +256,9 @@ pub fn apply_json_patch_plan(
         return Ok(body);
     }
 
-    let mut document =
+    let document =
         serde_json::from_slice(&body).map_err(|_| TransformApplyError::InvalidJsonBody)?;
-    apply_json_patch_value(&mut document, plan)?;
+    let document = apply_json_patch_value_owned(document, plan)?;
     serde_json::to_vec(&document)
         .map(Bytes::from)
         .map_err(|_| TransformApplyError::SerializationFailed)
@@ -270,12 +270,19 @@ pub fn apply_json_patch_value(
     document: &mut Value,
     plan: &JsonPatchPlan,
 ) -> Result<(), TransformApplyError> {
-    let mut candidate = document.clone();
-    for operation in plan.operations() {
-        apply_json_patch_operation(&mut candidate, operation)?;
-    }
-    *document = candidate;
+    *document = apply_json_patch_value_owned(document.clone(), plan)?;
     Ok(())
+}
+
+/// Applies a compiled plan directly to an owned `Value` without cloning it.
+pub(crate) fn apply_json_patch_value_owned(
+    mut document: Value,
+    plan: &JsonPatchPlan,
+) -> Result<Value, TransformApplyError> {
+    for operation in plan.operations() {
+        apply_json_patch_operation(&mut document, operation)?;
+    }
+    Ok(document)
 }
 
 pub(super) fn apply_json_patch_operation(

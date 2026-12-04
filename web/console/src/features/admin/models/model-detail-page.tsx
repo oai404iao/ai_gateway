@@ -181,24 +181,39 @@ function ModelEditor({ id }: { id: string }) {
   const submit = async () => {
     if (conflict || pending) return;
     let payload: unknown = undefined;
+    if (state.source_payload.trim()) {
+      try {
+        payload = JSON.parse(state.source_payload);
+      } catch (error) {
+        toast.error(
+          t("Source payload is not valid JSON: {error}", {
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+        return;
+      }
+      if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+        toast.error(t("Source payload must be a JSON object."));
+        return;
+      }
+    }
     let advancedBilling: ModelInput["advanced_billing"] = undefined;
     try {
-      if (state.source_payload.trim()) {
-        payload = JSON.parse(state.source_payload);
-        if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-          throw new Error("Source payload must be a JSON object.");
-        }
-      }
       advancedBilling = JSON.parse(state.advanced_billing);
-      if (
-        typeof advancedBilling !== "object" ||
-        advancedBilling === null ||
-        Array.isArray(advancedBilling)
-      ) {
-        throw new Error("Advanced billing must be a JSON object.");
-      }
-    } catch {
-      toast.error(t("Advanced billing and source payload must be valid JSON objects."));
+    } catch (error) {
+      toast.error(
+        t("Advanced billing is not valid JSON: {error}", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return;
+    }
+    if (
+      typeof advancedBilling !== "object" ||
+      advancedBilling === null ||
+      Array.isArray(advancedBilling)
+    ) {
+      toast.error(t("Advanced billing must be a JSON object."));
       return;
     }
     const parsed = schema.safeParse(state);

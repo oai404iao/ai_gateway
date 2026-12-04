@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { apiGet, apiGetDetail, apiPost, apiPut, apiSend, buildQuery } from "@/api/client";
+import { apiGet, apiGetDetail, apiPost, apiSend, buildQuery } from "@/api/client";
 import type {
   AuditLogPage,
   AuditLogQuery,
@@ -13,9 +13,7 @@ import type {
   ReloadResponse,
   SessionAffinityCacheClearResponse,
   SessionAffinityCacheReport,
-  SystemDiagnosticsSettings,
   SystemSettings,
-  SystemSettingsInput,
   SystemSettingsSectionPatch,
 } from "@/api/types";
 
@@ -57,21 +55,6 @@ export function systemSettingsQueryOptions() {
 
 export function useSystemSettings() {
   return useQuery(systemSettingsQueryOptions());
-}
-
-export function useUpdateSystemSettings() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ input, ifMatch }: { input: SystemSettingsInput; ifMatch: string }) =>
-      apiPut<MutationResponse>("/system/settings", input, ifMatch),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: systemKeys.settings });
-    },
-  });
-}
-
-export function patchSystemSettingsDiagnostics(input: SystemDiagnosticsSettings, ifMatch: string) {
-  return apiSend<MutationResponse>("/system/settings/diagnostics", "PATCH", input, { ifMatch });
 }
 
 export function usePatchSystemSettingsSection() {

@@ -26,7 +26,7 @@ OpenAI 兼容性描述的是客户端能发送的 HTTP 请求、WebSocket 消息
 | `POST /v1/alpha/search` | `web_search` | JSON / 非流式 JSON | [Codex search](codex-oauth-connect.md) |
 | `POST /v1/images/generations` | `images_generation` | JSON / 非流式 JSON | [Images](openai-images.md) |
 | `POST /v1/images/edits` | `images_edit` | multipart / 非流式 JSON | [Images](openai-images.md) |
-| `GET /v1/models` | — | 当前 Key 可达的客户端模型名 | 不是完整上游 catalog |
+| `GET /v1/models` | — | 当前 Key 可达的客户端模型名；带 `client_version` 查询参数或 `originator: codex*` Header 时返回 Codex `models[]` 格式并支持 `ETag` / `304` | 不是完整上游 catalog |
 | `GET /health` | — | `204` 存活检查 | 网关自有接口，不检查所有依赖健康 |
 
 独立搜索是 Codex 扩展，客户端 provider 需声明 `supports_standalone_web_search = true`。Images 编辑仅支持 multipart。embeddings、audio、files、batches、assistants 和 fine-tuning 等不在网关公共接口内。
@@ -58,6 +58,8 @@ JSON 顶层须为对象；`model` 须为非空字符串且最多 300 字符，�
 | HTTP | `code` | 排查方向 |
 | --- | --- | --- |
 | `400` | `invalid_request` | body、model 或变换无效 |
+| `400` | `unsupported_service_tier` | 请求的 `service_tier` 不在模型启用的 `service_tiers` 范围内 |
+| `400` | `request_content_encoding_invalid` | 客户端声明的压缩请求体无法正确解码 |
 | `400` | `request_body_field_unsupported` | 公共策略显式标为 `reject` 的顶层字段 |
 | `400` | `request_body_field_value_unsupported` | ignore 字段不是可删除的等价值 |
 | `400` | `codex_request_body_field_unsupported` / `codex_request_body_field_value_unsupported` | 插件无法表达字段或值 |
@@ -70,11 +72,13 @@ JSON 顶层须为对象；`model` 须为非空字符串且最多 300 字符，�
 | `404` | `previous_response_not_found` | WS 增量状态丢失，重发完整请求 |
 | `413` | `request_too_large` | body 超限 |
 | `415` | `image_edit_content_type_unsupported` | 非合法 multipart |
+| `415` | `request_content_encoding_unsupported` | 请求使用了当前操作不支持的 `Content-Encoding` |
 | `426` | `websocket_unavailable` | WS transport 不可用；客户端决定是否 fallback |
 | `429` | `rate_limit_exceeded` / `concurrent_limit_exceeded` / `insufficient_quota` | 准入或软额度 |
 | `502` | `upstream_unavailable` / `response_transform_failed` | 连接或响应变换失败 |
 | `502` | `upstream_content_encoding_unsupported` | 未知或过深 coding |
 | `503` | `no_healthy_channel` | 无健康可用候选 |
+| `503` | `request_log_unavailable` | 派发前无法持久写入请求 intent 或预留终态 spool 空间 |
 | `503` | `image_body_spool_unavailable` | 图片 edit 临时存储失败 |
 | `504` | `connect_timeout` / `response_header_timeout` | 响应头前超时 |
 

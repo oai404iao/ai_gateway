@@ -10,12 +10,19 @@ const BASELINE: &str = include_str!("../../../migrations/sqlite/0001_baseline.sq
 const BASELINE_DESCRIPTION: &str = "gateway baseline";
 const REMOVE_WS_TOGGLES_AND_FAST_FILTER: &str =
     include_str!("../../../migrations/sqlite/0002_remove_ws_toggles_and_fast_filter.sql");
+const MIGRATE_LEGACY_SERVICE_TIER_MULTIPLIERS: &str =
+    include_str!("../../../migrations/sqlite/0003_migrate_legacy_service_tier_multipliers.sql");
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, BASELINE_DESCRIPTION, BASELINE),
     (
         2,
         "remove ws toggles and fast filter",
         REMOVE_WS_TOGGLES_AND_FAST_FILTER,
+    ),
+    (
+        3,
+        "migrate legacy service tier multipliers",
+        MIGRATE_LEGACY_SERVICE_TIER_MULTIPLIERS,
     ),
 ];
 

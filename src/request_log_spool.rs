@@ -35,7 +35,15 @@ const JOURNAL_DIRECTORY: &str = "journal";
 pub(crate) fn validate_layout(root: &Path) -> Result<(), SpoolError> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
-        match entry.file_name().to_str() {
+        let file_name = entry.file_name();
+        if file_name.to_str().is_some_and(|name| name.starts_with('.')) {
+            tracing::warn!(
+                path = %entry.path().display(),
+                "ignoring dotfile entry in request-log spool root"
+            );
+            continue;
+        }
+        match file_name.to_str() {
             Some(LOCK_FILE) if entry.file_type()?.is_file() => (),
             Some(JOURNAL_DIRECTORY) if entry.file_type()?.is_dir() => (),
             _ => return Err(SpoolError::Corrupt("unrecognized request-log spool layout")),
@@ -65,6 +73,12 @@ pub(crate) struct RequestLogSpool {
     min_free_bytes: u64,
     capacity_pressure: AtomicBool,
     _lock: File,
+}
+
+impl Drop for RequestLogSpool {
+    fn drop(&mut self) {
+        let _ = self._lock.unlock();
+    }
 }
 
 impl RequestLogSpool {
@@ -648,8 +662,8 @@ mod tests {
     };
     use crate::{application::RequestLogIntent, request_log_admission::RESERVATION_BYTES};
 
-    fn directory() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("ai-gateway-spool-test-{}", Uuid::new_v4()))
+    fn directory() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
     }
 
     fn event() -> RequestLogEvent {
@@ -700,7 +714,7 @@ mod tests {
     async fn admission_synchronizes_terminal_and_retires_reservation() {
         let directory = directory();
         let event = event();
-        let spool = Arc::new(RequestLogSpool::open(&directory, u64::MAX).unwrap());
+        let spool = Arc::new(RequestLogSpool::open(directory.path(), u64::MAX).unwrap());
         spool.admit(&intent(&event)).unwrap();
         let path = spool
             .directory()
@@ -718,7 +732,6 @@ mod tests {
         );
         drop(reader);
         drop(spool);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[tokio::test]
@@ -726,7 +739,7 @@ mod tests {
         let directory = directory();
         let event = event();
         {
-            let spool = RequestLogSpool::open(&directory, u64::MAX).unwrap();
+            let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
             spool.admit(&intent(&event)).unwrap();
             spool.writer.lock().unwrap().failed = true;
             assert!(spool.append(&event).is_err());
@@ -734,7 +747,7 @@ mod tests {
             assert_eq!(spool.end_offset(), 0);
         }
         {
-            let spool = Arc::new(RequestLogSpool::open(&directory, u64::MAX).unwrap());
+            let spool = Arc::new(RequestLogSpool::open(directory.path(), u64::MAX).unwrap());
             let mut reader = spool.reader().await.unwrap();
             let batch = reader.read_batch(10).await.unwrap();
             assert_eq!(batch.records.len(), 1);
@@ -742,7 +755,7 @@ mod tests {
             spool.checkpoint(batch.end_offset).unwrap();
         }
         {
-            let spool = Arc::new(RequestLogSpool::open(&directory, u64::MAX).unwrap());
+            let spool = Arc::new(RequestLogSpool::open(directory.path(), u64::MAX).unwrap());
             assert!(
                 spool
                     .reader()
@@ -755,7 +768,6 @@ mod tests {
                     .is_empty()
             );
         }
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -763,11 +775,11 @@ mod tests {
         let directory = directory();
         let event = event();
         {
-            let spool = RequestLogSpool::open(&directory, u64::MAX).unwrap();
+            let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
             spool.admit(&intent(&event)).unwrap();
         }
         for _ in 0..3 {
-            let spool = RequestLogSpool::open(&directory, u64::MAX).unwrap();
+            let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
             assert_eq!(spool.end_offset(), 0);
             let writer = spool.writer.lock().unwrap();
             assert!(!writer.admissions.contains(event.id));
@@ -785,19 +797,19 @@ mod tests {
         }
         assert!(
             directory
+                .path()
                 .join(super::JOURNAL_DIRECTORY)
                 .join("admissions")
                 .join(format!("{}.json", event.id))
                 .exists()
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn capacity_recovers_after_pressure_compaction_below_normal_threshold() {
         let directory = directory();
         let spool = RequestLogSpool::open_with_limits(
-            &directory,
+            directory.path(),
             RESERVATION_BYTES,
             2 * RESERVATION_BYTES,
             0,
@@ -814,13 +826,13 @@ mod tests {
         assert!(spool.compact_if_drained().unwrap());
         spool.admit(&intent(&event())).unwrap();
         drop(spool);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn free_space_floor_denies_without_creating_an_intent() {
         let directory = directory();
-        let spool = RequestLogSpool::open_with_limits(&directory, 1, u64::MAX, u64::MAX).unwrap();
+        let spool =
+            RequestLogSpool::open_with_limits(directory.path(), 1, u64::MAX, u64::MAX).unwrap();
         assert!(matches!(
             spool.admit(&intent(&event())),
             Err(SpoolError::Capacity)
@@ -832,7 +844,6 @@ mod tests {
             0
         );
         drop(spool);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -841,7 +852,7 @@ mod tests {
             let directory = directory();
             let event = event();
             {
-                let spool = RequestLogSpool::open(&directory, u64::MAX).unwrap();
+                let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
                 spool.admit(&intent(&event)).unwrap();
                 spool
                     .writer
@@ -852,6 +863,7 @@ mod tests {
                     .unwrap();
             }
             let slot = directory
+                .path()
                 .join(super::JOURNAL_DIRECTORY)
                 .join("admissions")
                 .join(format!("{}.slot", event.id));
@@ -864,13 +876,12 @@ mod tests {
             }
             file.sync_all().unwrap();
             drop(file);
-            let spool = RequestLogSpool::open(&directory, u64::MAX).unwrap();
+            let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
             assert_eq!(spool.end_offset(), 0);
             assert!(slot.exists());
             assert!(!spool.writer.lock().unwrap().admissions.contains(event.id));
             spool.admit(&intent(&self::event())).unwrap();
             drop(spool);
-            fs::remove_dir_all(directory).unwrap();
         }
     }
 
@@ -880,7 +891,7 @@ mod tests {
         let first = event();
         let second = event();
         {
-            let spool = Arc::new(RequestLogSpool::open(&directory, u64::MAX).unwrap());
+            let spool = Arc::new(RequestLogSpool::open(directory.path(), u64::MAX).unwrap());
             spool.append(&first).unwrap();
             spool.append(&second).unwrap();
             spool.sync_data().unwrap();
@@ -890,14 +901,13 @@ mod tests {
             spool.checkpoint(batch.end_offset).unwrap();
         }
         {
-            let spool = Arc::new(RequestLogSpool::open(&directory, u64::MAX).unwrap());
+            let spool = Arc::new(RequestLogSpool::open(directory.path(), u64::MAX).unwrap());
             let mut reader = spool.reader().await.unwrap();
             let batch = reader.read_batch(10).await.unwrap();
             assert_eq!(batch.records.len(), 1);
             assert_eq!(batch.records[0].request_log_id, second.id);
             assert_eq!(batch.records[0].decode().unwrap().id, second.id);
         }
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -930,14 +940,33 @@ mod tests {
     #[test]
     fn journal_directory_cannot_alias_the_spool_root() {
         let root = directory();
-        fs::create_dir(&root).unwrap();
-        std::os::unix::fs::symlink(".", root.join(super::JOURNAL_DIRECTORY)).unwrap();
+        std::os::unix::fs::symlink(".", root.path().join(super::JOURNAL_DIRECTORY)).unwrap();
         assert!(matches!(
-            RequestLogSpool::open(&root, u64::MAX),
+            RequestLogSpool::open(root.path(), u64::MAX),
             Err(SpoolError::Corrupt(_))
         ));
-        assert!(!root.join(super::EVENTS_FILE).exists());
-        fs::remove_dir_all(root).unwrap();
+        assert!(!root.path().join(super::EVENTS_FILE).exists());
+    }
+
+    #[test]
+    fn ignores_dotfile_os_metadata_entries_in_spool_and_admissions() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join(".DS_Store"), b"macos finder metadata").unwrap();
+        let admissions = root
+            .path()
+            .join(super::JOURNAL_DIRECTORY)
+            .join("admissions");
+        fs::create_dir_all(&admissions).unwrap();
+        fs::write(admissions.join(".DS_Store"), b"macos finder metadata").unwrap();
+
+        let spool = RequestLogSpool::open(root.path(), u64::MAX).unwrap();
+        drop(spool);
+
+        fs::write(admissions.join("stray.txt"), b"unexpected").unwrap();
+        assert!(matches!(
+            RequestLogSpool::open(root.path(), u64::MAX),
+            Err(SpoolError::Corrupt(_))
+        ));
     }
 
     #[tokio::test]
@@ -945,7 +974,7 @@ mod tests {
         let directory = directory();
         let first = event();
         let second = event();
-        let spool = Arc::new(RequestLogSpool::open(&directory, 1).unwrap());
+        let spool = Arc::new(RequestLogSpool::open(directory.path(), 1).unwrap());
         spool.append(&first).unwrap();
         let mut reader = spool.reader().await.unwrap();
         let batch = reader.read_batch(10).await.unwrap();
@@ -959,31 +988,30 @@ mod tests {
         assert_eq!(batch.records[0].request_log_id, second.id);
         drop(reader);
         drop(spool);
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn spool_directory_has_single_process_ownership() {
         let directory = directory();
-        let spool = RequestLogSpool::open(&directory, u64::MAX).unwrap();
+        let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
         assert!(matches!(
-            RequestLogSpool::open(&directory, u64::MAX),
+            RequestLogSpool::open(directory.path(), u64::MAX),
             Err(SpoolError::Lock { .. })
         ));
         let other_lock = OpenOptions::new()
             .write(true)
-            .open(directory.join("spool.lock"))
+            .open(directory.path().join("spool.lock"))
             .unwrap();
         assert!(fs2::FileExt::try_lock_exclusive(&other_lock).is_err());
         drop(spool);
         fs2::FileExt::try_lock_exclusive(&other_lock).unwrap();
         assert!(matches!(
-            RequestLogSpool::open(&directory, u64::MAX),
+            RequestLogSpool::open(directory.path(), u64::MAX),
             Err(SpoolError::Lock { .. })
         ));
+        let _ = fs2::FileExt::unlock(&other_lock);
         drop(other_lock);
-        assert!(RequestLogSpool::open(&directory, u64::MAX).is_ok());
-        fs::remove_dir_all(directory).unwrap();
+        assert!(RequestLogSpool::open(directory.path(), u64::MAX).is_ok());
     }
 
     #[tokio::test]
@@ -991,7 +1019,7 @@ mod tests {
         let directory = directory();
         let first = event();
         {
-            let spool = RequestLogSpool::open(&directory, u64::MAX).unwrap();
+            let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
             spool.append(&first).unwrap();
             spool.sync_data().unwrap();
         }
@@ -999,6 +1027,7 @@ mod tests {
             .append(true)
             .open(
                 directory
+                    .path()
                     .join(super::JOURNAL_DIRECTORY)
                     .join(super::EVENTS_FILE),
             )
@@ -1006,13 +1035,12 @@ mod tests {
             .write_all(b"AIG")
             .unwrap();
 
-        let spool = Arc::new(RequestLogSpool::open(&directory, u64::MAX).unwrap());
+        let spool = Arc::new(RequestLogSpool::open(directory.path(), u64::MAX).unwrap());
         let mut reader = spool.reader().await.unwrap();
         let batch = reader.read_batch(10).await.unwrap();
         assert_eq!(batch.records.len(), 1);
         assert_eq!(batch.records[0].request_log_id, first.id);
         drop(reader);
         drop(spool);
-        fs::remove_dir_all(directory).unwrap();
     }
 }

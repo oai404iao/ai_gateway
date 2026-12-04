@@ -202,29 +202,32 @@ impl CompiledAdvancedBilling {
                     .output_unit_price
                     .is_some_and(|price| price.is_sign_negative())
             {
-                return Err(AdvancedBillingError);
+                return Err(AdvancedBillingError::Invalid);
             }
             previous_threshold = tier.input_tokens_threshold;
         }
 
         for (index, rule) in value.request_multipliers.iter().enumerate() {
+            if rule.json_pointer == "/service_tier" {
+                return Err(AdvancedBillingError::LegacyServiceTierMultiplierUnsupported);
+            }
             if !valid_json_pointer(&rule.json_pointer)
                 || rule.json_pointer.len() > MAX_JSON_POINTER_BYTES
                 || rule.multiplier.is_sign_negative()
                 || serde_json::to_vec(&rule.value)
                     .map_or(true, |encoded| encoded.len() > MAX_MATCH_VALUE_BYTES)
             {
-                return Err(AdvancedBillingError);
+                return Err(AdvancedBillingError::Invalid);
             }
             if value.request_multipliers[..index].iter().any(|previous| {
                 previous.json_pointer == rule.json_pointer && previous.value == rule.value
             }) {
-                return Err(AdvancedBillingError);
+                return Err(AdvancedBillingError::Invalid);
             }
         }
 
         if value.time_multipliers.len() > MAX_TIME_MULTIPLIERS {
-            return Err(AdvancedBillingError);
+            return Err(AdvancedBillingError::Invalid);
         }
         let mut covered_minutes = [false; MINUTES_PER_WEEK];
         let mut compiled_time_multipliers = Vec::with_capacity(value.time_multipliers.len());
@@ -237,23 +240,24 @@ impl CompiledAdvancedBilling {
                     .iter()
                     .any(|previous| previous.label == rule.label)
             {
-                return Err(AdvancedBillingError);
+                return Err(AdvancedBillingError::Invalid);
             }
-            let start_minute = parse_utc_time(&rule.start_time).ok_or(AdvancedBillingError)?;
-            let end_minute = parse_utc_time(&rule.end_time).ok_or(AdvancedBillingError)?;
+            let start_minute =
+                parse_utc_time(&rule.start_time).ok_or(AdvancedBillingError::Invalid)?;
+            let end_minute = parse_utc_time(&rule.end_time).ok_or(AdvancedBillingError::Invalid)?;
             if start_minute == end_minute {
-                return Err(AdvancedBillingError);
+                return Err(AdvancedBillingError::Invalid);
             }
             let mut start_weekday_mask = 0_u8;
             for weekday in &rule.weekdays {
                 let bit = weekday.bit();
                 if start_weekday_mask & bit != 0 {
-                    return Err(AdvancedBillingError);
+                    return Err(AdvancedBillingError::Invalid);
                 }
                 start_weekday_mask |= bit;
             }
             if start_weekday_mask == 0 {
-                return Err(AdvancedBillingError);
+                return Err(AdvancedBillingError::Invalid);
             }
             let compiled = CompiledTimeBillingMultiplier {
                 start_weekday_mask,
@@ -271,7 +275,7 @@ impl CompiledAdvancedBilling {
                 for offset in 0..usize::from(duration_minutes) {
                     let covered = &mut covered_minutes[(week_start + offset) % MINUTES_PER_WEEK];
                     if *covered {
-                        return Err(AdvancedBillingError);
+                        return Err(AdvancedBillingError::Invalid);
                     }
                     *covered = true;
                 }
@@ -280,7 +284,7 @@ impl CompiledAdvancedBilling {
         }
 
         if value.service_tiers.len() > MAX_SERVICE_TIERS {
-            return Err(AdvancedBillingError);
+            return Err(AdvancedBillingError::Invalid);
         }
         for (index, tier) in value.service_tiers.iter().enumerate() {
             if !valid_service_tier_id(&tier.id)
@@ -293,7 +297,7 @@ impl CompiledAdvancedBilling {
                     .iter()
                     .any(|previous| previous.id == tier.id)
             {
-                return Err(AdvancedBillingError);
+                return Err(AdvancedBillingError::Invalid);
             }
         }
         if value
@@ -301,19 +305,17 @@ impl CompiledAdvancedBilling {
             .as_ref()
             .is_some_and(|caps| !caps.is_valid())
         {
-            return Err(AdvancedBillingError);
+            return Err(AdvancedBillingError::Invalid);
         }
 
-        let has_service_tiers = !value.service_tiers.is_empty();
         let maximum_request_multiplier = value
             .request_multipliers
             .iter()
-            .filter(|rule| !(has_service_tiers && rule.json_pointer == "/service_tier"))
             .filter(|rule| rule.multiplier > Decimal::ONE)
             .try_fold(Decimal::ONE, |total, rule| {
                 total.checked_mul(rule.multiplier)
             })
-            .ok_or(AdvancedBillingError)?;
+            .ok_or(AdvancedBillingError::Invalid)?;
         let maximum_time_multiplier = value
             .time_multipliers
             .iter()
@@ -374,14 +376,10 @@ impl CompiledAdvancedBilling {
 
     /// Multiplies all exact JSON Pointer matches. The request body is the
     /// unmodified client payload, not the later transformed upstream body.
-    /// When per-model `service_tiers` are configured, legacy `/service_tier`
-    /// request multipliers are skipped to avoid double-multiplying.
     #[must_use]
     pub fn request_multiplier(&self, request: &Value) -> Decimal {
-        let has_service_tiers = !self.service_tiers.is_empty();
         self.request_multipliers
             .iter()
-            .filter(|rule| !(has_service_tiers && rule.json_pointer == "/service_tier"))
             .filter(|rule| request.pointer(&rule.json_pointer) == Some(&rule.value))
             .fold(Decimal::ONE, |total, rule| {
                 total
@@ -423,25 +421,13 @@ impl CompiledAdvancedBilling {
     #[must_use]
     pub fn supported_service_tier_ids(&self) -> Vec<String> {
         let mut supported = Vec::new();
-        if !self.service_tiers.is_empty() {
-            let has_default_entry = self.service_tiers.iter().any(|tier| tier.id == "default");
-            if !has_default_entry {
-                supported.push("default".to_owned());
-            }
-            for tier in &*self.service_tiers {
-                if tier.enabled {
-                    supported.push(tier.id.clone());
-                }
-            }
-            return supported;
+        let has_default_entry = self.service_tiers.iter().any(|tier| tier.id == "default");
+        if !has_default_entry {
+            supported.push("default".to_owned());
         }
-        supported.push("default".to_owned());
-        for rule in &*self.request_multipliers {
-            if rule.json_pointer == "/service_tier"
-                && let Some(tier) = rule.value.as_str().and_then(normalize_service_tier)
-                && !supported.contains(&tier)
-            {
-                supported.push(tier);
+        for tier in &*self.service_tiers {
+            if tier.enabled {
+                supported.push(tier.id.clone());
             }
         }
         supported
@@ -458,46 +444,21 @@ impl CompiledAdvancedBilling {
                 None => return Err(self.supported_service_tier_ids()),
             },
         };
-        if !self.service_tiers.is_empty() {
-            if let Some(tier) = self.find_service_tier(&normalized) {
-                if tier.enabled {
-                    return Ok(tier.id.clone());
-                }
-                return Err(self.supported_service_tier_ids());
-            }
-            if normalized == "default"
-                && !self.service_tiers.iter().any(|tier| tier.id == "default")
-            {
-                return Ok("default".to_owned());
+        if let Some(tier) = self.find_service_tier(&normalized) {
+            if tier.enabled {
+                return Ok(tier.id.clone());
             }
             return Err(self.supported_service_tier_ids());
         }
         if normalized == "default" {
             return Ok("default".to_owned());
         }
-        let legacy_match = self.request_multipliers.iter().any(|rule| {
-            rule.json_pointer == "/service_tier"
-                && rule
-                    .value
-                    .as_str()
-                    .and_then(normalize_service_tier)
-                    .is_some_and(|configured| {
-                        configured == normalized
-                            || service_tier_alias(&normalized)
-                                .is_some_and(|alias| configured == alias)
-                    })
-        });
-        if legacy_match {
-            Ok(normalized)
-        } else {
-            Err(self.supported_service_tier_ids())
-        }
+        Err(self.supported_service_tier_ids())
     }
 
     /// Resolves the billing multiplier for the effective executed
     /// `service_tier`. Returns `1.0` when per-model `service_tiers` are not
-    /// configured (leaving legacy `/service_tier` `request_multipliers` in
-    /// charge) or when `"default"` is not explicitly listed.
+    /// configured or when `"default"` is not explicitly listed.
     #[must_use]
     pub fn service_tier_multiplier(&self, effective_tier: Option<&str>) -> Decimal {
         if self.service_tiers.is_empty() {
@@ -637,8 +598,14 @@ pub fn is_fast_service_tier(tier: Option<&str>) -> bool {
 
 /// A deliberately value-free validation error for persisted billing policy.
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
-#[error("invalid advanced billing configuration")]
-pub struct AdvancedBillingError;
+pub enum AdvancedBillingError {
+    #[error("invalid advanced billing configuration")]
+    Invalid,
+    #[error(
+        "request_multipliers json_pointer \"/service_tier\" is not supported; configure advanced_billing.service_tiers instead"
+    )]
+    LegacyServiceTierMultiplierUnsupported,
+}
 
 fn valid_json_pointer(pointer: &str) -> bool {
     if pointer.is_empty() {
@@ -1053,20 +1020,29 @@ mod tests {
     }
 
     #[test]
-    fn validates_service_tiers_aliases_defaults_and_skips_legacy_double_multiplication() {
+    fn validates_service_tiers_aliases_defaults_and_rejects_legacy_service_tier_request_multiplier()
+    {
+        let err = CompiledAdvancedBilling::compile(AdvancedBilling {
+            request_multipliers: vec![RequestBillingMultiplier {
+                json_pointer: "/service_tier".into(),
+                value: json!("priority"),
+                multiplier: Decimal::from(2),
+            }],
+            ..AdvancedBilling::default()
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            super::AdvancedBillingError::LegacyServiceTierMultiplierUnsupported
+        );
+        assert!(err.to_string().contains("service_tiers"));
+
         let billing = CompiledAdvancedBilling::compile(AdvancedBilling {
-            request_multipliers: vec![
-                RequestBillingMultiplier {
-                    json_pointer: "/service_tier".into(),
-                    value: json!("priority"),
-                    multiplier: Decimal::from(2),
-                },
-                RequestBillingMultiplier {
-                    json_pointer: "/reasoning/effort".into(),
-                    value: json!("high"),
-                    multiplier: Decimal::new(15, 1),
-                },
-            ],
+            request_multipliers: vec![RequestBillingMultiplier {
+                json_pointer: "/reasoning/effort".into(),
+                value: json!("high"),
+                multiplier: Decimal::new(15, 1),
+            }],
             service_tiers: vec![
                 super::ServiceTierConfig {
                     id: "default".into(),
@@ -1116,7 +1092,6 @@ mod tests {
         );
         assert!(billing.validate_service_tier(Some("unknown")).is_err());
 
-        // Legacy `/service_tier` request multiplier is skipped when `service_tiers` is configured.
         assert_eq!(
             billing.request_multiplier(&json!({
                 "service_tier": "priority",

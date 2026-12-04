@@ -28,7 +28,7 @@ function actionVariant(action: ModelSyncPreviewModel["action"]) {
 
 function BillingDetails({ model }: { model: ModelSyncPreviewModel }) {
   const { t } = useI18n();
-  const { long_context_tiers, request_multipliers } = model.advanced_billing;
+  const { long_context_tiers, service_tiers = [], request_multipliers } = model.advanced_billing;
   const prices = [
     { label: t("Base prices"), rates: model },
     ...long_context_tiers.map((tier) => ({
@@ -66,6 +66,21 @@ function BillingDetails({ model }: { model: ModelSyncPreviewModel }) {
               </dl>
             </div>
           ))}
+          {service_tiers.length > 0 && (
+            <div>
+              <p className="font-medium">{t("Service tiers")}</p>
+              <ul>
+                {service_tiers.map(({ id, multiplier, enabled, description }) => (
+                  <li key={id} className="whitespace-normal break-all">
+                    <code>{id}</code> ×{" "}
+                    <span className="tabular-nums">{formatMultiplier(multiplier)}</span>
+                    {!enabled ? ` (${t("Disabled")})` : null}
+                    {description ? ` · ${description}` : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {request_multipliers.length > 0 && (
             <div>
               <p className="font-medium">{t("Request multipliers")}</p>
@@ -211,6 +226,12 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
       header: t("Long-context tiers"),
       className: "text-right tabular-nums",
       render: (model) => formatInteger(model.advanced_billing.long_context_tiers.length),
+    },
+    {
+      key: "service_tiers",
+      header: t("Service tiers"),
+      className: "text-right tabular-nums",
+      render: (model) => formatInteger(model.advanced_billing.service_tiers?.length ?? 0),
     },
     {
       key: "multipliers",

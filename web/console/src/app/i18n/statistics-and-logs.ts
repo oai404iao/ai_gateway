@@ -32,10 +32,6 @@ export const statisticsAndLogsZhCN = {
   "Choose a priced model or enter the exact model ID from the request.":
     "选择已定价模型，或输入请求中的完整模型 ID 进行精确匹配。",
   "Request ID": "请求 ID",
-  "Request inspector": "请求检查器",
-  "Close inspector": "关闭检查器",
-  "Next request": "下一条请求",
-  "Previous request": "上一条请求",
   "Display columns": "显示列",
   Billing: "计费",
   "All billing": "所有计费状态",

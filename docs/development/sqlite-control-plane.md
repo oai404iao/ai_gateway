@@ -25,9 +25,9 @@ AuthRepository 和 ControlPlaneRepository 保留 new(PgPool)，
 | 位置 | 责任 |
 | --- | --- |
 | backend_auth.rs / backend_control_plane.rs | 封闭后端枚举和 prepared-change 分派 |
-| auth.rs / control_plane_write.rs / postgres_control_plane.rs | 既有 PG 实现及共享 DTO |
+| auth.rs / control_plane_write.rs / postgres_control_plane/ | 既有 PG 实现及共享 DTO |
 | sqlite/auth.rs | 登录、会话、邀请、注册和管理员恢复 |
-| sqlite/control_plane.rs | 完整配置、普通 mutation、审计、自助 Key |
+| sqlite/control_plane/ | 完整配置、普通 mutation、审计、自助 Key |
 | upstream_topology/ / upstream_credentials/ | 新上游拓扑及身份的双后端操作 |
 
 没有 SQLx Any、SQL 翻译器、通用 CRUD/UoW 或应用 SQL 分支。
@@ -50,7 +50,7 @@ AuthRepository 和 ControlPlaneRepository 保留 new(PgPool)，
 ## 完整配置变更
 
 用户、组、Policy、Key、模型/profile/操作规则/tier/candidate、
-接入/凭证/逻辑渠道/能力/管理组、代理、模板、动态设置及用户设置均走现行控制面。
+接入/凭证/逻辑渠道/能力/管理组、代理、模板及动态设置均走现行控制面。
 批量操作、目录同步、自动禁用/恢复和 reload 也不是逐行非事务入口。
 
 完整 runtime records 在同一读事务加载，包括 Codex 状态与路由依赖。上游资源的绑定、能力和候选分别遵守[拓扑契约](upstream-identity-capabilities.md)。

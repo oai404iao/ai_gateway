@@ -6,7 +6,7 @@
 >
 > 权威来源：[openai-node 请求类型](https://github.com/openai/openai-node/tree/854892a0580980449ce1ed04aa5e3831d3330383)、[Codex 请求构造](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/core/src/client.rs)、[DeepSeek Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode)、[百炼深度思考](https://help.aliyun.com/zh/model-studio/deep-thinking)。
 
-要判断某个字段是否会到达上游，先在[机器契约](request-allowlists.json)查 `client_headers` 或操作的 `client_body`，再看用户组策略、管理员变换和所选连接器。`allow` 表示网关接收这个字段，其嵌套结构和模型支持范围仍取决于插件或上游。
+要判断某个字段是否会到达上游，先在[机器契约](request-allowlists.json)查 `client_headers` 或操作的 `client_body`，再看模型 `service_tiers` 校验、管理员变换和所选连接器。`allow` 表示网关接收这个字段，其嵌套结构和模型支持范围仍取决于插件或上游。
 
 ## 查找操作
 
@@ -34,7 +34,7 @@ Responses HTTP 和 WS 忽略客户端的 `request_country` 与 `access_programs`
 
 ## Header 与出站鉴权
 
-六种操作共用 `client_headers` 的名称和前缀。未知 Header 在入口忽略；显式忽略的转发元数据（如 `Forwarded`、`X-Forwarded-For`）在变换和鉴权后也不能出站。`Authorization` 用于 Gateway 鉴权；`Host`、`Content-Length` 和 `Accept-Encoding` 等由传输层处理。Session affinity 只能从白名单允许的 Header 提取会话标识，例如 `session-id`。
+六种操作共用 `client_headers` 的名称和前缀。未知 Header 在入口忽略；显式忽略的转发元数据（如 `Forwarded`、`X-Forwarded-For`）在变换和鉴权后也不能出站。`Authorization` 用于 Gateway 鉴权；`Host`、`Content-Length` 和 `Accept-Encoding` 等由传输层处理。Session affinity 只能从白名单允许的 Header 提取会话标识，例如 `session-id`。当请求 JSON 顶层未提供 `service_tier` 时，网关会回退读取允许的 `openai-service-tier` Header 作为客户端请求的 `service_tier` 参与档位校验与计费。
 
 选定渠道后，网关依次应用模板默认值、能力覆盖、插件的协议与隐私处理，清理 hop-by-hop 和显式忽略的 Header，然后准备上游鉴权并做最终检查。模型发现和定时探测也受出站检查约束。[Codex 插件](https://github.com/oai404iao/ai-gateway-connectors)单独维护服务商字段规则；公共字段兼容性不等于向每个上游透传。
 

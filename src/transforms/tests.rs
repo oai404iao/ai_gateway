@@ -777,6 +777,30 @@ fn websocket_event_transform_reuses_responses_sse_selector_without_envelope() {
 }
 
 #[test]
+fn websocket_event_transform_accepts_payloads_above_sse_frame_ceiling() {
+    let plan = sse_plan(
+        json!({
+            "version": 1,
+            "api_format": "open_ai_responses",
+            "sse": [{
+                "event": "response.output_text.delta",
+                "json": [{"op": "add", "path": "/patched", "value": true}]
+            }]
+        }),
+        RESPONSES,
+    );
+    let large_delta = "a".repeat(SseTransformer::MAX_FRAME_BYTES + 1024);
+    let payload = Bytes::from(format!(
+        r#"{{"type":"response.output_text.delta","delta":"{large_delta}"}}"#
+    ));
+    assert!(payload.len() > SseTransformer::MAX_FRAME_BYTES);
+    let transformed = apply_websocket_event_plan(payload, &plan).unwrap();
+    let parsed: Value = serde_json::from_slice(&transformed).unwrap();
+    assert_eq!(parsed["patched"], json!(true));
+    assert_eq!(parsed["delta"].as_str().unwrap().len(), large_delta.len());
+}
+
+#[test]
 fn sse_transformer_rejects_frames_larger_than_its_ceiling() {
     let mut transformer =
         SseTransformer::new(TransformPlan::noop(CHAT).sse_event_patches().clone());

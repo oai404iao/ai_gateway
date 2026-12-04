@@ -65,15 +65,16 @@ security headers, listener tests, and embedding details.
 After sign-in, `/` shows the current account’s overview for both users and
 administrators. The overview fetches only a summary for the previous period
 and loads the plot separately from its metric cards. `/statistics` is the
-personal usage report. Use the desktop
-sidebar or the mobile dock to switch workspaces. **Find page** (`Ctrl+K` or
-`⌘K`) and the dock’s **More** button search the pages available to the account. The
-avatar menu contains account details, preferences, sessions and sign-out.
+personal usage report. Desktop uses a collapsible dual-scope (`Personal` /
+`Admin`) sidebar (toggle with `[`); mobile uses the bottom dock and **More**
+sheet. The command palette (`Ctrl+K` or `⌘K`) searches pages and entities
+available to the account. The avatar menu contains **Profile**, **Sessions**,
+theme/locale controls, and sign-out.
 
-Administrators can enter the management area without changing accounts. Its
-local navigation appears only on `/admin` routes. Deep links open the active
-branch of the management tree; on mobile, tap the current page above the
-content to browse. Personal reports and logs
+Administrators can switch between `Personal` and `Admin` scopes in the sidebar
+without changing accounts. The `Admin` scope organizes management routes into
+five flat domains (`Routing & Models`, `Upstreams & Infra`, `Identity & Access`,
+`Observability`, and `System & Plugins`). Personal reports and logs
 remain personal; `/admin/cost-statistics` and `/admin/request-logs` are the
 separate cross-user views. The workspace reads from the authenticated Console
 API, including when served by Vite. Fixtures and network mocks belong to tests.

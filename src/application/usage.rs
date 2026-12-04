@@ -99,7 +99,7 @@ impl UsageParserConfig {
     ) -> Option<(ResponseUsage, bool)> {
         let usage = match self {
             Self::General(UsageFormat::AnthropicMessages) => {
-                if bounded_usage_body(usage).is_none() {
+                if !usage.is_object() {
                     partial.invalidate();
                     return None;
                 }
@@ -941,7 +941,6 @@ impl SseUsageScanner {
                 self.bytes.clear();
                 self.oversized = true;
                 observation = Some(SseFrameObservation {
-                    value: Some(serde_json::json!({"usage":null})),
                     oversized_frame: true,
                     ..Default::default()
                 });
@@ -2534,6 +2533,66 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
         }
     }
 
+    #[test]
+    fn large_anthropic_usage_over_100kib_parses_without_billing_loss() {
+        let padding = "x".repeat(120 * 1024);
+        let usage_json = serde_json::json!({
+            "input_tokens": 120,
+            "cache_read_input_tokens": 80,
+            "cache_creation_input_tokens": 20,
+            "output_tokens": 45,
+            "extra_metadata": padding,
+        });
+        assert!(serde_json::to_vec(&usage_json).unwrap().len() > 100 * 1024);
+        let expected = ResponseUsage {
+            input_tokens: 220,
+            cached_input_tokens: 80,
+            cache_write_tokens: 20,
+            output_tokens: 45,
+            reasoning_tokens: 0,
+        };
+
+        let mut json_collector = UsageCollector::with_parser(
+            ApiFormat::OpenAiResponses,
+            false,
+            UsageParserConfig::General(UsageFormat::AnthropicMessages),
+        );
+        json_collector.observe(&Bytes::from(
+            serde_json::json!({ "usage": usage_json }).to_string(),
+        ));
+        assert_eq!(json_collector.latest(), Some(expected));
+
+        let mut sse_collector = UsageCollector::with_parser(
+            ApiFormat::OpenAiResponses,
+            true,
+            UsageParserConfig::General(UsageFormat::AnthropicMessages),
+        );
+        sse_collector.observe(&Bytes::from(format!(
+            "data: {}\n\n",
+            serde_json::json!({ "usage": usage_json })
+        )));
+        assert_eq!(sse_collector.latest(), Some(expected));
+    }
+
+    #[test]
+    fn oversized_non_responses_sse_frame_does_not_wipe_captured_usage() {
+        let mut collector = UsageCollector::new(ApiFormat::OpenAiChatCompletions, true);
+        collector.observe(&Bytes::from_static(
+            b"data: {\"id\":\"cmpl_1\",\"choices\":[],\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":17}}\n\n",
+        ));
+        assert_eq!(collector.latest().unwrap().input_tokens, 42);
+        assert_eq!(collector.latest().unwrap().output_tokens, 17);
+
+        let oversized = Bytes::from(format!(
+            "data: {{\"id\":\"cmpl_1\",\"choices\":[{{\"delta\":{{\"content\":\"{}\"}}}}]}}\n\n",
+            "x".repeat(super::MAX_SSE_FRAME_BYTES)
+        ));
+        collector.observe(&oversized);
+        assert!(collector.oversized_sse_frame());
+        assert_eq!(collector.latest().unwrap().input_tokens, 42);
+        assert_eq!(collector.latest().unwrap().output_tokens, 17);
+    }
+
     #[cfg(target_os = "linux")]
     fn usage_plugin(
         result: &str,
@@ -2545,7 +2604,12 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
         use sha2::{Digest, Sha256};
         use std::os::unix::fs::PermissionsExt;
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let directory = tempfile::tempdir_in(&root).unwrap();
+        let target_dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let directory = tempfile::tempdir_in(&target_dir).unwrap();
         let path = directory.path().join("usage.so");
         let descriptor = r#","usage":{"parser":"plugin","interface":"fixture.anthropic/v1"}"#;
         let mut command = std::process::Command::new("cc");

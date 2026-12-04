@@ -379,7 +379,7 @@ fn validate_plugin_body(before: &[u8], after: &[u8]) -> Result<Value, ConnectorA
         serde_json::from_slice(before).map_err(|_| ConnectorAttemptError::InvalidTarget)?;
     let after: Value =
         serde_json::from_slice(after).map_err(|_| ConnectorAttemptError::InvalidTarget)?;
-    // Plugins cannot replace the selected wire model or restore filtered billing metadata.
+    // Plugins cannot replace the selected wire model or mutate service_tier.
     if !after.is_object()
         || before.get("model") != after.get("model")
         || before.get("service_tier") != after.get("service_tier")
@@ -588,7 +588,7 @@ pub(crate) mod tests {
     use super::*;
 
     #[test]
-    fn external_body_cannot_change_routing_or_restore_fast_mode() {
+    fn external_body_cannot_change_routing_or_mutate_service_tier() {
         let before = br#"{"model":"selected","input":"hello"}"#;
         assert!(validate_plugin_body(before, before).is_ok());
         assert!(validate_plugin_body(before, br#"{"model":"other","input":"hello"}"#).is_err());

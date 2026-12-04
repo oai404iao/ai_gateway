@@ -8,9 +8,10 @@ if (( $# > 1 )) || [[ "${1:-}" == -* ]]; then
 fi
 
 umask 077
-scratch_root="${AI_GATEWAY_SCRATCH_DIR:-${TMPDIR:-$HOME/.local/state/agents/tmp}}"
+scratch_root="${AI_GATEWAY_SCRATCH_DIR:-${TMPDIR:-/tmp}}"
 mkdir -p -- "$scratch_root"
 task_dir="$(mktemp -d "$scratch_root/connector-test-build.XXXXXXXX")"
+trap 'rm -rf "$task_dir"' EXIT
 
 package_args=()
 if (( $# == 1 )); then

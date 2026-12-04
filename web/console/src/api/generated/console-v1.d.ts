@@ -1789,7 +1789,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getSystemSettings"];
-        put: operations["updateSystemSettings"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3183,7 +3183,7 @@ export interface components {
             client_model: string;
             /** @description Normalized explicit client reasoning effort parsed from reasoning.effort or reasoning_effort. */
             reasoning_effort: string | null;
-            /** @description True when the client explicitly requested service_tier=priority. */
+            /** @description True when the effective service_tier (upstream observed when available, otherwise client requested) is a fast tier (priority, fast, or ultrafast). */
             fast_mode: boolean;
             upstream_model: string | null;
             /** Format: uuid */
@@ -3691,7 +3691,7 @@ export interface components {
         AdvancedBilling: {
             /** @description Strictly ascending input-token thresholds. A threshold selects the complete request's tier prices, including an optional output price. */
             long_context_tiers: components["schemas"]["LongContextTier"][];
-            /** @description Exact JSON Pointer matches evaluated against the original client request body before request transforms. When `service_tiers` is non-empty, legacy `/service_tier` request multipliers are skipped to avoid double-multiplying. */
+            /** @description Exact JSON Pointer matches evaluated against the original client request body before request transforms. `/service_tier` is rejected; configure `service_tiers` instead. */
             request_multipliers: components["schemas"]["RequestBillingMultiplier"][];
             /** @description Optional non-overlapping weekly UTC windows. Missing or empty means every time uses multiplier 1. */
             time_multipliers?: components["schemas"]["TimeBillingMultiplier"][];
@@ -8218,37 +8218,6 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-        };
-    };
-    updateSystemSettings: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description ETag from the preceding GET; stale values yield `409`. */
-                "If-Match": components["parameters"]["IfMatch"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SystemSettingsInput"];
-            };
-        };
-        responses: {
-            /** @description Saved and published to future requests. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MutationResponse"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["Conflict"];
-            422: components["responses"]["Unprocessable"];
         };
     };
     patchSystemSettingsSection: {

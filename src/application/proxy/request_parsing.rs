@@ -231,7 +231,7 @@ fn normalized_request_label(value: &Value) -> Option<String> {
     .then(|| value.to_ascii_lowercase())
 }
 
-const MAX_SESSION_AFFINITY_VALUE_BYTES: usize = 512;
+const MAX_SESSION_AFFINITY_VALUE_BYTES: usize = 8192;
 
 pub(super) fn match_session_affinity(
     settings: &SessionAffinitySettings,
