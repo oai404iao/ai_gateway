@@ -222,11 +222,13 @@ test("model search preserves selection and drafts; real navigation still confirm
   await expect(detail.getByText("No operations configured yet.")).toBeVisible();
   await page.goBack();
   await expect(weight).toHaveValue("1");
-  await detail.getByRole("link", { name: "Edit model" }).click();
-  await page.getByRole("link", { name: "Back to client models" }).click();
+  await detail.getByRole("button", { name: "Edit model" }).click();
+  await expect(page.getByRole("complementary", { name: model.display_name })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page).toHaveURL(deepLink);
-  await detail.getByRole("link", { name: "Configure pricing" }).click();
-  await page.getByRole("link", { name: "Back to client models" }).click();
+  await detail.getByRole("button", { name: "Configure pricing" }).click();
+  await expect(page.getByRole("complementary", { name: model.display_name })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page).toHaveURL(deepLink);
   expect(writes).toEqual([]);
 });
@@ -265,8 +267,11 @@ test("narrow list returns to the original filtered row and keyboard focus", asyn
   await page.goBack();
   await assertRestored();
   await page.keyboard.press("Enter");
-  await page.getByRole("link", { name: "Configure pricing" }).click();
-  await page.getByRole("link", { name: "Back to client models" }).click();
+  await page.getByRole("button", { name: "Configure pricing" }).click();
+  await page
+    .getByRole("dialog", { name: model.display_name })
+    .getByRole("button", { name: "Close" })
+    .click();
   await expect(heading(page)).toBeFocused();
   await back.click();
   await assertRestored();
@@ -333,7 +338,7 @@ test("loading, errors, empty data and a stale model ID are distinct", async ({ p
   await expect(page.getByText("Request failed", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByText("No client models yet")).toBeVisible();
-  await expect(page.getByRole("link", { name: "New client model" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New client model" })).toBeVisible();
   await page.goto("/admin/models?model=stale");
   await expect(page.getByText("This client model is no longer available.")).toBeVisible();
   await page.getByRole("button", { name: "Back to client models" }).click();
