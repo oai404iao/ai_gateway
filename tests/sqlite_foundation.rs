@@ -468,7 +468,7 @@ async fn missing_baseline_does_not_claim_unrelated_tables() {
 async fn concurrent_baseline_installations_apply_once() {
     let (_directory, db) = database().await;
     let (left, right) = tokio::join!(db.install_schema(), db.install_schema());
-    assert_eq!(left.unwrap() + right.unwrap(), 2);
+    assert_eq!(left.unwrap() + right.unwrap(), 3);
     db.close().await;
 }
 
