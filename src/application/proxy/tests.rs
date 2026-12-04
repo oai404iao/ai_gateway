@@ -48,7 +48,12 @@ async fn response_adapter_errors_end_the_body_stream_on_the_next_poll() {
     use std::{os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let directory = tempfile::tempdir_in(&root).unwrap();
+    let target_dir = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let directory = tempfile::tempdir_in(&target_dir).unwrap();
     let path = directory.path().join("stream-fixture.so");
     assert!(
         Command::new("cc")

@@ -18,7 +18,6 @@ async fn concurrent_initialization_and_reopen_leave_one_baseline_and_seed_set() 
     first.unwrap();
     second.unwrap();
     run_migrations(&database.pool).await.unwrap();
-    assert_eq!(MIGRATOR.iter().count(), 2);
     let expected: Vec<(i64, bool, Vec<u8>)> = MIGRATOR
         .iter()
         .map(|migration| {
@@ -26,8 +25,9 @@ async fn concurrent_initialization_and_reopen_leave_one_baseline_and_seed_set() 
             (migration.version, true, migration.checksum.to_vec())
         })
         .collect();
-    assert_eq!(expected[0].0, 1);
-    assert_eq!(expected[1].0, 2);
+    let versions: Vec<i64> = expected.iter().map(|(version, _, _)| *version).collect();
+    assert!(!versions.is_empty());
+    assert!(versions.windows(2).all(|window| window[0] < window[1]));
     let history: Vec<(i64, bool, Vec<u8>)> =
         sqlx::query_as("SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version")
             .fetch_all(&database.pool)

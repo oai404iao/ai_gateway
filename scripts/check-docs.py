@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+INLINE_CODE = re.compile(r"`[^`]+`")
 MARKDOWN_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 STATUS_LINE = re.compile(
     r"^>\s+(?:\*\*(?:状态|Status)[:：]\*\*|(?:状态|Status)[:：])",
@@ -28,18 +30,22 @@ ROOT_STATUS_FILES = {
 
 
 def markdown_files() -> list[Path]:
-    files = [
-        REPO_ROOT / "README.md",
-        REPO_ROOT / "README.zh-CN.md",
-        REPO_ROOT / "AGENTS.md",
-        REPO_ROOT / "web/console/README.md",
-        REPO_ROOT / "web/console/AGENTS.md",
-        REPO_ROOT / "src/persistence/AGENTS.md",
-        REPO_ROOT / "crates/AGENTS.md",
-    ]
-    files.extend(sorted((REPO_ROOT / ".agents").rglob("*.md")))
-    files.extend(sorted((REPO_ROOT / "docs").rglob("*.md")))
-    return files
+    result = subprocess.run(
+        ["git", "ls-files", "*.md"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    files: list[Path] = []
+    for line in result.stdout.splitlines():
+        relative = Path(line)
+        if relative.parts and relative.parts[0] == "LICENSES":
+            continue
+        if relative.parts[:3] == ("web", "console", "dist"):
+            continue
+        files.append(REPO_ROOT / relative)
+    return sorted(files)
 
 
 def content_lines_outside_fences(lines: list[str]) -> list[tuple[int, str]]:
@@ -69,7 +75,7 @@ def check_file(path: Path) -> list[str]:
         errors.append(f"{path.relative_to(REPO_ROOT)}: expected one H1, found {len(h1)}")
 
     for line_number, line in outside:
-        for raw_target in MARKDOWN_LINK.findall(line):
+        for raw_target in MARKDOWN_LINK.findall(INLINE_CODE.sub("", line)):
             target = raw_target.strip().split(maxsplit=1)[0].strip("<>")
             if target.startswith(("http://", "https://", "mailto:", "#")):
                 continue

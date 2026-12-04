@@ -2545,7 +2545,12 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
         use sha2::{Digest, Sha256};
         use std::os::unix::fs::PermissionsExt;
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let directory = tempfile::tempdir_in(&root).unwrap();
+        let target_dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let directory = tempfile::tempdir_in(&target_dir).unwrap();
         let path = directory.path().join("usage.so");
         let descriptor = r#","usage":{"parser":"plugin","interface":"fixture.anthropic/v1"}"#;
         let mut command = std::process::Command::new("cc");

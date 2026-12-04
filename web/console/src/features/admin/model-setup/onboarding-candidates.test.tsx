@@ -61,7 +61,9 @@ function show(
   );
   const onChange = vi.fn<(value: OnboardingOperationInput[]) => void>();
   const onEdit = vi.fn();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
   const editor = (currentRules: OperationRuleView[], key: number) => (
     <I18nProvider>
       <QueryClientProvider client={client}>
@@ -155,7 +157,7 @@ describe("onboarding routing candidates", () => {
     const pickTier = screen.getByRole("combobox", { name: /Routing tier for Primary access/ });
     const add = screen.getByRole("checkbox", { name: /Add route: Primary access/ });
     await user.click(pickTier);
-    await user.click(screen.getByRole("option", { name: "Priority 20 · Weighted random" }));
+    await user.click(await screen.findByRole("option", { name: "Priority 20 · Weighted random" }));
     await user.click(add);
     expect(onChange.mock.lastCall?.[0]).toEqual([
       {
@@ -199,6 +201,7 @@ describe("onboarding routing candidates", () => {
       updated_at: newVersion,
       settings: { ...east.settings, available_models: [exact] },
     };
+    server.use(http.get("/console/v1/routing/capabilities", () => HttpResponse.json([refreshed])));
     await act(() => {
       client.setQueryData(["console", "channel-capabilities"], [refreshed]);
     });

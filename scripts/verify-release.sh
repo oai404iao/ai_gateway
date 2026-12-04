@@ -13,17 +13,18 @@ fi
 "$repo_root/scripts/check-release-version.sh" "$version"
 
 cargo fmt --check
-cargo clippy --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 
 pnpm --dir web/console install --frozen-lockfile
 pnpm --dir web/console generate:api:check
+pnpm --dir web/console format:check
 pnpm --dir web/console typecheck
 pnpm --dir web/console lint
 pnpm --dir web/console test --maxWorkers=2
 pnpm --dir web/console build
 
-cargo clippy --locked --all-targets --features embedded-console-ui,sqlite-backend
+cargo clippy --locked --all-targets --features embedded-console-ui,sqlite-backend -- -D warnings
 cargo test --locked --features embedded-console-ui,sqlite-backend --lib console_ui
 
 docker compose -f docker-compose.prd.yaml config --quiet
@@ -42,8 +43,10 @@ docker image inspect \
 docker run --rm --entrypoint /bin/sh "$image" -ec '
     test -s /usr/share/doc/ai-gateway/LICENSE
     test -s /usr/share/doc/ai-gateway/THIRD_PARTY_NOTICES.md
-    test -s /usr/share/doc/ai-gateway/LICENSES/cargo/axum_0.8.9/LICENSE
-    test -s /usr/share/doc/ai-gateway/LICENSES/npm/fontsource-variable_geist_5.3.0/LICENSE
+    set -- /usr/share/doc/ai-gateway/LICENSES/cargo/axum_*/LICENSE
+    test -s "$1"
+    set -- /usr/share/doc/ai-gateway/LICENSES/npm/fontsource-variable_geist_*/LICENSE
+    test -s "$1"
 '
 
 echo "release verification passed: v${version}"

@@ -7,9 +7,10 @@ if (( $# != 0 )); then
   exit 2
 fi
 umask 077
-scratch_root="$HOME/.local/state/agents/tmp"
+scratch_root="${AI_GATEWAY_SCRATCH_DIR:-${TMPDIR:-/tmp}}"
 mkdir -p -- "$scratch_root"
 task_dir="$(mktemp -d "$scratch_root/usage-parser-test-build.XXXXXXXX")"
+trap 'rm -rf "$task_dir"' EXIT
 target="$repo_root/target/usage-parser-tests-build"
 (
   cd "$repo_root"

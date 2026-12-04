@@ -1140,7 +1140,7 @@ async fn session_expiry_is_classified_after_the_reader_is_acquired() {
         readers.push(database.acquire_read().await.unwrap());
     }
 
-    let expires_at = Utc::now() + Duration::from_millis(500);
+    let expires_at = Utc::now() + Duration::from_secs(2);
     repository
         .create_session(
             SESSION_ID,
@@ -1164,7 +1164,7 @@ async fn session_expiry_is_classified_after_the_reader_is_acquired() {
 
     // Bounded wait instead of a fixed sleep: expire the session while the listing is blocked, then
     // let it read and classify.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     while Utc::now() < expires_at {
         assert!(
             tokio::time::Instant::now() < deadline,

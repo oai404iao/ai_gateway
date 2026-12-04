@@ -92,7 +92,7 @@ jobs:
 
       - run: pnpm --dir web/console install --frozen-lockfile
       - run: pnpm --dir web/console build
-      - run: cargo clippy --locked --all-targets --features embedded-console-ui,sqlite-backend
+      - run: cargo clippy --locked --all-targets --features embedded-console-ui,sqlite-backend -- -D warnings
       - run: cargo test --locked --features embedded-console-ui,sqlite-backend --lib console_ui
 
   publish-platform-images:

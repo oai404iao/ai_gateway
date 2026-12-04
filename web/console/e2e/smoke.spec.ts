@@ -950,7 +950,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/email/i).fill("admin@example.com");
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await managementPage(page, "Users", "Members and access");
+    await managementPage(page, "Users");
 
     await page.getByRole("checkbox", { name: "Select Batch User" }).check();
     await page.getByRole("button", { name: "Batch edit (1)" }).click();
@@ -1007,7 +1007,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/email/i).fill("admin@example.com");
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await managementPage(page, "Registration Codes", "Members and access");
+    await managementPage(page, "Registration Codes");
     await page.getByRole("link", { name: "New registration code" }).click();
 
     await page.getByLabel("Name").fill("Community launch");
