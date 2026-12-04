@@ -1160,7 +1160,7 @@ pub(super) fn compile_scheduled_test_model(
         serde_json::from_value::<AdvancedBilling>(record.advanced_billing.clone())
             .map_err(|_| ConfigError::Compile("invalid advanced billing configuration".into()))?;
     let advanced_billing = crate::domain::CompiledAdvancedBilling::compile(advanced_billing)
-        .map_err(|_| ConfigError::Compile("invalid advanced billing configuration".into()))?;
+        .map_err(|err| ConfigError::Compile(err.to_string()))?;
     Ok(CompiledScheduledTestModel::new(
         record.id,
         ModelPriceSnapshot::new(

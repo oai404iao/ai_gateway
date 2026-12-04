@@ -277,8 +277,7 @@ export const adminModelsRoutingZhCN = {
     "配置允许的 service_tier 值及实际执行档位的计费倍率。请求未配置或已禁用的档位将返回 HTTP 400。",
   "Add custom tier": "添加自定义档位",
   "No per-model service tiers configured": "未配置模型级 service_tier",
-  "Only default (or legacy /service_tier request multipliers) are accepted until service tiers are added.":
-    "在添加服务档位前，仅允许 default（或旧版 /service_tier 请求倍率规则）。",
+  "Only default is accepted until service tiers are added.": "在添加服务档位前，仅允许 default。",
   "Service tier {number}": "服务档位 {number}",
   "Service tier ID": "档位 ID",
   "Tier multiplier": "档位倍率",

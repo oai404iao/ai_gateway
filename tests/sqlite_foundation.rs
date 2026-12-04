@@ -419,7 +419,7 @@ async fn failed_baseline_commit_rolls_back_schema_and_history() {
         0
     );
     drop(reader);
-    assert_eq!(db.install_schema().await.unwrap(), 2);
+    assert_eq!(db.install_schema().await.unwrap(), 3);
     db.close().await;
 }
 
@@ -514,7 +514,7 @@ async fn cancelled_baseline_installation_rolls_back_and_can_retry() {
     );
     tx.commit().await.unwrap();
     assert!(!table_exists(&db, "request_metering_facts").await);
-    assert_eq!(db.install_schema().await.unwrap(), 2);
+    assert_eq!(db.install_schema().await.unwrap(), 3);
     db.close().await;
 }
 
@@ -913,7 +913,7 @@ async fn repository_facades_dispatch_ordinary_operations_to_sqlite() {
     use uuid::Uuid;
 
     let (_directory, database) = database().await;
-    assert_eq!(database.install_schema().await.unwrap(), 2);
+    assert_eq!(database.install_schema().await.unwrap(), 3);
     let database = Arc::new(database);
 
     let auth = AuthRepository::from_sqlite(Arc::clone(&database));
@@ -961,7 +961,7 @@ async fn s4_pipeline_and_query_facades_share_one_sqlite_database() {
     };
 
     let (_directory, database) = database().await;
-    assert_eq!(database.install_schema().await.unwrap(), 2);
+    assert_eq!(database.install_schema().await.unwrap(), 3);
     let database = Arc::new(database);
 
     let repository = RequestLogRepository::from_sqlite(Arc::clone(&database));

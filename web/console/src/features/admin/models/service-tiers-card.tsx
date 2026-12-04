@@ -114,9 +114,7 @@ export function ServiceTiersCard({
           <EmptyState
             media={<Layers />}
             title={t("No per-model service tiers configured")}
-            description={t(
-              "Only default (or legacy /service_tier request multipliers) are accepted until service tiers are added.",
-            )}
+            description={t("Only default is accepted until service tiers are added.")}
           />
         ) : (
           serviceTiers.fields.map((tier, index) => {

@@ -244,7 +244,7 @@ pub(super) fn compile_advanced_billing(
         serde_json::from_value::<AdvancedBilling>(record.advanced_billing.clone())
             .map_err(|_| ConfigError::Compile("invalid advanced billing configuration".into()))?;
     crate::domain::CompiledAdvancedBilling::compile(advanced_billing)
-        .map_err(|_| ConfigError::Compile("invalid advanced billing configuration".into()))
+        .map_err(|err| ConfigError::Compile(err.to_string()))
 }
 pub(super) fn compile_model_price_snapshot(
     record: &ModelRuleRecord,

@@ -20,7 +20,7 @@ const CODEX_CHANNEL: &str = "50000000-0000-0000-0000-000000000002";
 
 async fn schema() -> (tempfile::TempDir, SqliteDatabase) {
     let (directory, db) = database().await;
-    assert_eq!(db.install_schema().await.unwrap(), 2);
+    assert_eq!(db.install_schema().await.unwrap(), 3);
     (directory, db)
 }
 
@@ -768,5 +768,138 @@ async fn identity_audit_quota_catalog_and_leaderboard_constraints_are_live() {
         scalar::<i64>(&db, "SELECT count(*) FROM spend_leaderboard_entries").await,
         0
     );
+    db.close().await;
+}
+
+#[tokio::test]
+async fn migration_0003_migrates_legacy_service_tier_multipliers_including_soft_deleted_rows() {
+    use ai_gateway::domain::{AdvancedBilling, CompiledAdvancedBilling};
+    use sha2::{Digest, Sha256};
+
+    let (_directory, db) = database().await;
+    let m1 = include_str!("../../migrations/sqlite/0001_baseline.sql");
+    let m2 = include_str!("../../migrations/sqlite/0002_remove_ws_toggles_and_fast_filter.sql");
+
+    {
+        let mut tx = db.begin_write().await.unwrap();
+        sqlx::raw_sql(m1).execute(&mut *tx).await.unwrap();
+        sqlx::query(
+            "INSERT INTO _gateway_sqlite_migrations (version, description, checksum) VALUES (1, 'gateway baseline', ?)",
+        )
+        .bind(Sha256::digest(m1.as_bytes()).to_vec())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::raw_sql(m2).execute(&mut *tx).await.unwrap();
+        sqlx::query(
+            "INSERT INTO _gateway_sqlite_migrations (version, description, checksum) VALUES (2, 'remove ws toggles and fast filter', ?)",
+        )
+        .bind(Sha256::digest(m2.as_bytes()).to_vec())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    let m_legacy = "30000000-0000-0000-0000-000000000011";
+    let m_existing = "30000000-0000-0000-0000-000000000012";
+    let m_empty = "30000000-0000-0000-0000-000000000013";
+    let m_deleted = "30000000-0000-0000-0000-000000000014";
+
+    execute(
+        &db,
+        &format!(
+            "INSERT INTO users(id,display_name) VALUES ('{USER}','User');
+             INSERT INTO models(id,source_model_id,display_name,price_unit_tokens,input_unit_price,
+                 cached_input_unit_price,cache_write_unit_price,output_unit_price,price_effective_at,advanced_billing)
+             VALUES
+                 ('{m_legacy}','legacy-only','Legacy',1000000,'1','0','0','2','2026-01-01T00:00:00.000000Z',
+                  '{{\"long_context_tiers\":[],\"request_multipliers\":[{{\"json_pointer\":\"/service_tier\",\"value\":\"priority\",\"multiplier\":\"2\"}},{{\"json_pointer\":\"/reasoning/effort\",\"value\":\"high\",\"multiplier\":\"1.5\"}}]}}'),
+                 ('{m_existing}','existing-tiers','Existing',1000000,'1','0','0','2','2026-01-01T00:00:00.000000Z',
+                  '{{\"long_context_tiers\":[],\"request_multipliers\":[{{\"json_pointer\":\"/service_tier\",\"value\":\"priority\",\"multiplier\":\"2\"}},{{\"json_pointer\":\"/service_tier\",\"value\":\"fast\",\"multiplier\":\"2.5\"}},{{\"json_pointer\":\"/service_tier\",\"value\":\"auto\",\"multiplier\":\"1\"}},{{\"json_pointer\":\"/service_tier\",\"value\":\"zero_tier\",\"multiplier\":\"0\"}},{{\"json_pointer\":\"/service_tier\",\"value\":\"flex\",\"multiplier\":\"0.5\"}}],\"service_tiers\":[{{\"id\":\"priority\",\"enabled\":false,\"multiplier\":\"3\"}}]}}'),
+                 ('{m_empty}','empty-billing','Empty',1000000,'1','0','0','2','2026-01-01T00:00:00.000000Z',
+                  '{{}}'),
+                 ('{m_deleted}','deleted-legacy','Deleted',1000000,'1','0','0','2','2026-01-01T00:00:00.000000Z',
+                  '{{\"long_context_tiers\":[],\"request_multipliers\":[{{\"json_pointer\":\"/service_tier\",\"value\":\"ultrafast\",\"multiplier\":\"6\"}}]}}');
+             UPDATE models SET updated_at=ag_now(),enabled=0,deleted_at=ag_now(),deleted_by='{USER}' WHERE id='{m_deleted}';"
+        ),
+    )
+    .await
+    .unwrap();
+
+    // Apply migration 0003.
+    assert_eq!(db.install_schema().await.unwrap(), 1);
+    // Re-running install_schema is idempotent.
+    assert_eq!(db.install_schema().await.unwrap(), 0);
+
+    let legacy_raw: String = scalar(
+        &db,
+        &format!("SELECT advanced_billing FROM models WHERE id='{m_legacy}'"),
+    )
+    .await;
+    let legacy_val: Value = serde_json::from_str(&legacy_raw).unwrap();
+    assert_eq!(
+        legacy_val["request_multipliers"],
+        serde_json::json!([{"json_pointer": "/reasoning/effort", "value": "high", "multiplier": "1.5"}])
+    );
+    assert_eq!(
+        legacy_val["service_tiers"],
+        serde_json::json!([{"id": "priority", "enabled": true, "multiplier": "2"}])
+    );
+    let legacy_ab: AdvancedBilling = serde_json::from_value(legacy_val).unwrap();
+    CompiledAdvancedBilling::compile(legacy_ab).unwrap();
+
+    let existing_raw: String = scalar(
+        &db,
+        &format!("SELECT advanced_billing FROM models WHERE id='{m_existing}'"),
+    )
+    .await;
+    let existing_val: Value = serde_json::from_str(&existing_raw).unwrap();
+    assert_eq!(existing_val["request_multipliers"], serde_json::json!([]));
+    assert_eq!(
+        existing_val["service_tiers"],
+        serde_json::json!([
+            {"id": "priority", "enabled": false, "multiplier": "3"},
+            {"id": "default", "enabled": true, "multiplier": "1"},
+            {"id": "flex", "enabled": true, "multiplier": "0.5"}
+        ])
+    );
+    let existing_ab: AdvancedBilling = serde_json::from_value(existing_val).unwrap();
+    CompiledAdvancedBilling::compile(existing_ab).unwrap();
+
+    let empty_raw: String = scalar(
+        &db,
+        &format!("SELECT advanced_billing FROM models WHERE id='{m_empty}'"),
+    )
+    .await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&empty_raw).unwrap(),
+        serde_json::json!({})
+    );
+
+    let deleted_raw: String = scalar(
+        &db,
+        &format!("SELECT advanced_billing FROM models WHERE id='{m_deleted}'"),
+    )
+    .await;
+    let deleted_val: Value = serde_json::from_str(&deleted_raw).unwrap();
+    assert_eq!(deleted_val["request_multipliers"], serde_json::json!([]));
+    assert_eq!(
+        deleted_val["service_tiers"],
+        serde_json::json!([{"id": "ultrafast", "enabled": true, "multiplier": "6"}])
+    );
+    let deleted_ab: AdvancedBilling = serde_json::from_value(deleted_val).unwrap();
+    CompiledAdvancedBilling::compile(deleted_ab).unwrap();
+
+    // Tombstone trigger was restored and still rejects updates to soft-deleted rows.
+    assert!(
+        execute(
+            &db,
+            &format!("UPDATE models SET updated_at=ag_now(),display_name='Mutated' WHERE id='{m_deleted}'")
+        )
+        .await
+        .is_err()
+    );
+
     db.close().await;
 }
