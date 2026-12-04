@@ -54,7 +54,7 @@ connect_timeout_seconds = 5
 
 ## 使用容器
 
-`docker-compose.sqlite.yaml` 为数据库、request spool 和 Images 临时目录提供独立卷。**还需用下面的 override 挂载 entrypoint 所需的插件目录**，使容器根文件系统保持只读。先按[生产部署](production-deployment.md)生成 JWT
+`docker-compose.sqlite.yaml` 为数据库、request spool、Images 临时目录和诊断抓包（`gateway-diagnostics`，挂载到 `/var/lib/ai-gateway/diagnostics`）提供独立卷。**还需用下面的 override 挂载 entrypoint 所需的插件目录**，使容器根文件系统保持只读。先按[生产部署](production-deployment.md)生成 JWT
 密钥，复制 `deploy/compose/config.example.toml` 到 `config/config.sqlite.toml`，
 把数据库段换为：
 
@@ -121,7 +121,7 @@ ai-gateway restore-sqlite --source /absolute/backups/new-snapshot \
 - 数据库 URL 指向 `new-instance/database/gateway.sqlite`；
 - spool 指向备份中的完整根目录 `new-instance/spool`；
 - 外部配置、JWT 私钥、插件目录和代理/网络环境需另行安全保存并配套恢复，不包含在 snapshot 内；
-- Images 临时上传目录不属于财务备份，不恢复在途 HTTP 请求。
+- Images 临时上传目录与 `[diagnostics].directory`（`/var/lib/ai-gateway/diagnostics`）均不属于财务备份，不恢复在途 HTTP 请求或历史诊断抓包。
 
 失败备份目录或 `.sqlite-restore-*` staging 保留用于诊断，**不要用它们启动服务**。
 确认失败且无进程占用后由操作者单独处置；工具不自动删除已有数据。

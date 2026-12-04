@@ -39,7 +39,7 @@ PG 保留控制面和日志两池；SQLite 所有仓储共享 Arc<SqliteDatabase
 | backend_auth.rs / backend_control_plane.rs | 公共仓储和 prepared-change 的封闭后端分派 |
 | backend_codex.rs | 后端中立 Codex guard |
 | backend_pipeline.rs / backend_queries.rs | 财务流水线与查询分派 |
-| postgres_control_plane.rs / auth.rs / control_plane_write.rs / codex_write.rs | PG SQL、行映射及专属事务 |
+| postgres_control_plane/ / auth.rs / control_plane_write.rs / codex_write.rs | PG SQL、行映射及专属事务 |
 | sqlite/ | SQLite 私有映射、文件所有权、单写事务、查询与外部操作协议 |
 | storage_error.rs | 后端错误到稳定语义的翻译 |
 

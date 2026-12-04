@@ -35,7 +35,7 @@ Access token 仅在内存中，refresh token 由 `HttpOnly; Secure; SameSite=Lax
 - GET 保存资源 `ETag`，更新发送 `If-Match`。`409` 不能静默覆盖；保存失败保留草稿，离开页面或切换有草稿的分类先确认。列表来源、键盘返回和窄屏布局见[交互规范](console-interaction-standard.md)。
 - 模型编辑器按操作筛选能力候选。单规则编辑在缺少 profile 时先创建 profile，再提交规则，失败重试复用已有 profile。联合上架及单模型批量配置则先预览，再一次性提交核对的候选；版本冲突或结果未知时锁定提交，重载后重新核对。
 - 组授权与直接渠道授权是不同选择：选齐组内每个渠道也不等于选择整组。[上游实体](upstream-identity-capabilities.md)说明权限边界。
-- 价格以十进制字符串往返；倍率计算由 `src/lib/decimal.ts` 使用 `BigInt` 并按 12 位小数舍入。保存价格时应保留模型元数据、长上下文档位与请求倍率，不把缺失的 `source_payload` 写为空值。
+- 价格以十进制字符串往返；倍率计算由 `src/lib/decimal.ts` 使用 `BigInt` 并按 12 位小数舍入。模型定价与详情页同时提供 `service_tiers` 和 `client_capabilities` 编辑器；保存价格时应保留模型元数据、长上下文档位、服务档位、请求倍率、时段倍率与客户端能力，不把缺失的 `source_payload` 写为空值。
 
 ## 验证边界
 

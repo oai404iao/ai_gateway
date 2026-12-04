@@ -26,7 +26,7 @@ Images 接口支持非流式 JSON generation 和 multipart edit。两者都是 `
 
 ```text
 JSON body within proxy_body_bytes
-  -> client top-level allowlist and Fast filtering
+  -> client top-level allowlist
   -> Images operation route and model alias
   -> template defaults + capability overrides
   -> connector preparation + final outbound guards
@@ -174,7 +174,7 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 | 主题 | 来源 |
 | --- | --- |
 | 格式与操作 | `src/domain/api_format.rs`、`src/domain/api_operation.rs` |
-| 公共路径与代理 | `src/http/mod.rs`、`src/application/proxy.rs` |
+| 公共路径与代理 | `src/http/mod.rs`、`src/application/proxy/` |
 | replayable body 与 multipart | `src/application/request_body.rs` |
 | usage 与响应适配 | `src/application/usage.rs`、`src/application/response_adapter.rs` |
 | Transform 与编译 | `src/transforms/`、`src/runtime_config/mod.rs` |

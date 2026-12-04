@@ -15,7 +15,7 @@ Linux 构建的 `sqlite-backend` feature 支持单实例本地部署。`database
 | 修改内容 | 入口 |
 | --- | --- |
 | 目录所有权、文件身份、初始化及重开 | [SQLite 生命周期](sqlite-lifecycle.md) · [`ownership.rs`](../../src/persistence/sqlite/ownership.rs) |
-| 类型、金融精度与约束 | [列编码](sqlite-schema-mapping.md) · [当前基线](../../migrations/sqlite/0001_baseline.sql) |
+| 类型、金融精度与约束 | [列编码](sqlite-schema-mapping.md) · [有序迁移链](../../migrations/sqlite/0001_baseline.sql)（`migrations/sqlite/`） |
 | 会话、认证与控制面发布 | [控制面](sqlite-control-plane.md) |
 | 事实、幂等结算与精确查询 | [计量](sqlite-metering.md) |
 | OAuth、额度和外部副作用 | [Codex](sqlite-codex.md) |

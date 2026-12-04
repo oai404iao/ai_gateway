@@ -11,7 +11,7 @@ curl --fail-with-body http://127.0.0.1:3000/v1/models \
 
 ## 选择接口
 
-`GET /health` 无需认证，返回 `204` 仅表示进程存活。`GET /v1/models` 需要 `proxy` 和 `models.read` 权限。列表中出现模型不代表六种操作都可用；每种操作都需要自己的[能力、路由与渠道授权](routing.md)。
+`GET /health` 无需认证，返回 `204` 仅表示进程存活。`GET /v1/models` 需要 `proxy` 和 `models.read` 权限，默认返回 OpenAI 风格的 `data[]` 列表；当请求携带 `client_version` 查询参数或 `originator: codex*` Header 时，自动切换为 Codex 客户端兼容的 `models[]` 结构（包含模型 `client_capabilities` 与已启用的 `service_tiers` 元数据），并返回 `ETag` 支持 `If-None-Match` 条件缓存（命中时返回 `304 Not Modified`）。列表中出现模型不代表六种操作都可用；每种操作都需要自己的[能力、路由与渠道授权](routing.md)。
 
 | 操作 | 调用方式 | 传输 |
 | --- | --- | --- |

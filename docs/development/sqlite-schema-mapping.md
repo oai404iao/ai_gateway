@@ -2,7 +2,7 @@
 
 > 状态：当前。
 
-[SQLite 基线](../../migrations/sqlite/0001_baseline.sql) 定义业务表、索引、触发器与初始数据。`STRICT` 表和连接上注册的校验函数共同约束写入；[生命周期](sqlite-lifecycle.md)说明业务基线、文件身份和重开条件。
+[SQLite 有序迁移链](../../migrations/sqlite/0001_baseline.sql)（`migrations/sqlite/` 下的全部前向迁移脚本）定义业务表、索引、触发器与初始数据。`STRICT` 表和连接上注册的校验函数共同约束写入；[生命周期](sqlite-lifecycle.md)说明迁移链、文件身份和重开条件。
 
 ## 列编码
 

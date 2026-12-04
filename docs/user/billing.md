@@ -19,11 +19,12 @@ Key 的额度是软上限：只检查已结算金额，不为在途请求预留�
 | 规则 | 何时生效 |
 | --- | --- |
 | 长上下文档位 `advanced_billing.long_context_tiers` | 按严格递增的输入 Token 阈值选择。达到档位后，对**整次请求**使用该档输入、缓存命中、缓存写入价；可另设该档输出价。 |
-| 请求倍率 `advanced_billing.request_multipliers` | 对入口白名单和用户组过滤之后、变换之前的 JSON 使用 JSON Pointer 精确匹配；**所有命中项相乘**。已过滤的 `/service_tier` 不会命中。 |
+| 服务档位 `advanced_billing.service_tiers` | 按模型校验客户端请求的 `service_tier` 并设置正倍率。非空时仅接受已启用档位（未显式禁用时含 `default`），无效档位在派发前返回 `400 unsupported_service_tier`；计费优先按上游回报的实际 `service_tier` 匹配倍率。 |
+| 请求倍率 `advanced_billing.request_multipliers` | 对入口白名单之后、变换之前的 JSON 使用 JSON Pointer 精确匹配；**所有命中项相乘**。模型配置了非空 `service_tiers` 时，旧版 `/service_tier` 请求倍率自动跳过以避免重复乘算。 |
 | 时段倍率 `advanced_billing.time_multipliers` | 按请求开始的 UTC 时间选至多一项。最多 32 个不重叠的周循环窗口；起点包含、终点不含。跨午夜时使用开始日的星期。未命中倍率为 `1`，流式响应或重试跨时段不改价。 |
 | 能力倍率 `billing_multiplier` | 按最终选定能力取非负倍率，默认 `1`，不按上游模型名重新选择计价模型。 |
 
-选定档位后，将请求、时段和能力倍率相乘，应用到四类单价。日志保留最终价格快照，之后改价不重算历史。时段倍率大于 `1` 的请求会标记 `Peak`。
+选定长上下文档位后，将服务档位、请求、时段和能力倍率相乘，应用到四类单价。日志保留最终价格快照，之后改价不重算历史。时段倍率大于 `1` 的请求会标记 `Peak`。
 
 使用 [DeepSeek 峰谷预设](../reference/deepseek-peak-pricing.md)时，先填谷价，再核对预设填写的高峰时段和倍率。保存前对照服务商报价。
 

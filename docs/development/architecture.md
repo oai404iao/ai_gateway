@@ -32,7 +32,7 @@ Console 写操作验证、审计并提交变更，随后发布完整的 `Compile
 ## 从请求到上游
 
 1. **鉴权与准入。** [`src/application/proxy/`](../../src/application/proxy/mod.rs) 从快照验证 Key 与权限，检查进程内 RPM、并发和软额度，再读取请求体。
-2. **读取与筛选。** JSON 按大小上限读取；Responses HTTP 可先做有界 zstd 解压。multipart Images edit 使用独立限制，超过内存阈值时写入匿名临时文件。[公共请求策略](../reference/request-allowlists.json)筛选顶层字段；若用户组过滤 Fast，先移除 `service_tier`，再提取计费、粘性和变换所用的元数据。
+2. **读取与筛选。** JSON 按大小上限读取；Responses HTTP 可先做有界 zstd 解压。multipart Images edit 使用独立限制，超过内存阈值时写入匿名临时文件。[公共请求策略](../reference/request-allowlists.json)筛选顶层字段；再按模型 `service_tiers` 校验请求的 `service_tier`（未配置或启用校验失败返回 `400 unsupported_service_tier`），随后提取计费、粘性和变换所用的元数据。
 3. **选路。** 以操作和客户端模型查规则，按授权、模型匹配、可用性和粘性筛选候选，从最低可用优先级的层按权重选取。Chat、Responses HTTP、Responses WS、独立搜索、Images generation 和 edit 各自选路。
 4. **派发前记录。** 持久化请求 intent，预留终态空间；写入失败返回 `503 request_log_unavailable`，此时尚未派发。自动重试共用这条逻辑请求记录。
 5. **准备尝试。** 写入候选的上游模型，按模板及渠道覆盖执行[受限变换](transform-dsl.md)。连接器准备目标、body 与协议 Header，宿主清理 hop-by-hop 和禁止转发的 Header，应用上游认证并在发送前复核。普通请求若无需变换或删改，可保留原始请求字节；Images edit 的截取和回放见[Images 实现](openai-images.md)。

@@ -98,9 +98,9 @@ marker 不完整时不猜测、不重建；若中断发生在 marker fsync 前�
 
 ## 原子 migration runner
 
-serve 和管理员 CLI 在读取业务数据前，通过 `install_schema()` 安装 SQLite 自己的 [v1 基线](../../src/persistence/sqlite/schema.rs)。安装使用唯一 writer 和 `BEGIN IMMEDIATE`，schema、初始数据和安装历史同事务提交。事务出错或提交前取消不得留下部分应用的基线；若 COMMIT 回复丢失，须重开核对已提交状态，不假定已回滚。
+serve 和管理员 CLI 在读取业务数据前，通过 `install_schema()` 按序应用 SQLite 的[前向迁移链](../../src/persistence/sqlite/schema.rs)（对应 `migrations/sqlite/` 下的有序脚本）。安装与升级使用唯一 writer 和 `BEGIN IMMEDIATE`，schema、初始数据和迁移历史同事务提交。事务出错或提交前取消不得留下部分应用的迁移；若 COMMIT 回复丢失，须重开核对已提交状态，不假定已回滚。
 
-当前库可以重开，要求身份、版本、描述与 SQL 校验和匹配。即使也含版本 1，旧迁移链也不是本基线，不能清空元数据、修改校验和或补做某几条 SQL 来导入。`backup-sqlite` 只验证来源，不升级它；旧库的备份与还原由匹配的旧制品处理。
+当前库可以重开，要求身份、已应用迁移前缀的版本、描述与 SQL 校验和完全匹配，再按序应用尚未执行的前向迁移。即使也含版本 1，分叉或旧基线迁移链也不是当前链的合法前缀，不能清空元数据、修改校验和或补做某几条 SQL 来导入。`backup-sqlite` 只验证来源，不升级它；旧库的备份与还原由匹配的旧制品处理。
 
 ## 验证
 

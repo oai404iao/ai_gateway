@@ -8,8 +8,8 @@
 
 | 设置 | 修改位置与生效方式 |
 | --- | --- |
-| 监听端口、数据库、插件目录、请求体上限、日志 spool/批次、观测 | 进程 TOML，重启生效。默认读取当前工作目录的 `./config/config.toml`，可传 `ai-gateway /absolute/config.toml`。相对秘密文件和 spool 路径也按工作目录解析。 |
-| 上游超时、重试、被动健康、自动禁用、定时测试、Session 亲和 | TOML 只在数据库尚无 `forwarding_policy` 时初始化。之后改 Console「系统设置」。当前实例保存后发布，其他实例周期重载。 |
+| 监听端口、数据库、插件目录、请求体上限、日志 spool/批次、诊断存储、观测 | 进程 TOML，重启生效。默认读取当前工作目录的 `./config/config.toml`，可传 `ai-gateway /absolute/config.toml`。相对秘密文件和 spool 路径也按工作目录解析。 |
+| 上游超时、重试、被动健康、自动禁用、定时测试、Session 亲和、诊断开关 | TOML 只在数据库尚无 `forwarding_policy` 时初始化。之后改 Console「系统设置」。当前实例保存后发布，其他实例周期重载。 |
 | 凭证、接入、渠道、能力、路由、价格和 Key | 在 Console 或其 API 修改数据库配置，随运行时快照生效。 |
 | Codex 客户端身份、合成工作区 | Console「插件管理」中编辑[插件设置](connector-plugins.md#3-调整插件设置)。 |
 | `AI_GATEWAY_*` 部署变量 | 由 Compose 在创建容器时展开，不是二进制配置。长期设置保存在部署系统或受保护的 Compose env 文件中。 |
@@ -49,6 +49,15 @@
 | `request_limits.image_edit_spool_directory` | 存在单次请求期间的图片 scratch，不备份。使用本地磁盘而非内存盘。改模型时可能同时保留原 body 和重建 body，Codex 转 data URL 还会膨胀。可先按最大并发 edit 数 × `3 × image_edit_body_bytes` 预留，再核对可用容量与实际峰值。 |
 
 `request_logging.spool_directory` 指向本实例专用根目录。本基线首次启动时使用独立空目录；同一实例重启时保留目录及对应数据库。换基线的存储准备见[切换指南](upgrades.md#请求日志目录切换)。
+
+### 诊断抓包存储
+
+TOML `[diagnostics]` 控制管理员排障抓包的本地持久化（省略 `directory` 即关闭落盘）：
+
+- `directory`：抓包目录（容器模板为 `/var/lib/ai-gateway/diagnostics`，模式 `0700`）。
+- `queue_capacity`（默认 `512`）、`retention_days`（默认 `7`）、`max_total_bytes`（默认 `4 GiB`）：有界异步写入队列及自动清理上限。
+
+原始上游响应的热开关位于 Console「系统设置 → 诊断（`/admin/system/diagnostics`）」，写入 `system_settings.forwarding_policy`。诊断文件不做脱敏，见[安全注意事项](security.md#保护配置与凭证)。
 
 ### 日志级别
 

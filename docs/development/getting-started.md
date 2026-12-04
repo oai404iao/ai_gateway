@@ -99,14 +99,14 @@ AI_GATEWAY_TEST_CODEX_PLUGIN="$(scripts/prepare-connector-tests.sh)"
 export AI_GATEWAY_TEST_CODEX_PLUGIN
 
 cargo fmt --check
-cargo clippy --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
 默认构建为 PostgreSQL。涉及 SQLite 时还需双后端回归和真实系统验收：
 
 ```bash
-cargo clippy --locked --workspace --all-targets --features sqlite-backend
+cargo clippy --locked --workspace --all-targets --features sqlite-backend -- -D warnings
 cargo test --locked --workspace --features sqlite-backend
 ```
 

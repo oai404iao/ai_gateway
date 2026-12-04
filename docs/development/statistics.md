@@ -176,6 +176,6 @@ API 只读周期/条目快照，不在页面请求时扫描事实。
 - 精确聚合、排行榜并发/取消/保留旧快照、全量总额与 limit；
 - 双后端相同 case、Console spec/generated types 和对应组件/浏览器。
 
-实现入口为 postgres_control_plane.rs 的查询/聚合、sqlite/{queries,aggregate,leaderboard}.rs、
-workers/spend_leaderboard.rs、http/console.rs。
+实现入口为 `postgres_control_plane/` 的查询/聚合、`sqlite/{queries,aggregate,leaderboard}.rs`、
+`workers/spend_leaderboard.rs`、`http/console/`。
 费用来源约束见[独立计量](independent-metering.md)，前端变更遵循[Console UI](console-ui.md)。

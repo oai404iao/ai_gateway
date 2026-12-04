@@ -103,7 +103,8 @@ RUN apt-get update \
       /var/lib/ai-gateway/request-log-spool \
       /run/config \
     && install -d -m 0700 -o ai-gateway -g ai-gateway \
-      /var/lib/ai-gateway/image-edit-spool
+      /var/lib/ai-gateway/image-edit-spool \
+      /var/lib/ai-gateway/diagnostics
 
 COPY --from=builder /out/ai-gateway /usr/local/bin/ai-gateway
 COPY deploy/docker/entrypoint.sh /usr/local/bin/ai-gateway-entrypoint

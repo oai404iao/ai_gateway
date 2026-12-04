@@ -202,9 +202,9 @@ original bytes without reserialization.
 
 The host rejects non-object JSON, changes to the selected top-level `model`,
 and any addition/removal/change of top-level `service_tier` (including adding
-`null` where the field was absent or restoring a value removed by Fast filtering).
+`null` where the field was absent or altering a value accepted by `service_tier` validation).
 The same protected-field checks apply to the Codex `attempt` output.
-These checks keep routing, Fast filtering,
+These checks keep routing, `service_tier` validation,
 and billing bound to host decisions. Multipart Images edit uses the separate
 planning commands instead of sending image files to this command.
 

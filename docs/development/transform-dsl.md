@@ -37,7 +37,7 @@ DSL 内部顺序固定：
 模板默认规则 → 渠道覆写规则
 ```
 
-完整请求顺序为：客户端 body 白名单 → 用户组 Fast 过滤 → 客户端 Header 白名单 →
+完整请求顺序为：客户端 body 白名单 → 按模型 `service_tiers` 校验 → 客户端 Header 白名单 →
 模板默认值 → 能力覆写 → 插件协议/body/Header/隐私准备 → 通用 hop-by-hop/显式 ignore 清理
 → 上游鉴权 → 最终显式 ignore guard → 派发。具体插件调用可分阶段执行，但不能绕过这些边界。
 Transform 可添加普通 upstream 字段，不能绕过插件 provider policy、恢复被过滤的客户端本地

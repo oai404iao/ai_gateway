@@ -19,6 +19,7 @@ services:
       - gateway-sqlite:/var/lib/ai-gateway/sqlite
       - gateway-spool:/var/lib/ai-gateway/request-log-spool
       - gateway-image-edit-spool:/var/lib/ai-gateway/image-edit-spool
+      - gateway-diagnostics:/var/lib/ai-gateway/diagnostics
     secrets:
       - console_jwt_private
       - console_jwt_public
@@ -48,3 +49,4 @@ volumes:
   gateway-sqlite:
   gateway-spool:
   gateway-image-edit-spool:
+  gateway-diagnostics:

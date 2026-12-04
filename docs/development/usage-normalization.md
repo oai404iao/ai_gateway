@@ -34,8 +34,9 @@ Anthropic: input=2, cache_read=3
 | `output_tokens` | 完整输出总量，包含 reasoning 部分 |
 | `reasoning_tokens` | 输出总量中的 reasoning 部分 |
 
-计数必须是非负 `i64`，缓存子项不能超过输入总量，reasoning 不能超过输出总量。
-usage 或必要总量缺失、已知字段损坏或溢出时为 unknown，不能伪造全零或估算计数。
+计数必须是非负 `i64`，规范化结果满足缓存子项不超过输入总量、reasoning 不超过输出总量。
+通用解析器遇到上游回报的子项计数超过对应总量时，会将其钳制（clamp）到父总量并标记 `was_clamped = true`（用于诊断观测），不再因轻微超界丢弃整条 usage。
+usage 或必要总量缺失、已知字段损坏、负值或溢出时为 unknown，不能伪造全零或估算计数。
 通用 OpenAI 解析对缺失的可选缓存/reasoning 明细保留既有零值缺省。
 切换解析配置只影响使用新代际的请求，不迁移、重算或重新结算已有事实。
 
@@ -62,7 +63,7 @@ usage 或必要总量缺失、已知字段损坏或溢出时为 unknown，不能
 {"usage":{"parser":"plugin","interface":"provider.interface/v1"}}
 ```
 
-宿主验证插件声明了 `usage.parse/v1`，并传入至多 64 KiB 的原始 usage JSON
+宿主为内置通用解析捕获至多 2 MiB（`MAX_USAGE_OBJECT_BYTES`）的原始 usage JSON 对象；使用自定义插件解析时，宿主验证插件声明了 `usage.parse/v1`，并按 ABI 上限传入至多 64 KiB（`MAX_USAGE_BYTES`）的原始 usage JSON
 对象，而不是完整响应、图片、对话内容、凭证或价格。插件返回五项规范计数或
 `usage:null`；输出 body 必须为空，不允许附带金额、结算或其他字段。
 错误、无效计数和超限输出成为 unknown，不能回退另一种解析器。
@@ -102,7 +103,7 @@ HTTP JSON/SSE、Responses WebSocket 与计划探测都固定所选代际和 usag
 Responses SSE 直通时，即使完成事件超过单帧观察缓冲区，仍逐段检查 JSON，只保留有界的终态字段和 usage；大型文本或图片输出不落盘，不影响后面出现的终态或计数。超限 usage 本身仍为 unknown。
 无效终态 usage 不能沿用之前的有效计数；真实终态之后不再接收新的计量摘要。
 
-规范化不修改下游响应，也不调用响应适配命令。响应适配输出仍不参与计量；
+规范化本身不调用响应适配命令；作为显式例外，Responses 的非流式 JSON、SSE 和 WebSocket 事件在转发给下游前会剔除 `usage.attribution`（或 `response.usage.attribution`），其余响应内容保持透传。响应适配输出仍不参与计量；
 usage 解析只解释原始上游计数，不能决定路由、响应成败、价格或收费政策。
 当前既有计费公式仍为：
 

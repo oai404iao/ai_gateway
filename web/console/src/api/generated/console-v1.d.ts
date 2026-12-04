@@ -3183,7 +3183,7 @@ export interface components {
             client_model: string;
             /** @description Normalized explicit client reasoning effort parsed from reasoning.effort or reasoning_effort. */
             reasoning_effort: string | null;
-            /** @description True when the client explicitly requested service_tier=priority. */
+            /** @description True when the effective service_tier (upstream observed when available, otherwise client requested) is a fast tier (priority, fast, or ultrafast). */
             fast_mode: boolean;
             upstream_model: string | null;
             /** Format: uuid */

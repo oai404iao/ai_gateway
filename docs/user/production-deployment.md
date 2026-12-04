@@ -47,6 +47,7 @@ chmod 644 ./config/console-jwt-public.pem
 - Images edit 临时 body 位于独立本地卷
   `/var/lib/ai-gateway/image-edit-spool`；该卷不需要备份，但必须有足够容量且不能改成 RAM-backed
   `/tmp`。
+- 诊断抓包默认写入独立本地卷 `/var/lib/ai-gateway/diagnostics`（对应 `[diagnostics].directory`）；该卷仅存管理员排查用的本地抓包，不需要财务备份，删除 `directory` 项即可关闭磁盘持久化。
 - 如浏览器不是从 Console listener 同源访问，配置准确的
   `allowed_origins`；不要使用 `*`。
 
@@ -124,6 +125,7 @@ docker compose \
 | `gateway-spool` | `/var/lib/ai-gateway/request-log-spool` | 持久财务入口，保留完整目录，与数据库恢复点配套 |
 | `gateway-plugins` | `/var/lib/ai-gateway/plugins` | 插件库存和制品，单独备份，不由数据库工具自动包含 |
 | `gateway-image-edit-spool` | `/var/lib/ai-gateway/image-edit-spool` | 匿名短生命周期 scratch，不备份在途请求 |
+| `gateway-diagnostics` | `/var/lib/ai-gateway/diagnostics` | 管理员诊断抓包（未脱敏，按保留天数与容量上限清理），不纳入财务备份 |
 
 entrypoint 以 root 读取只读挂载，将配置与秘密复制到私有 tmpfs，准备卷所有权，再降权为 UID/GID `10001`。遇到权限问题，先检查挂载和运行 UID，而不是扩大容器权限。根文件系统保持只读。
 

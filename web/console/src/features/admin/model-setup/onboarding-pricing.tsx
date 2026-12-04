@@ -51,6 +51,7 @@ export function PriceSummary({ quote }: { quote: Quote }) {
       </dl>
       {advanced &&
       (advanced.long_context_tiers.length ||
+        advanced.service_tiers?.length ||
         advanced.request_multipliers.length ||
         advanced.time_multipliers?.length) ? (
         <div className="text-sm">

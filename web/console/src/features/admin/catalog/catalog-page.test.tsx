@@ -26,6 +26,10 @@ const model: ModelSyncPreviewModel = {
         output_unit_price: "0.9",
       },
     ],
+    service_tiers: [
+      { id: "priority", enabled: true, multiplier: "2" },
+      { id: "flex", enabled: true, multiplier: "0.5" },
+    ],
     request_multipliers: [
       { json_pointer: "/service_tier", value: "priority", multiplier: "2" },
       { json_pointer: "/service_tier", value: "flex", multiplier: "0.5" },
@@ -78,6 +82,9 @@ describe("CatalogPage", () => {
     expect(
       cells[columns.indexOf(preview.getByRole("columnheader", { name: "Long-context tiers" }))],
     ).toHaveTextContent(/^1$/);
+    expect(
+      cells[columns.indexOf(preview.getByRole("columnheader", { name: "Service tiers" }))],
+    ).toHaveTextContent(/^2$/);
     expect(
       cells[columns.indexOf(preview.getByRole("columnheader", { name: "Request multipliers" }))],
     ).toHaveTextContent(/^2$/);
@@ -137,6 +144,7 @@ describe("CatalogPage", () => {
     const refreshed = await selectRow();
     await user.click(screen.getByRole("button", { name: "Billing details" }));
     expect(screen.getByText("0.60001")).toBeVisible();
+    expect(screen.getByText("priority")).toBeVisible();
     expect(screen.getByText(/\/service_tier = "priority"/)).toBeVisible();
     expect(refreshed).not.toBeChecked();
     expect(applied).toHaveLength(1);
