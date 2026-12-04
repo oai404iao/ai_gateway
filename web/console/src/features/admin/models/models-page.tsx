@@ -500,7 +500,12 @@ export function ModelsPage() {
       </div>
       <ContextDrawer
         open={Boolean(editorDrawer)}
-        onClose={() => setEditorDrawer(null)}
+        onClose={() => {
+          setEditorDrawer(null);
+          if (selected) {
+            requestAnimationFrame(() => heading.current?.focus());
+          }
+        }}
         size="xl"
         title={
           editorDrawer?.modelId === "new"

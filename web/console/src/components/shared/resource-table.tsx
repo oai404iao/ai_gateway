@@ -51,7 +51,8 @@ interface ResourceTableProps<T> {
 
 const DEFAULT_PAGE_SIZE = 20;
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
-const ROW_ACTION_WIDTH = 5.5;
+const ROW_ACTION_EDIT_WIDTH = 5.25;
+const ROW_ACTION_VIEW_WIDTH = 7.25;
 
 /** A compact, clickable, grouped, and paginated data table wrapped in a layered Frame surface. */
 export function ResourceTable<T>({
@@ -116,10 +117,12 @@ export function ResourceTable<T>({
     (sum, column) => sum + (column.pinned ? 0 : (column.basis ?? 0)),
     0,
   );
-  const minWidth = columns.reduce(
-    (sum, column) => sum + (column.basis ?? 0),
-    rowActionLabel ? ROW_ACTION_WIDTH : 0,
-  );
+  const actionWidth = rowActionLabel
+    ? rowActionMode === "edit"
+      ? ROW_ACTION_EDIT_WIDTH
+      : ROW_ACTION_VIEW_WIDTH
+    : 0;
+  const minWidth = columns.reduce((sum, column) => sum + (column.basis ?? 0), actionWidth);
   const toolbarContent = renderToolbar?.(visibleRows);
   const ActionIcon = rowActionMode === "edit" ? Pencil : Eye;
 
@@ -144,7 +147,7 @@ export function ResourceTable<T>({
                     }}
                   />
                 ))}
-                {rowActionLabel && <col style={{ width: `${ROW_ACTION_WIDTH}rem` }} />}
+                {rowActionLabel && <col style={{ width: `${actionWidth}rem` }} />}
               </colgroup>
             )}
             <TableHeader className="bg-muted/35">
@@ -155,7 +158,10 @@ export function ResourceTable<T>({
                   </TableHead>
                 ))}
                 {rowActionLabel ? (
-                  <TableHead pinned className="w-22 text-right">
+                  <TableHead
+                    pinned
+                    className={cn("px-2 text-right", rowActionMode === "edit" ? "w-21" : "w-29")}
+                  >
                     <span className="sr-only">{rowActionLabel}</span>
                   </TableHead>
                 ) : null}
@@ -229,7 +235,7 @@ export function ResourceTable<T>({
                           </TableCell>
                         ))}
                         {rowActionLabel ? (
-                          <TableCell pinned className="text-right">
+                          <TableCell pinned className="px-2 text-right">
                             <Button
                               variant={isSelected ? "default" : "outline"}
                               size="xs"

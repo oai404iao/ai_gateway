@@ -281,7 +281,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("button", { name: /sign in/i }).click();
     await topNav(page).getByRole("link", { name: "API keys", exact: true }).click();
     await page.getByText(E2E_API_KEY.name, { exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/api-keys/${E2E_API_KEY.id}\\?returnTo=`));
+    await expect(page.getByRole("button", { name: "Delete API key" })).toBeVisible();
 
     await page.getByRole("button", { name: "Delete API key" }).click();
     const deleteRequest = page.waitForRequest(

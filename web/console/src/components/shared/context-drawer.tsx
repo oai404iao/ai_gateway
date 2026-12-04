@@ -77,6 +77,7 @@ export function ContextDrawer({
 }: ContextDrawerProps) {
   const isMobile = useIsMobile();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
 
   const resolvedAriaLabel = ariaLabel ?? (typeof title === "string" ? title : translate("Details"));
@@ -84,7 +85,15 @@ export function ContextDrawer({
 
   useEffect(() => {
     if (open && !wasOpenRef.current && !isMobile) {
+      openerRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       closeRef.current?.focus();
+    } else if (!open && wasOpenRef.current && !isMobile) {
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (opener?.isConnected) {
+        opener.focus();
+      }
     }
     wasOpenRef.current = open;
   }, [open, isMobile]);

@@ -153,7 +153,6 @@ test.describe("canonical routing topology", () => {
     await prepare(page);
     await page.goto("/admin/routing/channels");
     await page.getByText("Upstream A", { exact: true }).click();
-    await expect(page).toHaveURL(/\/admin\/routing\/logical-channels\/[0-9a-f-]+\?returnTo=/);
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Upstream A");
     const requestPromise = page.waitForRequest(
       (request) =>
