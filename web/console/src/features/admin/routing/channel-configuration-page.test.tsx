@@ -92,18 +92,13 @@ describe("Channel configuration", () => {
     await user.click(within(row).getByText(LOGICAL_CHANNEL.name));
     expect(await screen.findByRole("button", { name: "Save channel" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Channel capabilities" })).toBeEnabled();
-    await user.click(screen.getByRole("link", { name: "Configure body and header transforms" }));
+    await user.click(screen.getByRole("button", { name: "Configure body and header transforms" }));
     expect(
       await screen.findByRole("heading", { name: "Channel capabilities" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Images edit")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("link", { name: "New capability" }));
-    await waitFor(() =>
-      expect(window.location.pathname).toBe(
-        `/admin/routing/logical-channels/${LOGICAL_CHANNEL.id}`,
-      ),
-    );
-    expect(new URLSearchParams(window.location.search).get("capability")).toBe("new");
+    await user.click(screen.getByRole("button", { name: "New capability" }));
+    expect(await screen.findByRole("button", { name: "Back to capabilities" })).toBeInTheDocument();
     expect(await screen.findByRole("combobox", { name: "Logical channel" })).toHaveTextContent(
       LOGICAL_CHANNEL.name,
     );

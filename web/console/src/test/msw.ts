@@ -66,6 +66,15 @@ const unhandledConsoleRequests: string[] = [];
  */
 export const handlers = [
   http.get("/console/v1/plugins", () => HttpResponse.json([BUILT_IN_PLUGIN, PLUGIN])),
+  http.get("/console/v1/plugins/:id/workspace", ({ params }) => {
+    const isBuiltIn = params.id === "general";
+    return HttpResponse.json({
+      plugin: isBuiltIn ? BUILT_IN_PLUGIN : PLUGIN,
+      plugin_etag: '"plugin-3"',
+      settings: isBuiltIn ? null : PLUGIN_SETTINGS,
+      settings_etag: isBuiltIn ? null : '"plugin-3"',
+    });
+  }),
   http.get("/console/v1/plugins/:id/settings", () =>
     HttpResponse.json(PLUGIN_SETTINGS, { headers: { ETag: '"plugin-3"' } }),
   ),
@@ -224,6 +233,14 @@ export const handlers = [
       headers: { ETag: `"${MODEL.updated_at}"` },
     }),
   ),
+  http.get("/console/v1/models/:id/workspace", () =>
+    HttpResponse.json({
+      model: MODEL,
+      model_etag: `"${MODEL.updated_at}"`,
+      profile: ROUTING_PROFILE,
+      operation_rules: [OPERATION_RULE],
+    }),
+  ),
   http.get("/console/v1/routing/accesses", () => HttpResponse.json([UPSTREAM_ACCESS])),
   http.get("/console/v1/routing/accesses/:id", () =>
     HttpResponse.json(UPSTREAM_ACCESS, { headers: { ETag: `"${UPSTREAM_ACCESS.updated_at}"` } }),
@@ -305,6 +322,13 @@ export const handlers = [
   http.get("/console/v1/routing/logical-channels/:id", () =>
     HttpResponse.json(LOGICAL_CHANNEL, {
       headers: { ETag: `"${LOGICAL_CHANNEL.updated_at}"` },
+    }),
+  ),
+  http.get("/console/v1/routing/logical-channels/:id/workspace", () =>
+    HttpResponse.json({
+      channel: LOGICAL_CHANNEL,
+      channel_etag: `"${LOGICAL_CHANNEL.updated_at}"`,
+      capabilities: [CHANNEL_CAPABILITY],
     }),
   ),
   http.get("/console/v1/routing/capabilities", () => HttpResponse.json([CHANNEL_CAPABILITY])),

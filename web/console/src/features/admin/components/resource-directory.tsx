@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { Eye, Pencil, Search } from "lucide-react";
 import { useI18n } from "@/app/i18n";
@@ -38,8 +38,12 @@ interface Props<T> {
   groupBy?: (row: T) => string;
   renderToolbar?: (pageRows: T[], matches: T[]) => ReactNode;
   renderProperties?: (row: T, controls: { close: () => void }) => ReactNode;
+  /** Optional override when row selection/editing is handled by an enclosing drawer drill-down. */
+  onInspectRow?: (row: T) => void;
   drawerMode?: "view" | "edit";
   drawerSize?: ContextDrawerSize;
+  /** Optional URL search param key (e.g. "edit") to synchronize drawer selection with browser history. */
+  editParam?: string;
   server?: ResourceDirectoryServerProps;
 }
 
@@ -55,15 +59,31 @@ export function ResourceDirectory<T>({
   groupBy,
   renderToolbar,
   renderProperties,
+  onInspectRow,
   drawerMode = "view",
   drawerSize = "lg",
+  editParam,
   server,
 }: Props<T>) {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const search = server ? server.search : (params.get("q") ?? "");
   const pagination = useListPagination();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const selectedId = editParam ? params.get(editParam) : localSelectedId;
+  const setSelectedId = (nextId: string | null, replace = false) => {
+    setLocalSelectedId(nextId);
+    if (!editParam) return;
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (nextId) next.set(editParam, nextId);
+        else next.delete(editParam);
+        return next;
+      },
+      { replace },
+    );
+  };
   const searchInput = useRef<HTMLInputElement>(null);
   const inspectorHeading = useId();
   const labels = useMemo(
@@ -78,13 +98,19 @@ export function ResourceDirectory<T>({
           !needle || `${searchText(row)} ${rowKey(row)}`.toLocaleLowerCase().includes(needle),
       );
   const position = matches.findIndex((row) => rowKey(row) === selectedId);
-  const selected = matches[position];
+  const selected =
+    matches[position] ?? (selectedId ? rows.find((row) => rowKey(row) === selectedId) : undefined);
+  const missingSelected = Boolean(selectedId && !selected);
   const inspect = (row: T) => {
-    setSelectedId(rowKey(row));
+    if (onInspectRow) {
+      onInspectRow(row);
+      return;
+    }
+    setSelectedId(rowKey(row), false);
   };
   const close = () => {
     const returnId = `${inspectorHeading}-${selectedId}`;
-    setSelectedId(null);
+    setSelectedId(null, false);
     requestAnimationFrame(() =>
       (document.getElementById(returnId) ?? searchInput.current)?.focus(),
     );
@@ -96,10 +122,10 @@ export function ResourceDirectory<T>({
       const page = Math.floor(index / pagination.pageSize) + 1;
       if (page !== pagination.page) pagination.onPageChange(page);
     }
-    setSelectedId(rowKey(matches[index]));
+    setSelectedId(rowKey(matches[index]), true);
   };
   const changeSearch = (value: string) => {
-    setSelectedId(null);
+    setLocalSelectedId(null);
     if (server) {
       server.onSearchChange(value);
       return;
@@ -109,6 +135,7 @@ export function ResourceDirectory<T>({
         const next = new URLSearchParams(current);
         if (value) next.set("q", value);
         else next.delete("q");
+        if (editParam) next.delete(editParam);
         next.delete("page");
         return next;
       },
@@ -227,20 +254,22 @@ export function ResourceDirectory<T>({
         ) : null}
       </div>
       <ContextDrawer
-        open={Boolean(selected)}
+        open={Boolean(selected) || missingSelected}
         onClose={close}
-        title={selectedLabel}
-        subtitle={isEditMode ? t("Edit") : t("Record properties")}
+        title={selected ? selectedLabel : t("Record not found")}
+        subtitle={selected ? (isEditMode ? t("Edit") : t("Record properties")) : undefined}
         size={drawerSize}
-        onPrevious={() => move(-1)}
-        onNext={() => move(1)}
+        onPrevious={selected ? () => move(-1) : undefined}
+        onNext={selected ? () => move(1) : undefined}
         hasPrevious={position > 0}
         hasNext={position >= 0 && position + 1 < matches.length}
         positionLabel={selected ? `${position + 1} / ${matches.length}` : undefined}
       >
         {selected ? (
           renderProperties ? (
-            renderProperties(selected, { close: () => setSelectedId(null) })
+            <Fragment key={rowKey(selected)}>
+              {renderProperties(selected, { close: () => setSelectedId(null, false) })}
+            </Fragment>
           ) : (
             <div className="rounded-2xl border bg-muted/40 p-1">
               <dl className="divide-y rounded-xl border bg-card text-sm">
@@ -258,6 +287,16 @@ export function ResourceDirectory<T>({
               </dl>
             </div>
           )
+        ) : missingSelected ? (
+          <EmptyState
+            title={t("This record is no longer available.")}
+            description={t("It may have been deleted or filtered out.")}
+            actions={
+              <Button variant="outline" onClick={() => setSelectedId(null, true)}>
+                {t("Back to list")}
+              </Button>
+            }
+          />
         ) : null}
       </ContextDrawer>
     </section>

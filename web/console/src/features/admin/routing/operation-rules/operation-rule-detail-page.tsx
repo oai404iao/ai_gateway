@@ -118,12 +118,16 @@ export function OperationRuleDetailPage({
   ruleId,
   modelId,
   onCreated,
+  onDone,
   embedded = false,
+  inDrawer = false,
 }: {
   ruleId?: string;
   modelId?: string;
   onCreated?: (id: string) => void;
+  onDone?: () => void;
   embedded?: boolean;
+  inDrawer?: boolean;
 } = {}) {
   const { id: pathId = "" } = useParams();
   const id = ruleId ?? pathId;
@@ -143,6 +147,8 @@ export function OperationRuleDetailPage({
   const update = useUpdateOperationRule(id);
   const [state, setState] = useState<FormState>(empty);
   const [validation, setValidation] = useState<z.ZodError | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const rule = query.data?.data;
   const busy = submitting || create.isPending || update.isPending || createProfile.isPending;
@@ -263,20 +269,26 @@ export function OperationRuleDetailPage({
         toast.success(t("Operation rule created"));
         draft.markSaved();
         if (onCreated) onCreated(result.id);
+        else if (inDrawer || onDone) onDone?.();
         else
           draft.navigate(withReturnTo(`/admin/routing/operation-rules/${result.id}`, returnTo), {
             replace: true,
           });
       } else {
         await update.mutateAsync({ input, ifMatch: query.etag });
+        setConflict(false);
         draft.markSaved();
         toast.success(t("Operation rule saved"));
+        if (inDrawer) onDone?.();
       }
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
-        toast.error(t("This rule was changed elsewhere. Reloading."));
-        if (isNew) await Promise.all([profiles.refetch(), rules.refetch()]);
-        else await query.refetch();
+        if (isNew) {
+          toast.error(t("This rule was changed elsewhere. Reloading."));
+          await Promise.all([profiles.refetch(), rules.refetch()]);
+        } else {
+          setConflict(true);
+        }
       } else {
         toast.error(t(controlPlaneMutationErrorMessage(error, "Could not save operation rule.")));
       }
@@ -285,11 +297,33 @@ export function OperationRuleDetailPage({
     }
   };
 
+  const reloadLatest = async () => {
+    setReloading(true);
+    try {
+      const result = await query.refetch();
+      if (result.data) {
+        setState({
+          model_routing_profile_id: result.data.data.model_routing_profile_id,
+          operation: result.data.data.operation,
+          enabled: result.data.data.enabled,
+          routing_tiers: result.data.data.routing_tiers,
+        });
+        setConflict(false);
+        draft.markSaved();
+      }
+    } finally {
+      setReloading(false);
+    }
+  };
+
   const routingTiers: OperationTierInput[] = state.routing_tiers;
 
   return (
     <AdminDetailShell
       embedded={embedded}
+      inDrawer={inDrawer}
+      canDelete={false}
+      conflict={conflict ? { onReload: () => void reloadLatest(), reloading } : null}
       navigationGuard={draft.navigationGuard}
       title={isNew ? t("New operation rule") : t("Operation rule")}
       backPath={returnTo}

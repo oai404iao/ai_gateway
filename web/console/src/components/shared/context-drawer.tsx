@@ -1,6 +1,8 @@
-import { type ReactNode, useEffect, useRef } from "react";
-import { ChevronDown, ChevronUp, Maximize2, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronDown, ChevronUp, Maximize2, X } from "lucide-react";
 import { translate } from "@/app/i18n";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { DrawerGuardContext, type DrawerGuardEntry } from "@/components/shared/drawer-guard";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,12 +34,27 @@ function isInteractiveInput(target: EventTarget | null): boolean {
   );
 }
 
+function hasOpenOverlay(): boolean {
+  if (typeof document === "undefined") return false;
+  return Boolean(
+    document.querySelector(
+      '[data-open][role="alertdialog"], [data-state="open"][role="alertdialog"], [data-open][role="dialog"], [data-state="open"][role="dialog"], [data-open][role="menu"], [data-state="open"][role="menu"], [data-open][role="listbox"], [data-state="open"][role="listbox"]',
+    ),
+  );
+}
+
+export interface ContextDrawerBackAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ContextDrawerProps {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   subtitle?: ReactNode;
   headerActions?: ReactNode;
+  backAction?: ContextDrawerBackAction | null;
   /** Optional route to expand the drawer into a full detail page. */
   expandHref?: string;
   onPrevious?: () => void;
@@ -56,6 +73,10 @@ export interface ContextDrawerProps {
  * Floating inset card drawer: renders as an elevated, rounded floating card anchored
  * to the right edge on desktop (never crushing table columns) and collapses into a
  * full-width Sheet overlay on mobile viewports.
+ *
+ * Includes built-in dirty/saving guard integration via DrawerGuardContext so Escape,
+ * backdrop clicks, Close button, back navigation, and prev/next switching never drop
+ * unsaved edits silently.
  */
 export function ContextDrawer({
   open,
@@ -63,6 +84,7 @@ export function ContextDrawer({
   title,
   subtitle,
   headerActions,
+  backAction,
   expandHref,
   onPrevious,
   onNext,
@@ -79,6 +101,69 @@ export function ContextDrawer({
   const closeRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
+
+  const [entries, setEntries] = useState<Map<string, DrawerGuardEntry>>(() => new Map());
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+
+  const register = useCallback((id: string, entry: DrawerGuardEntry) => {
+    setEntries((prev) => {
+      const existing = prev.get(id);
+      if (existing && existing.dirty === entry.dirty && existing.saving === entry.saving) {
+        return prev;
+      }
+      const next = new Map(prev);
+      next.set(id, entry);
+      return next;
+    });
+  }, []);
+
+  const unregister = useCallback((id: string) => {
+    setEntries((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Map(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const isDirty = open && Array.from(entries.values()).some((entry) => entry.dirty);
+  const isBusy = open && Array.from(entries.values()).some((entry) => entry.saving);
+
+  const runGuarded = useCallback(
+    (action: () => void) => {
+      if (isBusy) return;
+      if (isDirty) {
+        setPendingAction(() => action);
+        return;
+      }
+      action();
+    },
+    [isBusy, isDirty],
+  );
+
+  const guardContextValue = useMemo(
+    () => ({ register, unregister, runGuarded }),
+    [register, unregister, runGuarded],
+  );
+
+  const requestClose = useCallback(() => {
+    runGuarded(onClose);
+  }, [runGuarded, onClose]);
+
+  const requestPrevious = useCallback(() => {
+    if (!onPrevious || !hasPrevious) return;
+    runGuarded(onPrevious);
+  }, [runGuarded, onPrevious, hasPrevious]);
+
+  const requestNext = useCallback(() => {
+    if (!onNext || !hasNext) return;
+    runGuarded(onNext);
+  }, [runGuarded, onNext, hasNext]);
+
+  const requestBack = useCallback(() => {
+    if (!backAction) return;
+    runGuarded(backAction.onClick);
+  }, [runGuarded, backAction]);
 
   const resolvedAriaLabel = ariaLabel ?? (typeof title === "string" ? title : translate("Details"));
   const showNavigation = Boolean(onPrevious || onNext || positionLabel);
@@ -103,22 +188,33 @@ export function ContextDrawer({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
+        if (hasOpenOverlay()) return;
         event.preventDefault();
-        onClose();
+        requestClose();
         return;
       }
       if (isInteractiveInput(event.target)) return;
       if (event.key === "ArrowUp" && hasPrevious && onPrevious) {
         event.preventDefault();
-        onPrevious();
+        requestPrevious();
       } else if (event.key === "ArrowDown" && hasNext && onNext) {
         event.preventDefault();
-        onNext();
+        requestNext();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, isMobile, onClose, hasPrevious, hasNext, onPrevious, onNext]);
+  }, [
+    open,
+    isMobile,
+    requestClose,
+    hasPrevious,
+    hasNext,
+    onPrevious,
+    onNext,
+    requestPrevious,
+    requestNext,
+  ]);
 
   const headerControls = (
     <div className="flex shrink-0 items-center gap-1.5">
@@ -130,10 +226,10 @@ export function ContextDrawer({
               variant="ghost"
               size="icon-sm"
               className="size-6"
-              disabled={!hasPrevious}
+              disabled={!hasPrevious || isBusy}
               aria-label={translate("Previous item")}
               title={translate("Previous item")}
-              onClick={onPrevious}
+              onClick={requestPrevious}
             >
               <ChevronUp className="size-3.5" />
             </Button>
@@ -144,10 +240,10 @@ export function ContextDrawer({
               variant="ghost"
               size="icon-sm"
               className="size-6"
-              disabled={!hasNext}
+              disabled={!hasNext || isBusy}
               aria-label={translate("Next item")}
               title={translate("Next item")}
-              onClick={onNext}
+              onClick={requestNext}
             >
               <ChevronDown className="size-3.5" />
             </Button>
@@ -177,54 +273,97 @@ export function ContextDrawer({
         variant="ghost"
         size="icon-sm"
         className="size-7 rounded-lg"
+        disabled={isBusy}
         aria-label={translate("Close")}
         title={translate("Close")}
-        onClick={onClose}
+        onClick={requestClose}
       >
         <X className="size-4" />
       </Button>
     </div>
   );
 
+  const discardDialog =
+    open && pendingAction !== null ? (
+      <ConfirmDialog
+        open
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingAction(null);
+        }}
+        title={translate("Discard unsaved changes?")}
+        description={translate("Your edits on this page will be lost.")}
+        confirmLabel={translate("Discard changes")}
+        confirmDisabled={isBusy}
+        destructive
+        onConfirm={() => {
+          const action = pendingAction;
+          setPendingAction(null);
+          for (const entry of entries.values()) {
+            entry.onBypass?.();
+          }
+          setEntries(new Map());
+          action?.();
+        }}
+      />
+    ) : null;
+
+  const backButton = backAction ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      disabled={isBusy}
+      className="-ml-2 mb-1.5 h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+      onClick={requestBack}
+    >
+      <ArrowLeft className="size-3.5" />
+      {backAction.label}
+    </Button>
+  ) : null;
+
   if (isMobile) {
     return (
-      <Sheet
-        open={open}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) onClose();
-        }}
-      >
-        <SheetContent
-          side="right"
-          showCloseButton={false}
-          aria-label={resolvedAriaLabel}
-          className={cn("w-full gap-0 p-0 sm:max-w-lg", className)}
+      <DrawerGuardContext.Provider value={guardContextValue}>
+        <Sheet
+          open={open}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) requestClose();
+          }}
         >
-          <SheetHeader className="flex-row items-start justify-between gap-3 border-b bg-muted/30 px-4 py-3.5">
-            <div className="min-w-0 flex-1">
-              <SheetTitle className="truncate">{title}</SheetTitle>
-              {subtitle ? (
-                <SheetDescription className="mt-0.5 truncate">{subtitle}</SheetDescription>
-              ) : null}
-            </div>
-            {headerControls}
-          </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
-          {footer ? (
-            <SheetFooter className="border-t bg-muted/20 px-4 py-3">{footer}</SheetFooter>
-          ) : null}
-        </SheetContent>
-      </Sheet>
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            aria-label={resolvedAriaLabel}
+            className={cn("w-full gap-0 p-0 sm:max-w-lg", className)}
+          >
+            <SheetHeader className="flex-row items-start justify-between gap-3 border-b bg-muted/30 px-4 py-3.5">
+              <div className="min-w-0 flex-1">
+                {backButton}
+                <SheetTitle className="truncate">{title}</SheetTitle>
+                {subtitle ? (
+                  <SheetDescription className="mt-0.5 truncate">{subtitle}</SheetDescription>
+                ) : null}
+              </div>
+              {headerControls}
+            </SheetHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
+            {footer ? (
+              <SheetFooter className="border-t bg-muted/20 px-4 py-3">{footer}</SheetFooter>
+            ) : null}
+          </SheetContent>
+        </Sheet>
+        {discardDialog}
+      </DrawerGuardContext.Provider>
     );
   }
 
   if (!open) return null;
 
   return (
-    <>
+    <DrawerGuardContext.Provider value={guardContextValue}>
       <div
         aria-hidden="true"
-        onClick={onClose}
+        onClick={requestClose}
         className="fixed inset-0 z-40 bg-black/20 backdrop-blur-[1px] transition-opacity duration-150"
       />
       <aside
@@ -237,6 +376,7 @@ export function ContextDrawer({
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b bg-muted/35 px-5 py-4">
           <div className="min-w-0 flex-1">
+            {backButton}
             <h2 className="truncate font-heading text-base font-semibold tracking-tight text-foreground">
               {title}
             </h2>
@@ -251,6 +391,7 @@ export function ContextDrawer({
           <div className="mt-auto shrink-0 border-t bg-muted/25 px-5 py-3">{footer}</div>
         ) : null}
       </aside>
-    </>
+      {discardDialog}
+    </DrawerGuardContext.Provider>
   );
 }

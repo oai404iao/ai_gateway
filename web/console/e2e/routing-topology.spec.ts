@@ -17,7 +17,7 @@ test.describe("canonical routing topology", () => {
   }) => {
     await prepare(page);
     await page.goto("/admin/routing/channels");
-    await page.getByRole("link", { name: "All channel capabilities" }).click();
+    await page.getByRole("tab", { name: "All channel capabilities" }).click();
     await page.getByRole("checkbox", { name: /Select Upstream A/ }).check();
     const trigger = page.getByRole("button", { name: "Append upstream model" });
     await trigger.focus();
@@ -49,8 +49,8 @@ test.describe("canonical routing topology", () => {
     }
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0);
-    await page.getByRole("link", { name: "Back to channels" }).click();
-    await expect(page).toHaveURL(/\/admin\/routing\/channels$/);
+    await page.getByRole("tab", { name: "Logical channels" }).click();
+    await expect(page).toHaveURL(/\/admin\/routing\/channels\?view=channels$/);
   });
 
   test("the routing navigation exposes the canonical editors", async ({ page }) => {
@@ -81,12 +81,12 @@ test.describe("canonical routing topology", () => {
     await expect(page.getByRole("heading", { name: "Channel capabilities" })).toHaveCount(0);
 
     await page.getByText("Upstream A", { exact: true }).click();
-    await page.getByRole("link", { name: "Configure body and header transforms" }).click();
+    await page.getByRole("button", { name: "Configure body and header transforms" }).click();
     await expect(page.getByRole("heading", { name: "Channel capabilities" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Transports" })).toHaveCount(0);
     await page.getByRole("cell", { name: "Chat Completions", exact: true }).click();
     await expect(page.getByRole("button", { name: "Save capability" })).toBeVisible();
-    await expect(page).toHaveURL(/\/admin\/routing\/logical-channels\/.*capability=/);
+    await expect(page.getByRole("button", { name: "Back to capabilities" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Logical channel" })).toBeDisabled();
     await page.getByText("Body and header transforms", { exact: true }).click();
     await page.getByRole("button", { name: "Add request header rule" }).click();
@@ -104,7 +104,7 @@ test.describe("canonical routing topology", () => {
     });
     await expect(page.getByText("Capability saved", { exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole("button", { name: "Save capability" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Upstream A" })).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate(
@@ -113,20 +113,21 @@ test.describe("canonical routing topology", () => {
       )
       .toBe(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole("button", { name: "Close", exact: true }).click();
 
     await page
       .getByRole("navigation", { name: "Management navigation" })
       .getByRole("link", { name: "Model configuration" })
       .click();
-    await page.getByRole("button", { name: new RegExp(E2E_MODEL.display_name) }).click();
-    await expect(
-      page.getByRole("region", { name: "Operation routing" }).getByText("Cache hit price"),
-    ).toBeVisible();
-    await page.getByRole("button", { name: /Chat Completions/ }).click();
-    await expect(page.getByRole("button", { name: "Save operation rule" })).toBeVisible();
-    await expect(page).toHaveURL(/\/admin\/models\?/);
+    await page.getByRole("button", { name: `Edit ${E2E_MODEL.display_name}` }).click();
+    const drawer = page.getByRole("complementary", { name: E2E_MODEL.display_name });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("tab", { name: "Operation routing" }).click();
+    await drawer.getByRole("button", { name: /Chat Completions/ }).click();
+    await expect(drawer.getByRole("button", { name: "Save operation rule" })).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/models\?model=/);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole("heading", { name: "Model configuration" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: E2E_MODEL.display_name })).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate(
@@ -134,17 +135,13 @@ test.describe("canonical routing topology", () => {
         ),
       )
       .toBe(true);
-    await expect(page.getByRole("button", { name: "Back to client models" })).toBeVisible();
-    expect(
-      await page
-        .getByRole("region", { name: "Operation routing" })
-        .evaluate((element) => element.getBoundingClientRect().top),
-    ).toBeLessThan(450);
-    await page.getByRole("button", { name: "Back to client models" }).click();
+    await page
+      .getByRole("dialog", { name: E2E_MODEL.display_name })
+      .getByRole("button", { name: "Close" })
+      .click();
     await expect(
-      page.getByRole("button", { name: new RegExp(E2E_MODEL.display_name) }),
+      page.getByRole("button", { name: `Edit ${E2E_MODEL.display_name}` }),
     ).toBeVisible();
-    await expect(page.getByRole("region", { name: "Operation routing" })).not.toBeVisible();
     await page.getByRole("tab", { name: "Price sync" }).click();
     await expect(page).toHaveURL(/view=prices/);
   });

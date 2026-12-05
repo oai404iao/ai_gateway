@@ -9,6 +9,7 @@ import type {
   ChannelModelDiscoveryResponse,
   LogicalChannelInput,
   LogicalChannelView,
+  LogicalChannelWorkspaceView,
   ModelRuleCreateInput,
   MutationResponse,
   OperationRuleInput,
@@ -143,6 +144,15 @@ export const logicalChannelQueryOptions = makeDetailQueryOptions<
 
 export const useLogicalChannels = makeList(logicalChannelsQueryOptions);
 export const useLogicalChannel = makeDetail(logicalChannelQueryOptions);
+export function useLogicalChannelWorkspace(id?: string) {
+  return useQuery({
+    queryKey: [...routingKeys.logicalChannelDetail(id ?? ""), "workspace"] as const,
+    queryFn: ({ signal }) =>
+      apiGet<LogicalChannelWorkspaceView>(`${LOGICAL_CHANNELS_PATH}/${id}/workspace`, signal),
+    enabled: Boolean(id && id !== "new"),
+    refetchOnWindowFocus: false,
+  });
+}
 export const useCreateLogicalChannel = makeCreate<LogicalChannelInput, MutationResponse>(
   LOGICAL_CHANNELS_PATH,
   routingKeys.logicalChannels,

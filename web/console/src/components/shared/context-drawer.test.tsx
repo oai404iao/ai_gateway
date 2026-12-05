@@ -1,68 +1,91 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import { ContextDrawer } from "@/components/shared/context-drawer";
+import { createI18nStore, I18nContext } from "@/app/i18n";
+import { ContextDrawer } from "./context-drawer";
+import { useRegisterDrawerDraft } from "./drawer-guard";
 
-describe("ContextDrawer", () => {
-  it("renders a desktop split pane with focus management, navigation, and Escape close", async () => {
-    const user = userEvent.setup();
+const i18nStore = createI18nStore("en-US");
+
+function Wrapper({ children }: { children: ReactNode }) {
+  return <I18nContext.Provider value={i18nStore}>{children}</I18nContext.Provider>;
+}
+
+function DirtyForm({ dirty, saving = false }: { dirty: boolean; saving?: boolean }) {
+  useRegisterDrawerDraft(dirty, saving);
+  return <div>Form content</div>;
+}
+
+describe("ContextDrawer guard integration", () => {
+  it("intercepts Close and Escape when a registered draft is dirty", () => {
     const onClose = vi.fn();
-    const onPrevious = vi.fn();
-    const onNext = vi.fn();
-
     render(
-      <MemoryRouter>
-        <ContextDrawer
-          open
-          onClose={onClose}
-          title="Channel details"
-          subtitle="gpt-4o-prod"
-          expandHref="/admin/channels/ch-1"
-          positionLabel="2 / 10"
-          hasPrevious
-          hasNext
-          onPrevious={onPrevious}
-          onNext={onNext}
-          footer={<button type="button">Save</button>}
-        >
-          <p>Drawer body</p>
+      <Wrapper>
+        <ContextDrawer open onClose={onClose} title="Edit item">
+          <DirtyForm dirty />
         </ContextDrawer>
-      </MemoryRouter>,
+      </Wrapper>,
     );
 
-    const aside = screen.getByRole("complementary", { name: "Channel details" });
-    expect(aside).toBeInTheDocument();
-    expect(screen.getByText("gpt-4o-prod")).toBeInTheDocument();
-    expect(screen.getByText("2 / 10")).toBeInTheDocument();
-    expect(screen.getByText("Drawer body")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open full page" })).toHaveAttribute(
-      "href",
-      "/admin/channels/ch-1",
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).toBeInTheDocument();
 
-    // Focus lands on the close button when opened on desktop.
-    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Previous item" }));
-    expect(onPrevious).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Next item" }));
-    expect(onNext).toHaveBeenCalledTimes(1);
-
-    await user.keyboard("{Escape}");
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("renders nothing on desktop when closed", () => {
+  it("locks closing and navigation while saving is in progress", () => {
+    const onClose = vi.fn();
+    const onNext = vi.fn();
     render(
-      <MemoryRouter>
-        <ContextDrawer open={false} onClose={() => undefined} title="Hidden">
-          <p>Hidden body</p>
+      <Wrapper>
+        <ContextDrawer open onClose={onClose} onNext={onNext} hasNext title="Saving item">
+          <DirtyForm dirty saving />
         </ContextDrawer>
-      </MemoryRouter>,
+      </Wrapper>,
     );
 
-    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next item" })).toBeDisabled();
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onNext).not.toHaveBeenCalled();
+  });
+
+  it("guards backAction and prev/next navigation when dirty", () => {
+    const onBack = vi.fn();
+    const onNext = vi.fn();
+    render(
+      <Wrapper>
+        <ContextDrawer
+          open
+          onClose={vi.fn()}
+          onNext={onNext}
+          hasNext
+          backAction={{ label: "Back to list", onClick: onBack }}
+          title="Nested item"
+        >
+          <DirtyForm dirty />
+        </ContextDrawer>
+      </Wrapper>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to list" }));
+    expect(onBack).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

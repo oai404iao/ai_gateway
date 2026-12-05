@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { UNSAFE_DataRouterContext, useNavigate, type NavigateOptions } from "react-router";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { useRegisterDrawerDraft } from "@/components/shared/drawer-guard";
 import { useI18n } from "@/app/i18n";
 import { ConfigurationDraftBlocker } from "./configuration-draft-blocker";
 
@@ -8,7 +9,7 @@ import { ConfigurationDraftBlocker } from "./configuration-draft-blocker";
 export function useConfigurationDraft(
   saving: boolean,
   externalDirty?: boolean,
-  directorySearchParam?: string,
+  directorySearchParam: string = "q",
 ) {
   const rawNavigate = useNavigate();
   const { t } = useI18n();
@@ -16,6 +17,10 @@ export function useConfigurationDraft(
   const bypass = useRef(false);
   const [localDirty, setDirty] = useState(false);
   const dirty = externalDirty ?? localDirty;
+  const bypassDraft = useCallback(() => {
+    bypass.current = true;
+  }, []);
+  useRegisterDrawerDraft(dirty, saving, bypassDraft);
   const [pending, setPending] = useState<{
     to: string;
     options?: NavigateOptions;

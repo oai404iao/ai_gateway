@@ -162,17 +162,30 @@ describe("Plugin management", () => {
     let conflict = false;
     const etags: (string | null)[] = [];
     server.use(
-      http.get("/console/v1/plugins/example/settings", () =>
-        HttpResponse.json(
-          {
+      http.get("/console/v1/plugins/example/workspace", () =>
+        HttpResponse.json({
+          plugin: {
+            id: "example",
+            version: "1.0.0",
+            status: "enabled",
+            built_in: false,
+            revision: 3,
+            artifact_digest: "a".repeat(64),
+            artifacts: [
+              { digest: "a".repeat(64), version: "1.0.0", installed_at: "2026-01-01T00:00:00Z" },
+              { digest: "b".repeat(64), version: "1.1.0", installed_at: "2026-01-02T00:00:00Z" },
+            ],
+          },
+          plugin_etag: '"plugin-3"',
+          settings: {
             ...PLUGIN_SETTINGS,
             values: {
               ...PLUGIN_SETTINGS.values,
               client_label: conflict ? "changed-elsewhere" : "configured-client",
             },
           },
-          { headers: { ETag: conflict ? '"plugin-4"' : '"plugin-3"' } },
-        ),
+          settings_etag: conflict ? '"plugin-4"' : '"plugin-3"',
+        }),
       ),
       http.put("/console/v1/plugins/example/settings", ({ request }) => {
         etags.push(request.headers.get("if-match"));
@@ -258,7 +271,7 @@ describe("Plugin management", () => {
     expect(
       await screen.findByText("Plugin operation failed (invalid_package)."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "general" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit general" })).toBeInTheDocument();
   });
 
   it("refreshes the credentials page's cached connector list after disabling a plugin", async () => {

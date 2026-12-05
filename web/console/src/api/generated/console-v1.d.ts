@@ -669,6 +669,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/models/{id}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getModelWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalog/models/sync/preview": {
         parameters: {
             query?: never;
@@ -856,6 +872,22 @@ export interface paths {
         post?: never;
         /** @description Soft-deletes the logical channel. Shared credentials and accesses are never deleted with it. */
         delete: operations["deleteLogicalChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/logical-channels/{id}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLogicalChannelWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1656,6 +1688,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plugins/{id}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Administrator-only plugin workspace aggregate (plugin, settings, and ETags). */
+        get: operations["getPluginWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plugins/{id}/state": {
         parameters: {
             query?: never;
@@ -1925,6 +1974,23 @@ export interface components {
             revision: number;
             descriptor: components["schemas"]["PluginSettingsDescriptor"];
             values: components["schemas"]["PluginSettingsValues"];
+        };
+        PluginWorkspaceView: {
+            plugin: components["schemas"]["PluginView"];
+            plugin_etag: string;
+            settings?: components["schemas"]["PluginSettingsView"] | null;
+            settings_etag?: string | null;
+        };
+        ModelWorkspaceView: {
+            model: components["schemas"]["ControlPlaneModel"];
+            model_etag: string;
+            profile?: components["schemas"]["RoutingProfileView"] | null;
+            operation_rules: components["schemas"]["OperationRuleView"][];
+        };
+        LogicalChannelWorkspaceView: {
+            channel: components["schemas"]["LogicalChannelView"];
+            channel_etag: string;
+            capabilities: components["schemas"]["ChannelCapabilityView"][];
         };
         ErrorBody: {
             error: string;
@@ -5632,6 +5698,31 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    getModelWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Model workspace aggregate (model, ETag, routing profile, and operation rules). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelWorkspaceView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     previewModelsSync: {
         parameters: {
             query?: never;
@@ -6254,6 +6345,31 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    getLogicalChannelWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Logical channel workspace aggregate (channel, ETag, and capabilities). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogicalChannelWorkspaceView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listChannelCapabilities: {
@@ -7962,6 +8078,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPluginWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plugin workspace aggregate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginWorkspaceView"];
                 };
             };
             401: components["responses"]["Unauthorized"];

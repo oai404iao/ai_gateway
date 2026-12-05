@@ -453,6 +453,45 @@ pub(super) async fn get_model(
     admin_resource_response(state.coordinator.admin_model(id).await?)
 }
 
+#[derive(Serialize)]
+pub(super) struct ModelWorkspaceResponse {
+    model: crate::persistence::ControlPlaneModel,
+    model_etag: String,
+    profile: Option<crate::persistence::upstream_topology::profiles::RoutingProfileView>,
+    operation_rules: Vec<serde_json::Value>,
+}
+
+pub(super) async fn get_model_workspace(
+    State(state): State<ConsoleState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ModelWorkspaceResponse>, ConsoleError> {
+    let model = state
+        .coordinator
+        .admin_model(id)
+        .await?
+        .ok_or(ConsoleError::NotFound)?;
+    let model_etag = etag(model.updated_at);
+    let profiles = state.coordinator.routing_profiles().await?;
+    let profile = profiles.into_iter().find(|item| item.model_id == id);
+    let operation_rules = if let Some(ref profile) = profile {
+        let topology = canonical_topology(&state).await?;
+        topology
+            .operation_rules
+            .iter()
+            .filter(|rule| rule.model_routing_profile_id == profile.id)
+            .map(|rule| operation_rule_view(&topology, rule))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Json(ModelWorkspaceResponse {
+        model,
+        model_etag,
+        profile,
+        operation_rules,
+    }))
+}
+
 pub(super) async fn update_model(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,

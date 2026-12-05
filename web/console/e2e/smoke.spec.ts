@@ -68,14 +68,16 @@ test.describe("Console SPA smoke", () => {
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
     await page.goto("/admin/models");
-    await page.getByRole("button", { name: new RegExp(E2E_MODEL.display_name) }).click();
+    await page.getByRole("button", { name: `Edit ${E2E_MODEL.display_name}` }).click();
 
-    const pricingAction = page.getByRole("button", {
+    const drawer = page.getByRole("complementary", { name: E2E_MODEL.display_name });
+    await expect(drawer).toBeVisible();
+    const pricingTab = drawer.getByRole("tab", {
       name: "Configure pricing",
     });
-    await expect(pricingAction).toBeVisible();
-    await pricingAction.click();
-    await expect(page.getByRole("complementary", { name: E2E_MODEL.display_name })).toBeVisible();
+    await expect(pricingTab).toBeVisible();
+    await pricingTab.click();
+    await expect(drawer.getByRole("button", { name: /save model pricing/i })).toBeDisabled();
     await page.goto(`/admin/models/${E2E_MODEL.id}/pricing`);
 
     const basePrices = page.getByText("Base prices", { exact: true });

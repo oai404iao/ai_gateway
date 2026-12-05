@@ -185,6 +185,7 @@ test("existing model uses only advertised candidates and requires a fresh review
   await page.setViewportSize({ width: 390, height: 844 });
   const { posts, writes } = await prepare(page, true);
   await page.goto(`/admin/models?model=${model.id}`);
+  await page.getByRole("tab", { name: "Operation routing" }).click();
   await page.getByRole("link", { name: "Bulk configure routes" }).click();
   const apply = page.getByRole("button", { name: "Apply route additions" });
   await expect(page.getByText("Already in this tier · weight 7")).toBeVisible();

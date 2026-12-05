@@ -8,18 +8,22 @@ import type {
   PluginSettingsView,
   PluginStateInput,
   PluginView,
+  PluginWorkspaceView,
 } from "@/api/types";
 
 export const pluginPath = (id: string) => `/plugins/${encodeURIComponent(id)}`;
 export const pluginKeys = {
   all: ["plugins"] as const,
   detail: (id: string) => ["plugins", id] as const,
+  workspace: (id: string) => ["plugins", id, "workspace"] as const,
   settings: (id: string) => ["plugins", id, "settings"] as const,
 };
 
 export const listPlugins = (signal?: AbortSignal) => apiGet<PluginView[]>("/plugins", signal);
 export const getPlugin = (id: string, signal?: AbortSignal) =>
   apiGetDetail<PluginView>(pluginPath(id), signal);
+export const getPluginWorkspace = (id: string, signal?: AbortSignal) =>
+  apiGet<PluginWorkspaceView>(`${pluginPath(id)}/workspace`, signal);
 export const getPluginSettings = (id: string, signal?: AbortSignal) =>
   apiGetDetail<PluginSettingsView>(`${pluginPath(id)}/settings`, signal);
 export const authorizePluginManagement = (password: string) =>
