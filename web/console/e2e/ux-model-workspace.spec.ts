@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import type { ControlPlaneModel } from "../src/api/types";
 import {
   CHANNEL_CAPABILITY,
@@ -26,6 +26,7 @@ const directory: ControlPlaneModel[] = Array.from({ length: 83 }, (_, index) => 
   };
 }).concat(E2E_MODEL);
 const model = directory[79];
+const secondModel = directory[81];
 const operations = [
   {
     ...OPERATION_RULE,
@@ -53,7 +54,14 @@ const profile = {
   client_model: model.source_model_id,
   model_display_name: model.display_name,
 };
-const deepLink = `/admin/models?model=${model.id}&rule=${operations[0].id}`;
+const secondProfile = {
+  ...ROUTING_PROFILE,
+  id: "00000000-0000-0000-0000-000000001899",
+  model_id: secondModel.id,
+  client_model: secondModel.source_model_id,
+  model_display_name: secondModel.display_name,
+};
+const deepLink = `/admin/models?model=${model.id}`;
 
 async function prepare(page: Page) {
   const writes: string[] = [];
@@ -77,9 +85,22 @@ async function prepare(page: Page) {
         },
       },
     ],
-    "routing/profiles": [profile],
+    "routing/profiles": [profile, secondProfile],
     "routing/operation-rules": operations,
     [`models/${model.id}`]: model,
+    [`models/${model.id}/workspace`]: {
+      model,
+      model_etag: `"${model.updated_at}"`,
+      profile,
+      operation_rules: operations,
+    },
+    [`models/${secondModel.id}`]: secondModel,
+    [`models/${secondModel.id}/workspace`]: {
+      model: secondModel,
+      model_etag: `"${secondModel.updated_at}"`,
+      profile: secondProfile,
+      operation_rules: [],
+    },
   })) {
     await page.route(`**/console/v1/${path}`, async (route) => {
       expect(route.request().method()).toBe("GET");
@@ -101,189 +122,106 @@ async function prepare(page: Page) {
 }
 
 const row = (page: Page, item = model) =>
-  page.getByRole("button").filter({
+  page.getByRole("row").filter({
     has: page.getByText(item.source_model_id, { exact: true }),
   });
-const search = (page: Page) =>
-  page.getByRole("searchbox", { name: "Search name, model ID, or provider" });
-const heading = (page: Page) =>
-  page.getByRole("heading", { name: model.display_name, exact: true });
-
-async function panePosition(locator: Locator) {
-  return locator.evaluate((element) => {
-    let ancestor = element.parentElement;
-    while (ancestor && getComputedStyle(ancestor).overflowY !== "auto")
-      ancestor = ancestor.parentElement;
-    if (!ancestor) throw new Error("No scroll pane");
-    return {
-      scrollTop: ancestor.scrollTop,
-      offset: element.getBoundingClientRect().top - ancestor.getBoundingClientRect().top,
-    };
-  });
-}
+const search = (page: Page) => page.getByRole("searchbox", { name: "Search records" });
+const drawer = (page: Page, item = model) =>
+  page.getByRole("complementary", { name: item.display_name });
 
 for (const [width, height] of [
   [1440, 900],
   [1280, 720],
 ]) {
-  test(`deep selection keeps both independent panes on screen at ${width}×${height}`, async ({
+  test(`table directory and xl drawer keep model workspace usable at ${width}×${height}`, async ({
     page,
-  }, testInfo) => {
+  }) => {
     await page.setViewportSize({ width, height });
     const writes = await prepare(page);
     await page.goto("/admin/models");
     await expect(search(page)).toBeVisible();
-    await page.getByRole("heading", { name: "Atlas" }).hover();
-    await page.mouse.wheel(0, (await panePosition(row(page))).offset - 20);
-    await expect(row(page)).toBeInViewport({ ratio: 1 });
-    const { scrollTop: listY } = await panePosition(row(page));
-    expect(listY).toBeGreaterThan(1000);
-    const windowY = await page.evaluate(() => scrollY);
-    await row(page).click();
-    await expect(row(page)).toBeFocused();
-    await expect(row(page)).toHaveAttribute("aria-current", "true");
-    await expect(row(page)).toBeInViewport({ ratio: 1 });
-    await expect(heading(page)).toBeInViewport({ ratio: 1 });
-    expect((await heading(page).boundingBox())!.y).toBeGreaterThan(56);
-    expect(await page.evaluate(() => scrollY)).toBe(windowY);
-    expect((await panePosition(row(page))).scrollTop).toBe(listY);
-    const detail = page.getByRole("region", { name: "Operation routing" });
-    await expect(detail.getByText("0.12346")).toBeVisible();
-    await expect(detail.getByText("Base prices · USD / 1K (1,001) tokens")).toBeVisible();
+    await search(page).fill(model.source_model_id);
+    await expect(row(page)).toBeVisible();
     await expect(row(page).getByText("0.12346")).toBeVisible();
-    const enterEditor = page.getByRole("button", { name: "Go to selected model configuration" });
-    await page.keyboard.press("Tab");
-    await expect(enterEditor).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(row(page)).toBeFocused();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
-    await expect(heading(page)).toBeFocused();
-    await testInfo.attach("desktop deep selection", {
-      body: await page.screenshot(),
-      contentType: "image/png",
-    });
-    await detail.getByRole("button", { name: /Responses/ }).click();
-    await detail.getByRole("button", { name: "Inspect tier 5", exact: true }).click();
-    const bottom = detail.getByRole("spinbutton", { name: "Weight for tier 5 row 2" });
-    await expect(bottom).toBeAttached();
-    await detail.getByRole("heading", { name: model.display_name }).hover();
-    await page.mouse.wheel(0, 100_000);
+    await row(page)
+      .getByRole("button", { name: `Edit ${model.display_name}` })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`model=${model.id}`));
+    const panel = drawer(page);
+    await expect(panel).toBeVisible();
+    await panel.getByRole("tab", { name: "Operation routing" }).click();
+    await panel.getByRole("button", { name: /Responses/ }).click();
+    await panel.getByRole("button", { name: "Inspect tier 5", exact: true }).click();
+    const bottom = panel.getByRole("spinbutton", { name: "Weight for tier 5 row 2" });
+    await bottom.scrollIntoViewIfNeeded();
     await expect(bottom).toBeInViewport({ ratio: 1 });
-    expect((await panePosition(row(page))).scrollTop).toBe(listY);
-    await row(page, directory[81]).click();
-    await expect(detail.getByRole("heading", { name: directory[81].display_name })).toBeInViewport({
-      ratio: 1,
-    });
-    expect(await page.evaluate(() => scrollY)).toBe(windowY);
+    await panel.getByRole("button", { name: "Close" }).click();
+    await expect(panel).toBeHidden();
     expect(writes).toEqual([]);
   });
 }
 
-test("model search preserves selection and drafts; real navigation still confirms discard", async ({
+test("model search preserves list filter; drawer close and navigation confirm unsaved drafts", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const writes = await prepare(page);
-  await page.goto(deepLink);
-  const detail = page.getByRole("region", { name: "Operation routing" });
-  const weight = detail.getByRole("spinbutton", { name: "Weight for tier 1 row 1" });
-  await weight.fill("7");
-  await row(page).click();
-  await expect(weight).toHaveValue("7");
+  await page.goto("/admin/models");
   await search(page).fill("DELTA CHAT 080");
-  await expect(page.getByText("Models found: 2")).toBeVisible();
+  await expect(page.getByText("2 of 84")).toBeVisible();
   await search(page).fill("MoCk-ChAt-080");
-  await expect(page.getByText("Models found: 1")).toBeVisible();
-  await search(page).fill("ceDar");
-  await expect(page.getByText("Models found: 21")).toBeVisible();
-  await expect(row(page)).toHaveCount(0);
-  await expect(heading(page)).toBeAttached();
+  await expect(page.getByText("1 of 84")).toBeVisible();
   await search(page).fill("no-such-model");
-  await expect(page.getByText("No matching models")).toBeVisible();
-  await page.getByRole("button", { name: "Clear search" }).click();
-  await expect(search(page)).toBeFocused();
-  await expect(page.getByText("Models found: 84")).toBeVisible();
-  await expect(weight).toHaveValue("7");
-  for (const action of [
-    row(page, directory[81]),
-    detail.getByRole("button", { name: /Chat Completions/ }),
-    page.getByRole("tab", { name: "Price sync" }),
+  await expect(page.getByText("No matching records")).toBeVisible();
+  await search(page).fill("");
+  await expect(page.getByText("84 of 84")).toBeVisible();
+
+  await page.goto(deepLink);
+  const panel = drawer(page);
+  await panel.getByRole("tab", { name: "Operation routing" }).click();
+  const weight = panel.getByRole("spinbutton", { name: "Weight for tier 1 row 1" });
+  await weight.fill("7");
+
+  for (const trigger of [
+    () => panel.getByRole("button", { name: "Close" }).click(),
+    () => panel.getByRole("button", { name: "Next item" }).click(),
   ]) {
-    await action.click();
+    await trigger();
     const confirm = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(page).toHaveURL(deepLink);
-    await expect(row(page)).toHaveAttribute("aria-current", "true");
     await expect(weight).toHaveValue("7");
   }
-  await row(page, directory[81]).click();
+
+  await panel.getByRole("button", { name: "Next item" }).click();
   await page.getByRole("button", { name: "Discard changes" }).click();
-  await expect(detail.getByText("No operations configured yet.")).toBeVisible();
-  await page.goBack();
-  await expect(weight).toHaveValue("1");
-  await detail.getByRole("button", { name: "Edit model" }).click();
-  await expect(page.getByRole("complementary", { name: model.display_name })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(deepLink);
-  await detail.getByRole("button", { name: "Configure pricing" }).click();
-  await expect(page.getByRole("complementary", { name: model.display_name })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(deepLink);
+  await expect(page).not.toHaveURL(deepLink);
   expect(writes).toEqual([]);
 });
 
-test("narrow list returns to the original filtered row and keyboard focus", async ({
+test("narrow list returns to the original filtered row after closing the drawer", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await prepare(page);
   await page.goto("/admin/models");
-  await search(page).fill("delta");
-  await row(page).scrollIntoViewIfNeeded();
-  await row(page).focus();
-  const listY = await page.evaluate(() => scrollY);
-  expect(listY).toBeGreaterThan(500);
-  const assertRestored = async () => {
-    await expect(search(page)).toHaveValue("delta");
-    await expect(row(page)).toBeInViewport({ ratio: 1 });
-    await expect(row(page)).toBeFocused();
-    expect(await page.evaluate(() => scrollY)).toBe(listY);
-  };
-  const back = page.getByRole("button", { name: "Back to client models" });
-  await page.keyboard.press("ArrowDown");
-  await expect(row(page, directory[80])).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("Enter");
-  await expect(heading(page)).toBeInViewport({ ratio: 1 });
-  await expect(heading(page)).toBeFocused();
-  await page.getByRole("button", { name: /Responses/ }).click();
-  await expect(page.getByRole("spinbutton", { name: "Weight for tier 1 row 1" })).toBeAttached();
-  await back.click();
-  await assertRestored();
-  await page.goForward();
-  await expect(heading(page)).toBeFocused();
-  await expect(page).not.toHaveURL(/rule=/);
-  await page.goBack();
-  await assertRestored();
-  await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Configure pricing" }).click();
-  await page
-    .getByRole("dialog", { name: model.display_name })
-    .getByRole("button", { name: "Close" })
+  await search(page).fill(model.source_model_id);
+  await expect(row(page)).toBeVisible();
+  await row(page)
+    .getByRole("button", { name: `Edit ${model.display_name}` })
     .click();
-  await expect(heading(page)).toBeFocused();
-  await back.click();
-  await assertRestored();
-  await testInfo.attach("mobile list restored", {
-    body: await page.screenshot(),
-    contentType: "image/png",
-  });
+  const dialog = page.getByRole("dialog", { name: model.display_name });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: "Configure pricing" }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(search(page)).toHaveValue(model.source_model_id);
+  await expect(row(page)).toBeVisible();
 });
 
 test("short and 320px views keep the model identity and candidate fields readable", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.addInitScript(() => {
     localStorage.setItem("ai-gateway-console.locale", "zh-CN");
     localStorage.setItem("console-theme", "dark");
@@ -292,13 +230,17 @@ test("short and 320px views keep the model identity and candidate fields readabl
   await page.setViewportSize({ width: 320, height: 780 });
   await page.goto(deepLink);
   await expect(page.locator("html")).toHaveClass(/dark/);
-  await expect(heading(page)).toBeFocused();
   for (const [width, height] of [
     [320, 780],
     [844, 390],
   ]) {
     await page.setViewportSize({ width, height });
-    const capability = page.getByRole("combobox", { name: /第 1 行.*能力|能力.*第 1 行/ }).first();
+    const panel = page.getByRole(width < 768 ? "dialog" : "complementary", {
+      name: model.display_name,
+    });
+    await expect(panel).toBeVisible();
+    await panel.getByRole("tab", { name: "操作路由" }).click();
+    const capability = panel.getByRole("combobox", { name: /第 1 行.*能力|能力.*第 1 行/ }).first();
     const firstCandidate = capability.locator("xpath=ancestor::li[1]");
     await capability.scrollIntoViewIfNeeded();
     expect(
@@ -309,10 +251,6 @@ test("short and 320px views keep the model identity and candidate fields readabl
     );
     await firstCandidate.getByRole("spinbutton").fill("6");
     await expect(firstCandidate.getByRole("spinbutton")).toHaveValue("6");
-    await testInfo.attach(`candidate at ${width}×${height}`, {
-      body: await page.screenshot(),
-      contentType: "image/png",
-    });
   }
 });
 
@@ -333,17 +271,16 @@ test("loading, errors, empty data and a stale model ID are distinct", async ({ p
   });
   await page.goto("/admin/models");
   await expect(page.locator('[data-slot="skeleton"]').first()).toBeVisible();
-  await expect(page.getByText("No client models yet")).toHaveCount(0);
+  await expect(page.getByText("No matching records")).toHaveCount(0);
   unblock();
   await expect(page.getByText("Request failed", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByText("No client models yet")).toBeVisible();
+  await expect(page.getByText("No matching records")).toBeVisible();
   await expect(page.getByRole("button", { name: "New client model" })).toBeVisible();
   await page.goto("/admin/models?model=stale");
-  await expect(page.getByText("This client model is no longer available.")).toBeVisible();
-  await page.getByRole("button", { name: "Back to client models" }).click();
-  await expect(search(page)).toBeFocused();
-  await expect(page.getByText("Models found: 84")).toBeVisible();
+  await expect(page.getByText("This record is no longer available.")).toBeVisible();
+  await page.getByRole("button", { name: "Back to list" }).click();
+  await expect(page.getByText("84 of 84")).toBeVisible();
 });
 
 test("rule conflicts send the original ETag; a failed directory refresh keeps cached content", async ({
@@ -372,29 +309,29 @@ test("rule conflicts send the original ETag; a failed directory refresh keeps ca
     newer.routing_tiers[0].candidates[0].weight = 4;
     return route.fulfill({ json: newer, headers: { ETag: `"${newer.updated_at}"` } });
   });
-  await page.goto("/admin/models");
-  await row(page).click();
-  const detail = page.getByRole("region", { name: "Operation routing" });
-  await detail.getByRole("button", { name: /Responses/ }).click();
-  const weight = detail.getByRole("spinbutton", { name: "Weight for tier 1 row 1" });
+  await page.goto(deepLink);
+  const panel = drawer(page);
+  await panel.getByRole("tab", { name: "Operation routing" }).click();
+  await panel.getByRole("button", { name: /Responses/ }).click();
+  const weight = panel.getByRole("spinbutton", { name: "Weight for tier 1 row 1" });
   await weight.fill("7");
-  await page.goBack();
+  await panel.getByRole("button", { name: "Close" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page).toHaveURL(deepLink);
   await expect(weight).toHaveValue("7");
-  await detail.getByRole("button", { name: "Save operation rule" }).click();
-  await expect(page.getByText("This rule was changed elsewhere. Reloading.")).toBeVisible();
+  await panel.getByRole("button", { name: "Save operation rule" }).click();
+  await expect(page.getByText("This record was updated elsewhere")).toBeVisible();
+  await expect(weight).toHaveValue("7");
+  await panel.getByRole("button", { name: "Reload latest" }).click();
   await expect(weight).toHaveValue("4");
   await page.clock.setFixedTime(new Date("2026-09-01T12:01:00Z"));
   modelRefreshFails = true;
+  await panel.getByRole("button", { name: "Close" }).click();
   const nav = page.getByRole("navigation", { name: "Management navigation" });
   await nav.getByRole("link", { name: "Users", exact: true }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
   await expect(page.getByRole("heading", { name: "Users", exact: true, level: 1 })).toBeVisible();
   await page.goBack();
   await expect(page.getByText("Console rejected the request (mock_refresh_failed).")).toBeVisible();
-  await expect(heading(page)).toBeInViewport({ ratio: 1 });
-  await expect(row(page)).toHaveAttribute("aria-current", "true");
-  await expect(weight).toHaveValue("4");
+  await expect(page.getByRole("heading", { name: "Model configuration" })).toBeVisible();
 });

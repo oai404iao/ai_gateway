@@ -1160,6 +1160,23 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /models/{id}/workspace:
+    get:
+      tags: [Models]
+      operationId: getModelWorkspace
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: Model workspace aggregate (model, ETag, routing profile, and operation rules).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelWorkspaceView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /catalog/models/sync/preview:
     post:
       tags: [Catalog]
@@ -1605,6 +1622,22 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /routing/logical-channels/{id}/workspace:
+    get:
+      tags: [RoutingTopology]
+      operationId: getLogicalChannelWorkspace
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: Logical channel workspace aggregate (channel, ETag, and capabilities).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogicalChannelWorkspaceView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /routing/capabilities:
     get:
       tags: [RoutingTopology]
@@ -2900,6 +2933,23 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /plugins/{id}/workspace:
+    get:
+      tags: [System]
+      operationId: getPluginWorkspace
+      description: Administrator-only plugin workspace aggregate (plugin, settings, and ETags).
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PluginId"
+      responses:
+        "200":
+          description: Plugin workspace aggregate.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginWorkspaceView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /plugins/{id}/state:
     put:
       tags: [System]
@@ -3510,6 +3560,41 @@ components:
         revision: { type: integer, format: int64, minimum: 0 }
         descriptor: { $ref: "#/components/schemas/PluginSettingsDescriptor" }
         values: { $ref: "#/components/schemas/PluginSettingsValues" }
+    PluginWorkspaceView:
+      type: object
+      required: [plugin, plugin_etag]
+      properties:
+        plugin: { $ref: "#/components/schemas/PluginView" }
+        plugin_etag: { type: string }
+        settings:
+          allOf:
+            - $ref: "#/components/schemas/PluginSettingsView"
+          nullable: true
+        settings_etag:
+          type: string
+          nullable: true
+    ModelWorkspaceView:
+      type: object
+      required: [model, model_etag, operation_rules]
+      properties:
+        model: { $ref: "#/components/schemas/ControlPlaneModel" }
+        model_etag: { type: string }
+        profile:
+          allOf:
+            - $ref: "#/components/schemas/RoutingProfileView"
+          nullable: true
+        operation_rules:
+          type: array
+          items: { $ref: "#/components/schemas/OperationRuleView" }
+    LogicalChannelWorkspaceView:
+      type: object
+      required: [channel, channel_etag, capabilities]
+      properties:
+        channel: { $ref: "#/components/schemas/LogicalChannelView" }
+        channel_etag: { type: string }
+        capabilities:
+          type: array
+          items: { $ref: "#/components/schemas/ChannelCapabilityView" }
     ErrorBody:
       type: object
       required: [error]

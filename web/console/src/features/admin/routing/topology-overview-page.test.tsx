@@ -158,19 +158,15 @@ describe("TopologyOverviewPage", () => {
 
     // Models & routing coverage
     const gptRow = screen.getByRole("row", { name: /GPT-4o/ });
-    expect(within(gptRow).getByRole("link", { name: "GPT-4o" })).toHaveAttribute(
-      "href",
-      `/admin/models?model=${TOPOLOGY_FIXTURE.models[0].id}`,
-    );
+    expect(within(gptRow).getByRole("button", { name: "GPT-4o" })).toBeInTheDocument();
     expect(gptRow).toHaveTextContent("gpt-4o-2024-11-20");
     expect(gptRow).toHaveTextContent("2 / 2 active");
     expect(within(gptRow).queryByText("No routes configured")).not.toBeInTheDocument();
 
     const unroutedRow = screen.getByRole("row", { name: /Claude 3\.7 Sonnet/ });
-    expect(within(unroutedRow).getByRole("link", { name: "Claude 3.7 Sonnet" })).toHaveAttribute(
-      "href",
-      `/admin/models?model=${TOPOLOGY_FIXTURE.models[1].id}`,
-    );
+    expect(
+      within(unroutedRow).getByRole("button", { name: "Claude 3.7 Sonnet" }),
+    ).toBeInTheDocument();
     expect(within(unroutedRow).getByText("No routes configured")).toBeInTheDocument();
 
     const disabledModelRow = screen.getByRole("row", { name: /Legacy Model/ });
@@ -178,10 +174,9 @@ describe("TopologyOverviewPage", () => {
 
     // Logical channel chains
     const prodChannelRow = screen.getByRole("row", { name: /OpenAI Prod East/ });
-    expect(within(prodChannelRow).getByRole("link", { name: "OpenAI Prod East" })).toHaveAttribute(
-      "href",
-      `/admin/routing/logical-channels/${TOPOLOGY_FIXTURE.channels[0].id}`,
-    );
+    expect(
+      within(prodChannelRow).getByRole("button", { name: "OpenAI Prod East" }),
+    ).toBeInTheDocument();
     expect(prodChannelRow).toHaveTextContent("Primary Pool");
     expect(prodChannelRow).toHaveTextContent("OpenAI Main Access");
     expect(prodChannelRow).toHaveTextContent("openai_compatible");
@@ -190,17 +185,16 @@ describe("TopologyOverviewPage", () => {
 
     const backupChannelRow = screen.getByRole("row", { name: /Anthropic Backup/ });
     expect(
-      within(backupChannelRow).getByRole("link", { name: "Anthropic Backup" }),
-    ).toHaveAttribute("href", `/admin/routing/logical-channels/${TOPOLOGY_FIXTURE.channels[1].id}`);
+      within(backupChannelRow).getByRole("button", { name: "Anthropic Backup" }),
+    ).toBeInTheDocument();
     expect(backupChannelRow).toHaveTextContent("No authentication");
     expect(backupChannelRow).toHaveTextContent("0 / 2 active");
 
     // Channel groups
     const primaryGroupRow = screen.getByRole("row", { name: /Primary Pool.*1 \/ 2 active/ });
-    expect(within(primaryGroupRow).getByRole("link", { name: "Primary Pool" })).toHaveAttribute(
-      "href",
-      `/admin/routing/groups/${TOPOLOGY_FIXTURE.groups[0].id}`,
-    );
+    expect(
+      within(primaryGroupRow).getByRole("button", { name: "Primary Pool" }),
+    ).toBeInTheDocument();
   });
 
   it("filters models, channels, and groups client-side by name, model ID, access, and credential", async () => {
@@ -215,23 +209,23 @@ describe("TopologyOverviewPage", () => {
 
     // Filter by credential name
     await user.type(searchInput, "Prod Key Alpha");
-    expect(screen.getByRole("link", { name: "OpenAI Prod East" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Anthropic Backup" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "GPT-4o" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Primary Pool" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "OpenAI Prod East" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Anthropic Backup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "GPT-4o" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Primary Pool" })).not.toBeInTheDocument();
 
     // Clear search and filter by model ID
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     await user.type(searchInput, "claude-3-7-sonnet");
-    expect(screen.getByRole("link", { name: "Claude 3.7 Sonnet" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "GPT-4o" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Claude 3.7 Sonnet" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "GPT-4o" })).not.toBeInTheDocument();
 
     // Filter by group name
     await user.clear(searchInput);
     await user.type(searchInput, "Fallback Pool");
-    expect(screen.getByRole("link", { name: "Fallback Pool" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Anthropic Backup" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Primary Pool" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fallback Pool" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Anthropic Backup" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Primary Pool" })).not.toBeInTheDocument();
   });
 
   it("retries loading topology summary when the request fails", async () => {

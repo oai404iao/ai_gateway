@@ -91,26 +91,52 @@ function fromLocalInput(value: string): string {
 
 export function ModelDetailPage({
   id: propId,
+  copyFromId,
   embedded = false,
+  inDrawer = false,
   onDone,
-}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+  onCopy,
+}: {
+  id?: string;
+  copyFromId?: string | null;
+  embedded?: boolean;
+  inDrawer?: boolean;
+  onDone?: () => void;
+  onCopy?: (id: string) => void;
+} = {}) {
   const params = useParams();
   const id = propId ?? params.id ?? "";
-  return <ModelEditor key={id} id={id} embedded={embedded} onDone={onDone} />;
+  return (
+    <ModelEditor
+      key={`${id}:${copyFromId ?? ""}`}
+      id={id}
+      copyFromId={copyFromId}
+      embedded={embedded}
+      inDrawer={inDrawer}
+      onDone={onDone}
+      onCopy={onCopy}
+    />
+  );
 }
 
 function ModelEditor({
   id,
+  copyFromId,
   embedded = false,
+  inDrawer = false,
   onDone,
+  onCopy,
 }: {
   id: string;
+  copyFromId?: string | null;
   embedded?: boolean;
+  inDrawer?: boolean;
   onDone?: () => void;
+  onCopy?: (id: string) => void;
 }) {
   const isNew = id === "new";
   const [searchParams] = useSearchParams();
-  const copyFrom = isNew ? validResourceId(searchParams.get("copyFrom")) : null;
+  const copyFrom = isNew ? (copyFromId ?? validResourceId(searchParams.get("copyFrom"))) : null;
   const returnTo = safeAdminReturnPath(searchParams.get("returnTo"), "/admin/models");
   const origin = usePageOrigin();
   const { data, isLoading, error, refetch } = useModel(id);
@@ -343,26 +369,43 @@ function ModelEditor({
         hasData={isNew ? !copyFrom || copyInitialized : Boolean(data)}
         headerActions={
           !isNew && data ? (
-            <>
-              <NavigationLink
-                aria-label={t("Copy {name}", {
-                  name: data.data.display_name,
-                })}
-                to={adminPath("/admin/models/new", { copyFrom: data.data.id, returnTo: origin })}
-              >
-                <Copy data-icon="inline-start" />
-                {t("Copy model")}
-              </NavigationLink>
-              <NavigationLink
-                aria-label={t("Configure pricing for {model}", {
-                  model: data.data.display_name,
-                })}
-                to={withReturnTo(`/admin/models/${id}/pricing`, origin)}
-              >
-                <Calculator data-icon="inline-start" />
-                {t("Configure pricing")}
-              </NavigationLink>
-            </>
+            embedded || inDrawer ? (
+              onCopy ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={t("Copy {name}", {
+                    name: data.data.display_name,
+                  })}
+                  onClick={() => onCopy(data.data.id)}
+                >
+                  <Copy data-icon="inline-start" />
+                  {t("Copy model")}
+                </Button>
+              ) : null
+            ) : (
+              <>
+                <NavigationLink
+                  aria-label={t("Copy {name}", {
+                    name: data.data.display_name,
+                  })}
+                  to={adminPath("/admin/models/new", { copyFrom: data.data.id, returnTo: origin })}
+                >
+                  <Copy data-icon="inline-start" />
+                  {t("Copy model")}
+                </NavigationLink>
+                <NavigationLink
+                  aria-label={t("Configure pricing for {model}", {
+                    model: data.data.display_name,
+                  })}
+                  to={withReturnTo(`/admin/models/${id}/pricing`, origin)}
+                >
+                  <Calculator data-icon="inline-start" />
+                  {t("Configure pricing")}
+                </NavigationLink>
+              </>
+            )
           ) : null
         }
         detailCard={

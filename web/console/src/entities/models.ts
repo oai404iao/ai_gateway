@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiPost, apiPut, apiSend } from "@/api/client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiGet, apiPost, apiPut, apiSend } from "@/api/client";
 import type {
   ControlPlaneModel,
   ModelImportRequest,
@@ -9,6 +9,7 @@ import type {
   ModelOnboardingResponse,
   ModelSyncPreview,
   ModelSyncPreviewRequest,
+  ModelWorkspaceView,
   MutationResponse,
   OperationRuleView,
   RoutingProfileView,
@@ -28,6 +29,7 @@ const MODELS_KEY = ["console", "models"] as const;
 export const modelKeys = {
   all: MODELS_KEY,
   detail: (id: string) => ["console", "models", id] as const,
+  workspace: (id: string) => ["console", "models", id, "workspace"] as const,
 } as const;
 
 export const modelsQueryOptions = makeListQueryOptions<ControlPlaneModel, typeof modelKeys.all>(
@@ -42,6 +44,14 @@ export const modelQueryOptions = makeDetailQueryOptions<
 
 export const useModels = makeList(modelsQueryOptions);
 export const useModel = makeDetail(modelQueryOptions);
+export function useModelWorkspace(id?: string) {
+  return useQuery({
+    queryKey: modelKeys.workspace(id ?? ""),
+    queryFn: ({ signal }) => apiGet<ModelWorkspaceView>(`/models/${id}/workspace`, signal),
+    enabled: Boolean(id && id !== "new"),
+    refetchOnWindowFocus: false,
+  });
+}
 export const useCreateModel = makeCreate<ModelInput, MutationResponse>("/models", modelKeys.all);
 
 const onboardingKeys = [
@@ -92,6 +102,7 @@ export function useUpdateModel(id: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: modelKeys.all });
       void queryClient.invalidateQueries({ queryKey: modelKeys.detail(id) });
+      void queryClient.invalidateQueries({ queryKey: modelKeys.workspace(id) });
       void queryClient.invalidateQueries({ queryKey: routingKeys.routingProfiles });
       void queryClient.invalidateQueries({ queryKey: routingKeys.operationRules });
     },

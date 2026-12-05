@@ -36,9 +36,12 @@ interface AdminListPageProps<T> {
   searchText?: (row: T) => string;
   /** When supplied, clicking a row or the Actions "Edit" button opens the complete editor in a floating card drawer. */
   renderEditor?: (row: T, controls: { close: () => void }) => ReactNode;
+  /** Optional override when editing is handled by an enclosing drawer drill-down. */
+  onEditRow?: (row: T) => void;
   /** When supplied, clicking the primary Create button opens the creator in a floating card drawer. */
   renderCreator?: (controls: { close: () => void }) => ReactNode;
   drawerSize?: ContextDrawerSize;
+  editParam?: string;
 }
 
 export function AdminListPage<T>({
@@ -57,8 +60,10 @@ export function AdminListPage<T>({
   rowName,
   searchText,
   renderEditor,
+  onEditRow,
   renderCreator,
   drawerSize = "lg",
+  editParam,
 }: AdminListPageProps<T>) {
   const navigate = useNavigate();
   const origin = usePageOrigin();
@@ -114,11 +119,13 @@ export function AdminListPage<T>({
             rowKey={rowKey}
             rowName={rowName}
             searchText={searchText}
-            rowHref={renderEditor ? undefined : href}
+            rowHref={renderEditor || onEditRow ? undefined : href}
             linkColumnKey={linkColumnKey}
             groupBy={groupBy}
-            drawerMode={renderEditor ? "edit" : "view"}
+            drawerMode={renderEditor || onEditRow ? "edit" : "view"}
             drawerSize={drawerSize}
+            editParam={renderEditor ? editParam : undefined}
+            onInspectRow={onEditRow}
             renderProperties={renderEditor}
           />
         ) : (

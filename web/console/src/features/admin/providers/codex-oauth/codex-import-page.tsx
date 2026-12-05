@@ -50,7 +50,7 @@ import {
   SummaryCard,
 } from "./codex-import-dialog";
 
-export default function CodexImportPage() {
+export default function CodexImportPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useI18n();
   const returnTo = useReturnPath("/admin/routing/upstream-credentials?connector=codex");
   const proxiesQuery = useProxies();
@@ -282,11 +282,25 @@ export default function CodexImportPage() {
   return (
     <div className="flex flex-col gap-6">
       {navigationGuard}
-      <PageHeader
-        backTo={returnTo}
-        title={t("Advanced Codex import")}
-        actions={
-          <>
+      {embedded ? (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={clearSensitiveDrafts}
+            disabled={
+              importing && credentials.some((credential) => credential.status === "importing")
+            }
+          >
+            <RotateCcw data-icon="inline-start" />
+            {t("Clear drafts")}
+          </Button>
+        </div>
+      ) : (
+        <PageHeader
+          backTo={returnTo}
+          title={t("Advanced Codex import")}
+          actions={
             <Button
               variant="outline"
               onClick={clearSensitiveDrafts}
@@ -297,9 +311,9 @@ export default function CodexImportPage() {
               <RotateCcw data-icon="inline-start" />
               {t("Clear drafts")}
             </Button>
-          </>
-        }
-      />
+          }
+        />
+      )}
 
       {proxiesQuery.error ? <ErrorAlert error={proxiesQuery.error} /> : null}
 

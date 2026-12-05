@@ -9,16 +9,16 @@ import {
   PowerOff,
   Trash2,
 } from "lucide-react";
-import { NavigationLink } from "@/components/shared/navigation-link";
-import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
 import { toast } from "sonner";
 import type { CodexCredentialImportInput, CodexCredentialView } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { ContextDrawer } from "@/components/shared/context-drawer";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResourceTable } from "@/components/shared/resource-table";
+import CodexImportPage from "./codex-import-page";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useProxies } from "@/features/admin/api";
@@ -55,7 +55,6 @@ import {
 } from "./codex-oauth-helpers";
 export default function CodexOauthPage() {
   const { t } = useI18n();
-  const origin = usePageOrigin();
   const proxiesQuery = useProxies();
   const credentials = useCodexCredentials();
   const startOauth = useStartCodexOauth();
@@ -77,6 +76,7 @@ export default function CodexOauthPage() {
   } | null>(null);
   const [callbackUrl, setCallbackUrl] = useState("");
   const [importOpen, setImportOpen] = useState(false);
+  const [advancedImportOpen, setAdvancedImportOpen] = useState(false);
   const [exportIds, setExportIds] = useState<string[] | null>(null);
   const [importState, setImportState] = useState<ImportState>(EMPTY_IMPORT);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -313,12 +313,14 @@ export default function CodexOauthPage() {
               <Download data-icon="inline-start" />
               {t("Export credentials")}
             </Button>
-            <NavigationLink
-              to={withReturnTo("/admin/routing/upstream-credentials/codex/import", origin)}
+            <Button
+              variant="outline"
+              disabled={!managementEnabled}
+              onClick={() => setAdvancedImportOpen(true)}
             >
               <FileUp data-icon="inline-start" />
               {t("Advanced import")}
-            </NavigationLink>
+            </Button>
             <Button
               variant="outline"
               disabled={!managementEnabled}
@@ -508,6 +510,15 @@ export default function CodexOauthPage() {
       />
 
       <QuotaWindowHistoryDialog credential={historyTarget} onClose={() => setHistoryTarget(null)} />
+
+      <ContextDrawer
+        open={advancedImportOpen}
+        onClose={() => setAdvancedImportOpen(false)}
+        title={t("Advanced Codex import")}
+        size="xl"
+      >
+        {advancedImportOpen ? <CodexImportPage embedded /> : null}
+      </ContextDrawer>
 
       <ConfirmDialog
         open={exportIds !== null}

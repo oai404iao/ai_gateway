@@ -187,6 +187,10 @@ pub fn router(state: ConsoleState) -> Router {
             get(get_model).put(update_model).delete(delete_model),
         )
         .route(
+            "/console/v1/models/{id}/workspace",
+            get(get_model_workspace),
+        )
+        .route(
             "/console/v1/api-keys",
             get(list_api_keys).post(create_api_key),
         )
@@ -230,6 +234,10 @@ pub fn router(state: ConsoleState) -> Router {
             get(get_logical_channel)
                 .put(update_logical_channel)
                 .delete(delete_logical_channel),
+        )
+        .route(
+            "/console/v1/routing/logical-channels/{id}/workspace",
+            get(get_logical_channel_workspace),
         )
         .route(
             "/console/v1/routing/capabilities",

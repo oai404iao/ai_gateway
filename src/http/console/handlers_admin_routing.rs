@@ -368,6 +368,36 @@ pub(super) async fn get_logical_channel(
     resource_response(to_json(channel))
 }
 
+#[derive(Serialize)]
+pub(super) struct LogicalChannelWorkspaceResponse {
+    channel: crate::persistence::LogicalChannelRecord,
+    channel_etag: String,
+    capabilities: Vec<crate::persistence::ChannelCapabilityRecord>,
+}
+
+pub(super) async fn get_logical_channel_workspace(
+    State(state): State<ConsoleState>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<LogicalChannelWorkspaceResponse>, ConsoleError> {
+    let topology = canonical_topology(&state).await?;
+    let channel = topology
+        .logical_channels
+        .into_iter()
+        .find(|channel| channel.id == id && channel.deleted_at.is_none())
+        .ok_or(ConsoleError::NotFound)?;
+    let channel_etag = etag(channel.updated_at);
+    let capabilities = topology
+        .channel_capabilities
+        .into_iter()
+        .filter(|capability| capability.channel_id == id && capability.deleted_at.is_none())
+        .collect();
+    Ok(Json(LogicalChannelWorkspaceResponse {
+        channel,
+        channel_etag,
+        capabilities,
+    }))
+}
+
 pub(super) async fn create_logical_channel(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,

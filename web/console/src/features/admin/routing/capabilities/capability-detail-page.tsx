@@ -107,10 +107,14 @@ export function CapabilityDetailPage({
   capabilityId,
   channelId,
   embedded = false,
+  inDrawer = false,
+  onDone,
 }: {
   capabilityId?: string;
   channelId?: string;
   embedded?: boolean;
+  inDrawer?: boolean;
+  onDone?: () => void;
 } = {}) {
   const { id: routeId = "" } = useParams();
   const id = capabilityId ?? routeId;
@@ -262,6 +266,11 @@ export function CapabilityDetailPage({
       if (isNew) {
         const result = await create.mutateAsync(input);
         draft.markSaved();
+        if (onDone) {
+          toast.success(t("Capability saved"));
+          onDone();
+          return;
+        }
         draft.navigate(
           withReturnTo(
             `/admin/routing/logical-channels/${values.channel_id}?view=capabilities&capability=${result.id}`,
@@ -271,6 +280,13 @@ export function CapabilityDetailPage({
         );
       } else {
         await update.mutateAsync({ input, ifMatch: query.etag });
+        if (onDone) {
+          form.reset(values);
+          draft.markSaved();
+          toast.success(t("Capability saved"));
+          onDone();
+          return;
+        }
       }
       form.reset(values);
       draft.markSaved();
@@ -290,7 +306,8 @@ export function CapabilityDetailPage({
       await remove.mutateAsync({ ifMatch: query.etag });
       toast.success(t("Capability deleted"));
       draft.markSaved();
-      draft.navigate(closePath, { replace: true });
+      if (onDone) onDone();
+      else draft.navigate(closePath, { replace: true });
     } catch (error) {
       toast.error(t(controlPlaneMutationErrorMessage(error, "Could not delete capability.")));
     }
@@ -335,6 +352,7 @@ export function CapabilityDetailPage({
     <>
       <AdminDetailShell
         embedded={embedded}
+        inDrawer={inDrawer}
         title={isNew ? t("New capability") : t("Channel capability")}
         backPath={returnTo}
         isLoading={!isNew && query.isLoading}
@@ -642,7 +660,7 @@ export function CapabilityDetailPage({
                   {t("Save capability")}
                 </Button>
               </form>
-              {embedded && deleteAction && <div className="mt-6">{deleteAction}</div>}
+              {embedded && !inDrawer && deleteAction && <div className="mt-6">{deleteAction}</div>}
             </CardContent>
           </Card>
         }

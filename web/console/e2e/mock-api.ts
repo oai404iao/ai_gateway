@@ -903,6 +903,25 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         json: E2E_MODEL,
       });
     }
+    if (path === `/console/v1/models/${E2E_MODEL.id}/workspace` && method === "GET") {
+      return route.fulfill({
+        status: 200,
+        json: {
+          model: E2E_MODEL,
+          model_etag: `"${E2E_MODEL.updated_at}"`,
+          profile: {
+            id: E2E_OPERATION_RULES[0].model_routing_profile_id,
+            model_id: E2E_MODEL.id,
+            client_model: E2E_MODEL.source_model_id,
+            model_display_name: E2E_MODEL.display_name,
+            model_enabled: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-02T00:00:00Z",
+          },
+          operation_rules: E2E_OPERATION_RULES,
+        },
+      });
+    }
     if (path === `/console/v1/models/${E2E_MODEL.id}` && method === "PUT") {
       return route.fulfill({
         status: 200,
@@ -1150,6 +1169,21 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         status: 200,
         headers: { ETag: E2E_CHANNEL_ETAG },
         json: E2E_LOGICAL_CHANNELS[0],
+      });
+    }
+    if (
+      path === `/console/v1/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}/workspace` &&
+      method === "GET"
+    ) {
+      return route.fulfill({
+        status: 200,
+        json: {
+          channel: E2E_LOGICAL_CHANNELS[0],
+          channel_etag: E2E_CHANNEL_ETAG,
+          capabilities: E2E_CHANNEL_CAPABILITIES.filter(
+            (item) => item.channel_id === E2E_STANDARD_CHANNEL_ID,
+          ),
+        },
       });
     }
     if (

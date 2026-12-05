@@ -3,6 +3,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
+import { ConflictBanner, type ConflictBannerProps } from "@/components/shared/conflict-banner";
 import { useI18n } from "@/app/i18n";
 
 interface AdminDetailShellProps {
@@ -19,6 +20,8 @@ interface AdminDetailShellProps {
   editCard?: React.ReactNode;
   /** Shown when data is present: destructive actions. */
   dangerZone?: React.ReactNode;
+  canDelete?: boolean;
+  conflict?: ConflictBannerProps | null;
   headerActions?: React.ReactNode;
   navigationGuard?: React.ReactNode;
   actionBar?: React.ReactNode;
@@ -37,6 +40,8 @@ export function AdminDetailShell({
   detailCard,
   editCard,
   dangerZone,
+  canDelete = true,
+  conflict,
   headerActions,
   navigationGuard,
   actionBar,
@@ -44,6 +49,7 @@ export function AdminDetailShell({
   inDrawer = false,
 }: AdminDetailShellProps) {
   const { t } = useI18n();
+  const visibleDangerZone = canDelete ? dangerZone : undefined;
   if (embedded && !inDrawer) {
     return (
       <>
@@ -53,7 +59,12 @@ export function AdminDetailShell({
           error={error}
           fallback={<Skeleton className="h-64 w-full rounded-xl" />}
         >
-          {hasData ? editCard : null}
+          {hasData ? (
+            <>
+              {conflict ? <ConflictBanner {...conflict} /> : null}
+              {editCard}
+            </>
+          ) : null}
         </AsyncResource>
       </>
     );
@@ -73,15 +84,16 @@ export function AdminDetailShell({
         >
           {hasData ? (
             <>
+              {conflict ? <ConflictBanner {...conflict} /> : null}
               {editCard}
               {detailCard}
               {actionBar}
-              {dangerZone ? (
+              {visibleDangerZone ? (
                 <Card className="border-destructive/30 bg-destructive/[0.03]">
                   <CardHeader>
                     <CardTitle className="text-sm text-destructive">{t("Danger zone")}</CardTitle>
                   </CardHeader>
-                  <CardContent>{dangerZone}</CardContent>
+                  <CardContent>{visibleDangerZone}</CardContent>
                 </Card>
               ) : null}
             </>
@@ -112,6 +124,7 @@ export function AdminDetailShell({
       >
         {hasData ? (
           <>
+            {conflict ? <ConflictBanner {...conflict} /> : null}
             {editCard && detailCard ? (
               <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
                 <div className="min-w-0">{editCard}</div>
@@ -126,14 +139,14 @@ export function AdminDetailShell({
               </>
             )}
             {actionBar}
-            {dangerZone ? (
+            {visibleDangerZone ? (
               <>
                 <Separator />
                 <Card>
                   <CardHeader>
                     <CardTitle className="text-destructive">{t("Danger zone")}</CardTitle>
                   </CardHeader>
-                  <CardContent>{dangerZone}</CardContent>
+                  <CardContent>{visibleDangerZone}</CardContent>
                 </Card>
               </>
             ) : null}

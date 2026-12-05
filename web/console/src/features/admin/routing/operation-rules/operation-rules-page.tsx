@@ -3,26 +3,37 @@ import { useOperationRules, useRoutingProfiles } from "@/features/admin/api";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
 import { apiOperationLabel } from "@/lib/permissions";
+import { OperationRuleDetailPage } from "./operation-rule-detail-page";
 
 export function OperationRulesPage() {
   const query = useOperationRules();
   const profiles = useRoutingProfiles();
   const { t } = useI18n();
+  const profileName = (profileId: string) =>
+    profiles.data?.find((profile) => profile.id === profileId)?.model_display_name ??
+    t("Unavailable");
   return (
     <AdminListPage
       title={t("Operation rules")}
       query={query}
       rowKey={(rule) => rule.id}
-      detailPath={(rule) => `/admin/routing/operation-rules/${rule.id}`}
+      rowName={(rule) =>
+        `${profileName(rule.model_routing_profile_id)} · ${apiOperationLabel(rule.operation)}`
+      }
+      searchText={(rule) => `${profileName(rule.model_routing_profile_id)} ${rule.operation}`}
+      drawerSize="xl"
       createLabel={t("New operation rule")}
-      createPath="/admin/routing/operation-rules/new"
+      renderEditor={(rule, { close }) => (
+        <OperationRuleDetailPage key={rule.id} ruleId={rule.id} inDrawer onDone={close} />
+      )}
+      renderCreator={({ close }) => (
+        <OperationRuleDetailPage key="new" ruleId="new" inDrawer onDone={close} />
+      )}
       columns={[
         {
           key: "profile",
           header: t("Routing profile"),
-          render: (rule) =>
-            profiles.data?.find((profile) => profile.id === rule.model_routing_profile_id)
-              ?.model_display_name ?? t("Unavailable"),
+          render: (rule) => profileName(rule.model_routing_profile_id),
         },
         {
           key: "operation",

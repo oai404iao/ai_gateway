@@ -1,21 +1,18 @@
+import { describe, expect, it } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { http, HttpResponse } from "msw";
 import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { AppRouterProvider } from "@/app/router";
 import { MODEL, OPERATION_RULE, ROUTING_PROFILE } from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
-import { http, HttpResponse } from "msw";
 import type { OperationRuleInput } from "@/api/types";
 
 function renderAppAt(path: string) {
   window.history.replaceState({}, "", path);
   render(
     <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
+      <AppRouterProvider />
     </AppProviders>,
   );
 }
@@ -23,10 +20,10 @@ function renderAppAt(path: string) {
 describe("ModelsPage", () => {
   it.each([
     [999, "999"],
-    [1_000, "1K"],
-    [1_001, "1K (1,001)"],
-    [1_000_000, "1M"],
-    [1_000_000_000, "1B"],
+    [1000, "1K"],
+    [1001, "1K (1,001)"],
+    [1000000, "1M"],
+    [1000000000, "1B"],
   ])("shows base prices per %i tokens as %s in the list and details", async (tokens, unit) => {
     seedAuthenticatedSession();
     server.use(
@@ -36,7 +33,7 @@ describe("ModelsPage", () => {
             ...MODEL,
             price_unit_tokens: tokens,
             input_unit_price: "0.123",
-            cached_input_unit_price: "0.000000001",
+            cached_input_unit_price: "0.000005",
             output_unit_price: "0.456",
           },
         ]),
@@ -44,23 +41,15 @@ describe("ModelsPage", () => {
     );
     const user = userEvent.setup();
     renderAppAt("/admin/models");
-    const model = await screen.findByRole("button", { name: new RegExp(MODEL.display_name) });
-    expect(within(model).getByText(`USD / ${unit} tokens`)).toBeInTheDocument();
-    expect(within(model).getByText("Input price")).toBeInTheDocument();
-    expect(within(model).getByText("Cache hit price")).toBeInTheDocument();
-    expect(within(model).getByText("Output price")).toBeInTheDocument();
-    expect(within(model).getByText("0.123")).toBeInTheDocument();
-    expect(within(model).getByText("<0.00001")).toBeInTheDocument();
-    expect(within(model).getByText("0.456")).toBeInTheDocument();
-    await user.click(model);
-    expect(
-      within(screen.getByRole("region", { name: "Operation routing" })).getByText(
-        `Base prices · USD / ${unit} tokens`,
-      ),
-    ).toBeInTheDocument();
+    const row = await screen.findByRole("row", { name: /GPT-4o mini/ });
+    expect(within(row).getByText(`USD / ${unit} tokens`)).toBeInTheDocument();
+    expect(within(row).getByText(/0\.123/)).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: `Edit ${MODEL.display_name}` }));
+    const drawer = await screen.findByRole("complementary", { name: MODEL.display_name });
+    expect(within(drawer).getByRole("tab", { name: "Edit model", selected: true })).toBeVisible();
   });
 
-  it("edits an operation in the selected model's right-hand panel with If-Match", async () => {
+  it("edits an operation inside the model workspace drawer with If-Match", async () => {
     seedAuthenticatedSession();
     let input: OperationRuleInput | undefined;
     let ifMatch: string | null = null;
@@ -72,9 +61,10 @@ describe("ModelsPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/models?model=${MODEL.id}&rule=${OPERATION_RULE.id}`);
-    const panel = await screen.findByRole("region", { name: "Operation routing" });
-    await user.click(await within(panel).findByRole("button", { name: "Save operation rule" }));
+    renderAppAt(`/admin/models?model=${MODEL.id}`);
+    const drawer = await screen.findByRole("complementary", { name: MODEL.display_name });
+    await user.click(within(drawer).getByRole("tab", { name: "Operation routing" }));
+    await user.click(await within(drawer).findByRole("button", { name: "Save operation rule" }));
     await waitFor(() => expect(input?.model_routing_profile_id).toBe(ROUTING_PROFILE.id));
     expect(input?.operation).toBe(OPERATION_RULE.operation);
     expect(ifMatch).toBe(`"${OPERATION_RULE.updated_at}"`);
@@ -92,6 +82,14 @@ describe("ModelsPage", () => {
       http.get("/console/v1/routing/operation-rules", () =>
         HttpResponse.json(created ? [{ ...OPERATION_RULE, ...created }] : []),
       ),
+      http.get("/console/v1/models/:id/workspace", () =>
+        HttpResponse.json({
+          model: MODEL,
+          model_etag: `"${MODEL.updated_at}"`,
+          profile: profileCreated ? ROUTING_PROFILE : null,
+          operation_rules: created ? [{ ...OPERATION_RULE, ...created }] : [],
+        }),
+      ),
       http.post("/console/v1/routing/profiles", async ({ request }) => {
         expect(await request.json()).toEqual({ model_id: MODEL.id });
         profileCreated = true;
@@ -105,8 +103,10 @@ describe("ModelsPage", () => {
     );
     const user = userEvent.setup();
     renderAppAt(`/admin/models?model=${MODEL.id}`);
-    await user.click(await screen.findByRole("button", { name: "Add operation" }));
-    await user.click(await screen.findByRole("button", { name: "Create operation rule" }));
+    const drawer = await screen.findByRole("complementary", { name: MODEL.display_name });
+    await user.click(within(drawer).getByRole("tab", { name: "Operation routing" }));
+    await user.click(await within(drawer).findByRole("button", { name: "Add operation" }));
+    await user.click(await within(drawer).findByRole("button", { name: "Create operation rule" }));
     await waitFor(() =>
       expect(created).toMatchObject({
         model_routing_profile_id: ROUTING_PROFILE.id,
@@ -115,17 +115,16 @@ describe("ModelsPage", () => {
         routing_tiers: [],
       }),
     );
-    await waitFor(() =>
-      expect(new URLSearchParams(window.location.search).get("rule")).toBe(OPERATION_RULE.id),
-    );
-    expect(window.location.pathname).toBe("/admin/models");
   });
 
   it("offers only operations not already configured for the selected model", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderAppAt(`/admin/models?model=${MODEL.id}&rule=new`);
-    await user.click(await screen.findByRole("combobox", { name: "Operation" }));
+    renderAppAt(`/admin/models?model=${MODEL.id}`);
+    const drawer = await screen.findByRole("complementary", { name: MODEL.display_name });
+    await user.click(within(drawer).getByRole("tab", { name: "Operation routing" }));
+    await user.click(await within(drawer).findByRole("button", { name: "Add operation" }));
+    await user.click(await within(drawer).findByRole("combobox", { name: "Operation" }));
     expect(await screen.findAllByRole("option")).toHaveLength(5);
     expect(screen.queryByRole("option", { name: "Responses" })).not.toBeInTheDocument();
   });
@@ -137,25 +136,38 @@ describe("ModelsPage", () => {
       http.get("/console/v1/routing/operation-rules", () =>
         HttpResponse.json(saves ? [OPERATION_RULE] : []),
       ),
+      http.get("/console/v1/models/:id/workspace", () =>
+        HttpResponse.json({
+          model: MODEL,
+          model_etag: `"${MODEL.updated_at}"`,
+          profile: ROUTING_PROFILE,
+          operation_rules: saves ? [OPERATION_RULE] : [],
+        }),
+      ),
       http.post("/console/v1/routing/operation-rules", () => {
         saves += 1;
         return HttpResponse.json({ error: "conflict" }, { status: 409 });
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/models?model=${MODEL.id}&rule=new`);
-    const enabled = await screen.findByRole("switch", { name: "Enabled" });
+    renderAppAt(`/admin/models?model=${MODEL.id}`);
+    const drawer = await screen.findByRole("complementary", { name: MODEL.display_name });
+    await user.click(within(drawer).getByRole("tab", { name: "Operation routing" }));
+    await user.click(await within(drawer).findByRole("button", { name: "Add operation" }));
+    const enabled = await within(drawer).findByRole("switch", { name: "Enabled" });
     await user.click(enabled);
     await user.click(enabled);
-    await user.click(screen.getByRole("button", { name: "Create operation rule" }));
+    await user.click(within(drawer).getByRole("button", { name: "Create operation rule" }));
     expect(
       await screen.findByText("This rule was changed elsewhere. Reloading."),
     ).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Create operation rule" })).toBeEnabled(),
+      expect(within(drawer).getByRole("button", { name: "Create operation rule" })).toBeEnabled(),
     );
-    expect(screen.getByRole("combobox", { name: "Operation" })).toHaveTextContent("Responses");
-    await user.click(screen.getByRole("button", { name: "Create operation rule" }));
+    expect(within(drawer).getByRole("combobox", { name: "Operation" })).toHaveTextContent(
+      "Responses",
+    );
+    await user.click(within(drawer).getByRole("button", { name: "Create operation rule" }));
     expect(
       await screen.findByText("This operation is already configured. Choose another operation."),
     ).toBeInTheDocument();

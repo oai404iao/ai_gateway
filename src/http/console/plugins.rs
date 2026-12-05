@@ -26,6 +26,7 @@ pub(super) fn routes() -> Router<ConsoleState> {
         .route("/console/v1/plugins/discover", post(discover))
         .route("/console/v1/plugins/jobs/{id}", get(job))
         .route("/console/v1/plugins/{id}", get(detail))
+        .route("/console/v1/plugins/{id}/workspace", get(workspace))
         .route(
             "/console/v1/plugins/{id}/state",
             axum::routing::put(save_state),
@@ -146,6 +147,53 @@ async fn settings(
         value.revision,
         Some(&value.artifact_digest),
     ))
+}
+
+#[derive(Serialize)]
+struct PluginWorkspaceResponse {
+    plugin: serde_json::Value,
+    plugin_etag: String,
+    settings: Option<serde_json::Value>,
+    settings_etag: Option<String>,
+}
+
+async fn workspace(
+    State(state): State<ConsoleState>,
+    Path(id): Path<String>,
+) -> Result<Json<PluginWorkspaceResponse>, ConsoleError> {
+    let plugin = state
+        .coordinator
+        .managed_plugins()
+        .await?
+        .into_iter()
+        .find(|plugin| plugin.id == id)
+        .ok_or(ConsoleError::NotFound)?;
+    let plugin_etag =
+        crate::application::plugin_etag(plugin.revision, plugin.artifact_digest.as_deref());
+    let (settings, settings_etag) = if !plugin.built_in && plugin.artifact_digest.is_some() {
+        match state.coordinator.managed_plugin_settings(&id).await {
+            Ok(value) => {
+                let tag =
+                    crate::application::plugin_etag(value.revision, Some(&value.artifact_digest));
+                (Some(to_json(value)), Some(tag))
+            }
+            Err(err) => {
+                let console_err: ConsoleError = err.into();
+                match console_err {
+                    ConsoleError::NotFound => (None, None),
+                    other => return Err(other),
+                }
+            }
+        }
+    } else {
+        (None, None)
+    };
+    Ok(Json(PluginWorkspaceResponse {
+        plugin: to_json(plugin),
+        plugin_etag,
+        settings,
+        settings_etag,
+    }))
 }
 
 #[derive(Deserialize)]

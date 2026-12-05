@@ -33,8 +33,26 @@ async function setup(page: Page) {
           return route.fulfill({ json: [BUILT_IN_PLUGIN, plugin] });
         case "GET /general":
           return route.fulfill({ json: BUILT_IN_PLUGIN, headers: { ETag: '"plugin-0"' } });
+        case "GET /general/workspace":
+          return route.fulfill({
+            json: {
+              plugin: BUILT_IN_PLUGIN,
+              plugin_etag: '"plugin-0"',
+              settings: null,
+              settings_etag: null,
+            },
+          });
         case "GET /example":
           return route.fulfill({ json: plugin, headers: { ETag: etag } });
+        case "GET /example/workspace":
+          return route.fulfill({
+            json: {
+              plugin,
+              plugin_etag: etag,
+              settings,
+              settings_etag: etag,
+            },
+          });
         case "GET /example/settings":
           return route.fulfill({ json: settings, headers: { ETag: etag } });
         case `GET /jobs/${PLUGIN_JOB.id}`:
@@ -109,7 +127,7 @@ async function authorize(page: Page, operation: string) {
 
 test("generic plugin settings preserve all scalar types and survive reload", async ({ page }) => {
   const issuedTokens = await setup(page);
-  await page.getByRole("link", { name: "example", exact: true }).click();
+  await page.getByRole("button", { name: "Edit example" }).click();
   await expect(page.getByRole("heading", { name: "example", exact: true })).toBeVisible();
   await page.getByLabel("Client label").fill("browser-configured");
   await page.getByLabel("Attempt limit").fill("4");
@@ -149,13 +167,13 @@ test("plugin version switch and disable require explicit confirmation; general i
   page,
 }) => {
   await setup(page);
-  await page.getByRole("link", { name: "general", exact: true }).click();
+  await page.getByRole("button", { name: "Edit general" }).click();
   await expect(
     page.getByText("Built-in connector. Lifecycle and plugin settings are not editable."),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Disable plugin" })).toHaveCount(0);
-  await page.getByRole("link", { name: "Plugins", exact: true }).last().click();
-  await page.getByRole("link", { name: "example", exact: true }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Edit example" }).click();
   const installedVersion = page.getByRole("combobox", { name: "Installed version" });
   await expect(installedVersion).toContainText("1.0.0");
   await installedVersion.click();

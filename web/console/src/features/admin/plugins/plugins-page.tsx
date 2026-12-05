@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Upload } from "lucide-react";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { PageHeader } from "@/components/shared/page-header";
-import { ResourceTable, type Column } from "@/components/shared/resource-table";
+import { type Column } from "@/components/shared/resource-table";
+import { ResourceDirectory } from "@/features/admin/components/resource-directory";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { formatDateTime } from "@/lib/dates";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -17,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import type { PluginView } from "@/api/types";
 import { discoverPlugins, getPluginJob, installPlugin, listPlugins, pluginKeys } from "./api";
 import { PluginAuthorizationDialog, type PluginAction } from "./authorization-dialog";
+import { PluginDetailPage } from "./plugin-detail-page";
 
 export function PluginsPage() {
   const { t } = useI18n();
@@ -46,13 +48,8 @@ export function PluginsPage() {
       key: "id",
       header: t("Plugin"),
       render: (plugin) => (
-        <span className="inline-flex items-center gap-2">
-          <Link
-            className="rounded-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-            to={`/admin/plugins/${encodeURIComponent(plugin.id)}`}
-          >
-            {plugin.id}
-          </Link>
+        <span className="inline-flex items-center gap-2 font-medium">
+          <span>{plugin.id}</span>
           {plugin.built_in ? <Badge variant="outline">{t("Built in")}</Badge> : null}
         </span>
       ),
@@ -178,12 +175,22 @@ export function PluginsPage() {
                     <p>{t("Plugin operation failed ({code}).", { code: job.data.error_code })}</p>
                   ) : null}
                   {job.data.plugin_id ? (
-                    <Link
-                      to={`/admin/plugins/${encodeURIComponent(job.data.plugin_id)}`}
-                      className="font-medium underline-offset-4 hover:underline"
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto self-start p-0 font-medium"
+                      onClick={() => {
+                        const pluginId = job.data?.plugin_id;
+                        if (!pluginId) return;
+                        setParams((current) => {
+                          const next = new URLSearchParams(current);
+                          next.set("edit", pluginId);
+                          return next;
+                        });
+                      }}
                     >
                       {job.data.plugin_id}
-                    </Link>
+                    </Button>
                   ) : null}
                 </div>
               ) : null}
@@ -200,11 +207,17 @@ export function PluginsPage() {
       >
         <section className="flex min-w-0 flex-col gap-3">
           <h2 className="text-lg font-semibold tracking-tight">{t("Installed plugins")}</h2>
-          <ResourceTable
-            columns={columns}
+          <ResourceDirectory
             rows={plugins.data ?? []}
+            columns={columns}
             rowKey={(plugin) => plugin.id}
-            pagination={false}
+            rowName={(plugin) => plugin.id}
+            drawerMode="edit"
+            drawerSize="xl"
+            editParam="edit"
+            renderProperties={(plugin) => (
+              <PluginDetailPage key={plugin.id} id={plugin.id} inDrawer />
+            )}
           />
         </section>
       </AsyncResource>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
+import { ArrowLeft } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -27,6 +28,7 @@ import {
   useCreateLogicalChannel,
   useDeleteLogicalChannel,
   useLogicalChannel,
+  useLogicalChannelWorkspace,
   useRoutingGroups,
   useUpdateLogicalChannel,
   useUpstreamAccesses,
@@ -66,13 +68,23 @@ export function LogicalChannelDetailPage({
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/routing/channels");
   const [params, setParams] = useSearchParams();
-  const view = !isNew && params.get("view") === "capabilities" ? "capabilities" : "settings";
-  const capabilityId = params.get("capability");
+  const [localView, setLocalView] = useState<"settings" | "capabilities">("settings");
+  const [drillCapabilityId, setDrillCapabilityId] = useState<string | null>(null);
+  const [pendingTab, setPendingTab] = useState<"settings" | "capabilities" | null>(null);
+  const view = embedded
+    ? !isNew && localView === "capabilities"
+      ? "capabilities"
+      : "settings"
+    : !isNew && params.get("view") === "capabilities"
+      ? "capabilities"
+      : "settings";
+  const capabilityId = embedded ? drillCapabilityId : params.get("capability");
   const capabilityListParams = new URLSearchParams(params);
   capabilityListParams.delete("capability");
   const editingCapability = view === "capabilities" && Boolean(capabilityId);
   const { t } = useI18n();
-  const query = useLogicalChannel(id);
+  const workspace = useLogicalChannelWorkspace(embedded ? id : undefined);
+  const query = useLogicalChannel(embedded ? "" : id);
   const groups = useRoutingGroups();
   const accesses = useUpstreamAccesses();
   const credentials = useUpstreamCredentials();
@@ -80,18 +92,21 @@ export function LogicalChannelDetailPage({
   const update = useUpdateLogicalChannel(id);
   const remove = useDeleteLogicalChannel(id);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
   const [groupId, accessId, credentialId, enabled] = useWatch({
     control: form.control,
     name: ["group_id", "access_id", "credential_id", "enabled"],
   });
-  const channel = query.data?.data;
+  const channel = embedded ? workspace.data?.channel : query.data?.data;
+  const currentEtag = embedded ? (workspace.data?.channel_etag ?? "") : query.etag;
   const busy = create.isPending || update.isPending || remove.isPending;
   const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
     busy,
     form.formState.isDirty,
   );
-  const baselineRef = useRef<typeof query.data>(undefined);
+  const baselineRef = useRef<unknown>(undefined);
   const access = accesses.data?.find((item) => item.id === accessId);
   const compatibleCredentials = credentials.data?.filter(
     (credential) =>
@@ -108,31 +123,77 @@ export function LogicalChannelDetailPage({
   }, [id, form]);
 
   useEffect(() => {
-    if (query.data && query.data !== baselineRef.current) {
-      baselineRef.current = query.data;
-      const loaded = query.data.data;
+    if (!channel) return;
+    if (baselineRef.current !== channel) {
+      baselineRef.current = channel;
       form.reset({
-        group_id: loaded.group_id,
-        access_id: loaded.access_id,
-        credential_id: loaded.credential_id ?? NONE,
-        name: loaded.name,
-        enabled: loaded.enabled,
+        group_id: channel.group_id,
+        access_id: channel.access_id,
+        credential_id: channel.credential_id ?? NONE,
+        name: channel.name,
+        enabled: channel.enabled,
       });
     }
-  }, [query.data, form]);
+  }, [channel, form]);
 
-  useEffect(() => {
-    if (view !== "settings" && query.data && form.formState.isDirty) {
-      const loaded = query.data.data;
-      form.reset({
-        group_id: loaded.group_id,
-        access_id: loaded.access_id,
-        credential_id: loaded.credential_id ?? NONE,
-        name: loaded.name,
-        enabled: loaded.enabled,
+  const switchTab = (nextView: "settings" | "capabilities") => {
+    if (nextView === view) return;
+    if (view === "settings" && form.formState.isDirty) {
+      setPendingTab(nextView);
+      return;
+    }
+    if (embedded) {
+      setLocalView(nextView);
+      setDrillCapabilityId(null);
+    } else {
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.set("view", nextView);
+        next.delete("capability");
+        next.delete("page");
+        return next;
       });
     }
-  }, [view, query.data, form, form.formState.isDirty]);
+  };
+
+  const reloadLatest = async () => {
+    setReloading(true);
+    try {
+      if (embedded) {
+        const result = await workspace.refetch();
+        if (result.data) {
+          const loaded = result.data.channel;
+          baselineRef.current = loaded;
+          form.reset({
+            group_id: loaded.group_id,
+            access_id: loaded.access_id,
+            credential_id: loaded.credential_id ?? NONE,
+            name: loaded.name,
+            enabled: loaded.enabled,
+          });
+          setConflict(false);
+          markSaved();
+        }
+      } else {
+        const result = await query.refetch();
+        if (result.data) {
+          const loaded = result.data.data;
+          baselineRef.current = loaded;
+          form.reset({
+            group_id: loaded.group_id,
+            access_id: loaded.access_id,
+            credential_id: loaded.credential_id ?? NONE,
+            name: loaded.name,
+            enabled: loaded.enabled,
+          });
+          setConflict(false);
+          markSaved();
+        }
+      }
+    } finally {
+      setReloading(false);
+    }
+  };
 
   const submit = form.handleSubmit(async (values) => {
     const input: LogicalChannelInput = {
@@ -152,15 +213,16 @@ export function LogicalChannelDetailPage({
             replace: true,
           });
       } else {
-        await update.mutateAsync({ input, ifMatch: query.etag });
+        await update.mutateAsync({ input, ifMatch: currentEtag });
+        setConflict(false);
+        if (embedded) void workspace.refetch();
       }
       form.reset(values);
       markSaved();
       toast.success(t("Channel saved"));
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
-        toast.error(t("This channel was changed elsewhere. Reloading."));
-        await query.refetch();
+        setConflict(true);
       } else {
         toast.error(t(controlPlaneMutationErrorMessage(error, "Could not save logical channel.")));
       }
@@ -169,13 +231,20 @@ export function LogicalChannelDetailPage({
 
   const confirmDelete = async () => {
     try {
-      await remove.mutateAsync({ ifMatch: query.etag });
+      await remove.mutateAsync({ ifMatch: currentEtag });
       toast.success(t("Channel deleted"));
       markSaved();
       if (embedded) onDone?.();
       else navigate(returnTo, { replace: true });
     } catch (error) {
-      toast.error(t(controlPlaneMutationErrorMessage(error, "Could not delete logical channel.")));
+      if (error instanceof ApiError && error.isConflict) {
+        setConfirmingDelete(false);
+        setConflict(true);
+      } else {
+        toast.error(
+          t(controlPlaneMutationErrorMessage(error, "Could not delete logical channel.")),
+        );
+      }
     }
   };
 
@@ -191,22 +260,15 @@ export function LogicalChannelDetailPage({
             : returnTo
         }
         backLabel={editingCapability ? t("Back to capabilities") : undefined}
-        isLoading={!isNew && query.isLoading}
-        error={query.error}
+        isLoading={!isNew && (embedded ? workspace.isLoading : query.isLoading)}
+        error={embedded ? workspace.error : query.error}
         hasData={isNew || Boolean(channel)}
+        conflict={conflict ? { onReload: () => void reloadLatest(), reloading } : null}
         navigationGuard={navigationGuard}
         editCard={
           <Tabs
             value={view}
-            onValueChange={(value) =>
-              setParams((current) => {
-                const next = new URLSearchParams(current);
-                next.set("view", String(value));
-                next.delete("capability");
-                next.delete("page");
-                return next;
-              })
-            }
+            onValueChange={(value) => switchTab(value as "settings" | "capabilities")}
           >
             <TabsList>
               <TabsTrigger value="settings">{t("Channel settings")}</TabsTrigger>
@@ -220,15 +282,13 @@ export function LogicalChannelDetailPage({
                   <CardTitle>{t("Channel settings")}</CardTitle>
                   {!isNew && (
                     <CardDescription>
-                      <Link
-                        className="block underline underline-offset-4"
-                        to={withReturnTo(
-                          `/admin/routing/logical-channels/${id}?view=capabilities`,
-                          returnTo,
-                        )}
+                      <button
+                        type="button"
+                        className="block underline underline-offset-4 hover:text-foreground"
+                        onClick={() => switchTab("capabilities")}
                       >
                         {t("Configure body and header transforms")}
-                      </Link>
+                      </button>
                     </CardDescription>
                   )}
                 </CardHeader>
@@ -361,14 +421,42 @@ export function LogicalChannelDetailPage({
             {!isNew && (
               <TabsContent value="capabilities" className="flex flex-col gap-5">
                 {capabilityId ? (
-                  <CapabilityDetailPage
-                    key={`${id}:${capabilityId}`}
-                    embedded
-                    channelId={id}
-                    capabilityId={capabilityId}
-                  />
+                  <>
+                    {embedded ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="self-start"
+                        onClick={() => setDrillCapabilityId(null)}
+                      >
+                        <ArrowLeft className="size-3.5" data-icon="inline-start" />
+                        {t("Back to capabilities")}
+                      </Button>
+                    ) : null}
+                    <CapabilityDetailPage
+                      key={`${id}:${capabilityId}`}
+                      embedded
+                      inDrawer={embedded}
+                      channelId={id}
+                      capabilityId={capabilityId}
+                      onDone={
+                        embedded
+                          ? () => {
+                              setDrillCapabilityId(null);
+                              void workspace.refetch();
+                            }
+                          : undefined
+                      }
+                    />
+                  </>
                 ) : (
-                  <CapabilitiesPage channelId={id} />
+                  <CapabilitiesPage
+                    channelId={id}
+                    capabilities={embedded ? workspace.data?.capabilities : undefined}
+                    onEditCapability={embedded ? (capId) => setDrillCapabilityId(capId) : undefined}
+                    onCreateCapability={embedded ? () => setDrillCapabilityId("new") : undefined}
+                  />
                 )}
               </TabsContent>
             )}
@@ -403,6 +491,44 @@ export function LogicalChannelDetailPage({
         destructive
         confirmDisabled={busy}
         onConfirm={confirmDelete}
+      />
+      <ConfirmDialog
+        open={pendingTab !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingTab(null);
+        }}
+        title={t("Discard unsaved changes?")}
+        description={t("Your edits on this page will be lost.")}
+        confirmLabel={t("Discard changes")}
+        destructive
+        onConfirm={() => {
+          const nextView = pendingTab;
+          setPendingTab(null);
+          markSaved();
+          if (channel) {
+            form.reset({
+              group_id: channel.group_id,
+              access_id: channel.access_id,
+              credential_id: channel.credential_id ?? NONE,
+              name: channel.name,
+              enabled: channel.enabled,
+            });
+          }
+          if (nextView) {
+            if (embedded) {
+              setLocalView(nextView);
+              setDrillCapabilityId(null);
+            } else {
+              setParams((current) => {
+                const next = new URLSearchParams(current);
+                next.set("view", nextView);
+                next.delete("capability");
+                next.delete("page");
+                return next;
+              });
+            }
+          }
+        }}
       />
     </>
   );

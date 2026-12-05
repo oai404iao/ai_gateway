@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
 import { useChannelCapabilities, useLogicalChannels } from "@/features/admin/api";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -8,11 +9,24 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { CapabilityBatchDialog } from "./capability-batch-dialog";
 import { AppendModelDialog } from "./append-model-dialog";
+import { CapabilityDetailPage } from "./capability-detail-page";
 import type { ChannelCapabilityView } from "@/api/types";
 import { useReturnPath } from "@/lib/page-navigation";
 import { resourceLabels } from "@/lib/resource-labels";
 
-export function CapabilitiesPage({ channelId }: { channelId?: string } = {}) {
+export function CapabilitiesPage({
+  channelId,
+  capabilities: providedCapabilities,
+  onEditCapability,
+  onCreateCapability,
+  embedded = false,
+}: {
+  channelId?: string;
+  capabilities?: ChannelCapabilityView[];
+  onEditCapability?: (id: string) => void;
+  onCreateCapability?: () => void;
+  embedded?: boolean;
+} = {}) {
   const query = useChannelCapabilities();
   const parentPath = useReturnPath("/admin/routing/channels");
   const channels = useLogicalChannels();
@@ -20,7 +34,8 @@ export function CapabilitiesPage({ channelId }: { channelId?: string } = {}) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
   const [appendTargets, setAppendTargets] = useState<ChannelCapabilityView[] | null>(null);
-  const visibleCapabilities = query.data?.filter(
+  const sourceList = providedCapabilities ?? query.data;
+  const visibleCapabilities = sourceList?.filter(
     (capability) => !channelId || capability.channel_id === channelId,
   );
   const selectedCapabilities = (visibleCapabilities ?? []).filter((capability) =>
@@ -28,30 +43,64 @@ export function CapabilitiesPage({ channelId }: { channelId?: string } = {}) {
   );
   const invalidSelection = selectedCapabilities.length === 0 || selectedCapabilities.length > 100;
   const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
+  const capabilityLabel = (capability: ChannelCapabilityView) =>
+    `${channelNames.get(capability.channel_id) ?? t("Unknown channel")} · ${apiOperationLabel(capability.settings.operation)}`;
+  const isEmbedded = embedded || Boolean(channelId);
+
   return (
     <>
       <AdminListPage
-        embedded={!!channelId}
-        backTo={channelId ? undefined : parentPath}
+        embedded={isEmbedded}
+        backTo={isEmbedded ? undefined : parentPath}
         linkColumnKey="operation"
         title={t("Channel capabilities")}
         query={{
           data: visibleCapabilities,
-          isLoading: query.isLoading || channels.isLoading,
-          error: query.error ?? channels.error,
+          isLoading: providedCapabilities ? false : query.isLoading || channels.isLoading,
+          error: providedCapabilities ? null : (query.error ?? channels.error),
         }}
         rowKey={(capability) => capability.id}
-        detailPath={(capability) =>
-          `/admin/routing/logical-channels/${capability.channel_id}?view=capabilities&capability=${capability.id}`
+        rowName={capabilityLabel}
+        searchText={(capability) =>
+          `${capabilityLabel(capability)} ${capability.settings.available_models.join(" ")}`
         }
-        createLabel={t("New capability")}
-        createPath={
-          channelId
-            ? `/admin/routing/logical-channels/${channelId}?view=capabilities&capability=new`
-            : "/admin/routing/capabilities/new"
+        drawerSize="xl"
+        createLabel={onCreateCapability ? undefined : t("New capability")}
+        onEditRow={onEditCapability ? (capability) => onEditCapability(capability.id) : undefined}
+        renderEditor={
+          onEditCapability
+            ? undefined
+            : (capability, { close }) => (
+                <CapabilityDetailPage
+                  key={capability.id}
+                  capabilityId={capability.id}
+                  channelId={channelId}
+                  inDrawer
+                  onDone={close}
+                />
+              )
+        }
+        renderCreator={
+          onCreateCapability
+            ? undefined
+            : ({ close }) => (
+                <CapabilityDetailPage
+                  key="new"
+                  capabilityId="new"
+                  channelId={channelId}
+                  inDrawer
+                  onDone={close}
+                />
+              )
         }
         headerActions={
           <>
+            {onCreateCapability ? (
+              <Button type="button" onClick={onCreateCapability}>
+                <Plus data-icon="inline-start" />
+                {t("New capability")}
+              </Button>
+            ) : null}
             <Button
               variant="outline"
               disabled={invalidSelection}

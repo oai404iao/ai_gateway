@@ -18,10 +18,14 @@ import type {
 } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
+import { ContextDrawer } from "@/components/shared/context-drawer";
 import { EmptyState } from "@/components/shared/empty-state";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { ModelWorkspaceEditor } from "@/features/admin/models/model-workspace-drawer";
+import { GroupDetailPage } from "./groups/group-detail-page";
+import { LogicalChannelDetailPage } from "./logical-channels/logical-channel-detail-page";
 import { Badge } from "@/components/ui/badge";
 import {
   Frame,
@@ -88,6 +92,11 @@ export function TopologyOverviewPage() {
   const { t, locale } = useI18n();
   const query = useTopologySummary();
   const [search, setSearch] = useState("");
+  const [drawerTarget, setDrawerTarget] = useState<{
+    kind: "model" | "channel" | "group";
+    id: string;
+    label: string;
+  } | null>(null);
   const needle = search.trim().toLowerCase();
 
   const data = query.data;
@@ -290,16 +299,19 @@ export function TopologyOverviewPage() {
                       {filteredModels.map((model) => (
                         <TableRow key={model.id}>
                           <TableCell>
-                            <Link
-                              to={`/admin/models?model=${model.id}`}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDrawerTarget({
+                                  kind: "model",
+                                  id: model.id,
+                                  label: model.display_name,
+                                })
+                              }
                               className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
                             >
                               <span>{model.display_name}</span>
-                              <ArrowUpRight
-                                aria-hidden="true"
-                                className="size-3 text-muted-foreground"
-                              />
-                            </Link>
+                            </button>
                           </TableCell>
                           <TableCell className="font-mono text-xs text-muted-foreground">
                             {model.source_model_id}
@@ -378,8 +390,15 @@ export function TopologyOverviewPage() {
                                 aria-hidden="true"
                                 className="size-3 shrink-0 text-muted-foreground"
                               />
-                              <Link
-                                to={`/admin/routing/logical-channels/${channel.id}`}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDrawerTarget({
+                                    kind: "channel",
+                                    id: channel.id,
+                                    label: channel.name,
+                                  })
+                                }
                                 className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
                               >
                                 <GitFork
@@ -387,7 +406,7 @@ export function TopologyOverviewPage() {
                                   className="size-3.5 text-muted-foreground"
                                 />
                                 <span>{channel.name}</span>
-                              </Link>
+                              </button>
                               <ArrowRight
                                 aria-hidden="true"
                                 className="size-3 shrink-0 text-muted-foreground"
@@ -462,16 +481,19 @@ export function TopologyOverviewPage() {
                       {filteredGroups.map((group) => (
                         <TableRow key={group.id}>
                           <TableCell>
-                            <Link
-                              to={`/admin/routing/groups/${group.id}`}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDrawerTarget({
+                                  kind: "group",
+                                  id: group.id,
+                                  label: group.name,
+                                })
+                              }
                               className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
                             >
                               <span>{group.name}</span>
-                              <ArrowUpRight
-                                aria-hidden="true"
-                                className="size-3 text-muted-foreground"
-                              />
-                            </Link>
+                            </button>
                           </TableCell>
                           <TableCell>
                             {t("{enabled} / {total} active", {
@@ -492,6 +514,50 @@ export function TopologyOverviewPage() {
           </div>
         )}
       </AsyncResource>
+      <ContextDrawer
+        open={Boolean(drawerTarget)}
+        onClose={() => setDrawerTarget(null)}
+        title={drawerTarget?.label ?? ""}
+        subtitle={
+          drawerTarget?.kind === "model"
+            ? t("Client model")
+            : drawerTarget?.kind === "channel"
+              ? t("Logical channel")
+              : t("Routing group")
+        }
+        size={drawerTarget?.kind === "group" ? "lg" : "xl"}
+      >
+        {drawerTarget?.kind === "model" ? (
+          <ModelWorkspaceEditor
+            key={drawerTarget.id}
+            modelId={drawerTarget.id}
+            onDone={() => {
+              setDrawerTarget(null);
+              void query.refetch();
+            }}
+          />
+        ) : drawerTarget?.kind === "channel" ? (
+          <LogicalChannelDetailPage
+            key={drawerTarget.id}
+            id={drawerTarget.id}
+            embedded
+            onDone={() => {
+              setDrawerTarget(null);
+              void query.refetch();
+            }}
+          />
+        ) : drawerTarget?.kind === "group" ? (
+          <GroupDetailPage
+            key={drawerTarget.id}
+            id={drawerTarget.id}
+            embedded
+            onDone={() => {
+              setDrawerTarget(null);
+              void query.refetch();
+            }}
+          />
+        ) : null}
+      </ContextDrawer>
     </div>
   );
 }

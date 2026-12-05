@@ -22,8 +22,7 @@ import {
 } from "@/components/ui/select";
 import {
   deletePluginArtifact,
-  getPlugin,
-  getPluginSettings,
+  getPluginWorkspace,
   pluginKeys,
   updatePluginSettings,
   updatePluginState,
@@ -32,61 +31,72 @@ import { PluginAuthorizationDialog, type PluginAction } from "./authorization-di
 import { PluginSettingsForm } from "./settings-form";
 import { CONNECTORS_KEY } from "@/features/admin/connectors/api";
 
-export function PluginDetailPage() {
-  const { id = "" } = useParams();
+export function PluginDetailPage({
+  id: propId,
+  inDrawer = false,
+}: { id?: string; inDrawer?: boolean } = {}) {
+  const { id: routeId = "" } = useParams();
+  const id = propId ?? routeId;
   const { t } = useI18n();
   const client = useQueryClient();
   const [action, setAction] = useState<PluginAction | null>(null);
-  const detail = useQuery({
-    queryKey: pluginKeys.detail(id),
-    queryFn: ({ signal }) => getPlugin(id, signal),
-    refetchOnWindowFocus: false,
-  });
-  const settings = useQuery({
-    queryKey: pluginKeys.settings(id),
-    queryFn: ({ signal }) => getPluginSettings(id, signal),
-    enabled: Boolean(detail.data && !detail.data.data.built_in && detail.data.data.artifact_digest),
+  const workspace = useQuery({
+    queryKey: pluginKeys.workspace(id),
+    queryFn: ({ signal }) => getPluginWorkspace(id, signal),
+    enabled: Boolean(id),
     refetchOnWindowFocus: false,
   });
   const execute = async (operation: () => Promise<unknown>, success: string) => {
     try {
       await operation();
       await client.invalidateQueries({ queryKey: pluginKeys.all });
+      await client.invalidateQueries({ queryKey: pluginKeys.workspace(id) });
       toast.success(t(success));
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
         setAction(null);
         toast.error(t("Plugin changed elsewhere. Reloading."));
         await client.invalidateQueries({ queryKey: pluginKeys.all });
+        await client.invalidateQueries({ queryKey: pluginKeys.workspace(id) });
       }
       throw error;
     }
   };
   const save = (values: PluginSettingsValues) => {
-    if (!settings.data) return;
-    const { data, etag } = settings.data;
+    const settings = workspace.data?.settings;
+    const settingsEtag = workspace.data?.settings_etag;
+    if (!settings || !settingsEtag) return;
     setAction({
       title: "Save plugin settings",
       run: (token) =>
         execute(
           () =>
-            updatePluginSettings(id, { schema_version: data.schema_version, values }, etag, token),
+            updatePluginSettings(
+              id,
+              { schema_version: settings.schema_version, values },
+              settingsEtag,
+              token,
+            ),
           "Plugin settings saved and applied.",
         ),
     });
   };
+  const plugin = workspace.data?.plugin;
+  const pluginEtag = workspace.data?.plugin_etag ?? "";
+  const settings = workspace.data?.settings;
+  const settingsEtag = workspace.data?.settings_etag ?? "";
+
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={id} backTo="/admin/plugins" backLabel="Plugins" />
-      <AsyncResource isLoading={detail.isPending} error={detail.error}>
-        {detail.data ? (
+      {!inDrawer ? <PageHeader title={id} backTo="/admin/plugins" backLabel="Plugins" /> : null}
+      <AsyncResource isLoading={workspace.isPending} error={workspace.error}>
+        {plugin ? (
           <>
             <PluginVersionCard
-              key={detail.data.etag}
-              plugin={detail.data.data}
+              key={pluginEtag}
+              plugin={plugin}
               busy={Boolean(action)}
               onChange={(enabled, digest) => {
-                const etag = detail.data!.etag;
                 setAction({
                   title: enabled ? "Enable selected version" : "Disable plugin",
                   run: (token) =>
@@ -94,7 +104,7 @@ export function PluginDetailPage() {
                       await updatePluginState(
                         id,
                         { enabled, artifact_digest: digest },
-                        etag,
+                        pluginEtag,
                         token,
                       );
                       await client.invalidateQueries({ queryKey: CONNECTORS_KEY });
@@ -102,41 +112,29 @@ export function PluginDetailPage() {
                 });
               }}
               onDelete={(digest) => {
-                const etag = detail.data!.etag;
                 setAction({
                   title: "Delete artifact",
                   run: (token) =>
                     execute(
-                      () => deletePluginArtifact(id, digest, etag, token),
+                      () => deletePluginArtifact(id, digest, pluginEtag, token),
                       "Plugin artifact deleted.",
                     ),
                 });
               }}
             />
-            {!detail.data.data.built_in && detail.data.data.artifact_digest ? (
-              <>
-                <AsyncResource isLoading={settings.isPending} error={settings.error}>
-                  {settings.data ? (
-                    <PluginSettingsForm
-                      key={`${id}:${settings.data.etag}`}
-                      settings={settings.data.data}
-                      saving={Boolean(action)}
-                      onSave={save}
-                    />
-                  ) : null}
-                </AsyncResource>
-                {settings.error ? (
-                  <Button variant="outline" onClick={() => void settings.refetch()}>
-                    {t("Retry")}
-                  </Button>
-                ) : null}
-              </>
+            {!plugin.built_in && plugin.artifact_digest && settings ? (
+              <PluginSettingsForm
+                key={`${id}:${settingsEtag}`}
+                settings={settings}
+                saving={Boolean(action)}
+                onSave={save}
+              />
             ) : null}
           </>
         ) : null}
       </AsyncResource>
-      {detail.error ? (
-        <Button variant="outline" onClick={() => void detail.refetch()}>
+      {workspace.error ? (
+        <Button variant="outline" onClick={() => void workspace.refetch()}>
           {t("Retry")}
         </Button>
       ) : null}

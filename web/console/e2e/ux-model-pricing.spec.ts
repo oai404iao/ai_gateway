@@ -108,6 +108,7 @@ test("mobile can save base pricing from the first screen without opening the cal
   await save.click();
   await expect(page).toHaveURL(new URL(workspace, baseURL).href);
   await expect(page.getByRole("heading", { name: E2E_MODEL.display_name })).toBeVisible();
+  await page.getByRole("tab", { name: "操作路由" }).click();
   const selected = page
     .getByRole("group", { name: "操作路由", exact: true })
     .getByRole("button", { pressed: true });
