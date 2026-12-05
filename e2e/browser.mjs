@@ -65,6 +65,7 @@ try {
   assertRefreshRotation(refresh, rotated);
 
   const pluginUrl = `${data.console}/console/v1/plugins/codex`;
+  const pluginWorkspaceUrl = `${pluginUrl}/workspace`;
   const pluginSettingsUrl = `${pluginUrl}/settings`;
   await page.getByRole("navigation", { name: "Switch workspace" }).getByRole("link", { name: "Admin", exact: true }).click();
   const management = page.getByRole("navigation", { name: "Management navigation" });
@@ -75,13 +76,15 @@ try {
   const pluginInstalled = await confirmPluginWrite("Install plugin", `${data.console}/console/v1/plugins/install`, "POST");
   assert.equal(pluginInstalled.request().headers()["content-type"], "application/octet-stream");
   await expect(page.getByText("succeeded", { exact: true })).toBeVisible();
-  const settingsLoaded = page.waitForResponse((response) =>
-    response.url() === pluginSettingsUrl && response.request().method() === "GET",
+  const workspaceLoaded = page.waitForResponse((response) =>
+    response.url() === pluginWorkspaceUrl && response.request().method() === "GET",
   );
-  await page.getByRole("table").getByRole("link", { name: "codex", exact: true }).click();
-  const settingsEtag = (await settingsLoaded).headers().etag;
-  assert.ok(settingsEtag, "plugin settings GET must provide ETag");
-  const clientVersion = page.locator("#plugin-setting-client_version");
+  await page.getByRole("button", { name: "Edit codex", exact: true }).click();
+  const workspaceBody = await (await workspaceLoaded).json();
+  const settingsEtag = workspaceBody.settings_etag;
+  assert.ok(settingsEtag, "plugin workspace GET must provide settings_etag");
+  const pluginDrawer = page.getByRole("complementary", { name: "codex" });
+  const clientVersion = pluginDrawer.locator("#plugin-setting-client_version");
   await expect(clientVersion).toHaveValue("0.146.0-e2e");
   await clientVersion.fill("0.146.0-browser");
 
@@ -103,18 +106,18 @@ try {
     return saved;
   }
 
-  await page.getByRole("button", { name: "Save plugin settings", exact: true }).click();
+  await pluginDrawer.getByRole("button", { name: "Save plugin settings", exact: true }).click();
   const pluginSaved = await confirmPluginWrite("Save plugin settings", pluginSettingsUrl);
   assert.equal(pluginSaved.request().headers()["if-match"], settingsEtag);
   await navigateWithRefresh();
   await expect(clientVersion).toHaveValue("0.146.0-browser");
-  await page.getByRole("button", { name: "Disable plugin", exact: true }).click();
+  await pluginDrawer.getByRole("button", { name: "Disable plugin", exact: true }).click();
   await confirmPluginWrite("Disable plugin", `${pluginUrl}/state`);
-  await expect(page.getByText("disabled", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Disable plugin", exact: true })).toBeDisabled();
-  await page.getByRole("button", { name: "Enable selected version", exact: true }).click();
+  await expect(pluginDrawer.getByText("disabled", { exact: true })).toBeVisible();
+  await expect(pluginDrawer.getByRole("button", { name: "Disable plugin", exact: true })).toBeDisabled();
+  await pluginDrawer.getByRole("button", { name: "Enable selected version", exact: true }).click();
   await confirmPluginWrite("Enable selected version", `${pluginUrl}/state`);
-  await expect(page.getByText("active", { exact: true })).toBeVisible();
+  await expect(pluginDrawer.getByText("active", { exact: true })).toBeVisible();
   await navigateWithRefresh();
   await expect(clientVersion).toHaveValue("0.146.0-browser");
   const systemSettings = await context.request.get(`${data.console}/console/v1/system/settings`, {
