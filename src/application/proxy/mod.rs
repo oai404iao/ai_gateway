@@ -32,11 +32,13 @@ use completion::{
 pub use error::ProxyError;
 use error::proxy_error_with_source;
 use http_attempt::HttpRequestInput;
+pub(crate) use request_parsing::{
+    OutboundRequestBody, UpstreamRequestFacts, inspect_upstream_request,
+};
 use request_parsing::{
     RequestLogMetadata, RequestedServiceTier, extract_requested_service_tier,
     forward_request_headers, match_session_affinity, parse_bearer_token, parse_request,
-    read_json_request_body, request_billing_multiplier_for_body, request_log_metadata,
-    trace_unlogged, validate_requested_service_tier,
+    read_json_request_body, request_log_metadata, trace_unlogged, validate_requested_service_tier,
 };
 use response_stream::{response_from_upstream, sse_terminal_request_outcome};
 
@@ -57,11 +59,8 @@ use crate::{
     upstream::UpstreamClientRegistry,
 };
 
-use super::{
-    request_billing_multiplier,
-    request_body::{
-        ImageBodySpoolSnapshot, ImageEditBodyPolicy, PreparedRequestBody, ProxyRequestBodyLimits,
-    },
+use super::request_body::{
+    ImageBodySpoolSnapshot, ImageEditBodyPolicy, PreparedRequestBody, ProxyRequestBodyLimits,
 };
 
 /// Data-plane use case backed by a single immutable configuration snapshot per
@@ -442,13 +441,11 @@ impl ProxyService {
             session_affinity: selected_session_affinity,
             lease,
         } = route;
-        let current_rule = rule;
+        let mut current_rule = rule;
         let mut current_channel = channel;
         let mut current_candidate_slot = candidate_slot;
         let mut current_upstream_model = upstream_model;
         let mut current_session_affinity = selected_session_affinity;
-        let request_multiplier =
-            request_billing_multiplier_for_body(current_rule.advanced_billing(), &original_body);
         let mut completion = CompletionGuard::new(
             Arc::clone(&self.request_log_sink),
             &api_key,
@@ -468,7 +465,6 @@ impl ProxyService {
             self.automatic_disable.clone(),
             snapshot.system_settings().automatic_disable().clone(),
             current_session_affinity.as_ref(),
-            request_multiplier,
             resolved_service_tier,
             self.diagnostics.clone(),
             snapshot.system_settings().diagnostics(),
@@ -544,10 +540,6 @@ impl ProxyService {
                         session_affinity: selected_session_affinity,
                         lease,
                     } = route;
-                    let request_billing_multiplier = request_billing_multiplier_for_body(
-                        rule.advanced_billing(),
-                        &original_body,
-                    );
                     completion.retry_with_route(
                         error.code(),
                         &rule,
@@ -557,8 +549,8 @@ impl ProxyService {
                         self.automatic_disable.clone(),
                         snapshot.system_settings().automatic_disable().clone(),
                         selected_session_affinity.as_ref(),
-                        request_billing_multiplier,
                     );
+                    current_rule = rule;
                     current_channel = channel;
                     current_candidate_slot = candidate_slot;
                     current_upstream_model = upstream_model;
@@ -573,12 +565,14 @@ impl ProxyService {
                 .build_for(
                     &current_channel,
                     &current_upstream_model,
+                    current_rule.advanced_billing(),
                     &prepared_attempt,
                     &self.upstream_clients,
                     snapshot.system_settings().upstream_timeouts(),
                 )
                 .await
                 .map_err(|error| error.finish(&mut completion))?;
+            completion.apply_upstream_facts(outbound.facts, outbound.diagnostic_request_body);
             completion.begin_dispatch();
             let send_result =
                 match timeout(outbound.timeouts.response_header(), outbound.request.send()).await {
@@ -631,10 +625,6 @@ impl ProxyService {
                             session_affinity: selected_session_affinity,
                             lease,
                         } = route;
-                        let request_billing_multiplier = request_billing_multiplier_for_body(
-                            rule.advanced_billing(),
-                            &original_body,
-                        );
                         drop(response);
                         completion.retry_with_route(
                             "configured_upstream_status",
@@ -645,8 +635,8 @@ impl ProxyService {
                             self.automatic_disable.clone(),
                             snapshot.system_settings().automatic_disable().clone(),
                             selected_session_affinity.as_ref(),
-                            request_billing_multiplier,
                         );
+                        current_rule = rule;
                         current_channel = channel;
                         current_candidate_slot = candidate_slot;
                         current_upstream_model = upstream_model;
@@ -686,10 +676,6 @@ impl ProxyService {
                         session_affinity: selected_session_affinity,
                         lease,
                     } = route;
-                    let request_billing_multiplier = request_billing_multiplier_for_body(
-                        rule.advanced_billing(),
-                        &original_body,
-                    );
                     completion.retry_with_route(
                         failure.error_code(),
                         &rule,
@@ -699,8 +685,8 @@ impl ProxyService {
                         self.automatic_disable.clone(),
                         snapshot.system_settings().automatic_disable().clone(),
                         selected_session_affinity.as_ref(),
-                        request_billing_multiplier,
                     );
+                    current_rule = rule;
                     current_channel = channel;
                     current_candidate_slot = candidate_slot;
                     current_upstream_model = upstream_model;
@@ -753,7 +739,8 @@ impl ProxyService {
             request_protocol,
             client_model: client_model.to_owned(),
             reasoning_effort: log_metadata.reasoning_effort.clone(),
-            fast_mode: log_metadata.fast_mode,
+            requested_service_tier: log_metadata.service_tier.clone(),
+            service_tier: None,
             upstream_model: None,
             model_rule_id: None,
             channel_group_id: None,
@@ -799,7 +786,8 @@ impl ProxyService {
             request_protocol,
             client_model: client_model.to_owned(),
             reasoning_effort: log_metadata.reasoning_effort.clone(),
-            fast_mode: log_metadata.fast_mode,
+            requested_service_tier: log_metadata.service_tier.clone(),
+            service_tier: None,
             upstream_model: None,
             model_rule_id: Some(rule.id()),
             channel_group_id: None,

@@ -19,7 +19,7 @@ pub use api_operation::ApiOperation;
 pub use billing::{
     AdvancedBilling, AdvancedBillingError, BillingWeekday, CompiledAdvancedBilling,
     LongContextTier, RequestBillingMultiplier, ServiceTierConfig, TimeBillingMultiplier,
-    effective_service_tier, is_fast_service_tier, normalize_service_tier,
+    effective_service_tier, normalize_observed_service_tier, normalize_service_tier,
 };
 pub use channel_capability::{CapabilityError, CapabilitySettings, CapabilityTransport};
 pub use codex_models::{

@@ -1322,7 +1322,8 @@ async fn responses_websocket_forwards_transforms_reuses_connection_and_logs_requ
         assert_eq!(event.response_status_code, Some(200));
         assert_eq!(event.request_protocol, RequestProtocol::WebSocket);
         assert_eq!(event.reasoning_effort.as_deref(), Some("high"));
-        assert!(event.fast_mode);
+        assert_eq!(event.requested_service_tier.as_deref(), Some("priority"));
+        assert_eq!(event.service_tier.as_deref(), Some("priority"));
         let usage = event.billing.unwrap().usage.unwrap();
         assert_eq!(usage.input_tokens, 5);
         assert_eq!(usage.cached_input_tokens, 1);

@@ -19,8 +19,8 @@ Key 的额度是软上限：只检查已结算金额，不为在途请求预留�
 | 规则 | 何时生效 |
 | --- | --- |
 | 长上下文档位 `advanced_billing.long_context_tiers` | 按严格递增的输入 Token 阈值选择。达到档位后，对**整次请求**使用该档输入、缓存命中、缓存写入价；可另设该档输出价。 |
-| 服务档位 `advanced_billing.service_tiers` | 按模型校验客户端请求的 `service_tier` 并设置正倍率。非空时仅接受已启用档位（未显式禁用时含 `default`），无效档位在派发前返回 `400 unsupported_service_tier`；计费优先按上游回报的实际 `service_tier` 匹配倍率。 |
-| 请求倍率 `advanced_billing.request_multipliers` | 对入口白名单之后、变换之前的 JSON 使用 JSON Pointer 精确匹配；**所有命中项相乘**。不支持 `/service_tier`，服务档位请使用 `advanced_billing.service_tiers`。 |
+| 服务档位 `advanced_billing.service_tiers` | 入口阶段按模型校验客户端请求的 `service_tier`：非空时仅接受已启用档位（未显式禁用时含 `default`），无效档位在派发前返回 `400 unsupported_service_tier`。渠道通过 `request_json` / `request_headers` transform 注入或改写的 `service_tier` 允许放行，按最终发往上游的档位匹配模型倍率（未配置该档位时按 `1.0` 计费）。计费时若上游响应明确回报具体档位（如 `default`、`priority`）则覆盖请求档位；响应省略、非法或返回 `"auto"` 时不覆盖，沿用实际发往上游的档位。 |
+| 请求倍率 `advanced_billing.request_multipliers` | 对渠道请求变换之后、实际发往上游的最终 JSON 请求体使用 JSON Pointer 精确匹配；**所有命中项相乘**。不支持 `/service_tier`，服务档位请使用 `advanced_billing.service_tiers`。 |
 | 时段倍率 `advanced_billing.time_multipliers` | 按请求开始的 UTC 时间选至多一项。最多 32 个不重叠的周循环窗口；起点包含、终点不含。跨午夜时使用开始日的星期。未命中倍率为 `1`，流式响应或重试跨时段不改价。 |
 | 能力倍率 `billing_multiplier` | 按最终选定能力取非负倍率，默认 `1`，不按上游模型名重新选择计价模型。 |
 
@@ -36,4 +36,4 @@ Key 的额度是软上限：只检查已结算金额，不为在途请求预留�
 
 ## 核对结果
 
-个人请求日志可查实际费用和 `Peak` 标记；全局花费可按用户、Key 或逻辑渠道筛选。详见[统计范围与时间口径](observability.md#查询花费)。
+个人请求日志可查实际费用、`Peak` 标记以及 `service_tier` / `requested_service_tier`（直观核对最终计费档位与实际发往上游的请求档位是否一致）；全局花费可按用户、Key 或逻辑渠道筛选。详见[统计范围与时间口径](observability.md#查询花费)。

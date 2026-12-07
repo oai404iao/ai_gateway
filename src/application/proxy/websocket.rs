@@ -30,8 +30,8 @@ use crate::{
         WEBSOCKET_CONNECTION_LIMIT_REACHED_CODE,
     },
     domain::{
-        ApiFormat, ApiKeyPermission, ApiOperation, CompiledApiKey, CompiledChannel,
-        RequestLogSource, RequestProtocol,
+        ApiFormat, ApiKeyPermission, ApiOperation, CompiledAdvancedBilling, CompiledApiKey,
+        CompiledChannel, RequestLogSource, RequestProtocol,
     },
     request_policy::{RequestInterface, apply_json_body_policy, filter_client_headers},
     routing::{SelectionResult, SessionAffinityMatch},
@@ -45,12 +45,12 @@ use crate::{
 
 use super::super::connector::PreparedUpstreamAttempt as PreparedConnectorAttempt;
 use super::{
-    AttemptedCandidateSlots, CompletionGuard, ProxyError, ProxyService, RequestOutcome,
-    RequestedServiceTier, WebSocketRuntimeSnapshot,
+    AttemptedCandidateSlots, CompletionGuard, OutboundRequestBody, ProxyError, ProxyService,
+    RequestOutcome, RequestedServiceTier, UpstreamRequestFacts, WebSocketRuntimeSnapshot,
     candidate::{self, JsonPreparationError},
-    extract_requested_service_tier, forward_request_headers, match_session_affinity,
-    parse_bearer_token, request_billing_multiplier, request_log_metadata,
-    sse_terminal_request_outcome, validate_requested_service_tier,
+    extract_requested_service_tier, forward_request_headers, inspect_upstream_request,
+    match_session_affinity, parse_bearer_token, request_log_metadata, sse_terminal_request_outcome,
+    validate_requested_service_tier,
 };
 pub(super) use lifecycle::WebSocketLifecycle;
 use lifecycle::WebSocketSessionGuard;
@@ -520,8 +520,6 @@ impl ResponsesWebSocketSession {
             }
         };
 
-        let request_multiplier =
-            request_billing_multiplier(rule.advanced_billing(), &original_body);
         let mut completion = CompletionGuard::new(
             Arc::clone(&self.proxy.request_log_sink),
             &api_key,
@@ -541,7 +539,6 @@ impl ResponsesWebSocketSession {
             self.proxy.automatic_disable.clone(),
             snapshot.system_settings().automatic_disable().clone(),
             session_affinity.as_ref(),
-            request_multiplier,
             resolved_service_tier,
             self.proxy.diagnostics.clone(),
             snapshot.system_settings().diagnostics(),
@@ -559,6 +556,7 @@ impl ResponsesWebSocketSession {
         };
         let max_attempts = max_retries.saturating_add(1);
         let mut attempt = 1_u32;
+        let mut current_rule = rule;
         let mut current_channel = channel;
         let mut current_candidate_slot = candidate_slot;
         let mut current_upstream_model = upstream_model;
@@ -619,8 +617,6 @@ impl ResponsesWebSocketSession {
                         session_affinity,
                         lease,
                     } = route;
-                    let request_multiplier =
-                        request_billing_multiplier(rule.advanced_billing(), &original_body);
                     completion.retry_with_route(
                         error.code(),
                         &rule,
@@ -630,8 +626,8 @@ impl ResponsesWebSocketSession {
                         self.proxy.automatic_disable.clone(),
                         snapshot.system_settings().automatic_disable().clone(),
                         session_affinity.as_ref(),
-                        request_multiplier,
                     );
+                    current_rule = rule;
                     current_channel = channel;
                     current_candidate_slot = candidate_slot;
                     current_upstream_model = upstream_model;
@@ -646,6 +642,7 @@ impl ResponsesWebSocketSession {
                 &parsed,
                 &api_key,
                 &current_upstream_model,
+                current_rule.advanced_billing(),
                 &current_channel,
                 &snapshot,
                 connector,
@@ -673,6 +670,7 @@ impl ResponsesWebSocketSession {
                     return SessionAction::Close;
                 }
             };
+            completion.apply_upstream_facts(prepared.facts, Some(prepared.body.clone()));
 
             if !parsed.matches_prepared_continuation(&original_body, &prepared.body)
                 || parsed.previous_response_id.is_some()
@@ -744,8 +742,6 @@ impl ResponsesWebSocketSession {
                                 session_affinity,
                                 lease,
                             } = route;
-                            let request_multiplier =
-                                request_billing_multiplier(rule.advanced_billing(), &original_body);
                             completion.retry_with_route(
                                 connection_failure_code(error),
                                 &rule,
@@ -755,8 +751,8 @@ impl ResponsesWebSocketSession {
                                 self.proxy.automatic_disable.clone(),
                                 snapshot.system_settings().automatic_disable().clone(),
                                 session_affinity.as_ref(),
-                                request_multiplier,
                             );
+                            current_rule = rule;
                             current_channel = channel;
                             current_candidate_slot = candidate_slot;
                             current_upstream_model = upstream_model;
@@ -882,6 +878,7 @@ impl ResponsesWebSocketSession {
         parsed: &ParsedWebSocketRequest,
         api_key: &CompiledApiKey,
         upstream_model: &str,
+        advanced_billing: &CompiledAdvancedBilling,
         channel: &CompiledChannel,
         snapshot: &crate::domain::CompiledRuntimeConfig,
         connector: PreparedConnectorAttempt,
@@ -915,6 +912,12 @@ impl ResponsesWebSocketSession {
         connector
             .inject_headers(&mut headers, channel, RequestProtocol::WebSocket)
             .map_err(ProxyError::connector_attempt)?;
+        let facts = inspect_upstream_request(
+            ApiOperation::ResponsesWebSocket,
+            OutboundRequestBody::Json(&body),
+            &headers,
+            advanced_billing,
+        );
         let target = connector
             .upstream_url(channel, &self.request_uri)
             .map_err(ProxyError::connector_attempt)?;
@@ -943,6 +946,7 @@ impl ResponsesWebSocketSession {
             preserve_channel_on_failure: connector_affinity_hit
                 && connector.preserves_affinity_on_failure(),
             connector,
+            facts,
         })
     }
 
@@ -968,6 +972,7 @@ struct PreparedWebSocketAttempt {
     key: UpstreamWebSocketKey,
     preserve_channel_on_failure: bool,
     connector: PreparedConnectorAttempt,
+    facts: UpstreamRequestFacts,
 }
 
 struct PinnedUpstream {
@@ -1066,7 +1071,7 @@ fn parse_websocket_request(
     Ok(ParsedWebSocketRequest {
         model: model.to_owned(),
         log_metadata: request_log_metadata(
-            OPENAI_RESPONSES_FORMAT,
+            ApiOperation::ResponsesWebSocket,
             &probe.reasoning_effort,
             &probe.reasoning,
             &requested_service_tier,

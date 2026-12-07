@@ -27,9 +27,10 @@ fn default_true() -> bool {
 
 /// Persisted model-level billing configuration. Long-context prices replace
 /// the base input prices when the reported input-token count reaches a tier;
-/// request multipliers are matched against the original client JSON body;
-/// recurring UTC windows multiply all selected unit prices; and per-model
-/// service tiers govern accepted `service_tier` values and actual-tier billing.
+/// request multipliers are matched against the final outbound JSON body sent
+/// to upstream; recurring UTC windows multiply all selected unit prices; and
+/// per-model service tiers govern accepted `service_tier` values and
+/// actual-tier billing.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdvancedBilling {
@@ -374,8 +375,8 @@ impl CompiledAdvancedBilling {
             )
     }
 
-    /// Multiplies all exact JSON Pointer matches. The request body is the
-    /// unmodified client payload, not the later transformed upstream body.
+    /// Multiplies all exact JSON Pointer matches against the final outbound
+    /// JSON request body sent to upstream (after channel request transforms).
     #[must_use]
     pub fn request_multiplier(&self, request: &Value) -> Decimal {
         self.request_multipliers
@@ -564,8 +565,8 @@ fn service_tier_alias(tier: &str) -> Option<&'static str> {
     }
 }
 
-/// Normalizes a raw `service_tier` string (trimmed, ASCII-lowercase, mapping
-/// `"auto"` to `"default"`). Returns `None` if empty or invalid.
+/// Normalizes a request-side `service_tier` string (trimmed, ASCII-lowercase,
+/// mapping `"auto"` to `"default"`). Returns `None` if empty or invalid.
 #[must_use]
 pub fn normalize_service_tier(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
@@ -579,21 +580,33 @@ pub fn normalize_service_tier(raw: &str) -> Option<String> {
     valid_service_tier_id(&lowered).then_some(lowered)
 }
 
-/// Resolves the effective `service_tier` from upstream observed tier (if any)
-/// falling back to the client-requested tier, normalizing `"auto"` to
-/// `"default"`.
+/// Normalizes a response-side observed `service_tier` string (trimmed,
+/// ASCII-lowercase). Unlike request-side normalization, `"auto"` returns
+/// `None` so an upstream echo of `"auto"` does not overwrite the outbound
+/// requested tier.
 #[must_use]
-pub fn effective_service_tier(observed: Option<&str>, requested: Option<&str>) -> Option<String> {
-    observed
-        .and_then(normalize_service_tier)
-        .or_else(|| requested.and_then(normalize_service_tier))
+pub fn normalize_observed_service_tier(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lowered = trimmed.to_ascii_lowercase();
+    if lowered == "auto" {
+        return None;
+    }
+    valid_service_tier_id(&lowered).then_some(lowered)
 }
 
-/// Returns whether an effective `service_tier` represents a fast/priority tier
-/// for request log reporting.
+/// Resolves the effective `service_tier` from an upstream observed tier (if
+/// explicit and not `"auto"`) falling back to the outbound requested tier.
 #[must_use]
-pub fn is_fast_service_tier(tier: Option<&str>) -> bool {
-    matches!(tier, Some("priority" | "fast" | "ultrafast"))
+pub fn effective_service_tier(
+    observed: Option<&str>,
+    upstream_requested: Option<&str>,
+) -> Option<String> {
+    observed
+        .and_then(normalize_observed_service_tier)
+        .or_else(|| upstream_requested.and_then(normalize_service_tier))
 }
 
 /// A deliberately value-free validation error for persisted billing policy.
@@ -1193,5 +1206,47 @@ mod tests {
             legacy.validate_service_tier(Some("ultrafast")).unwrap_err(),
             vec!["default"]
         );
+    }
+
+    #[test]
+    fn observed_auto_does_not_overwrite_outbound_requested_service_tier() {
+        assert_eq!(
+            super::normalize_service_tier("auto").as_deref(),
+            Some("default")
+        );
+        assert_eq!(super::normalize_observed_service_tier("auto"), None);
+        assert_eq!(super::normalize_observed_service_tier("  AUTO "), None);
+        assert_eq!(super::normalize_observed_service_tier(""), None);
+        assert_eq!(super::normalize_observed_service_tier("bad tier"), None);
+        assert_eq!(
+            super::normalize_observed_service_tier(" Priority ").as_deref(),
+            Some("priority")
+        );
+
+        // Observed "auto" falls back to outbound requested tier.
+        assert_eq!(
+            super::effective_service_tier(Some("auto"), Some("priority")).as_deref(),
+            Some("priority")
+        );
+        assert_eq!(
+            super::effective_service_tier(Some("auto"), Some("ultrafast")).as_deref(),
+            Some("ultrafast")
+        );
+        // Explicit observed "default" downgrades requested tier.
+        assert_eq!(
+            super::effective_service_tier(Some("default"), Some("priority")).as_deref(),
+            Some("default")
+        );
+        // Explicit observed upgrade overrides default request.
+        assert_eq!(
+            super::effective_service_tier(Some("priority"), Some("default")).as_deref(),
+            Some("priority")
+        );
+        // Both absent or auto -> default when requested is auto, None when both absent.
+        assert_eq!(
+            super::effective_service_tier(Some("auto"), Some("auto")).as_deref(),
+            Some("default")
+        );
+        assert_eq!(super::effective_service_tier(None, None), None);
     }
 }

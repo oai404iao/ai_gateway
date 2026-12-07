@@ -104,6 +104,8 @@ function exportRowsAsCsv(rows: RequestLogView[], isSystemView: boolean) {
     "completed_at",
     "client_model",
     "upstream_model",
+    "requested_service_tier",
+    "service_tier",
     "api_format",
     "api_operation",
     "request_protocol",

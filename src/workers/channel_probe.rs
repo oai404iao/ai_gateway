@@ -9,7 +9,6 @@ use axum::http::{
 };
 use bytes::Bytes;
 use futures_util::StreamExt;
-use rust_decimal::Decimal;
 use serde_json::json;
 use tokio::{
     sync::oneshot,
@@ -21,14 +20,14 @@ use uuid::Uuid;
 use crate::application::UsageParserConfig;
 use crate::{
     application::{
-        AutomaticDisableService, ControlPlaneCoordinator, ErrorKeywordMatcher,
-        RequestBillingFactors, RequestLogSink, ResponseErrorDetails, ResponseUsage, UsageCollector,
-        request_billing, request_billing_multiplier,
+        AutomaticDisableService, ControlPlaneCoordinator, ErrorKeywordMatcher, OutboundRequestBody,
+        RequestBillingFactors, RequestLogSink, ResponseErrorDetails, ResponseUsage,
+        UpstreamRequestFacts, UsageCollector, inspect_upstream_request, request_billing,
     },
     domain::{
         ApiOperation, AutomaticDisableTrigger, CompiledChannel, CompiledScheduledTestModel,
         RequestCompression, RequestLogEvent, RequestLogOutcome, RequestLogSource, RequestProtocol,
-        ScheduledTestingMode, UpstreamAuth,
+        ScheduledTestingMode, UpstreamAuth, effective_service_tier,
     },
     persistence::SystemProbeIdentity,
     request_policy::sanitize_outbound_request_headers,
@@ -183,7 +182,7 @@ struct ProbeContext<'a> {
     identity: SystemProbeIdentity,
     started_at: chrono::DateTime<chrono::Utc>,
     started: Instant,
-    request_billing_multiplier: Decimal,
+    upstream_facts: UpstreamRequestFacts,
 }
 
 #[allow(clippy::too_many_arguments)] // direct scheduled probes need all immutable dependencies
@@ -204,7 +203,7 @@ async fn probe_channel(
         identity,
         started_at: chrono::Utc::now(),
         started: Instant::now(),
-        request_billing_multiplier: Decimal::ONE,
+        upstream_facts: UpstreamRequestFacts::default(),
     };
     let model = channel
         .test_model()
@@ -228,11 +227,10 @@ async fn probe_channel(
                     "Scheduled test request body could not be built.",
                 ),
                 None,
+                None,
             );
         }
     };
-    context.request_billing_multiplier =
-        request_billing_multiplier(billing_model.advanced_billing(), &body);
     let transforms = channel.upstream_policy().effective_transforms();
     let body = match apply_json_patch_plan(body, transforms.request_json()) {
         Ok(body) => body,
@@ -248,22 +246,6 @@ async fn probe_channel(
                     "Scheduled test request JSON transform could not be applied.",
                 ),
                 None,
-            );
-        }
-    };
-    let body = match encode_probe_body(body, channel.request_compression()) {
-        Ok(body) => body,
-        Err(()) => {
-            return finished_probe(
-                &context,
-                outcome,
-                response_status_code,
-                ttft_ms,
-                error_code,
-                error_summary(
-                    error_code,
-                    "Scheduled test request body compression failed.",
-                ),
                 None,
             );
         }
@@ -284,9 +266,34 @@ async fn probe_channel(
                 "Scheduled test request headers or upstream authentication could not be prepared.",
             ),
             None,
+            None,
         );
     }
     sanitize_outbound_request_headers(&mut headers);
+    context.upstream_facts = inspect_upstream_request(
+        channel.api_operation(),
+        OutboundRequestBody::Json(&body),
+        &headers,
+        billing_model.advanced_billing(),
+    );
+    let body = match encode_probe_body(body, channel.request_compression()) {
+        Ok(body) => body,
+        Err(()) => {
+            return finished_probe(
+                &context,
+                outcome,
+                response_status_code,
+                ttft_ms,
+                error_code,
+                error_summary(
+                    error_code,
+                    "Scheduled test request body compression failed.",
+                ),
+                None,
+                None,
+            );
+        }
+    };
     if channel.request_compression() == RequestCompression::Zstd {
         headers.insert(CONTENT_ENCODING, HeaderValue::from_static("zstd"));
     } else {
@@ -308,6 +315,7 @@ async fn probe_channel(
                 error_code,
                 error_summary(error_code, "Scheduled test upstream URL is invalid."),
                 None,
+                None,
             );
         }
     };
@@ -326,6 +334,7 @@ async fn probe_channel(
                         "Scheduled test upstream timeout or proxy policy is invalid.",
                     ),
                     None,
+                    None,
                 );
             }
         };
@@ -342,6 +351,7 @@ async fn probe_channel(
                     error_code,
                     "Scheduled test upstream client could not be created.",
                 ),
+                None,
                 None,
             );
         }
@@ -370,6 +380,7 @@ async fn probe_channel(
                     "The scheduled test upstream did not return response headers in time.",
                 ),
                 None,
+                None,
             );
         }
         Ok(Err(error)) => {
@@ -385,6 +396,7 @@ async fn probe_channel(
                 ttft_ms,
                 error_code,
                 error_summary(error_code, &error.to_string()),
+                None,
                 None,
             );
         }
@@ -435,6 +447,7 @@ async fn probe_channel(
                         error_code,
                         usage.error_details().and_then(|error| error.summary),
                         usage.latest(),
+                        usage.observed_service_tier(),
                     );
                 }
             }
@@ -452,6 +465,7 @@ async fn probe_channel(
                             .or_else(|| error_summary(error_code, &error.to_string()))
                     }),
                     usage.latest(),
+                    usage.observed_service_tier(),
                 );
             }
             Ok(None) => {
@@ -470,6 +484,7 @@ async fn probe_channel(
                     error_code,
                     usage.error_details().and_then(|error| error.summary),
                     usage.latest(),
+                    usage.observed_service_tier(),
                 );
             }
             Err(_) => {
@@ -487,12 +502,14 @@ async fn probe_channel(
                         )
                     }),
                     usage.latest(),
+                    usage.observed_service_tier(),
                 );
             }
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finished_probe(
     context: &ProbeContext<'_>,
     outcome: RequestLogOutcome,
@@ -501,6 +518,7 @@ fn finished_probe(
     error_code: Option<&'static str>,
     error_summary: Option<String>,
     usage: Option<ResponseUsage>,
+    observed_service_tier: Option<&str>,
 ) -> ProbeResult {
     let succeeded = outcome == RequestLogOutcome::Succeeded;
     let model = context
@@ -508,14 +526,23 @@ fn finished_probe(
         .test_model()
         .expect("selected scheduled test channels always have a test model");
     let total_duration_ms = clamp_duration_ms(context.started.elapsed());
+    let effective_tier = effective_service_tier(
+        observed_service_tier,
+        context.upstream_facts.service_tier.as_deref(),
+    );
+    let service_tier_multiplier = context
+        .billing_model
+        .advanced_billing()
+        .service_tier_multiplier(effective_tier.as_deref());
     let billing = request_billing(
         context.billing_model.price_snapshot(),
         context.billing_model.advanced_billing(),
         RequestBillingFactors::new(
             context.started_at,
             context.channel.billing_multiplier(),
-            context.request_billing_multiplier,
-        ),
+            context.upstream_facts.request_billing_multiplier,
+        )
+        .with_service_tier_multiplier(service_tier_multiplier),
         usage,
         total_duration_ms,
         ttft_ms,
@@ -544,8 +571,9 @@ fn finished_probe(
             api_operation: context.channel.api_operation(),
             request_protocol: RequestProtocol::NonStream,
             client_model: model.to_owned(),
-            reasoning_effort: None,
-            fast_mode: false,
+            reasoning_effort: context.upstream_facts.reasoning_effort.clone(),
+            requested_service_tier: context.upstream_facts.service_tier.clone(),
+            service_tier: effective_tier,
             upstream_model: Some(model.to_owned()),
             model_rule_id: None,
             channel_group_id: Some(context.channel.group_id()),

@@ -154,7 +154,7 @@ fn rejects_malformed_bearer_values() {
 }
 
 #[test]
-fn parses_deepseek_reasoning_effort_and_openai_fast_mode_from_chat_requests() {
+fn parses_deepseek_reasoning_effort_and_openai_service_tier_from_chat_requests() {
     let parsed = parse_request(
         ApiOperation::ChatCompletions,
         &PreparedRequestBody::Json(Bytes::from_static(
@@ -169,7 +169,10 @@ fn parses_deepseek_reasoning_effort_and_openai_fast_mode_from_chat_requests() {
     .unwrap();
 
     assert_eq!(parsed.log_metadata.reasoning_effort.as_deref(), Some("max"));
-    assert!(parsed.log_metadata.fast_mode);
+    assert_eq!(
+        parsed.log_metadata.service_tier.as_deref(),
+        Some("priority")
+    );
 }
 
 #[test]
@@ -192,7 +195,7 @@ fn parses_openai_nested_reasoning_effort_before_the_compatible_fallback() {
         parsed.log_metadata.reasoning_effort.as_deref(),
         Some("xhigh")
     );
-    assert!(!parsed.log_metadata.fast_mode);
+    assert_eq!(parsed.log_metadata.service_tier.as_deref(), Some("default"));
 }
 
 #[test]
@@ -212,7 +215,7 @@ fn ignores_unbounded_or_non_string_request_mode_metadata_without_rejecting() {
     .unwrap();
 
     assert_eq!(parsed.log_metadata.reasoning_effort, None);
-    assert!(!parsed.log_metadata.fast_mode);
+    assert_eq!(parsed.log_metadata.service_tier, None);
 }
 
 #[test]

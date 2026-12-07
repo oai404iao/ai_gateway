@@ -358,6 +358,7 @@ fn selected_key(parent: &str, key: &str) -> &'static str {
             "input_tokens_details",
             "output_tokens_details",
             "codex_rollout_budget_units",
+            "service_tier",
         ],
         "input_tokens_details" => &[
             "cached_tokens",

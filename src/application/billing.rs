@@ -39,20 +39,6 @@ impl RequestBillingFactors {
     }
 }
 
-/// Resolves model-level request billing rules against the validated request
-/// body after client policy filters have run.
-pub(crate) fn request_billing_multiplier(
-    advanced_billing: &CompiledAdvancedBilling,
-    body: &[u8],
-) -> Decimal {
-    if !advanced_billing.has_request_multipliers() {
-        return Decimal::ONE;
-    }
-    let request =
-        serde_json::from_slice::<Value>(body).expect("caller supplies a validated JSON body");
-    request_billing_multiplier_for_value(advanced_billing, &request)
-}
-
 pub(crate) fn request_billing_multiplier_for_value(
     advanced_billing: &CompiledAdvancedBilling,
     request: &Value,

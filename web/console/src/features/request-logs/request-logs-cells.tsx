@@ -115,6 +115,17 @@ export function reasoningEffortLabel(value: string): string {
 export function RequestModel({ log, compact = false }: { log: RequestLogView; compact?: boolean }) {
   const { t } = useI18n();
   const effort = log.reasoning_effort ? reasoningEffortLabel(log.reasoning_effort) : null;
+  const serviceTier = log.service_tier ?? null;
+  const requestedServiceTier = log.requested_service_tier ?? null;
+  const serviceTierOverridden = Boolean(
+    requestedServiceTier && serviceTier && requestedServiceTier !== serviceTier,
+  );
+  const showServiceTierBadge = Boolean(
+    serviceTier && (serviceTier !== "default" || serviceTierOverridden),
+  );
+  const serviceTierLabel = serviceTierOverridden
+    ? `${t("Service tier")}: ${requestedServiceTier} → ${serviceTier}`
+    : `${t("Service tier")}: ${serviceTier}`;
 
   const sameModel = log.client_model === log.upstream_model;
 
@@ -132,7 +143,7 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
           <span>{log.upstream_model ?? t("Not recorded")}</span>
         </span>
       )}
-      {effort || log.fast_mode ? (
+      {effort || showServiceTierBadge ? (
         <span className="flex max-w-full flex-wrap gap-1.5">
           {effort && (
             <Badge
@@ -144,9 +155,14 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
               <span className="truncate">{effort}</span>
             </Badge>
           )}
-          {log.fast_mode && (
-            <Badge variant="success" aria-label={t("Fast mode")} title={t("Fast mode")}>
-              {t("Fast")}
+          {showServiceTierBadge && serviceTier && (
+            <Badge
+              variant={serviceTierOverridden ? "warning" : "success"}
+              className="max-w-full"
+              aria-label={serviceTierLabel}
+              title={serviceTierLabel}
+            >
+              <span className="truncate">{serviceTier}</span>
             </Badge>
           )}
         </span>

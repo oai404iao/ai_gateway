@@ -86,7 +86,7 @@ const FACT_FIELDS: [&str; 31] = [
     "peak_pricing",
 ];
 
-const LOG_FIELDS: [&str; 38] = [
+const LOG_FIELDS: [&str; 39] = [
     "id",
     "started_at",
     "completed_at",
@@ -123,7 +123,8 @@ const LOG_FIELDS: [&str; 38] = [
     "error_summary",
     "reasoning_tokens",
     "reasoning_effort",
-    "fast_mode",
+    "requested_service_tier",
+    "service_tier",
     "peak_pricing",
 ];
 
@@ -408,7 +409,8 @@ impl SqliteRequestLogRepository {
                             cache_write_tokens,output_tokens,reasoning_tokens,model_id,currency,\
                             price_unit_tokens,price_effective_at,input_unit_price,\
                             cached_input_unit_price,cache_write_unit_price,output_unit_price,\
-                            cost_amount,error_code,error_summary,reasoning_effort,fast_mode,peak_pricing \
+                            cost_amount,error_code,error_summary,reasoning_effort,\
+                            requested_service_tier,service_tier,peak_pricing \
                      FROM request_logs WHERE id IN (SELECT value FROM json_each(?))",
                 )
                 .bind(uuid_array(&ids))
@@ -1411,7 +1413,11 @@ fn log_object(
         json!(usage.map(|usage| usage.reasoning_tokens)),
     );
     entry.insert("reasoning_effort".into(), json!(event.reasoning_effort));
-    entry.insert("fast_mode".into(), json!(event.fast_mode));
+    entry.insert(
+        "requested_service_tier".into(),
+        json!(event.requested_service_tier),
+    );
+    entry.insert("service_tier".into(), json!(event.service_tier));
     entry.insert(
         "peak_pricing".into(),
         json!(billing.is_some_and(|billing| billing.peak_pricing)),
@@ -1538,7 +1544,8 @@ struct RequestLogRow {
     error_code: Option<String>,
     error_summary: Option<String>,
     reasoning_effort: Option<String>,
-    fast_mode: bool,
+    requested_service_tier: Option<String>,
+    service_tier: Option<String>,
     peak_pricing: bool,
 }
 
@@ -1588,7 +1595,8 @@ impl RequestLogRow {
             && self.error_code == event.error_code
             && self.error_summary == event.error_summary
             && self.reasoning_effort == event.reasoning_effort
-            && self.fast_mode == event.fast_mode
+            && self.requested_service_tier == event.requested_service_tier
+            && self.service_tier == event.service_tier
             && self.peak_pricing == billing.is_some_and(|billing| billing.peak_pricing)
     }
 }
@@ -1626,7 +1634,7 @@ mod tests {
             let database = SqliteDatabase::open(&directory.path().join("gateway.sqlite"))
                 .await
                 .unwrap();
-            assert_eq!(database.install_schema().await.unwrap(), 3);
+            assert_eq!(database.install_schema().await.unwrap(), 4);
             let database = Arc::new(database);
             let logs = SqliteRequestLogRepository::new(Arc::clone(&database));
             Self {
@@ -1698,7 +1706,8 @@ mod tests {
             request_protocol: RequestProtocol::NonStream,
             client_model: "pipeline-model".into(),
             reasoning_effort: None,
-            fast_mode: false,
+            requested_service_tier: None,
+            service_tier: None,
             upstream_model: Some("pipeline-model".into()),
             model_rule_id: Some(RULE),
             channel_group_id: Some(GROUP),

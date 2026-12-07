@@ -1615,7 +1615,8 @@ async fn unknown_model_returns_not_found_without_upstream_contact() {
     assert_eq!(logs[0].outcome.as_str(), "rejected");
     assert_eq!(logs[0].response_status_code, Some(404));
     assert_eq!(logs[0].reasoning_effort.as_deref(), Some("high"));
-    assert!(logs[0].fast_mode);
+    assert_eq!(logs[0].requested_service_tier.as_deref(), Some("priority"));
+    assert_eq!(logs[0].service_tier, None);
     assert_eq!(logs[0].error_code.as_deref(), Some("model_not_found"));
     let summary = logs[0].error_summary.as_deref().unwrap();
     let detail = structured_error_detail(summary);
@@ -1766,7 +1767,8 @@ async fn matching_chat_model_preserves_body_and_forwards_response_safely() {
     );
     assert_eq!(logs[0].response_status_code, Some(201));
     assert_eq!(logs[0].reasoning_effort.as_deref(), Some("high"));
-    assert!(logs[0].fast_mode);
+    assert_eq!(logs[0].requested_service_tier.as_deref(), Some("priority"));
+    assert_eq!(logs[0].service_tier.as_deref(), Some("priority"));
 
     let requests = harness.upstream_requests();
     assert_eq!(requests.len(), 1);
@@ -2933,7 +2935,8 @@ async fn json_operations_strip_unknown_top_level_fields_before_dispatch() {
             let logs = harness.logs();
             let log = logs.last().unwrap();
             assert_eq!(log.request_protocol.as_str(), "non_stream");
-            assert!(!log.fast_mode);
+            assert_eq!(log.requested_service_tier, None);
+            assert_eq!(log.service_tier, None);
         }
     }
 }
@@ -3254,7 +3257,8 @@ async fn responses_nonstream_usage_is_collected_without_buffering_the_response()
     let logs = harness.logs();
     assert_eq!(logs.len(), 1);
     assert_eq!(logs[0].reasoning_effort.as_deref(), Some("xhigh"));
-    assert!(logs[0].fast_mode);
+    assert_eq!(logs[0].requested_service_tier.as_deref(), Some("priority"));
+    assert_eq!(logs[0].service_tier.as_deref(), Some("priority"));
     assert_eq!(
         logs[0].billing.as_ref().unwrap().usage,
         Some(ai_gateway::domain::RequestUsage {

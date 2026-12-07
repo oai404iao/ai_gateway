@@ -14,12 +14,21 @@ use crate::domain::{ApiOperation, CompiledChannel, RequestProtocol};
 use super::{CodexCredentialRuntime, CodexCredentialUnavailable, CompiledCodexCredential};
 
 #[derive(Clone)]
+enum BoundResponseRouting {
+    Invalid,
+    Valid {
+        model: String,
+        body_service_tier: Option<String>,
+    },
+}
+
+#[derive(Clone)]
 pub(crate) struct PreparedCodexAttempt {
     credential: Arc<CompiledCodexCredential>,
     plugin: Arc<Plugin>,
     operation: ApiOperation,
     request_context: Value,
-    routing_hint: OnceLock<Option<HeaderValue>>,
+    routing_state: OnceLock<BoundResponseRouting>,
     preserves_affinity_on_failure: bool,
     successful_response_is_sse: bool,
     changes_request_body: bool,
@@ -72,7 +81,7 @@ impl PreparedCodexAttempt {
             plugin,
             operation,
             request_context,
-            routing_hint: OnceLock::new(),
+            routing_state: OnceLock::new(),
             preserves_affinity_on_failure: capabilities.preserves_affinity_on_failure,
             successful_response_is_sse: capabilities.successful_response_is_sse,
             changes_request_body: capabilities.changes_request_body,
@@ -115,8 +124,8 @@ impl PreparedCodexAttempt {
             self.operation,
             ApiOperation::Responses | ApiOperation::ResponsesWebSocket
         ) {
-            self.routing_hint
-                .set(response_routing_hint(body))
+            self.routing_state
+                .set(parse_response_routing_state(body))
                 .map_err(|_| CodexAttemptError::InvalidRequestBody)?;
         }
         Ok(())
@@ -147,10 +156,12 @@ impl PreparedCodexAttempt {
         ) {
             return Err(CodexAttemptError::InvalidCredentials);
         }
-        // The hint must describe the validated body, never a caller, transform, or plugin header.
+        // The hint must describe the validated outbound request, never a caller or plugin hint header.
         updated.remove("x-codex-routing-hint");
-        if let Some(Some(hint)) = self.routing_hint.get() {
-            updated.insert("x-codex-routing-hint", hint.clone());
+        if let Some(state) = self.routing_state.get()
+            && let Some(hint) = build_response_routing_hint(state, &updated)
+        {
+            updated.insert("x-codex-routing-hint", hint);
         }
         *headers = updated;
         Ok(())
@@ -203,16 +214,53 @@ fn body_metadata(
     json!({"operation":operation,"protocol":protocol,"request_context":request_context})
 }
 
-fn response_routing_hint(body: &Value) -> Option<HeaderValue> {
-    let component = |s: &&str| {
-        !s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_graphic() && !matches!(b, b';' | b'='))
+fn is_valid_routing_hint_component(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b';' | b'='))
+}
+
+fn parse_response_routing_state(body: &Value) -> BoundResponseRouting {
+    let Some(model) = body["model"]
+        .as_str()
+        .filter(|s| is_valid_routing_hint_component(s))
+    else {
+        return BoundResponseRouting::Invalid;
     };
-    let model = body["model"].as_str().filter(component)?;
-    let hint = match &body["service_tier"] {
-        Value::Null => format!("model={model}"),
-        tier => format!("model={model};tier={}", tier.as_str().filter(component)?),
+    let body_service_tier = match &body["service_tier"] {
+        Value::Null => None,
+        tier => match tier.as_str().filter(|s| is_valid_routing_hint_component(s)) {
+            Some(valid) => Some(valid.to_owned()),
+            None => return BoundResponseRouting::Invalid,
+        },
+    };
+    BoundResponseRouting::Valid {
+        model: model.to_owned(),
+        body_service_tier,
+    }
+}
+
+fn build_response_routing_hint(
+    state: &BoundResponseRouting,
+    headers: &HeaderMap,
+) -> Option<HeaderValue> {
+    let BoundResponseRouting::Valid {
+        model,
+        body_service_tier,
+    } = state
+    else {
+        return None;
+    };
+    let hint = if let Some(tier) = body_service_tier {
+        format!("model={model};tier={tier}")
+    } else if let Some(header_value) = headers.get("openai-service-tier") {
+        let trimmed = header_value.to_str().ok()?.trim();
+        if !is_valid_routing_hint_component(trimmed) {
+            return None;
+        }
+        format!("model={model};tier={trimmed}")
+    } else {
+        format!("model={model}")
     };
     HeaderValue::from_str(&hint).ok()
 }
@@ -281,6 +329,7 @@ mod tests {
 
     #[test]
     fn hint_uses_only_unambiguous_wire_model_and_tier() {
+        let empty_headers = HeaderMap::new();
         for (body, expected) in [
             (json!({"model":"wire"}), Some("model=wire")),
             (
@@ -291,12 +340,45 @@ mod tests {
             (json!({"model":"wire","service_tier":"x\r\ny"}), None),
             (json!({"model":"wire","service_tier":123}), None),
         ] {
+            let state = parse_response_routing_state(&body);
             assert_eq!(
-                response_routing_hint(&body)
+                build_response_routing_hint(&state, &empty_headers)
                     .as_ref()
                     .and_then(|h| h.to_str().ok()),
                 expected
             );
         }
+
+        // Header-only OpenAI-Service-Tier contributes tier= when body omits service_tier.
+        let mut tier_headers = HeaderMap::new();
+        tier_headers.insert("openai-service-tier", HeaderValue::from_static("priority"));
+        let omitted_state = parse_response_routing_state(&json!({"model":"wire"}));
+        assert_eq!(
+            build_response_routing_hint(&omitted_state, &tier_headers)
+                .as_ref()
+                .and_then(|h| h.to_str().ok()),
+            Some("model=wire;tier=priority")
+        );
+
+        // Body service_tier takes precedence over header.
+        let body_state =
+            parse_response_routing_state(&json!({"model":"wire","service_tier":"ultrafast"}));
+        assert_eq!(
+            build_response_routing_hint(&body_state, &tier_headers)
+                .as_ref()
+                .and_then(|h| h.to_str().ok()),
+            Some("model=wire;tier=ultrafast")
+        );
+
+        // Invalid header value suppresses routing hint.
+        let mut bad_headers = HeaderMap::new();
+        bad_headers.insert(
+            "openai-service-tier",
+            HeaderValue::from_static("priority;evil=1"),
+        );
+        assert_eq!(
+            build_response_routing_hint(&omitted_state, &bad_headers),
+            None
+        );
     }
 }

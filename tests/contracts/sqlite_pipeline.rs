@@ -60,7 +60,7 @@ struct Pipeline {
 impl Pipeline {
     async fn new() -> Self {
         let (directory, database) = database().await;
-        assert_eq!(database.install_schema().await.unwrap(), 3);
+        assert_eq!(database.install_schema().await.unwrap(), 4);
         let database = Arc::new(database);
         let logs = SqliteRequestLogRepository::new(Arc::clone(&database));
         Self {
@@ -394,7 +394,8 @@ fn event(outcome: RequestLogOutcome) -> RequestLogEvent {
         request_protocol: RequestProtocol::Sse,
         client_model: "pipeline-model".into(),
         reasoning_effort: Some("high".into()),
-        fast_mode: true,
+        requested_service_tier: Some("priority".into()),
+        service_tier: Some("priority".into()),
         upstream_model: Some("pipeline-model".into()),
         model_rule_id: Some(RULE),
         channel_group_id: Some(GROUP),

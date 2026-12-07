@@ -446,7 +446,8 @@ async fn system_probe_identity_is_an_internal_active_administrator() {
         request_protocol: RequestProtocol::NonStream,
         client_model: "scheduled-test-model".into(),
         reasoning_effort: None,
-        fast_mode: false,
+        requested_service_tier: None,
+        service_tier: None,
         upstream_model: Some("scheduled-test-model".into()),
         model_rule_id: None,
         channel_group_id: None,
@@ -1042,7 +1043,8 @@ struct PersistedLog {
     request_protocol: String,
     client_model: String,
     reasoning_effort: Option<String>,
-    fast_mode: bool,
+    requested_service_tier: Option<String>,
+    service_tier: Option<String>,
     upstream_model: Option<String>,
     model_rule_id: Option<Uuid>,
     channel_group_id: Option<Uuid>,
@@ -1107,7 +1109,7 @@ fn assert_log_timing(log: &PersistedLog) {
 async fn wait_for_log(pool: &PgPool, api_key_id: Uuid, client_model: &str) -> PersistedLog {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
-        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, fast_mode, upstream_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2")
+        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, requested_service_tier, service_tier, upstream_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2")
             .bind(api_key_id)
             .bind(client_model)
             .fetch_all(pool)
@@ -1135,7 +1137,7 @@ async fn wait_for_terminal_log(
 ) -> PersistedLog {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
-        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, fast_mode, upstream_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2 AND outcome = $3 AND error_code IS NOT DISTINCT FROM $4")
+        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, requested_service_tier, service_tier, upstream_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2 AND outcome = $3 AND error_code IS NOT DISTINCT FROM $4")
             .bind(api_key_id)
             .bind(client_model)
             .bind(outcome)
@@ -1596,7 +1598,8 @@ fn request_log_event(seed: &Seed, outcome: RequestLogOutcome) -> RequestLogEvent
         request_protocol: RequestProtocol::Sse,
         client_model: seed.client_model.clone(),
         reasoning_effort: Some("high".into()),
-        fast_mode: true,
+        requested_service_tier: Some("priority".into()),
+        service_tier: Some("priority".into()),
         upstream_model: Some("upstream-v1".into()),
         model_rule_id: Some(seed.rule),
         channel_group_id: Some(seed.group),
@@ -4713,14 +4716,16 @@ async fn request_log_insert_is_idempotent_and_worker_continues_after_failure() {
     );
     assert_eq!(persisted_billing.currency.as_deref(), Some("USD"));
     assert!(persisted_billing.peak_pricing);
-    let persisted_modes: (Option<String>, bool) =
-        sqlx::query_as("SELECT reasoning_effort,fast_mode FROM request_logs WHERE id=$1")
-            .bind(event.id)
-            .fetch_one(&database.pool)
-            .await
-            .unwrap();
+    let persisted_modes: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT reasoning_effort,requested_service_tier,service_tier FROM request_logs WHERE id=$1",
+    )
+    .bind(event.id)
+    .fetch_one(&database.pool)
+    .await
+    .unwrap();
     assert_eq!(persisted_modes.0.as_deref(), Some("high"));
-    assert!(persisted_modes.1);
+    assert_eq!(persisted_modes.1.as_deref(), Some("priority"));
+    assert_eq!(persisted_modes.2.as_deref(), Some("priority"));
     let persisted_protocol: (String, String, String) = sqlx::query_as(
         "SELECT api_format::text,api_operation,request_protocol \
          FROM request_logs WHERE id=$1",
@@ -4770,10 +4775,10 @@ async fn request_log_insert_is_idempotent_and_worker_continues_after_failure() {
         repository.insert(&conflicting_summary).await,
         Err(ai_gateway::persistence::RepositoryError::DuplicateConflict { .. })
     ));
-    let mut conflicting_fast_mode = event.clone();
-    conflicting_fast_mode.fast_mode = false;
+    let mut conflicting_service_tier = event.clone();
+    conflicting_service_tier.service_tier = Some("default".into());
     assert!(matches!(
-        repository.insert(&conflicting_fast_mode).await,
+        repository.insert(&conflicting_service_tier).await,
         Err(ai_gateway::persistence::RepositoryError::DuplicateConflict { .. })
     ));
     let mut conflicting_peak_pricing = event.clone();
@@ -8722,7 +8727,8 @@ async fn proxy_request_logs_reach_postgres_for_terminal_and_rejected_requests() 
     assert_eq!(success.api_format, "open_ai_chat_completions");
     assert_eq!(success.client_model, seed.client_model);
     assert_eq!(success.reasoning_effort.as_deref(), Some("high"));
-    assert!(success.fast_mode);
+    assert_eq!(success.requested_service_tier.as_deref(), Some("priority"));
+    assert_eq!(success.service_tier.as_deref(), Some("priority"));
     assert_eq!(success.upstream_model.as_deref(), Some("upstream-v1"));
     assert_eq!(success.model_rule_id, Some(seed.rule));
     assert_eq!(success.channel_group_id, Some(seed.group));
@@ -8850,7 +8856,8 @@ async fn proxy_request_logs_reach_postgres_for_terminal_and_rejected_requests() 
     assert_eq!(rejected.outcome, "rejected");
     assert_eq!(rejected.response_status_code, Some(404));
     assert_eq!(rejected.reasoning_effort.as_deref(), Some("high"));
-    assert!(rejected.fast_mode);
+    assert_eq!(rejected.requested_service_tier.as_deref(), Some("priority"));
+    assert_eq!(rejected.service_tier, None);
     assert_eq!(rejected.upstream_model, None);
     assert_eq!(rejected.model_rule_id, None);
     assert_eq!(rejected.channel_id, None);

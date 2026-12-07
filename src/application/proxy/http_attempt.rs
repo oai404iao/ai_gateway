@@ -12,6 +12,7 @@ use super::{
     CompletionGuard, ProxyError, RequestOutcome,
     candidate::{self, JsonPreparationError},
     forward_request_headers, proxy_error_with_source,
+    request_parsing::{OutboundRequestBody, UpstreamRequestFacts, inspect_upstream_request},
 };
 use crate::{
     application::{
@@ -20,7 +21,8 @@ use crate::{
         request_body::{ImageEditBodyError, PreparedRequestBody, ReplayableRequestBody},
     },
     domain::{
-        ApiOperation, CompiledChannel, RequestCompression, RequestProtocol, UpstreamTimeoutDefaults,
+        ApiOperation, CompiledAdvancedBilling, CompiledChannel, RequestCompression,
+        RequestProtocol, UpstreamTimeoutDefaults,
     },
     transforms::TransformApplyError,
     upstream::{
@@ -43,6 +45,8 @@ pub(super) struct HttpRequestInput<'a> {
 pub(super) struct PreparedHttpRequest {
     pub request: reqwest::RequestBuilder,
     pub timeouts: ResolvedUpstreamTimeouts,
+    pub facts: UpstreamRequestFacts,
+    pub diagnostic_request_body: Option<Bytes>,
 }
 
 impl HttpRequestInput<'_> {
@@ -50,6 +54,7 @@ impl HttpRequestInput<'_> {
         &self,
         channel: &CompiledChannel,
         upstream_model: &str,
+        advanced_billing: &CompiledAdvancedBilling,
         connector: &PreparedUpstreamAttempt,
         clients: &UpstreamClientRegistry,
         defaults: UpstreamTimeoutDefaults,
@@ -67,7 +72,7 @@ impl HttpRequestInput<'_> {
                 ),
             ));
         }
-        let body = match self.body {
+        let (uncompressed_json, image_edit_for_inspection, body) = match self.body {
             PreparedRequestBody::Json(bytes) => {
                 let body = candidate::prepare_json(
                     bytes,
@@ -86,7 +91,11 @@ impl HttpRequestInput<'_> {
                     }
                     JsonPreparationError::Connector(error) => PreparationError::AdaptBody(error),
                 })?;
-                ReplayableRequestBody::Memory(body)
+                (
+                    Some(body.clone()),
+                    None,
+                    ReplayableRequestBody::Memory(body),
+                )
             }
             PreparedRequestBody::ImageEdit(edit) => {
                 let mut edit = edit.clone();
@@ -100,12 +109,51 @@ impl HttpRequestInput<'_> {
                         ImageEditBodyError::JsonTransformUnsupported,
                     )));
                 }
-                connector
+                let inspected_edit = edit.clone();
+                let replayable = connector
                     .adapt_image_edit(edit)
                     .await
-                    .map_err(PreparationError::AdaptBody)?
+                    .map_err(PreparationError::AdaptBody)?;
+                (None, Some(inspected_edit), replayable)
             }
         };
+
+        let will_encode = channel.request_compression() != RequestCompression::Default
+            && self.operation == ApiOperation::Responses;
+        let body_changed = self.body_changed
+            || self.client_model != upstream_model
+            || !transforms.request_json().is_empty()
+            || connector.changes_request_body()
+            || will_encode;
+        let headers =
+            candidate::transform_headers(self.headers, body_changed, transforms.request_headers())
+                .map_err(PreparationError::Headers)?;
+        let mut headers = forward_request_headers(&headers);
+        let target = connector
+            .upstream_url(channel, self.uri)
+            .map_err(PreparationError::connector)?;
+        connector
+            .inject_headers(&mut headers, channel, self.protocol)
+            .map_err(PreparationError::connector)?;
+
+        let facts = if let Some(json_bytes) = uncompressed_json.as_ref() {
+            inspect_upstream_request(
+                self.operation,
+                OutboundRequestBody::Json(json_bytes),
+                &headers,
+                advanced_billing,
+            )
+        } else if let Some(edit) = image_edit_for_inspection.as_ref() {
+            inspect_upstream_request(
+                self.operation,
+                OutboundRequestBody::ImageEdit(edit),
+                &headers,
+                advanced_billing,
+            )
+        } else {
+            UpstreamRequestFacts::default()
+        };
+
         let (body, encoded) =
             encode_upstream_request_body(body, channel.request_compression(), self.operation)
                 .map_err(|source| {
@@ -118,21 +166,6 @@ impl HttpRequestInput<'_> {
                     PreparationError::Upstream(ProxyError::upstream_request_encoding_failed())
                 })?;
 
-        let body_changed = self.body_changed
-            || self.client_model != upstream_model
-            || !transforms.request_json().is_empty()
-            || connector.changes_request_body()
-            || encoded;
-        let headers =
-            candidate::transform_headers(self.headers, body_changed, transforms.request_headers())
-                .map_err(PreparationError::Headers)?;
-        let mut headers = forward_request_headers(&headers);
-        let target = connector
-            .upstream_url(channel, self.uri)
-            .map_err(PreparationError::connector)?;
-        connector
-            .inject_headers(&mut headers, channel, self.protocol)
-            .map_err(PreparationError::connector)?;
         if encoded {
             headers.insert(CONTENT_ENCODING, HeaderValue::from_static("zstd"));
             headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -169,6 +202,8 @@ impl HttpRequestInput<'_> {
                 .headers(headers)
                 .body(body),
             timeouts: resolved.timeouts(),
+            facts,
+            diagnostic_request_body: uncompressed_json,
         })
     }
 }

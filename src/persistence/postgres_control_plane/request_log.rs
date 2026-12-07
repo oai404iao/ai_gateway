@@ -982,7 +982,7 @@ impl PostgresRequestLogRepository {
                   cache_write_tokens,output_tokens,model_id,currency,price_unit_tokens,\
                   price_effective_at,input_unit_price,cached_input_unit_price,\
                   cache_write_unit_price,output_unit_price,cost_amount,error_code,error_summary,\
-                  reasoning_tokens,reasoning_effort,fast_mode,peak_pricing) \
+                  reasoning_tokens,reasoning_effort,requested_service_tier,service_tier,peak_pricing) \
                  SELECT input.id,input.started_at,input.completed_at,input.user_id,input.api_key_id,\
                         input.request_source,input.api_format::api_format,input.api_operation,\
                         input.request_protocol,input.client_model,input.upstream_model,\
@@ -994,7 +994,8 @@ impl PostgresRequestLogRepository {
                         input.input_unit_price,input.cached_input_unit_price,\
                         input.cache_write_unit_price,input.output_unit_price,input.cost_amount,\
                         input.error_code,input.error_summary,input.reasoning_tokens,\
-                        input.reasoning_effort,input.fast_mode,input.peak_pricing \
+                        input.reasoning_effort,input.requested_service_tier,input.service_tier,\
+                        input.peak_pricing \
                  FROM UNNEST(\
                     $1::uuid[],$2::timestamptz[],$3::timestamptz[],$4::uuid[],$5::uuid[],\
                     $6::text[],$7::text[],$8::text[],$9::text[],$10::text[],$11::text[],\
@@ -1002,7 +1003,8 @@ impl PostgresRequestLogRepository {
                     $17::int4[],$18::int4[],$19::numeric[],$20::int8[],$21::int8[],$22::int8[],\
                     $23::int8[],$24::uuid[],$25::text[],$26::int8[],$27::timestamptz[],\
                     $28::numeric[],$29::numeric[],$30::numeric[],$31::numeric[],$32::numeric[],\
-                    $33::text[],$34::text[],$35::int8[],$36::text[],$37::bool[],$38::bool[]\
+                    $33::text[],$34::text[],$35::int8[],$36::text[],$37::text[],$38::text[],\
+                    $39::bool[]\
                  ) AS input(\
                     id,started_at,completed_at,user_id,api_key_id,request_source,api_format,\
                     api_operation,request_protocol,client_model,upstream_model,model_rule_id,\
@@ -1011,7 +1013,7 @@ impl PostgresRequestLogRepository {
                     cache_write_tokens,output_tokens,model_id,currency,price_unit_tokens,\
                     price_effective_at,input_unit_price,cached_input_unit_price,\
                     cache_write_unit_price,output_unit_price,cost_amount,error_code,error_summary,\
-                    reasoning_tokens,reasoning_effort,fast_mode,peak_pricing\
+                    reasoning_tokens,reasoning_effort,requested_service_tier,service_tier,peak_pricing\
                  ) \
                  ON CONFLICT (id) DO NOTHING \
                  RETURNING id",
@@ -1052,7 +1054,8 @@ impl PostgresRequestLogRepository {
                 .bind(&batch.error_summaries)
                 .bind(&batch.reasoning_tokens)
                 .bind(&batch.reasoning_efforts)
-                .bind(&batch.fast_modes)
+                .bind(&batch.requested_service_tiers)
+                .bind(&batch.service_tiers)
                 .bind(&batch.peak_pricing)
                 .fetch_all(&self.pool)
                 .await?
@@ -1082,8 +1085,8 @@ impl PostgresRequestLogRepository {
                             cache_write_tokens,output_tokens,reasoning_tokens,\
                             model_id,currency,price_unit_tokens,price_effective_at,input_unit_price,\
                             cached_input_unit_price,cache_write_unit_price,output_unit_price,\
-                            cost_amount,error_code,error_summary,reasoning_effort,fast_mode,\
-                            peak_pricing \
+                            cost_amount,error_code,error_summary,reasoning_effort,\
+                            requested_service_tier,service_tier,peak_pricing \
                      FROM request_logs WHERE id = ANY($1)",
                 )
                 .bind(&ids)
@@ -1363,7 +1366,7 @@ pub(in crate::persistence) fn redact_self_service_request_log(log: &mut ConsoleR
     log.channel_name = None;
 }
 
-pub(super) const CONSOLE_REQUEST_LOG_COLUMNS: &str = "log.id,log.started_at,log.completed_at,log.user_id,request_user.display_name AS user_name,log.api_key_id,log.request_source,log.api_format::text AS api_format,log.api_operation,log.request_protocol,log.client_model,log.reasoning_effort,log.fast_mode,log.upstream_model,log.model_rule_id,log.channel_group_id,channel_group.label AS channel_group_name,log.channel_id,channel.label AS channel_name,log.outcome,log.response_status_code,log.ttft_ms,log.total_duration_ms,log.output_tokens_per_second,log.input_tokens,log.cached_input_tokens,log.cache_write_tokens,log.output_tokens,log.reasoning_tokens,log.cost_amount,log.peak_pricing,log.error_code,log.error_summary,receipt.settled_at AS billed_at";
+pub(super) const CONSOLE_REQUEST_LOG_COLUMNS: &str = "log.id,log.started_at,log.completed_at,log.user_id,request_user.display_name AS user_name,log.api_key_id,log.request_source,log.api_format::text AS api_format,log.api_operation,log.request_protocol,log.client_model,log.reasoning_effort,log.requested_service_tier,log.service_tier,log.upstream_model,log.model_rule_id,log.channel_group_id,channel_group.label AS channel_group_name,log.channel_id,channel.label AS channel_name,log.outcome,log.response_status_code,log.ttft_ms,log.total_duration_ms,log.output_tokens_per_second,log.input_tokens,log.cached_input_tokens,log.cache_write_tokens,log.output_tokens,log.reasoning_tokens,log.cost_amount,log.peak_pricing,log.error_code,log.error_summary,receipt.settled_at AS billed_at";
 
 pub(super) async fn query_console_request_log(
     pool: &PgPool,

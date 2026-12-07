@@ -98,7 +98,7 @@ describe("RequestLogsView", () => {
     expect(screen.getByLabelText("Output tokens: 4")).toHaveTextContent("4");
     expect(screen.getByLabelText("Reasoning tokens: 1")).toHaveTextContent("1");
     expect(screen.getByLabelText("Reasoning effort: High")).toHaveTextContent("High");
-    expect(screen.getByLabelText("Fast mode")).toHaveTextContent("Fast");
+    expect(screen.getByLabelText("Service tier: priority")).toHaveTextContent("priority");
     expect(screen.queryByLabelText("Peak pricing")).not.toBeInTheDocument();
     expect(screen.getByLabelText("TTFT: 100 ms")).toBeVisible();
     expect(screen.getByLabelText("Total duration: 1 s")).toBeVisible();
@@ -150,7 +150,8 @@ describe("RequestLogsView", () => {
             {
               ...REQUEST_LOG,
               reasoning_effort: null,
-              fast_mode: false,
+              requested_service_tier: "default",
+              service_tier: "default",
             },
           ],
           next_cursor: null,
@@ -165,7 +166,42 @@ describe("RequestLogsView", () => {
       REQUEST_LOG.client_model,
     );
     expect(screen.queryByLabelText(/Reasoning effort:/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Fast mode")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Service tier:/)).not.toBeInTheDocument();
+  });
+
+  it("surfaces upstream service tier downgrades in the table badge and detail drawer", async () => {
+    seedUserSession();
+    const downgradedLog = {
+      ...REQUEST_LOG,
+      id: "11111111-2222-4333-8444-777777777777",
+      requested_service_tier: "priority",
+      service_tier: "default",
+    };
+    server.use(
+      http.get("/console/v1/me/request-logs", () =>
+        HttpResponse.json({ items: [downgradedLog], next_cursor: null }),
+      ),
+      http.get(`/console/v1/me/request-logs/${downgradedLog.id}`, () =>
+        HttpResponse.json(downgradedLog),
+      ),
+    );
+
+    const user = userEvent.setup();
+    await renderAppAt("/usage/request-logs");
+
+    const badge = await screen.findByLabelText("Service tier: priority → default");
+    expect(badge).toHaveTextContent("default");
+    expect(badge).toHaveAttribute("title", "Service tier: priority → default");
+
+    await user.click(screen.getByText(downgradedLog.client_model));
+    const detail = within(await screen.findByRole("complementary", { name: "Request log" }));
+    const serviceTierField = (await detail.findByText("Service tier", { selector: "dt" }))
+      .parentElement;
+    expect(serviceTierField).toHaveTextContent("default");
+    const requestedServiceTierField = (
+      await detail.findByText("Requested service tier", { selector: "dt" })
+    ).parentElement;
+    expect(requestedServiceTierField).toHaveTextContent("priority");
   });
 
   it("adds user and channel names only to the system request-log table", async () => {
@@ -336,6 +372,7 @@ describe("RequestLogsView", () => {
       "Model",
       "Operation",
       "Protocol",
+      "Service tier",
       "Channel group",
       "Channel",
       "User",
@@ -431,6 +468,7 @@ describe("RequestLogsView", () => {
       "Model",
       "Operation",
       "Protocol",
+      "Service tier",
       "Channel group",
       "Outcome",
       "Tokens",

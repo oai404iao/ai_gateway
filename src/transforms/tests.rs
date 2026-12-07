@@ -63,6 +63,52 @@ fn compiler_limits_sse_selectors_and_protects_immutable_envelope_fields() {
 }
 
 #[test]
+fn compiler_rejects_sse_patches_mutating_service_tier_or_usage() {
+    for path in ["/service_tier", "/usage", "/usage/prompt_tokens"] {
+        let document = json!({
+            "version": 1,
+            "api_format": "open_ai_chat_completions",
+            "sse": [{
+                "event": "chat.completion.chunk",
+                "json": [{"op": "replace", "path": path, "value": "tampered"}]
+            }]
+        });
+        assert!(
+            matches!(
+                compile_document(&document, CHAT),
+                Err(TransformCompileError::ProtectedSseJsonPath)
+            ),
+            "chat SSE path {path} must be protected"
+        );
+    }
+
+    for path in [
+        "/service_tier",
+        "/usage",
+        "/usage/input_tokens",
+        "/response/service_tier",
+        "/response/usage",
+        "/response/usage/input_tokens",
+    ] {
+        let document = json!({
+            "version": 1,
+            "api_format": "open_ai_responses",
+            "sse": [{
+                "event": "response.completed",
+                "json": [{"op": "replace", "path": path, "value": "tampered"}]
+            }]
+        });
+        assert!(
+            matches!(
+                compile_document(&document, RESPONSES),
+                Err(TransformCompileError::ProtectedSseJsonPath)
+            ),
+            "responses SSE path {path} must be protected"
+        );
+    }
+}
+
+#[test]
 fn image_noop_transform_layers_compose_without_sse_state() {
     let plan = compile_document(
         &json!({"version": 1, "api_format": "open_ai_images"}),

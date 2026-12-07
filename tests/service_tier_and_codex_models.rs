@@ -21,13 +21,20 @@ use uuid::Uuid;
 
 use ai_gateway::{
     application::{ProxyService, RequestLogSink},
-    domain::{ApiOperation, ConnectorKind, RequestCompression, RequestLogEvent, RequestLogOutcome},
+    domain::{
+        ApiOperation, AutomaticDisableSettings, ConnectorKind, PassiveHealthSettings,
+        RequestCompression, RequestLogEvent, RequestLogOutcome, RequestRetrySettings,
+        ResponsesWebSocketSettings, ScheduledTestingSettings, SessionAffinitySettings,
+        SystemRuntimeSettings, UpstreamTimeoutDefaults,
+    },
     http,
     persistence::{
         ApiKeyRecord, ChannelGroupRecord, ChannelRecord, ControlPlaneRecords, ModelRecord,
         ModelRuleRecord, ModelRuleRouteCandidate, ModelRuleRoutingTier,
     },
-    runtime_config::{RuntimeConfig, compile_control_plane},
+    runtime_config::{
+        RuntimeConfig, compile_control_plane, compile_control_plane_with_system_settings,
+    },
 };
 
 const CLIENT_KEY: &str = "sk-service-tier-codex-test";
@@ -512,7 +519,7 @@ async fn service_tier_validation_enforces_enabled_tiers_aliases_and_header() {
 #[tokio::test]
 async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_without_double_multiplying()
  {
-    // Case 1: Client requests `ultrafast` (6x), upstream downgrades and returns `service_tier: "default"` in SSE -> billed at 1x, fast_mode = false.
+    // Case 1: Client requests `ultrafast` (6x), upstream downgrades and returns `service_tier: "default"` in SSE -> billed at 1x, requested = ultrafast, effective = default.
     let sse_downgraded = concat!(
         "event: response.completed\n",
         "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"service_tier\":\"default\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}\n\n"
@@ -554,9 +561,13 @@ async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_witho
         events1[0].billing.as_ref().unwrap().cost_amount,
         Some(Decimal::from(20))
     );
-    assert!(!events1[0].fast_mode);
+    assert_eq!(
+        events1[0].requested_service_tier.as_deref(),
+        Some("ultrafast")
+    );
+    assert_eq!(events1[0].service_tier.as_deref(), Some("default"));
 
-    // Case 2: Client requests `ultrafast` (6x), upstream omits `service_tier` -> billed at 6x (120), fast_mode = true.
+    // Case 2: Client requests `ultrafast` (6x), upstream omits `service_tier` -> billed at 6x (120).
     let json_omitted =
         br#"{"id":"cmpl_2","usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#
             .to_vec();
@@ -595,7 +606,11 @@ async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_witho
         events2[0].billing.as_ref().unwrap().cost_amount,
         Some(Decimal::from(120))
     );
-    assert!(events2[0].fast_mode);
+    assert_eq!(
+        events2[0].requested_service_tier.as_deref(),
+        Some("ultrafast")
+    );
+    assert_eq!(events2[0].service_tier.as_deref(), Some("ultrafast"));
 
     // Case 3: Client requests `priority` (2x) via `service_tiers` -> billed at 2x (40),
     // and legacy `/service_tier` in `request_multipliers` is rejected during compilation.
@@ -619,7 +634,11 @@ async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_witho
         events3[1].billing.as_ref().unwrap().cost_amount,
         Some(Decimal::from(40))
     );
-    assert!(events3[1].fast_mode);
+    assert_eq!(
+        events3[1].requested_service_tier.as_deref(),
+        Some("priority")
+    );
+    assert_eq!(events3[1].service_tier.as_deref(), Some("priority"));
 
     let legacy_compile_err = compile_control_plane(build_records(
         &format!("http://{addr2}"),
@@ -782,4 +801,266 @@ async fn v1_models_returns_standard_openai_or_codex_format_with_etag_and_304() {
     );
     let empty_body = not_modified.into_body().collect().await.unwrap().to_bytes();
     assert!(empty_body.is_empty());
+}
+
+#[tokio::test]
+async fn observed_auto_service_tier_preserves_outbound_tier_billing_in_sse_and_json() {
+    // Upstream echoes `service_tier: "auto"` in SSE response.completed -> must NOT overwrite `priority` (2x).
+    let sse_auto = concat!(
+        "event: response.completed\n",
+        "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_auto\",\"service_tier\":\"auto\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}\n\n"
+    )
+    .as_bytes()
+    .to_vec();
+    let (addr_sse, _) = start_mock_upstream("text/event-stream", sse_auto).await;
+    let sink_sse = RecordingSink::default();
+    let runtime_sse = Arc::new(RuntimeConfig::new(
+        compile_control_plane(build_records(
+            &format!("http://{addr_sse}"),
+            service_tier_advanced_billing(),
+            false,
+        ))
+        .unwrap(),
+    ));
+    let app_sse = http::router(
+        ProxyService::with_log_sink(runtime_sse, 1_048_576, Arc::new(sink_sse.clone())).unwrap(),
+    );
+    let resp_sse = app_sse
+        .oneshot(
+            Request::post("/v1/responses")
+                .header("authorization", format!("Bearer {CLIENT_KEY}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"model":"gpt-5.4","stream":true,"service_tier":"priority","input":"hi"}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_sse.status(), StatusCode::OK);
+    let _ = resp_sse.into_body().collect().await.unwrap();
+    let events_sse = sink_sse.events();
+    assert_eq!(events_sse.len(), 1);
+    // Base cost: 10 * 1 + 5 * 2 = 20; priority = 2x -> 40.
+    assert_eq!(
+        events_sse[0].billing.as_ref().unwrap().cost_amount,
+        Some(Decimal::from(40))
+    );
+    assert_eq!(
+        events_sse[0].requested_service_tier.as_deref(),
+        Some("priority")
+    );
+    assert_eq!(events_sse[0].service_tier.as_deref(), Some("priority"));
+
+    // Upstream echoes `service_tier: "auto"` in JSON -> must NOT overwrite `ultrafast` (6x).
+    let json_auto = br#"{"id":"cmpl_auto","service_tier":"auto","usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#.to_vec();
+    let (addr_json, _) = start_mock_upstream("application/json", json_auto).await;
+    let sink_json = RecordingSink::default();
+    let runtime_json = Arc::new(RuntimeConfig::new(
+        compile_control_plane(build_records(
+            &format!("http://{addr_json}"),
+            service_tier_advanced_billing(),
+            false,
+        ))
+        .unwrap(),
+    ));
+    let app_json = http::router(
+        ProxyService::with_log_sink(runtime_json, 1_048_576, Arc::new(sink_json.clone())).unwrap(),
+    );
+    let resp_json = app_json
+        .oneshot(
+            Request::post("/v1/chat/completions")
+                .header("authorization", format!("Bearer {CLIENT_KEY}"))
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"model":"gpt-5.4","service_tier":"ultrafast","messages":[]}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp_json.status(), StatusCode::OK);
+    let _ = resp_json.into_body().collect().await.unwrap();
+    let events_json = sink_json.events();
+    assert_eq!(events_json.len(), 1);
+    // Base cost 20 * 6x = 120.
+    assert_eq!(
+        events_json[0].billing.as_ref().unwrap().cost_amount,
+        Some(Decimal::from(120))
+    );
+    assert_eq!(
+        events_json[0].requested_service_tier.as_deref(),
+        Some("ultrafast")
+    );
+    assert_eq!(events_json[0].service_tier.as_deref(), Some("ultrafast"));
+}
+
+#[tokio::test]
+async fn channel_request_json_transforms_affect_billing_and_recompute_on_retry() {
+    let json_auto =
+        br#"{"id":"resp_ok","service_tier":"auto","usage":{"input_tokens":10,"output_tokens":5}}"#
+            .to_vec();
+    let (ok_addr, _) = start_mock_upstream("application/json", json_auto).await;
+
+    // 503 failing upstream to trigger retry from candidate 1 to candidate 2.
+    let fail_app = Router::new().route(
+        "/v1/responses",
+        post(|| async {
+            Response::builder()
+                .status(StatusCode::SERVICE_UNAVAILABLE)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"error":{"message":"busy"}}"#))
+                .unwrap()
+        }),
+    );
+    let fail_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fail_addr = fail_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(fail_listener, fail_app).await;
+    });
+
+    let mut advanced_billing = service_tier_advanced_billing();
+    advanced_billing["request_multipliers"] = json!([
+        {
+            "json_pointer": "/reasoning/effort",
+            "value": "high",
+            "multiplier": "1.5"
+        }
+    ]);
+
+    // Case 1: Single channel injects `service_tier = "ultrafast"` (6x) and `reasoning.effort = "high"` (1.5x).
+    // Client sends default tier with no reasoning effort -> billed at 6 * 1.5 = 9x (20 * 9 = 180).
+    let mut records = build_records(
+        &format!("http://{ok_addr}"),
+        advanced_billing.clone(),
+        false,
+    );
+    for ch in &mut records.channels {
+        if ch.api_operation == ApiOperation::Responses {
+            ch.override_document = json!({
+                "version": 1,
+                "api_format": "open_ai_responses",
+                "request_json": [
+                    {"op": "add", "path": "/service_tier", "value": "ultrafast"},
+                    {"op": "add", "path": "/reasoning", "value": {"effort": "high"}}
+                ]
+            });
+        }
+    }
+    let sink = RecordingSink::default();
+    let runtime = Arc::new(RuntimeConfig::new(compile_control_plane(records).unwrap()));
+    let app = http::router(
+        ProxyService::with_log_sink(runtime, 1_048_576, Arc::new(sink.clone())).unwrap(),
+    );
+    let resp = app
+        .oneshot(
+            Request::post("/v1/responses")
+                .header("authorization", format!("Bearer {CLIENT_KEY}"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"model":"gpt-5.4","input":"hi"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let _ = resp.into_body().collect().await.unwrap();
+    let events = sink.events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events[0].requested_service_tier.as_deref(),
+        Some("ultrafast")
+    );
+    assert_eq!(events[0].service_tier.as_deref(), Some("ultrafast"));
+    assert_eq!(events[0].reasoning_effort.as_deref(), Some("high"));
+    // Base cost 20 * 6 (ultrafast) * 1.5 (reasoning.effort=high) = 180.
+    assert_eq!(
+        events[0].billing.as_ref().unwrap().cost_amount,
+        Some(Decimal::from(180))
+    );
+
+    // Case 2: Retry from candidate 1 (injects ultrafast + reasoning.effort=high, returns 503)
+    // to candidate 2 (no transforms, returns 200) -> candidate 1's transformed facts must NOT leak.
+    let mut retry_records = build_records(&format!("http://{fail_addr}"), advanced_billing, false);
+    let mut fallback_channel = retry_records
+        .channels
+        .iter()
+        .find(|ch| ch.api_operation == ApiOperation::Responses)
+        .unwrap()
+        .clone();
+    for ch in &mut retry_records.channels {
+        if ch.api_operation == ApiOperation::Responses {
+            ch.override_document = json!({
+                "version": 1,
+                "api_format": "open_ai_responses",
+                "request_json": [
+                    {"op": "add", "path": "/service_tier", "value": "ultrafast"},
+                    {"op": "add", "path": "/reasoning", "value": {"effort": "high"}}
+                ]
+            });
+        }
+    }
+    fallback_channel.id = Uuid::new_v4();
+    fallback_channel.logical_channel_id = Uuid::new_v4();
+    fallback_channel.access_id = Uuid::new_v4();
+    fallback_channel.name = "responses-fallback".into();
+    fallback_channel.base_url = format!("http://{ok_addr}");
+    fallback_channel.override_document = json!({});
+    let fallback_id = fallback_channel.id;
+    retry_records.channels.push(fallback_channel);
+    for rule in &mut retry_records.model_rules {
+        if rule.api_operation == ApiOperation::Responses && rule.client_model == "gpt-5.4" {
+            rule.routing_tiers.push(ModelRuleRoutingTier {
+                priority: 1,
+                selection_strategy: "weighted_random".into(),
+                candidates: vec![ModelRuleRouteCandidate {
+                    channel_id: fallback_id,
+                    upstream_model: "gpt-5.4".into(),
+                    weight: 1,
+                }],
+            });
+        }
+    }
+    let retry_settings = SystemRuntimeSettings::new_with_all_and_websocket(
+        UpstreamTimeoutDefaults::default(),
+        RequestRetrySettings::new(true, 1, Arc::from([503_u16])),
+        PassiveHealthSettings::default(),
+        AutomaticDisableSettings::default(),
+        ScheduledTestingSettings::default(),
+        SessionAffinitySettings::default(),
+        ResponsesWebSocketSettings::default(),
+    );
+    let retry_sink = RecordingSink::default();
+    let retry_runtime = Arc::new(RuntimeConfig::new(
+        compile_control_plane_with_system_settings(retry_records, retry_settings).unwrap(),
+    ));
+    let retry_app = http::router(
+        ProxyService::with_log_sink(retry_runtime, 1_048_576, Arc::new(retry_sink.clone()))
+            .unwrap(),
+    );
+    let retry_resp = retry_app
+        .oneshot(
+            Request::post("/v1/responses")
+                .header("authorization", format!("Bearer {CLIENT_KEY}"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"model":"gpt-5.4","input":"hi"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(retry_resp.status(), StatusCode::OK);
+    let _ = retry_resp.into_body().collect().await.unwrap();
+    let retry_events = retry_sink.events();
+    assert_eq!(retry_events.len(), 1);
+    assert_eq!(retry_events[0].channel_id, Some(fallback_id));
+    assert_eq!(
+        retry_events[0].requested_service_tier.as_deref(),
+        Some("default")
+    );
+    assert_eq!(retry_events[0].service_tier.as_deref(), Some("default"));
+    assert_eq!(retry_events[0].reasoning_effort, None);
+    // Base cost 20 * 1x = 20 (no leak from candidate 1's 9x transforms).
+    assert_eq!(
+        retry_events[0].billing.as_ref().unwrap().cost_amount,
+        Some(Decimal::from(20))
+    );
 }

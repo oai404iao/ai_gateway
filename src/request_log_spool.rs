@@ -476,7 +476,7 @@ fn parse_header(header: &[u8; FRAME_HEADER_BYTES]) -> Result<ParsedHeader, Spool
         ));
     }
     let schema_version = i16::from_le_bytes([header[4], header[5]]);
-    if schema_version != crate::request_log_journal::REQUEST_LOG_SCHEMA_VERSION {
+    if !crate::request_log_journal::is_supported_request_log_schema_version(schema_version) {
         return Err(JournalCodecError::UnsupportedVersion {
             version: schema_version,
         }
@@ -680,7 +680,8 @@ mod tests {
             request_protocol: RequestProtocol::NonStream,
             client_model: "spool-test".into(),
             reasoning_effort: None,
-            fast_mode: false,
+            requested_service_tier: None,
+            service_tier: None,
             upstream_model: None,
             model_rule_id: None,
             channel_group_id: None,
@@ -1040,6 +1041,79 @@ mod tests {
         let batch = reader.read_batch(10).await.unwrap();
         assert_eq!(batch.records.len(), 1);
         assert_eq!(batch.records[0].request_log_id, first.id);
+        drop(reader);
+        drop(spool);
+    }
+
+    #[tokio::test]
+    async fn reopen_reads_and_decodes_legacy_v10_and_current_v11_spool_frames() {
+        let directory = directory();
+        let legacy_id = Uuid::new_v4();
+        let legacy_payload = serde_json::to_vec(&serde_json::json!({
+            "id": legacy_id,
+            "started_at": "2026-07-22T00:00:00Z",
+            "completed_at": "2026-07-22T00:00:01Z",
+            "user_id": Uuid::new_v4(),
+            "api_key_id": Uuid::new_v4(),
+            "request_source": "client",
+            "api_format": "open_ai_responses",
+            "api_operation": "responses",
+            "request_protocol": "sse",
+            "client_model": "legacy-model",
+            "reasoning_effort": "high",
+            "fast_mode": true,
+            "upstream_credential_id": null,
+            "outcome": "succeeded",
+            "response_status_code": 200,
+            "total_duration_ms": 10,
+            "error_summary": null
+        }))
+        .unwrap();
+        {
+            let spool = RequestLogSpool::open(directory.path(), u64::MAX).unwrap();
+            drop(spool);
+        }
+        let mut frame = Vec::with_capacity(super::FRAME_HEADER_BYTES + legacy_payload.len());
+        frame.extend_from_slice(&super::FRAME_MAGIC);
+        frame.extend_from_slice(&10_i16.to_le_bytes());
+        frame.extend_from_slice(&0_u16.to_le_bytes());
+        frame.extend_from_slice(&(legacy_payload.len() as u32).to_le_bytes());
+        frame.extend_from_slice(&crc32fast::hash(&legacy_payload).to_le_bytes());
+        frame.extend_from_slice(legacy_id.as_bytes());
+        frame.extend_from_slice(&legacy_payload);
+        OpenOptions::new()
+            .append(true)
+            .open(
+                directory
+                    .path()
+                    .join(super::JOURNAL_DIRECTORY)
+                    .join(super::EVENTS_FILE),
+            )
+            .unwrap()
+            .write_all(&frame)
+            .unwrap();
+
+        let spool = Arc::new(RequestLogSpool::open(directory.path(), u64::MAX).unwrap());
+        let mut current = event();
+        current.requested_service_tier = Some("priority".into());
+        current.service_tier = Some("priority".into());
+        spool.append(&current).unwrap();
+        spool.sync_data().unwrap();
+
+        let mut reader = spool.reader().await.unwrap();
+        let batch = reader.read_batch(10).await.unwrap();
+        assert_eq!(batch.records.len(), 2);
+        let decoded_legacy = batch.records[0].decode().unwrap();
+        assert_eq!(decoded_legacy.id, legacy_id);
+        assert_eq!(decoded_legacy.requested_service_tier, None);
+        assert_eq!(decoded_legacy.service_tier, None);
+        let decoded_current = batch.records[1].decode().unwrap();
+        assert_eq!(decoded_current.id, current.id);
+        assert_eq!(
+            decoded_current.requested_service_tier.as_deref(),
+            Some("priority")
+        );
+        assert_eq!(decoded_current.service_tier.as_deref(), Some("priority"));
         drop(reader);
         drop(spool);
     }

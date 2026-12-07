@@ -224,14 +224,6 @@ impl PreparedRequestBody {
         }
     }
 
-    pub(crate) fn request_value(&self) -> Value {
-        match self {
-            Self::Json(body) => serde_json::from_slice(body)
-                .expect("JSON proxy bodies are validated before billing"),
-            Self::ImageEdit(body) => body.request_value(),
-        }
-    }
-
     pub(crate) fn apply_policy(
         self,
         interface: RequestInterface,
@@ -279,7 +271,7 @@ impl ImageEditRequestBody {
         })
     }
 
-    fn request_value(&self) -> Value {
+    pub(crate) fn request_value(&self) -> Value {
         let mut object = Map::new();
         for field in self.text_fields.iter() {
             let Ok(value) = std::str::from_utf8(&field.value) else {

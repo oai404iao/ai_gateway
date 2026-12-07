@@ -6724,8 +6724,8 @@ async fn request_log_filters_match_the_console_contract() {
     ] {
         sqlx::query(
             "INSERT INTO request_logs \
-             (id,started_at,completed_at,user_id,api_key_id,api_format,api_operation,client_model,upstream_model,outcome,ttft_ms,total_duration_ms,output_tokens_per_second,reasoning_effort,fast_mode,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,reasoning_tokens,cost_amount,error_code,error_summary,peak_pricing) \
-             VALUES ($1,$2,$2,$3,$4,'open_ai_chat_completions','chat_completion',$5,$6,$7,100,1000,5.5556,'high',true,12,2,1,5,1,CASE WHEN $7='failed' THEN 0 ELSE NULL END,$8,$9,$10)",
+             (id,started_at,completed_at,user_id,api_key_id,api_format,api_operation,client_model,upstream_model,outcome,ttft_ms,total_duration_ms,output_tokens_per_second,reasoning_effort,requested_service_tier,service_tier,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,reasoning_tokens,cost_amount,error_code,error_summary,peak_pricing) \
+             VALUES ($1,$2,$2,$3,$4,'open_ai_chat_completions','chat_completion',$5,$6,$7,100,1000,5.5556,'high','priority','priority',12,2,1,5,1,CASE WHEN $7='failed' THEN 0 ELSE NULL END,$8,$9,$10)",
         )
         .bind(id)
         .bind(now)
@@ -6776,7 +6776,8 @@ async fn request_log_filters_match_the_console_contract() {
     assert_eq!(body["items"][0]["api_operation"], "chat_completion");
     assert_eq!(body["items"][0]["request_protocol"], "non_stream");
     assert_eq!(body["items"][0]["reasoning_effort"], "high");
-    assert_eq!(body["items"][0]["fast_mode"], true);
+    assert_eq!(body["items"][0]["requested_service_tier"], "priority");
+    assert_eq!(body["items"][0]["service_tier"], "priority");
     assert_eq!(body["items"][0]["peak_pricing"], true);
     assert_eq!(body["items"][0]["ttft_ms"], 100);
     assert_eq!(body["items"][0]["total_duration_ms"], 1000);
@@ -6806,7 +6807,8 @@ async fn request_log_filters_match_the_console_contract() {
     assert_eq!(detail["api_operation"], "chat_completion");
     assert_eq!(detail["request_protocol"], "non_stream");
     assert_eq!(detail["reasoning_effort"], "high");
-    assert_eq!(detail["fast_mode"], true);
+    assert_eq!(detail["requested_service_tier"], "priority");
+    assert_eq!(detail["service_tier"], "priority");
     assert_eq!(detail["peak_pricing"], true);
     assert_eq!(detail["output_tokens_per_second"], "5.5556");
     assert_eq!(detail["reasoning_tokens"], 1);

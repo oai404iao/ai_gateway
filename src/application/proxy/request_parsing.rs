@@ -21,13 +21,12 @@ use tokio_util::io::StreamReader;
 use super::ProxyError;
 use crate::{
     application::{
-        request_billing_multiplier, request_billing_multiplier_for_value,
-        request_body::{ImageEditBodyError, PreparedRequestBody},
+        request_billing_multiplier_for_value,
+        request_body::{ImageEditBodyError, ImageEditRequestBody, PreparedRequestBody},
     },
     domain::{
         ApiFormat, ApiOperation, CompiledAdvancedBilling, RequestProtocol,
-        SessionAffinityKeySource, SessionAffinitySettings, is_fast_service_tier,
-        normalize_service_tier,
+        SessionAffinityKeySource, SessionAffinitySettings, normalize_service_tier,
     },
     request_policy::client_header_explicitly_ignored,
     routing::SessionAffinityMatch,
@@ -67,7 +66,36 @@ pub(super) struct ParsedRequest {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct RequestLogMetadata {
     pub(super) reasoning_effort: Option<String>,
-    pub(super) fast_mode: bool,
+    pub(super) service_tier: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct UpstreamRequestFacts {
+    pub(crate) service_tier: Option<String>,
+    pub(crate) reasoning_effort: Option<String>,
+    pub(crate) request_billing_multiplier: Decimal,
+}
+
+impl Default for UpstreamRequestFacts {
+    fn default() -> Self {
+        Self {
+            service_tier: None,
+            reasoning_effort: None,
+            request_billing_multiplier: Decimal::ONE,
+        }
+    }
+}
+
+pub(crate) enum OutboundRequestBody<'a> {
+    Json(&'a [u8]),
+    ImageEdit(&'a ImageEditRequestBody),
+}
+
+pub(crate) const fn supports_service_tier(api_operation: ApiOperation) -> bool {
+    matches!(
+        api_operation,
+        ApiOperation::ChatCompletions | ApiOperation::Responses | ApiOperation::ResponsesWebSocket
+    )
 }
 
 pub(super) fn extract_requested_service_tier(
@@ -125,7 +153,6 @@ pub(super) fn parse_request(
     body: &PreparedRequestBody,
     headers: &HeaderMap,
 ) -> Result<ParsedRequest, ProxyError> {
-    let api_format = api_operation.api_format();
     if let Some(edit) = body.image_edit() {
         if edit.stream_requested() {
             return Err(ProxyError::image_edit_body(
@@ -164,15 +191,15 @@ pub(super) fn parse_request(
             "image_streaming_unsupported",
         ));
     }
-    let requested_service_tier = if api_operation.is_images() {
-        RequestedServiceTier::Omitted
-    } else {
+    let requested_service_tier = if supports_service_tier(api_operation) {
         extract_requested_service_tier(&probe.service_tier, headers)
+    } else {
+        RequestedServiceTier::Omitted
     };
     Ok(ParsedRequest {
         model: probe.model,
         log_metadata: request_log_metadata(
-            api_format,
+            api_operation,
             &probe.reasoning_effort,
             &probe.reasoning,
             &requested_service_tier,
@@ -182,40 +209,87 @@ pub(super) fn parse_request(
     })
 }
 
-pub(super) fn request_billing_multiplier_for_body(
+pub(crate) fn inspect_upstream_request(
+    api_operation: ApiOperation,
+    body: OutboundRequestBody<'_>,
+    headers: &HeaderMap,
     advanced_billing: &CompiledAdvancedBilling,
-    body: &PreparedRequestBody,
-) -> Decimal {
-    if !advanced_billing.has_request_multipliers() {
-        return Decimal::ONE;
-    }
-    match body.json_bytes() {
-        Some(body) => request_billing_multiplier(advanced_billing, body),
-        None => request_billing_multiplier_for_value(advanced_billing, &body.request_value()),
+) -> UpstreamRequestFacts {
+    match body {
+        OutboundRequestBody::ImageEdit(edit) => UpstreamRequestFacts {
+            service_tier: None,
+            reasoning_effort: None,
+            request_billing_multiplier: if advanced_billing.has_request_multipliers() {
+                request_billing_multiplier_for_value(advanced_billing, &edit.request_value())
+            } else {
+                Decimal::ONE
+            },
+        },
+        OutboundRequestBody::Json(bytes) => {
+            let value = serde_json::from_slice::<Value>(bytes).unwrap_or(Value::Null);
+            let service_tier = if supports_service_tier(api_operation) {
+                let body_service_tier = value.get("service_tier").unwrap_or(&Value::Null);
+                match extract_requested_service_tier(body_service_tier, headers) {
+                    RequestedServiceTier::Omitted => Some("default".to_owned()),
+                    RequestedServiceTier::Value(raw) => normalize_service_tier(&raw),
+                    RequestedServiceTier::Invalid => None,
+                }
+            } else {
+                None
+            };
+            let reasoning_effort = extract_reasoning_effort(
+                api_operation.api_format(),
+                value.get("reasoning_effort").unwrap_or(&Value::Null),
+                value.get("reasoning").unwrap_or(&Value::Null),
+            );
+            let request_billing_multiplier = if advanced_billing.has_request_multipliers() {
+                advanced_billing.request_multiplier(&value)
+            } else {
+                Decimal::ONE
+            };
+            UpstreamRequestFacts {
+                service_tier,
+                reasoning_effort,
+                request_billing_multiplier,
+            }
+        }
     }
 }
 
 pub(super) fn request_log_metadata(
-    api_format: ApiFormat,
+    api_operation: ApiOperation,
     reasoning_effort: &Value,
     reasoning: &Value,
     requested_service_tier: &RequestedServiceTier,
 ) -> RequestLogMetadata {
-    let top_level_effort = normalized_request_label(reasoning_effort);
-    let nested_effort = reasoning.get("effort").and_then(normalized_request_label);
-    let reasoning_effort = match api_format {
-        ApiFormat::OpenAiChatCompletions => top_level_effort.or(nested_effort),
-        ApiFormat::OpenAiResponses => nested_effort.or(top_level_effort),
-        ApiFormat::OpenAiImages => None,
-    };
-    let normalized_tier = match requested_service_tier {
-        RequestedServiceTier::Value(raw) => normalize_service_tier(raw),
-        RequestedServiceTier::Omitted | RequestedServiceTier::Invalid => None,
+    let reasoning_effort =
+        extract_reasoning_effort(api_operation.api_format(), reasoning_effort, reasoning);
+    let service_tier = if supports_service_tier(api_operation) {
+        match requested_service_tier {
+            RequestedServiceTier::Omitted => Some("default".to_owned()),
+            RequestedServiceTier::Value(raw) => normalize_service_tier(raw),
+            RequestedServiceTier::Invalid => None,
+        }
+    } else {
+        None
     };
     RequestLogMetadata {
         reasoning_effort,
-        fast_mode: api_format != ApiFormat::OpenAiImages
-            && is_fast_service_tier(normalized_tier.as_deref()),
+        service_tier,
+    }
+}
+
+fn extract_reasoning_effort(
+    api_format: ApiFormat,
+    reasoning_effort: &Value,
+    reasoning: &Value,
+) -> Option<String> {
+    let top_level_effort = normalized_request_label(reasoning_effort);
+    let nested_effort = reasoning.get("effort").and_then(normalized_request_label);
+    match api_format {
+        ApiFormat::OpenAiChatCompletions => top_level_effort.or(nested_effort),
+        ApiFormat::OpenAiResponses => nested_effort.or(top_level_effort),
+        ApiFormat::OpenAiImages => None,
     }
 }
 

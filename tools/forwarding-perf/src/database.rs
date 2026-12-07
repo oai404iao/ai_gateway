@@ -391,14 +391,16 @@ mod tests {
             "api_operation": operation(scenario.api_kind),
             "request_protocol": ai_gateway::domain::RequestProtocol::from_http_streamed(scenario.streamed),
             "client_model": scenario.model,
-            "upstream_credential_id": null, "fast_mode": false,
+            "upstream_credential_id": null,
+            "requested_service_tier": null,
+            "service_tier": null,
             "outcome": "succeeded", "response_status_code": 200, "total_duration_ms": 0, "error_summary": null
         }))
         .unwrap();
         sqlx::query(
             "INSERT INTO request_log_ingest
              (request_log_id,schema_version,payload)
-             VALUES ($1,10,$2)",
+             VALUES ($1,11,$2)",
         )
         .bind(event.id)
         .bind(serde_json::to_vec(&event).unwrap())

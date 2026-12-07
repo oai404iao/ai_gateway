@@ -269,8 +269,8 @@ export const adminModelsRoutingZhCN = {
   "UTC price windows": "UTC 峰谷时段",
   "Configure pricing": "配置价格",
   "Configure pricing for {model}": "配置 {model} 的价格",
-  "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the original client body; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.":
-    "使用 long_context_tiers 配置达到 Token 阈值后整次请求的输入、缓存及可选输出价格；使用 request_multipliers 对原始客户端请求体进行 JSON Pointer 精确匹配；使用 time_multipliers 配置按请求开始时间选择且互不重叠的每周 UTC 时段。",
+  "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the final outbound request body after request transforms; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.":
+    "使用 long_context_tiers 配置达到 Token 阈值后整次请求的输入、缓存及可选输出价格；使用 request_multipliers 对经请求变换后实际发往上游的请求体进行 JSON Pointer 精确匹配；使用 time_multipliers 配置按请求开始时间选择且互不重叠的每周 UTC 时段。",
   "Model pricing": "模型价格",
   "Service tiers": "服务档位（service_tiers）",
   "Configure allowed service_tier values and actual-tier billing multipliers. Requests for unconfigured or disabled tiers are rejected with HTTP 400.":

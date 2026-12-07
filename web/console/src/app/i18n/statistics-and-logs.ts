@@ -17,7 +17,8 @@ export const statisticsAndLogsZhCN = {
   "Activity level {level}": "活跃等级 {level}",
   "Requested model": "请求模型",
   "Reasoning effort": "思考等级",
-  "Fast mode": "Fast 模式",
+  "Service tier": "服务档位",
+  "Requested service tier": "请求服务档位",
   Filters: "筛选",
   "Filters ({count})": "筛选（{count}）",
   "Applied filters": "已应用的筛选条件",
@@ -176,7 +177,6 @@ export const statisticsAndLogsZhCN = {
     "周期花费包含通过此凭证发起的所有已计价请求。",
   "Spend includes requests from everyone using the credential.":
     "花费包含所有调用者使用此凭证的请求。",
-  Fast: "快速",
   Unknown: "未知",
   Live: "实时",
   "Pause live refresh": "暂停实时刷新",

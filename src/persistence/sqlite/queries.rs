@@ -379,7 +379,8 @@ impl SqliteRequestLogQueries {
 
 const CONSOLE_REQUEST_LOG_SELECT: &str = "SELECT log.id,log.started_at,log.completed_at,log.user_id,\
      request_user.display_name AS user_name,log.api_key_id,log.request_source,log.api_format AS api_format,\
-     log.api_operation,log.request_protocol,log.client_model,log.reasoning_effort,log.fast_mode,\
+     log.api_operation,log.request_protocol,log.client_model,log.reasoning_effort,\
+     log.requested_service_tier,log.service_tier,\
      log.upstream_model,log.model_rule_id,log.channel_group_id,\
      channel_group.label AS channel_group_name,log.channel_id,channel.label AS channel_name,log.outcome,\
      log.response_status_code,log.ttft_ms,log.total_duration_ms,\
@@ -406,7 +407,8 @@ struct ConsoleRequestLogRow {
     request_protocol: String,
     client_model: String,
     reasoning_effort: Option<String>,
-    fast_mode: bool,
+    requested_service_tier: Option<String>,
+    service_tier: Option<String>,
     upstream_model: Option<String>,
     model_rule_id: Option<SqliteUuid>,
     channel_group_id: Option<SqliteUuid>,
@@ -445,7 +447,8 @@ impl ConsoleRequestLogRow {
             request_protocol: self.request_protocol,
             client_model: self.client_model,
             reasoning_effort: self.reasoning_effort,
-            fast_mode: self.fast_mode,
+            requested_service_tier: self.requested_service_tier,
+            service_tier: self.service_tier,
             upstream_model: self.upstream_model,
             model_rule_id: self.model_rule_id.map(|value| value.0),
             channel_group_id: self.channel_group_id.map(|value| value.0),

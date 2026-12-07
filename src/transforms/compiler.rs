@@ -564,18 +564,20 @@ pub(super) fn is_immutable_sse_path(pointer: &JsonPointer, api_format: ApiFormat
     };
     match api_format {
         ApiFormat::OpenAiChatCompletions => {
-            matches!(first, "id" | "object" | "created" | "model")
-                || is_array_item_or_its_index(tokens, "choices")
+            matches!(
+                first,
+                "id" | "object" | "created" | "model" | "service_tier" | "usage"
+            ) || is_array_item_or_its_index(tokens, "choices")
                 || tokens
                     .iter()
                     .any(|token| matches!(token.as_ref(), "id" | "index" | "item_id"))
         }
         ApiFormat::OpenAiResponses => {
-            matches!(first, "type" | "sequence_number")
+            matches!(first, "type" | "sequence_number" | "service_tier" | "usage")
                 || matches!(tokens, [response] if response.as_ref() == "response")
                 || matches!(tokens, [response, field, ..]
                     if response.as_ref() == "response"
-                        && matches!(field.as_ref(), "id" | "status"))
+                        && matches!(field.as_ref(), "id" | "status" | "service_tier" | "usage"))
                 || is_array_item_or_its_index(tokens, "output")
                 || tokens.iter().any(|token| {
                     matches!(
