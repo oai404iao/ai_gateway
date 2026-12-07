@@ -11,6 +11,7 @@ help:
 
 check-docs:
 	python3 scripts/check-docs.py
+	python3 scripts/check-ci-guards.py
 	git diff --check
 
 check-rust:

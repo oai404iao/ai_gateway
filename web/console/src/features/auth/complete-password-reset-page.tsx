@@ -12,6 +12,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { completePasswordReset, logout } from "@/api/session";
+import { formatDateTime } from "@/lib/dates";
 import { useSession } from "@/lib/use-session";
 import { useI18n } from "@/app/i18n";
 
@@ -76,7 +77,7 @@ export function CompletePasswordResetPage() {
           <AlertDescription>
             {sessionUser?.temporary_password_expires_at
               ? t("The temporary password expires at {time}.", {
-                  time: new Date(sessionUser.temporary_password_expires_at).toLocaleString(),
+                  time: formatDateTime(sessionUser.temporary_password_expires_at),
                 })
               : t("Choose a permanent password before continuing.")}
           </AlertDescription>
