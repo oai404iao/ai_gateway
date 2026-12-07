@@ -12,6 +12,8 @@ const REMOVE_WS_TOGGLES_AND_FAST_FILTER: &str =
     include_str!("../../../migrations/sqlite/0002_remove_ws_toggles_and_fast_filter.sql");
 const MIGRATE_LEGACY_SERVICE_TIER_MULTIPLIERS: &str =
     include_str!("../../../migrations/sqlite/0003_migrate_legacy_service_tier_multipliers.sql");
+const REPLACE_FAST_MODE_WITH_SERVICE_TIER: &str =
+    include_str!("../../../migrations/sqlite/0004_replace_fast_mode_with_service_tier.sql");
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, BASELINE_DESCRIPTION, BASELINE),
     (
@@ -23,6 +25,11 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         3,
         "migrate legacy service tier multipliers",
         MIGRATE_LEGACY_SERVICE_TIER_MULTIPLIERS,
+    ),
+    (
+        4,
+        "replace fast mode with service tier",
+        REPLACE_FAST_MODE_WITH_SERVICE_TIER,
     ),
 ];
 

@@ -151,7 +151,8 @@ pub(super) struct RequestLogInsertBatch {
     pub(super) error_codes: Vec<Option<String>>,
     pub(super) error_summaries: Vec<Option<String>>,
     pub(super) reasoning_efforts: Vec<Option<String>>,
-    pub(super) fast_modes: Vec<bool>,
+    pub(super) requested_service_tiers: Vec<Option<String>>,
+    pub(super) service_tiers: Vec<Option<String>>,
     pub(super) peak_pricing: Vec<bool>,
 }
 
@@ -194,7 +195,8 @@ impl RequestLogInsertBatch {
             error_codes: Vec::with_capacity(capacity),
             error_summaries: Vec::with_capacity(capacity),
             reasoning_efforts: Vec::with_capacity(capacity),
-            fast_modes: Vec::with_capacity(capacity),
+            requested_service_tiers: Vec::with_capacity(capacity),
+            service_tiers: Vec::with_capacity(capacity),
             peak_pricing: Vec::with_capacity(capacity),
         }
     }
@@ -256,7 +258,9 @@ impl RequestLogInsertBatch {
         self.error_codes.push(event.error_code.clone());
         self.error_summaries.push(event.error_summary.clone());
         self.reasoning_efforts.push(event.reasoning_effort.clone());
-        self.fast_modes.push(event.fast_mode);
+        self.requested_service_tiers
+            .push(event.requested_service_tier.clone());
+        self.service_tiers.push(event.service_tier.clone());
         self.peak_pricing
             .push(billing.is_some_and(|billing| billing.peak_pricing));
     }
@@ -309,7 +313,8 @@ pub(super) struct StoredRequestLog {
     pub(super) error_code: Option<String>,
     pub(super) error_summary: Option<String>,
     pub(super) reasoning_effort: Option<String>,
-    pub(super) fast_mode: bool,
+    pub(super) requested_service_tier: Option<String>,
+    pub(super) service_tier: Option<String>,
     pub(super) peak_pricing: bool,
 }
 
@@ -409,7 +414,8 @@ impl StoredRequestLog {
             && self.error_code == event.error_code
             && self.error_summary == event.error_summary
             && self.reasoning_effort == event.reasoning_effort
-            && self.fast_mode == event.fast_mode
+            && self.requested_service_tier == event.requested_service_tier
+            && self.service_tier == event.service_tier
             && self.peak_pricing
                 == event
                     .billing

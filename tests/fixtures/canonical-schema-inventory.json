@@ -990,9 +990,10 @@
       "request_protocol",
       "reasoning_tokens",
       "reasoning_effort",
-      "fast_mode",
       "api_operation",
-      "peak_pricing"
+      "peak_pricing",
+      "requested_service_tier",
+      "service_tier"
     ],
     "constraints": [
       "request_logs_api_key_id_fkey",
@@ -1019,7 +1020,6 @@
       "currency": "bpchar",
       "error_code": "varchar",
       "error_summary": "varchar",
-      "fast_mode": "bool",
       "id": "uuid",
       "input_tokens": "int8",
       "input_unit_price": "numeric",
@@ -1036,7 +1036,9 @@
       "reasoning_tokens": "int8",
       "request_protocol": "text",
       "request_source": "text",
+      "requested_service_tier": "varchar",
       "response_status_code": "int2",
+      "service_tier": "varchar",
       "started_at": "timestamptz",
       "total_duration_ms": "int4",
       "ttft_ms": "int4",

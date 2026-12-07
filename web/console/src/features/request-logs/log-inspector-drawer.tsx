@@ -363,6 +363,15 @@ export function LogInspectorDrawer({
                 label={t("Protocol")}
                 value={requestProtocolLabel(detail.data.request_protocol, t)}
               />
+              <DetailField label={t("Service tier")} value={detail.data.service_tier ?? "—"} mono />
+              {detail.data.requested_service_tier &&
+              detail.data.requested_service_tier !== detail.data.service_tier ? (
+                <DetailField
+                  label={t("Requested service tier")}
+                  value={detail.data.requested_service_tier}
+                  mono
+                />
+              ) : null}
               <DetailField
                 label={t("Channel group")}
                 value={detail.data.channel_group_name ?? "—"}

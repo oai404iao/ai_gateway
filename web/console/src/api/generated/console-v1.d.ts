@@ -3247,10 +3247,12 @@ export interface components {
             api_operation: components["schemas"]["ApiOperation"];
             request_protocol: components["schemas"]["RequestProtocol"];
             client_model: string;
-            /** @description Normalized explicit client reasoning effort parsed from reasoning.effort or reasoning_effort. */
+            /** @description Normalized explicit reasoning effort extracted from the final outbound request body after transforms (or client request body for rejected or unrouted requests). */
             reasoning_effort: string | null;
-            /** @description True when the effective service_tier (upstream observed when available, otherwise client requested) is a fast tier (priority, fast, or ultrafast). */
-            fast_mode: boolean;
+            /** @description Normalized outbound service tier sent upstream, or client-requested tier for rejected or unrouted requests; null for unsupported operations. */
+            requested_service_tier: string | null;
+            /** @description Effective service tier used for billing after upstream response observation. */
+            service_tier: string | null;
             upstream_model: string | null;
             /** Format: uuid */
             model_rule_id: string | null;
@@ -3757,11 +3759,11 @@ export interface components {
         AdvancedBilling: {
             /** @description Strictly ascending input-token thresholds. A threshold selects the complete request's tier prices, including an optional output price. */
             long_context_tiers: components["schemas"]["LongContextTier"][];
-            /** @description Exact JSON Pointer matches evaluated against the original client request body before request transforms. `/service_tier` is rejected; configure `service_tiers` instead. */
+            /** @description Exact JSON Pointer matches evaluated against the final outbound JSON request body after request transforms. `/service_tier` is rejected; configure `service_tiers` instead. */
             request_multipliers: components["schemas"]["RequestBillingMultiplier"][];
             /** @description Optional non-overlapping weekly UTC windows. Missing or empty means every time uses multiplier 1. */
             time_multipliers?: components["schemas"]["TimeBillingMultiplier"][];
-            /** @description Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted, and billing uses the upstream executed tier when reported. */
+            /** @description Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted on client ingress. Billing uses the upstream executed tier when reported (treating upstream `"auto"` as unspecified and falling back to the post-transform outbound tier). */
             service_tiers?: components["schemas"]["ServiceTierConfig"][];
             /** @description Optional per-model overrides for Codex-compatible `/v1/models` capability metadata. */
             client_capabilities?: components["schemas"]["ModelClientCapabilities"];

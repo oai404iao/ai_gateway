@@ -5,7 +5,15 @@ use uuid::Uuid;
 
 use crate::domain::RequestLogEvent;
 
-pub(crate) const REQUEST_LOG_SCHEMA_VERSION: i16 = 10;
+pub(crate) const REQUEST_LOG_SCHEMA_VERSION: i16 = 11;
+pub(crate) const LEGACY_COMPATIBLE_REQUEST_LOG_SCHEMA_VERSION: i16 = 10;
+
+pub(crate) fn is_supported_request_log_schema_version(version: i16) -> bool {
+    matches!(
+        version,
+        LEGACY_COMPATIBLE_REQUEST_LOG_SCHEMA_VERSION | REQUEST_LOG_SCHEMA_VERSION
+    )
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct EncodedRequestLog {
@@ -24,7 +32,7 @@ impl EncodedRequestLog {
     }
 
     pub(crate) fn decode(&self) -> Result<RequestLogEvent, JournalCodecError> {
-        if self.schema_version != REQUEST_LOG_SCHEMA_VERSION {
+        if !is_supported_request_log_schema_version(self.schema_version) {
             return Err(JournalCodecError::UnsupportedVersion {
                 version: self.schema_version,
             });
@@ -63,7 +71,8 @@ mod tests {
             "id":id, "started_at":"2026-07-22T00:00:00Z", "completed_at":"2026-07-22T00:00:01Z",
             "user_id":Uuid::new_v4(), "api_key_id":Uuid::new_v4(), "request_source":"client",
             "api_format":"open_ai_responses", "api_operation":"responses-ws", "request_protocol":"websocket",
-            "client_model":"model", "upstream_credential_id":credential_id, "fast_mode":false,
+            "client_model":"model", "upstream_credential_id":credential_id,
+            "requested_service_tier":"priority", "service_tier":"priority",
             "outcome":"succeeded", "response_status_code":200, "total_duration_ms":42, "error_summary":null
         });
         let record = EncodedRequestLog {
@@ -73,11 +82,39 @@ mod tests {
         };
         let event = record.decode().unwrap();
         assert_eq!(event.upstream_credential_id, Some(credential_id));
+        assert_eq!(event.requested_service_tier.as_deref(), Some("priority"));
+        assert_eq!(event.service_tier.as_deref(), Some("priority"));
         let round_trip = EncodedRequestLog::encode(&event).unwrap();
+        assert_eq!(round_trip.schema_version, REQUEST_LOG_SCHEMA_VERSION);
+        let decoded_round_trip = round_trip.decode().unwrap();
         assert_eq!(
-            round_trip.decode().unwrap().request_protocol,
+            decoded_round_trip.request_protocol,
             crate::domain::RequestProtocol::WebSocket
         );
+        assert_eq!(
+            decoded_round_trip.requested_service_tier.as_deref(),
+            Some("priority")
+        );
+        assert_eq!(decoded_round_trip.service_tier.as_deref(), Some("priority"));
+
+        // v10 compatibility: legacy fast_mode is ignored and new service_tier fields default to None.
+        let legacy_v10_payload = json!({
+            "id":id, "started_at":"2026-07-22T00:00:00Z", "completed_at":"2026-07-22T00:00:01Z",
+            "user_id":Uuid::new_v4(), "api_key_id":Uuid::new_v4(), "request_source":"client",
+            "api_format":"open_ai_responses", "api_operation":"responses-ws", "request_protocol":"websocket",
+            "client_model":"model", "upstream_credential_id":credential_id, "fast_mode":true,
+            "outcome":"succeeded", "response_status_code":200, "total_duration_ms":42, "error_summary":null
+        });
+        let legacy_event = EncodedRequestLog {
+            schema_version: LEGACY_COMPATIBLE_REQUEST_LOG_SCHEMA_VERSION,
+            request_log_id: id,
+            payload: serde_json::to_vec(&legacy_v10_payload).unwrap(),
+        }
+        .decode()
+        .unwrap();
+        assert_eq!(legacy_event.requested_service_tier, None);
+        assert_eq!(legacy_event.service_tier, None);
+
         assert!(matches!(
             EncodedRequestLog {
                 request_log_id: Uuid::new_v4(),
@@ -86,7 +123,7 @@ mod tests {
             .decode(),
             Err(JournalCodecError::IdentifierMismatch)
         ));
-        for version in [1, 9, 11] {
+        for version in [1, 9, 12] {
             assert!(matches!(
                 EncodedRequestLog {
                     schema_version: version,

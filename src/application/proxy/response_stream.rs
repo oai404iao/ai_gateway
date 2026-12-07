@@ -26,6 +26,7 @@ use crate::{
     transforms::{
         SseEventPatchPlan, SseTransformer, apply_response_header_plan,
         strip_responses_json_usage_attribution, strip_responses_sse_frame_usage_attribution,
+        transform_sse_frame,
     },
     upstream::{DecodedBodyError, ResponseContentCodings, decode_response_body},
 };
@@ -282,12 +283,17 @@ pub(super) async fn response_from_upstream(
             adapter_format.expect("adapter format"),
         )
     });
+    let sse_format = match &sse_event_patches {
+        SseEventPatchPlan::OpenAiChatCompletions { .. } => ApiFormat::OpenAiChatCompletions,
+        SseEventPatchPlan::OpenAiResponses { .. } => ApiFormat::OpenAiResponses,
+        SseEventPatchPlan::OpenAiImages => ApiFormat::OpenAiImages,
+    };
     let framer = if adapter.is_some() {
         Some(SseTransformer::new(SseEventPatchPlan::empty(
             adapter_format.expect("adapter format"),
         )))
     } else if transform_sse {
-        Some(SseTransformer::new(sse_event_patches.clone()))
+        Some(SseTransformer::new(SseEventPatchPlan::empty(sse_format)))
     } else if strip_responses_sse {
         Some(SseTransformer::new_passthrough_oversized(
             SseEventPatchPlan::empty(ApiFormat::OpenAiResponses),
@@ -402,7 +408,7 @@ struct StreamState {
     remaining_bytes: Option<u64>,
     sse_transformer: Option<SseTransformer>,
     response_adapter: Option<SseResponseAdapter>,
-    adapter_patches: SseEventPatchPlan,
+    sse_patches: SseEventPatchPlan,
     strip_responses_attribution: bool,
     adapted_frames: VecDeque<Bytes>,
     adapted_terminal: Option<SseTerminalOutcome>,
@@ -418,7 +424,7 @@ pub(super) fn timed_upstream_stream(
     remaining_bytes: Option<u64>,
     sse_transformer: Option<SseTransformer>,
     response_adapter: Option<SseResponseAdapter>,
-    adapter_patches: SseEventPatchPlan,
+    sse_patches: SseEventPatchPlan,
     strip_responses_attribution: bool,
 ) -> impl Stream<Item = Result<Bytes, BodyStreamError>> + Send {
     stream::unfold(
@@ -430,7 +436,7 @@ pub(super) fn timed_upstream_stream(
             remaining_bytes,
             sse_transformer,
             response_adapter,
-            adapter_patches,
+            sse_patches,
             strip_responses_attribution,
             adapted_frames: VecDeque::new(),
             adapted_terminal: None,
@@ -464,7 +470,44 @@ pub(super) fn timed_upstream_stream(
                                 }
                                 continue;
                             }
-                            record_stream_bytes(&mut state, &frame);
+                            let raw_len = frame.len() as u64;
+                            let terminal = if !frame.is_empty() {
+                                state.completion.observe_upstream_error_body(&frame);
+                                state.completion.observe_usage(&frame)
+                            } else {
+                                None
+                            };
+                            let frame = match transform_sse_frame(frame, &state.sse_patches) {
+                                Ok(frame) => frame,
+                                Err(source) => {
+                                    state.upstream.take();
+                                    state.sse_transformer = None;
+                                    state.response_adapter = None;
+                                    let error = ProxyError::response_transform_failed();
+                                    state.completion.finish_with_error_details(
+                                        RequestOutcome::ResponseTransformFailed,
+                                        proxy_error_with_source(&error, &source),
+                                    );
+                                    let error: BodyStreamError =
+                                        Box::new(ResponseTransformBodyError);
+                                    return Some((Err(error), state));
+                                }
+                            };
+                            if raw_len > 0 {
+                                state.completion.record_first_byte();
+                                if let Some(terminal) = terminal {
+                                    state.completion.finish(sse_terminal_request_outcome(
+                                        terminal,
+                                        state.upstream_succeeded,
+                                    ));
+                                }
+                            }
+                            if let Some(remaining) = &mut state.remaining_bytes {
+                                *remaining = remaining.saturating_sub(raw_len);
+                                if *remaining == 0 {
+                                    state.completion.finish_transport(state.upstream_succeeded);
+                                }
+                            }
                             let frame = if state.strip_responses_attribution {
                                 strip_responses_sse_frame_usage_attribution(frame)
                             } else {
@@ -583,7 +626,7 @@ fn adapt_stream_frame(
     let adapter = state.response_adapter.as_mut().expect("response adapter");
     let frames = adapter.adapt_frame(frame)?;
     for frame in frames {
-        let frame = crate::transforms::transform_sse_frame(frame, &state.adapter_patches)
+        let frame = transform_sse_frame(frame, &state.sse_patches)
             .map_err(|_| crate::application::response_adapter::ResponseAdaptationError)?;
         let frame = if state.strip_responses_attribution {
             strip_responses_sse_frame_usage_attribution(frame)

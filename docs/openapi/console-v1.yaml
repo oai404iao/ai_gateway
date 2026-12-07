@@ -5412,9 +5412,9 @@ components:
         [id, started_at, completed_at, user_id, user_name, api_key_id, api_format,
          api_operation, request_source, request_protocol, client_model, upstream_model, model_rule_id, channel_group_id,
          channel_group_name, channel_id, channel_name, outcome, response_status_code, ttft_ms,
-         total_duration_ms, output_tokens_per_second, reasoning_effort, fast_mode, input_tokens, cached_input_tokens,
-         cache_write_tokens, output_tokens, reasoning_tokens, cost_amount, peak_pricing, error_code, error_summary,
-         billed_at]
+         total_duration_ms, output_tokens_per_second, reasoning_effort, requested_service_tier, service_tier,
+         input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_amount,
+         peak_pricing, error_code, error_summary, billed_at]
       properties:
         id: { type: string, format: uuid }
         started_at: { $ref: "#/components/schemas/DateTime" }
@@ -5434,10 +5434,17 @@ components:
           type: string
           maxLength: 32
           nullable: true
-          description: Normalized explicit client reasoning effort parsed from reasoning.effort or reasoning_effort.
-        fast_mode:
-          type: boolean
-          description: True when the effective service_tier (upstream observed when available, otherwise client requested) is a fast tier (priority, fast, or ultrafast).
+          description: Normalized explicit reasoning effort extracted from the final outbound request body after transforms (or client request body for rejected or unrouted requests).
+        requested_service_tier:
+          type: string
+          maxLength: 32
+          nullable: true
+          description: Normalized outbound service tier sent upstream, or client-requested tier for rejected or unrouted requests; null for unsupported operations.
+        service_tier:
+          type: string
+          maxLength: 32
+          nullable: true
+          description: Effective service tier used for billing after upstream response observation.
         upstream_model: { type: string, nullable: true }
         model_rule_id: { type: string, format: uuid, nullable: true }
         channel_group_id: { type: string, format: uuid, nullable: true }
@@ -6255,7 +6262,7 @@ components:
           items: { $ref: "#/components/schemas/LongContextTier" }
         request_multipliers:
           type: array
-          description: Exact JSON Pointer matches evaluated against the original client request body before request transforms. `/service_tier` is rejected; configure `service_tiers` instead.
+          description: Exact JSON Pointer matches evaluated against the final outbound JSON request body after request transforms. `/service_tier` is rejected; configure `service_tiers` instead.
           items: { $ref: "#/components/schemas/RequestBillingMultiplier" }
         time_multipliers:
           type: array
@@ -6265,7 +6272,7 @@ components:
         service_tiers:
           type: array
           maxItems: 32
-          description: Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted, and billing uses the upstream executed tier when reported.
+          description: Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted on client ingress. Billing uses the upstream executed tier when reported (treating upstream `"auto"` as unspecified and falling back to the post-transform outbound tier).
           items: { $ref: "#/components/schemas/ServiceTierConfig" }
         client_capabilities:
           allOf: [{ $ref: "#/components/schemas/ModelClientCapabilities" }]

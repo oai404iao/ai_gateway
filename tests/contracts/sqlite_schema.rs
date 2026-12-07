@@ -20,7 +20,7 @@ const CODEX_CHANNEL: &str = "50000000-0000-0000-0000-000000000002";
 
 async fn schema() -> (tempfile::TempDir, SqliteDatabase) {
     let (directory, db) = database().await;
-    assert_eq!(db.install_schema().await.unwrap(), 3);
+    assert_eq!(db.install_schema().await.unwrap(), 4);
     (directory, db)
 }
 
@@ -828,7 +828,7 @@ async fn migration_0003_migrates_legacy_service_tier_multipliers_including_soft_
     .unwrap();
 
     // Apply migration 0003.
-    assert_eq!(db.install_schema().await.unwrap(), 1);
+    assert_eq!(db.install_schema().await.unwrap(), 2);
     // Re-running install_schema is idempotent.
     assert_eq!(db.install_schema().await.unwrap(), 0);
 
@@ -900,6 +900,18 @@ async fn migration_0003_migrates_legacy_service_tier_multipliers_including_soft_
         .await
         .is_err()
     );
+
+    // Migration 0004 dropped fast_mode and added requested_service_tier & service_tier.
+    let columns: Vec<String> = {
+        let mut reader = db.acquire_read().await.unwrap();
+        sqlx::query_scalar("SELECT name FROM pragma_table_info('request_logs')")
+            .fetch_all(&mut *reader)
+            .await
+            .unwrap()
+    };
+    assert!(!columns.iter().any(|c| c == "fast_mode"));
+    assert!(columns.iter().any(|c| c == "requested_service_tier"));
+    assert!(columns.iter().any(|c| c == "service_tier"));
 
     db.close().await;
 }

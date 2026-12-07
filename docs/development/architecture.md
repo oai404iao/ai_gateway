@@ -31,12 +31,15 @@ Console 写操作验证、审计并提交变更，随后发布完整的 `Compile
 
 ## 从请求到上游
 
+请求处理按三阶段管线区分「原始客户端入口（Stage 1）」「逐候选转化与适配（Stage 2）」「逐候选出站解析（Stage 3）」：
+
 1. **鉴权与准入。** [`src/application/proxy/`](../../src/application/proxy/mod.rs) 从快照验证 Key 与权限，检查进程内 RPM、并发和软额度，再读取请求体。
-2. **读取与筛选。** JSON 按大小上限读取；Responses HTTP 可先做有界 zstd 解压。multipart Images edit 使用独立限制，超过内存阈值时写入匿名临时文件。[公共请求策略](../reference/request-allowlists.json)筛选顶层字段；再按模型 `service_tiers` 校验请求的 `service_tier`（未配置或启用校验失败返回 `400 unsupported_service_tier`），随后提取计费、粘性和变换所用的元数据。
+2. **Stage 1：原始请求接入与筛选（Client Ingress）。** JSON 按大小上限读取；Responses HTTP 可先做有界 zstd 解压。multipart Images edit 使用独立限制，超过内存阈值时写入匿名临时文件。[公共请求策略](../reference/request-allowlists.json)筛选顶层字段，提取路由必需元数据（`model`、`stream`、`previous_response_id`、session affinity），并按模型 `service_tiers` 执行客户端侧准入校验（未配置或未启用时返回 `400 unsupported_service_tier`）。
 3. **选路。** 以操作和客户端模型查规则，按授权、模型匹配、可用性和粘性筛选候选，从最低可用优先级的层按权重选取。Chat、Responses HTTP、Responses WS、独立搜索、Images generation 和 edit 各自选路。
 4. **派发前记录。** 持久化请求 intent，预留终态空间；写入失败返回 `503 request_log_unavailable`，此时尚未派发。自动重试共用这条逻辑请求记录。
-5. **准备尝试。** 写入候选的上游模型，按模板及渠道覆盖执行[受限变换](transform-dsl.md)。连接器准备目标、body 与协议 Header，宿主清理 hop-by-hop 和禁止转发的 Header，应用上游认证并在发送前复核。普通请求若无需变换或删改，可保留原始请求字节；Images edit 的截取和回放见[Images 实现](openai-images.md)。
-6. **传输与响应。** 宿主按代理、TLS 和超时策略复用 reqwest 客户端。HTTP body 流式转发；用量解析与 SSE 变换读取解码后的上游内容。只有显式启用的[同格式 JSON 适配](connector-response-adapters.md)才有界缓冲完整成功响应，费用仍取原始上游用量。
+5. **Stage 2：逐候选转化与连接器适配（Per-Attempt Transform & Connector Adapt）。** 每次尝试（含 retry 切换候选）写入候选的上游模型，按模板及渠道覆盖执行[受限变换](transform-dsl.md)（`request_json` / `request_headers`）。连接器准备目标、body 与协议 Header，宿主清理 hop-by-hop 和禁止转发的 Header，应用上游认证并在发送前复核。普通请求若无需变换或删改，可保留原始请求字节；Images edit 的截取和回放见[Images 实现](openai-images.md)。
+6. **Stage 3：逐候选出站解析（Per-Attempt Outbound Inspection）。** 对最终发往上游的 `(upstream_body, upstream_headers)` 统一调用 `inspect_upstream_request`，产出 `UpstreamRequestFacts`（包含最终 `service_tier`、`reasoning_effort` 与 `request_billing_multiplier`）写入完成状态，并将最终出站请求体同步至 `diagnostics.request_body`；发生 retry 切换候选时整体覆写，不残留前一次尝试的计费因子或诊断体。
+7. **传输与响应。** 宿主按代理、TLS 和超时策略复用 reqwest 客户端。HTTP body 流式转发；在 HTTP SSE、Responses WebSocket 与响应适配三条路径上，`observe_usage`（含 `observed_service_tier`）均统一在原始上游帧上、应用 SSE event patches **之前**执行。只有显式启用的[同格式 JSON 适配](connector-response-adapters.md)才有界缓冲完整成功响应，费用仍取原始上游用量与档位。
 
 普通 HTTP 连接失败或命中可重试状态码时，可在向客户端发响应前更换候选；排除的是已尝试的能力/模型组合。Images 和 Codex 派发后不重试。已向客户端发送响应头或数据后，不再切换候选。
 

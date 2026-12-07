@@ -23,12 +23,17 @@ pub struct RequestLogEvent {
     pub api_operation: ApiOperation,
     pub request_protocol: RequestProtocol,
     pub client_model: String,
-    /// Explicit reasoning effort requested by the client. Missing and
-    /// unrecognized request shapes remain `None`.
+    /// Explicit reasoning effort sent to upstream (or client-requested when
+    /// unrouted/rejected). Missing and unrecognized request shapes remain `None`.
     pub reasoning_effort: Option<String>,
-    /// Whether the effective (observed-or-requested) `service_tier` matched
-    /// `is_fast_service_tier` (`priority`, `fast`, or `ultrafast`).
-    pub fast_mode: bool,
+    /// Normalized `service_tier` sent to upstream (or client-requested when
+    /// unrouted/rejected). `None` for operations without service tier support.
+    #[serde(default)]
+    pub requested_service_tier: Option<String>,
+    /// Effective `service_tier` used for billing after upstream response
+    /// observation. `None` when not applicable.
+    #[serde(default)]
+    pub service_tier: Option<String>,
     pub upstream_model: Option<String>,
     pub model_rule_id: Option<Uuid>,
     pub channel_group_id: Option<Uuid>,

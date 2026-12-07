@@ -24,8 +24,7 @@ pub use auth::{
     SelfRegistrationInput, hash_console_password,
 };
 pub(crate) use billing::{
-    RequestBillingFactors, request_billing, request_billing_multiplier,
-    request_billing_multiplier_for_value,
+    RequestBillingFactors, request_billing, request_billing_multiplier_for_value,
 };
 pub use channel_automation::{
     AutomaticDisableService, AutomaticDisableWorker, ErrorKeywordMatcher,
@@ -54,6 +53,7 @@ pub use model_sync::{
     ModelSyncResponse, ModelSyncSelection, ModelSyncService,
 };
 pub use proxy::{ModelsResponse, ProxyError, ProxyService};
+pub(crate) use proxy::{OutboundRequestBody, UpstreamRequestFacts, inspect_upstream_request};
 pub use proxy_test::{ProxyTestError, ProxyTestInput, ProxyTestResponse, ProxyTestService};
 pub use request_body::ProxyRequestBodyLimits;
 pub use request_log::{

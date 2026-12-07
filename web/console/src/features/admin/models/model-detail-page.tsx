@@ -629,7 +629,7 @@ function ModelEditor({
                     />
                     <FieldDescription>
                       {t(
-                        "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the original client body; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
+                        "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the final outbound request body after request transforms; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
                       )}
                     </FieldDescription>
                     {fieldError("advanced_billing") ? (

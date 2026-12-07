@@ -28,16 +28,16 @@
 
 | 列 | 如何解释 |
 | --- | --- |
-| 模型 | 思考等级来自请求显式指定的 `reasoning.effort` 或 `reasoning_effort`；`Fast` 由有效 `service_tier`（优先取上游回报值，否则取客户端请求值）判定，命中 `priority`、`fast` 或 `ultrafast` 时显示。 |
+| 模型 | 思考等级来自最终发往上游请求的 `reasoning.effort` 或 `reasoning_effort`；当最终计费的 `service_tier` 存在且不为 `default` 时显示对应 `service_tier` 徽章（如 `priority`、`ultrafast`、`flex`）。若 `requested_service_tier` 与 `service_tier` 不一致（例如上游降级 `priority → default` 或覆写），会在徽章提示与详情中同时展示。 |
 | Tokens | 主数字是未缓存输入和输出总量，缓存命中与 reasoning 单列。reasoning 属于输出，不要重复相加。 |
 | 耗时 | TTFT 是首 Token 耗时；输出 TPS 为 `output_tokens / ((total_duration_ms - ttft_ms) / 1000)`。证据不足时不显示。 |
 | 成本 | 使用请求时价格；`Peak` 表示请求开始时命中的 UTC 时段倍率大于 1。未计价不同于已知零费用。 |
 
-详情中的状态码、错误代码和错误详情用于排障；最多保留 16 KiB 的错误详情，可能含上游原始文本片段或结构化错误，分享前请检查。
+详情中的 `Service tier`（以及发生覆写/降级时的 `Requested service tier`）、状态码、错误代码和错误详情用于排障；最多保留 16 KiB 的错误详情，可能含上游原始文本片段或结构化错误，分享前请检查。
 
 ## 诊断抓包与原始响应排查
 
-当 TOML 配置了 `[diagnostics].directory`（含 `queue_capacity`、`retention_days`、`max_total_bytes`）时，网关会将异常上下文异步落盘，管理员可通过 `GET /console/v1/request-logs/{id}/diagnostics`（或在全局请求日志详情中）查看关联抓包。
+当 TOML 配置了 `[diagnostics].directory`（含 `queue_capacity`、`retention_days`、`max_total_bytes`）时，网关会将异常上下文异步落盘，管理员可通过 `GET /console/v1/request-logs/{id}/diagnostics`（或在全局请求日志详情中）查看关联抓包。其中 `diagnostics.request_body` 记录经过渠道 transform 与连接器适配后、实际发往上游的最终请求体（重试切换候选时会同步覆盖为最新尝试的出站请求体）。
 
 如需临时排查上游原始响应，管理员可在「系统设置 → 诊断（`/admin/system/diagnostics`）」热开关全量原始上游响应抓包（持久化在 `forwarding_policy` 中，无需重启）。**安全警告：诊断文件在磁盘上不做任何脱敏处理（zero-redaction），可能包含完整上游响应正文、工具输出或敏感上下文**；仅在有界排障期间开启，确认目录权限为 `0700`，不要将其纳入常规备份或对外分享，排查完成后立即关闭。
 
@@ -49,7 +49,7 @@
 | --- | --- |
 | `proxy_request_retry` / `proxy_websocket_retry`（WARN） | 切换候选的原因和阶段。`candidate_attempt` 从 1 开始，准备阶段排除的候选也计数。 |
 | `proxy_upstream_dispatch`（DEBUG） | 开始发送 HTTP 请求或 WS 消息。`dispatch_attempts` 不含 WS 握手，也不能证明上游收到了请求或收费。 |
-| `proxy_request_completed`（INFO） | 一次逻辑请求的最终结果；网关按最终候选的 usage 和有效价格计费。 |
+| `proxy_request_completed`（INFO） | 一次逻辑请求的最终结果；网关按最终候选的 usage 和有效价格计费，并同步输出 `client_service_tier`、`upstream_service_tier`、`observed_service_tier`、`effective_service_tier` 与 `service_tier_multiplier` 五项服务档位观测字段。 |
 
 这些逐次尝试不是持久账单。必要时临时把[日志过滤器](production-configuration.md#日志级别)中的 `ai_gateway::application::proxy` 调为 `debug`。请求终态先形成独立计量事实；结算与日志投影各自推进，余额可能先于日志更新。`billed_at` 来自唯一结算回执。未知结果、价格证据异常或归属异常不会自动扣款，核对 `ai_gateway::metering_health` 的状态日志。拒绝或无法计价的请求也不能当作已按零额结算。
 

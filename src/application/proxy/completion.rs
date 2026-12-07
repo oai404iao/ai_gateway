@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     ProxyError,
-    request_parsing::RequestLogMetadata,
+    request_parsing::{RequestLogMetadata, UpstreamRequestFacts},
     response_stream::{completed_transport_outcome, sse_terminal_request_outcome},
 };
 use crate::{
@@ -29,7 +29,6 @@ use crate::{
         CompiledAdvancedBilling, CompiledApiKey, CompiledChannel, CompiledModelRule,
         DiagnosticsSettings, MAX_REQUEST_RETRIES, ModelPriceSnapshot, RequestLogEvent,
         RequestLogOutcome, RequestLogSource, RequestProtocol, effective_service_tier,
-        is_fast_service_tier,
     },
     routing::{ChannelLease, SessionAffinitySelection},
 };
@@ -267,9 +266,11 @@ pub(super) struct CompletionContext {
     user_id: Uuid,
     api_key_id: Uuid,
     client_model: String,
+    client_reasoning_effort: Option<String>,
+    client_service_tier: Option<String>,
+    client_request_body: Option<Bytes>,
     reasoning_effort: Option<String>,
-    fast_mode: bool,
-    requested_service_tier: Option<String>,
+    upstream_service_tier: Option<String>,
     upstream_model: String,
     model_rule_id: Uuid,
     channel_group_id: Uuid,
@@ -331,10 +332,19 @@ impl DiagnosticsCaptureState {
         }
     }
 
-    fn reset_attempt(&mut self) {
+    fn set_request_body(&mut self, request_body: Option<Bytes>) {
+        self.request_body = if self.recorder.is_enabled() && self.settings.capture_anomalies() {
+            request_body
+        } else {
+            None
+        };
+    }
+
+    fn reset_attempt(&mut self, fallback_request_body: Option<Bytes>) {
         self.upstream_headers.clear();
         self.body_capture = None;
         self.stream_tail = None;
+        self.set_request_body(fallback_request_body);
     }
 
     fn should_capture_full_body(&self, api_operation: ApiOperation) -> bool {
@@ -403,21 +413,25 @@ impl CompletionGuard {
         automatic_disable_service: Option<AutomaticDisableService>,
         automatic_disable_settings: AutomaticDisableSettings,
         session_affinity: Option<&SessionAffinitySelection>,
-        request_billing_multiplier: Decimal,
-        requested_service_tier: Option<String>,
+        client_service_tier: Option<String>,
         diagnostics_recorder: DiagnosticsRecorder,
         diagnostics_settings: DiagnosticsSettings,
         request_body: Option<Bytes>,
     ) -> Self {
+        let retain_request_body =
+            diagnostics_recorder.is_enabled() && diagnostics_settings.capture_anomalies();
+        let client_request_body = retain_request_body.then_some(request_body).flatten();
         Self {
             context: Some(CompletionContext {
                 event_id: Uuid::new_v4(),
                 user_id: api_key.user_id(),
                 api_key_id: api_key.id(),
                 client_model: client_model.to_owned(),
+                client_reasoning_effort: log_metadata.reasoning_effort.clone(),
+                client_service_tier: client_service_tier.clone(),
+                client_request_body: client_request_body.clone(),
                 reasoning_effort: log_metadata.reasoning_effort.clone(),
-                fast_mode: log_metadata.fast_mode,
-                requested_service_tier,
+                upstream_service_tier: client_service_tier,
                 upstream_model: upstream_model.to_owned(),
                 model_rule_id: rule.id(),
                 channel_group_id: channel.group_id(),
@@ -437,7 +451,7 @@ impl CompletionGuard {
                 price_snapshot: rule.price_snapshot().clone(),
                 advanced_billing: rule.advanced_billing().clone(),
                 billing_multiplier: channel.billing_multiplier(),
-                request_billing_multiplier,
+                request_billing_multiplier: Decimal::ONE,
                 sink,
                 session_affinity_rule: session_affinity
                     .map(|selection| Arc::from(selection.rule_name())),
@@ -450,7 +464,7 @@ impl CompletionGuard {
                 diagnostics: DiagnosticsCaptureState::new(
                     diagnostics_recorder,
                     diagnostics_settings,
-                    request_body,
+                    client_request_body,
                 ),
             }),
             lease: Some(lease),
@@ -460,6 +474,21 @@ impl CompletionGuard {
                 automatic_disable_service,
                 automatic_disable_settings,
             ),
+        }
+    }
+
+    pub(super) fn apply_upstream_facts(
+        &mut self,
+        facts: UpstreamRequestFacts,
+        diagnostic_request_body: Option<Bytes>,
+    ) {
+        if let Some(context) = &mut self.context {
+            context.upstream_service_tier = facts.service_tier;
+            context.reasoning_effort = facts.reasoning_effort;
+            context.request_billing_multiplier = facts.request_billing_multiplier;
+            context
+                .diagnostics
+                .set_request_body(diagnostic_request_body);
         }
     }
 
@@ -474,7 +503,6 @@ impl CompletionGuard {
         automatic_disable_service: Option<AutomaticDisableService>,
         automatic_disable_settings: AutomaticDisableSettings,
         session_affinity: Option<&SessionAffinitySelection>,
-        request_billing_multiplier: Decimal,
     ) {
         if let Some(mut previous) = self.lease.take() {
             previous.request_failed();
@@ -518,14 +546,18 @@ impl CompletionGuard {
             context.price_snapshot = rule.price_snapshot().clone();
             context.advanced_billing = rule.advanced_billing().clone();
             context.billing_multiplier = channel.billing_multiplier();
-            context.request_billing_multiplier = request_billing_multiplier;
+            context.request_billing_multiplier = Decimal::ONE;
+            context.reasoning_effort = context.client_reasoning_effort.clone();
+            context.upstream_service_tier = context.client_service_tier.clone();
             context.session_affinity_rule =
                 session_affinity.map(|selection| Arc::from(selection.rule_name()));
             context.session_affinity_hit =
                 session_affinity.map(SessionAffinitySelection::cache_hit);
             context.preserve_affinity_on_failure = false;
             context.error_details = None;
-            context.diagnostics.reset_attempt();
+            context
+                .diagnostics
+                .reset_attempt(context.client_request_body.clone());
         }
         self.lease = Some(lease);
         self.automatic_disable = automatic_disable_context(
@@ -956,20 +988,14 @@ impl CompletionGuard {
         let billing_ttft_ms = (!context.api_operation.is_images())
             .then(|| context.first_byte_at.map(clamp_duration_ms))
             .flatten();
+        let observed_tier = context.usage.observed_service_tier().map(str::to_owned);
         let effective_tier = effective_service_tier(
-            context.usage.observed_service_tier(),
-            context.requested_service_tier.as_deref(),
+            observed_tier.as_deref(),
+            context.upstream_service_tier.as_deref(),
         );
         let service_tier_multiplier = context
             .advanced_billing
             .service_tier_multiplier(effective_tier.as_deref());
-        let fast_mode = if context.api_format == ApiFormat::OpenAiImages {
-            false
-        } else if effective_tier.is_some() {
-            is_fast_service_tier(effective_tier.as_deref())
-        } else {
-            context.fast_mode
-        };
         let billing = request_billing(
             &context.price_snapshot,
             &context.advanced_billing,
@@ -999,6 +1025,11 @@ impl CompletionGuard {
             ttft_ms = ?context.first_byte_at.map(|duration| duration.as_millis()),
             input_tokens = ?usage.map(|usage| usage.input_tokens),
             output_tokens = ?usage.map(|usage| usage.output_tokens),
+            client_service_tier = ?context.client_service_tier,
+            upstream_service_tier = ?context.upstream_service_tier,
+            observed_service_tier = ?observed_tier,
+            effective_service_tier = ?effective_tier,
+            service_tier_multiplier = %service_tier_multiplier,
             session_affinity_rule = ?context.session_affinity_rule,
             session_affinity_hit = ?context.session_affinity_hit,
             candidate_attempt = context.candidate_attempt,
@@ -1019,7 +1050,8 @@ impl CompletionGuard {
             request_protocol: context.request_protocol,
             client_model: context.client_model,
             reasoning_effort: context.reasoning_effort,
-            fast_mode,
+            requested_service_tier: context.upstream_service_tier,
+            service_tier: effective_tier,
             upstream_model: Some(context.upstream_model),
             model_rule_id: Some(context.model_rule_id),
             channel_group_id: Some(context.channel_group_id),

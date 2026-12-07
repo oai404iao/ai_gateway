@@ -55,7 +55,7 @@ struct Queries {
 impl Queries {
     async fn new() -> Self {
         let (directory, database) = database().await;
-        assert_eq!(database.install_schema().await.unwrap(), 3);
+        assert_eq!(database.install_schema().await.unwrap(), 4);
         let database = Arc::new(database);
         let request_logs =
             ai_gateway::persistence::sqlite::SqliteRequestLogQueries::new(Arc::clone(&database));
@@ -289,11 +289,12 @@ async fn insert_log(queries: &Queries, fact: &Fact<'_>) {
               output_tokens_per_second,input_tokens,cached_input_tokens,cache_write_tokens,
               output_tokens,reasoning_tokens,currency,price_unit_tokens,price_effective_at,
               input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,
-              cost_amount,error_code,error_summary,reasoning_effort,fast_mode,peak_pricing)
+              cost_amount,error_code,error_summary,reasoning_effort,requested_service_tier,
+              service_tier,peak_pricing)
              VALUES ('{id}','{started_at}','{started_at}','{user}','{key}','client','{api_format}',
                      '{operation}','non_stream','{client}','{upstream}','{rule}',{group},{channel},
                      {model_id},'{outcome}',200,{ttft},1,{tps},{input},0,0,{output},NULL,
-                     {price},{cost_amount},NULL,NULL,'high',1,0)",
+                     {price},{cost_amount},NULL,NULL,'high','priority','priority',0)",
             id = fact.id,
             started_at = fact.started_at,
             user = fact.user_id,

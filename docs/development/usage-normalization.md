@@ -19,6 +19,7 @@ Anthropic: input=2, cache_read=3
 - [查看统一计数与 unknown](#统一计数)
 - [声明 general 或 plugin 解析器](#连接器与实际上游接口)
 - [理解缓存与累计计数](#包含与拆分)
+- [了解响应侧 service_tier 观测](#响应侧-service_tier-观测)
 - [保护终态和结算边界](#宿主边界)
 - [选择验证](#验证)
 
@@ -95,6 +96,14 @@ Anthropic SSE 的初始输入/缓存计数与后续累计输出计数，由宿�
 [Anthropic streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)。
 自定义解析命令接收未合并的原始 usage 对象，不承诺任意供应商的增量合并规则。
 
+## 响应侧 `service_tier` 观测
+
+除 token 计数外，宿主在原始响应观测阶段同步提取 `observed_service_tier` 用于最终服务档位判定：
+
+- **提取路径**：按顺序检查 `/service_tier`、`/response/service_tier`、`/usage/service_tier` 与 `/message/usage/service_tier`（兼容 OpenAI 与 Anthropic 风格响应）。在超长 Responses SSE 帧的流式提取中，`"usage"` 选择器同样保留 `"service_tier"` 字段；非流式 JSON 经 `TopLevelUsageScanner` 扫描时，若未观测到顶层 `service_tier`，也会在捕获到的 `usage` 对象中回退读取 `usage.service_tier`。
+- **非终态帧观测**：对于 Codex OAuth SSE 与 Responses WebSocket，宿主会对 `response.created` 与 `response.in_progress` 轻量提取 `observed_service_tier`；仅当返回明确档位时更新，若后续终态帧（如 `response.completed`）再次携带明确档位则覆盖，终态判定规则不变。
+- **响应侧归一化**：响应侧统一经 `normalize_observed_service_tier` 处理（`trim` + 小写校验），将 `"auto"`、空值或非法值归一化为 `None`，避免覆盖实际发往上游的请求档位；仅当上游明确返回具体档位（如 `default`、`priority`、`fast`、`flex`、`ultrafast`）时才覆盖请求档位。
+
 ## 宿主边界
 
 HTTP JSON/SSE、Responses WebSocket 与计划探测都固定所选代际和 usage 配置。
@@ -103,7 +112,7 @@ HTTP JSON/SSE、Responses WebSocket 与计划探测都固定所选代际和 usag
 Responses SSE 直通时，即使完成事件超过单帧观察缓冲区，仍逐段检查 JSON，只保留有界的终态字段和 usage；大型文本或图片输出不落盘，不影响后面出现的终态或计数。超限 usage 本身仍为 unknown。
 无效终态 usage 不能沿用之前的有效计数；真实终态之后不再接收新的计量摘要。
 
-规范化本身不调用响应适配命令；作为显式例外，Responses 的非流式 JSON、SSE 和 WebSocket 事件在转发给下游前会剔除 `usage.attribution`（或 `response.usage.attribution`），其余响应内容保持透传。响应适配输出仍不参与计量；
+在 HTTP SSE、Responses WebSocket 与响应适配路径中，原始响应观测（`observe_usage` 与 `observed_service_tier` 提取）均在应用 `sse_event_patches` **之前**于原始上游帧上执行，确保管理员配置的响应变换不影响计费观测。规范化本身不调用响应适配命令；作为显式例外，Responses 的非流式 JSON、SSE 和 WebSocket 事件在转发给下游前会剔除 `usage.attribution`（或 `response.usage.attribution`），其余响应内容保持透传。响应适配输出仍不参与计量，且 `ResponseAdapter` 将 `service_tier` 列入受保护字段（`SseResponseAdapter` 同时校验适配前后 `observed_service_tier` 一致），防止插件篡改计费档位；
 usage 解析只解释原始上游计数，不能决定路由、响应成败、价格或收费政策。
 当前既有计费公式仍为：
 

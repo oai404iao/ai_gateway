@@ -20,10 +20,10 @@
 
 ## HTTP 与 WebSocket 共用候选准备，而不共用发送器
 
-[`proxy_authenticated_parts`](../../src/application/proxy/mod.rs) 管理 HTTP 请求的准入、选路、发送及失败处置。HTTP 和 WS 选定候选后，走[同一套 JSON 和 Header 准备逻辑](../../src/application/proxy/candidate.rs)：模型改写、渠道 Transform、连接器适配。两者的认证后 Header 清理也在同一个连接器出口执行。最后才按传输区分结果：[`HttpRequestInput::build_for`](../../src/application/proxy/http_attempt.rs) 返回可以发送的 HTTP 请求；[`prepare_upstream_attempt`](../../src/application/proxy/websocket.rs) 返回消息和握手所需的连接池键。multipart 重建和 HTTP 压缩不会进入 WS 消息路径。
+[`proxy_authenticated_parts`](../../src/application/proxy/mod.rs) 管理 HTTP 请求的准入、选路、发送及失败处置。HTTP 和 WS 选定候选后，走[同一套 JSON 和 Header 准备逻辑](../../src/application/proxy/candidate.rs)：模型改写、渠道 Transform、连接器适配；两者的认证后 Header 清理也在同一个连接器出口执行。随后两者在 Stage 3 统一对最终出站的 `(upstream_body, upstream_headers)` 调用 [`inspect_upstream_request`](../../src/application/proxy/request_parsing.rs)，生成 `UpstreamRequestFacts`（最终 `service_tier`、`reasoning_effort` 与 `request_billing_multiplier`）并随准备结果返回，在派发前写入 `CompletionGuard`（retry 切换候选时整体覆写）。最后按传输区分结果：[`HttpRequestInput::build_for`](../../src/application/proxy/http_attempt.rs) 返回可以发送的 HTTP 请求（含出站事实与诊断请求体）；[`prepare_upstream_attempt`](../../src/application/proxy/websocket.rs) 返回消息、出站事实和握手所需的连接池键。multipart 重建和 HTTP 压缩不会进入 WS 消息路径。
 
 | 生命周期 | 接口与所有权 | 验收条件 |
 | --- | --- | --- |
-| 每条逻辑请求一次 | 入口持有一次快照、过滤后的原始 body、准入和日志预留；候选切换不重读客户端 body。 | 第二次尝试从原始输入开始，不重复预留或结算。 |
-| 每个候选一次 | 构造函数接收已选渠道、wire model 与本次 connector；返回绑定复用 client、目标、Header 和 body 的 `reqwest::RequestBuilder`，以及实际超时。准备失败时返回分阶段的错误，不发送请求或决定重试。 | 保持模型别名、Transform、插件、压缩、Header guard 顺序及原始字节直通；任一步拒绝时该候选上游收到零请求。 |
-| 派发与完成 | 调用方通过共享 client 发请求，按现有规则在下游提交前决定是否换候选；提交后将响应流和完成记录一起移交。 | 分别覆盖可重试失败、Images/Codex 不可重试、SSE 中断、已观察 usage 和唯一终态。WS 单独验收精确连接命中及消息发送后不可重试。 |
+| 每条逻辑请求一次 | 入口持有一次快照、过滤后的原始 body、客户端侧准入（含模型 `service_tiers` 白名单）和日志预留；候选切换不重读客户端 body。 | 第二次尝试从原始输入开始，不重复预留或结算。 |
+| 每个候选一次 | 构造函数接收已选渠道、wire model 与本次 connector；完成 Stage 2 变换/适配后执行 Stage 3 `inspect_upstream_request` 产出 `UpstreamRequestFacts`，返回绑定复用 client、目标、Header 和 body 的 `reqwest::RequestBuilder`（或 WS attempt）、出站事实与实际超时。准备失败时返回分阶段的错误，不发送请求或决定重试。 | 保持模型别名、Transform、插件、出站解析、压缩、Header guard 顺序及原始字节直通；任一步拒绝时该候选上游收到零请求。 |
+| 派发与完成 | 调用方在派发前将本次尝试的 `UpstreamRequestFacts` 与最终出站 body 写入 `CompletionGuard`（retry 切换候选时整体覆写，不残留前次尝试值），通过共享 client 发请求，按现有规则在下游提交前决定是否换候选；提交后将响应流和完成记录一起移交。 | 分别覆盖可重试失败（含跨候选覆写出站计费因子与 `diagnostics.request_body`）、Images/Codex 不可重试、SSE 中断、已观察 usage 和唯一终态。WS 单独验收精确连接命中及消息发送后不可重试。 |

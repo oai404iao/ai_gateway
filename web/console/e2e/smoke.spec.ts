@@ -786,7 +786,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("columnheader", { name: "User", exact: true })).toHaveCount(0);
     await expect(page.getByText("Responses", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Reasoning effort: High")).toBeVisible();
-    await expect(page.getByLabel("Fast mode")).toBeVisible();
+    await expect(page.getByLabel("Service tier: priority")).toBeVisible();
     await expect(page.getByLabel("Peak pricing")).toBeVisible();
     await expect(page.getByLabel("TTFT: 120 ms")).toBeVisible();
     await expect(page.getByLabel("Total duration: 1 s")).toBeVisible();

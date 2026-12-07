@@ -103,6 +103,7 @@ impl SseResponseAdapter {
         }
         self.adapted.finalize();
         if self.original.latest() != self.adapted.latest()
+            || self.original.observed_service_tier() != self.adapted.observed_service_tier()
             || self.original.sse_terminal_outcome() != self.adapted.sse_terminal_outcome()
             || self.original.error_details() != self.adapted.error_details()
         {
@@ -187,6 +188,7 @@ fn protected_fields(value: &Value) -> Value {
                 if matches!(
                     key.as_str(),
                     "usage"
+                        | "service_tier"
                         | "id"
                         | "object"
                         | "model"
@@ -465,6 +467,66 @@ mod tests {
         ] {
             assert!(validate_events(&event, std::slice::from_ref(&event)).is_ok());
             assert!(validate_events(&event, &[event.clone(), event.clone()]).is_err());
+        }
+    }
+
+    #[test]
+    fn rejects_service_tier_mutation_in_json_and_sse() {
+        let json_before = json!({
+            "id": "resp_1",
+            "service_tier": "priority",
+            "output": [{"text": "before"}],
+            "usage": {"input_tokens": 10, "output_tokens": 5, "service_tier": "priority"}
+        });
+        let mut text_only_edit = json_before.clone();
+        text_only_edit["output"][0]["text"] = json!("after");
+        assert_eq!(
+            protected_fields(&json_before),
+            protected_fields(&text_only_edit)
+        );
+
+        for path in ["/service_tier", "/usage/service_tier"] {
+            let mut mutated = json_before.clone();
+            *mutated.pointer_mut(path).unwrap() = json!("default");
+            assert_ne!(
+                protected_fields(&json_before),
+                protected_fields(&mutated),
+                "JSON path {path} mutation must be rejected"
+            );
+        }
+
+        let mut removed = json_before.clone();
+        removed.as_object_mut().unwrap().remove("service_tier");
+        assert_ne!(protected_fields(&json_before), protected_fields(&removed));
+
+        for (input_data, mutated_data) in [
+            (
+                r#"{"id":"cmpl_1","service_tier":"priority","choices":[{"index":0,"delta":{"content":"hi"}}]}"#,
+                r#"{"id":"cmpl_1","service_tier":"default","choices":[{"index":0,"delta":{"content":"hi"}}]}"#,
+            ),
+            (
+                r#"{"type":"response.completed","response":{"id":"resp_1","status":"completed","service_tier":"priority"}}"#,
+                r#"{"type":"response.completed","response":{"id":"resp_1","status":"completed","service_tier":"default"}}"#,
+            ),
+            (
+                r#"{"type":"response.completed","response":{"id":"resp_1","status":"completed","service_tier":"priority"}}"#,
+                r#"{"type":"response.completed","response":{"id":"resp_1","status":"completed"}}"#,
+            ),
+        ] {
+            let input = ResponseEvent {
+                event: None,
+                id: None,
+                data: input_data.into(),
+            };
+            let mutated = ResponseEvent {
+                event: None,
+                id: None,
+                data: mutated_data.into(),
+            };
+            assert!(
+                validate_events(&input, &[mutated]).is_err(),
+                "SSE service_tier mutation must be rejected: {input_data}"
+            );
         }
     }
 }
