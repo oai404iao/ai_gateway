@@ -136,6 +136,31 @@ fn application_and_http_do_not_depend_guard_checks_syntax_not_text() {
 }
 
 #[test]
+fn migrations_parity_between_postgres_and_sqlite() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let collect = |dir: std::path::PathBuf| -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", dir.display()))
+            .filter_map(|entry| {
+                let path = entry.unwrap().path();
+                (path.is_file() && path.extension().is_some_and(|ext| ext == "sql"))
+                    .then(|| path.file_name().unwrap().to_string_lossy().into_owned())
+            })
+            .collect();
+        names.sort();
+        names
+    };
+
+    let pg = collect(root.clone());
+    let sqlite = collect(root.join("sqlite"));
+    assert!(!pg.is_empty(), "expected PostgreSQL migrations");
+    assert_eq!(
+        pg, sqlite,
+        "PostgreSQL and SQLite migration sequences must stay in 1-to-1 parity"
+    );
+}
+
+#[test]
 fn domain_does_not_depend_on_outer_layers() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/domain");
     let mut pending = vec![root];

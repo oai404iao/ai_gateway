@@ -155,7 +155,7 @@ and commit both. `pnpm generate:api:check` is the drift gate.
 Use Tailwind CSS v4 and the checked-in shadcn/ui `base-nova` wrappers backed by
 Base UI. The `@coss` registry supplements these wrappers with [Frame](https://coss.com/ui/docs/components/frame) for grouped panels. Tables and charts keep using the shared Table and Recharts-backed Chart components. Custom triggers use `render`, not Radix `asChild`.
 
-- Follow [`ai-gateway-console-design`](../../.agents/skills/ai-gateway-console-design/SKILL.md) for visual rules: centralized CSS variables,
+- Follow centralized CSS variables,
   Lucide icons, standard spacing/typography/radius tokens, shared primitives (`ResourceTable`, `StatusBadge`, `EmptyState`, `AsyncResource`, `ConfirmDialog`, `InputGroup`, `FieldError`), and Motion (`motion/react`) for application animations. Keep
   reduced-motion behavior; Nova/Base UI primitive transitions remain component-owned.
 - Use Zustand for shared client state (memory-only session, theme and locale).

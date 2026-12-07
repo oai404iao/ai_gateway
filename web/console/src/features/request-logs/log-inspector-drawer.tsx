@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRequestLog, useRequestLogDiagnostics } from "@/features/request-logs/api";
 import { formatDateTime } from "@/lib/dates";
-import { formatDurationMs } from "@/lib/formatters";
+import { formatBytes, formatDurationMs, formatInteger } from "@/lib/formatters";
 import { apiOperationLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
 import {
@@ -33,12 +33,6 @@ export interface LogInspectorDrawerProps {
   onClose: () => void;
   onPrevious: () => void;
   onNext: () => void;
-}
-
-function formatByteCount(bytes: number): string {
-  if (bytes < 1_024) return `${bytes} B`;
-  if (bytes < 1_024 * 1_024) return `${(bytes / 1_024).toFixed(1)} KiB`;
-  return `${(bytes / (1_024 * 1_024)).toFixed(2)} MiB`;
 }
 
 function downloadDiagnosticsJson(record: RequestLogDiagnostics) {
@@ -141,7 +135,7 @@ function RequestLogDiagnosticsPanel({
             />
             <DetailField
               label={t("Response size")}
-              value={`${formatByteCount(query.data.upstream_body_bytes)} (${query.data.upstream_body_bytes.toLocaleString()} B)`}
+              value={`${formatBytes(query.data.upstream_body_bytes)} (${formatInteger(query.data.upstream_body_bytes)} B)`}
               mono
             />
           </dl>

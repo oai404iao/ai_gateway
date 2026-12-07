@@ -21,9 +21,6 @@ ROOT_STATUS_FILES = {
     Path("README.zh-CN.md"),
     Path("AGENTS.md"),
     Path("web/console/README.md"),
-    Path("web/console/AGENTS.md"),
-    Path("src/persistence/AGENTS.md"),
-    Path("crates/AGENTS.md"),
     Path("docs/README.md"),
     Path("docs/documentation-standard.md"),
 }
