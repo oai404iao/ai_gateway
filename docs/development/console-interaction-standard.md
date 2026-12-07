@@ -45,7 +45,7 @@ Console 页面应让用户知道当前位置、返回目标和未保存修改的
 - 请求日志采用可观测性工作台布局：提供 UTC 快捷时间预设、5 秒实时自动刷新开关、CSV / JSONL 导出，以及在 `LogInspectorDrawer` 内展示耗时分解与关联管理实体（用户、Key、渠道、模型等）深链。
 - 普通资源列表采用 `DataTable` / `ResourceTable` 的分页方式，状态筛选条统一使用 `ToggleGroup` 或 `Tabs`（不手写原生按钮组）。可导航的列表把 `page` / `pageSize`
   保存在 URL；改变渠道组过滤或工作区标签时回到第一页，数据减少时校正越界页。
-- 新建与编辑入口按复杂度选择形态：轻量单步操作与确认用 `Dialog`（破坏性或敏感确认统一用 `ConfirmDialog`）；列表上下文内需要较大横向空间或快速检视编辑的表单用 `ContextDrawer` / `Sheet`；需要多步配置、复杂关联或创建后直接进入详情配置的重型资源用独立 `/new` 路由。视觉原语与间距规范见[前端视觉规范](../../.agents/skills/ai-gateway-console-design/SKILL.md)。
+- 新建与编辑入口按复杂度选择形态：轻量单步操作与确认用 `Dialog`（破坏性或敏感确认统一用 `ConfirmDialog`）；列表上下文内需要较大横向空间或快速检视编辑的表单用 `ContextDrawer` / `Sheet`；需要多步配置、复杂关联或创建后直接进入详情配置的重型资源用独立 `/new` 路由。
 - 路由拓扑总览（`/admin/routing/topology`）通过单次 BFF 请求加载模型、渠道组、逻辑渠道与上游凭证关系；客户端模型工作区基于 CSS 容器查询（`@container`）自适应主从分栏，宽容器下目录与详情各自滚动，窄容器仅显示目录或详情，返回时恢复筛选、原行与焦点（搜索只筛选目录，不替换当前模型）。操作路由规则的优先级层级重排同时提供可访问的键盘与按钮顺序控制（满足 WCAG 2.2 SC 2.5.7，不强制依赖指针拖拽）。
 - 批量选择、分页、历史窗口切换和模型选择是不同的操作，不以“清理按钮”为由移除。
   用户列表通过底部悬浮批量操作条集中承载多选动作，明确区分选择本页与选择全部用户，翻页保留已选项。
@@ -64,7 +64,7 @@ Console 页面应让用户知道当前位置、返回目标和未保存修改的
   统一系统设置工作区（`/admin/system/*`）内置分区导航，按分区通过 `PATCH /console/v1/system/settings/{section}` 独立提交并执行乐观并发校验；多表单账户页、统计仪表盘和只读配额页保留业务分区，不强行改成单资源编辑器。
 - 渠道接口能力列表和能力编辑器互斥显示，避免批量修改与打开的草稿竞争。
   渠道删除仅在“渠道设置”显示，能力编辑器只显示能力自身的删除操作。
-- 列宽与长内容遵循[前端视觉规范](../../.agents/skills/ai-gateway-console-design/SKILL.md#列宽与长内容)。验收时切换可见列并开合详情面板，分别检查表框宽度、操作按钮的可见性与键盘回焦；用长 URL、无空格标识符和多行文本验证输入、选择与只读状态。
+- 验收时切换可见列并开合详情面板，分别检查表框宽度、操作按钮的可见性与键盘回焦；用长 URL、无空格标识符和多行文本验证输入、选择与只读状态。
 
 ## 草稿与保存
 
@@ -86,7 +86,7 @@ Console 页面应让用户知道当前位置、返回目标和未保存修改的
 - **延迟加载指示（spin-delay）**：`RouteFallback` 与 `AsyncResource` 的无数据加载分支复用同一延迟原语（`src/lib/loading-delay.ts` 定义统一阈值，默认 180ms）。达到阈值前保持稳定外层容器与 `aria-busy` 语义但不绘制闪烁的动态图形；超过阈值后在原预留区域内显示指示，不引起后续高度跳变。数据就绪、发生错误、组件卸载或导航取消时立即清理定时器，错误状态立即可见。
 - **意图预取**：高频试点页面（概览 `/`、个人请求日志 `/usage/request-logs`、API Keys `/api-keys`）在 `router.tsx` 共享模块级 import loader，并复用与页面 hook 完全一致的 `queryOptions`（含时间窗算法与 URL filter 解析）。`NavigationLink`、侧栏链接与移动端常用入口在 `onMouseEnter`（短驻留防扫过）和 `onFocus` 时并行预取目标 chunk 与首个必需查询。预取必须遵守当前会话与权限边界（未登录或非管理员不预取受保护路由），检测 `navigator.connection?.saveData` 时跳过预取，捕获并吞并推测性请求异常，并完整保留原生 `<Link>` 的修饰键、右键菜单与新标签页行为。
 - **陈旧数据与空/错态切换**：分页、筛选与窗口切换复用 `keepPreviousData`（`isPlaceholderData`），在后台刷新期间保留已有行与表框结构，不提前切换为空态或整块骨架；仅当无可用旧数据时才进入加载或空态。
-- **视觉占位与验收入口**：壳层、表框、图表与弹层的占位尺寸及 `prefers-reduced-motion` 规则见[前端视觉规范](../../.agents/skills/ai-gateway-console-design/SKILL.md#3-页面结构与构图)。`pnpm --dir web/console dev` 不强制执行生产环境 `script-src 'self'` CSP 与 `rust-embed` 静态头；主题首绘脚本（同源 `theme-init.js`）、分包产物与 CSP 兼容性须以 `pnpm --dir web/console build` 产出的 `web/console/dist/` 及嵌入式 Console 监听入口核验为准。
+- **视觉占位与验收入口**：`pnpm --dir web/console dev` 不强制执行生产环境 `script-src 'self'` CSP 与 `rust-embed` 静态头；主题首绘脚本（同源 `theme-init.js`）、分包产物与 CSP 兼容性须以 `pnpm --dir web/console build` 产出的 `web/console/dist/` 及嵌入式 Console 监听入口核验为准。
 
 ## 标签与入口
 
