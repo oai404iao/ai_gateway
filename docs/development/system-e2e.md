@@ -203,8 +203,8 @@ debug 模式仍依赖 `web/console/dist`。`--output` 只接受 `target/system-e
 此场景不访问真实 provider，也不声称覆盖成功的 OAuth 兑换；
 完整刷新、配额和 Codex 数据面由加载同一外部库的 Rust 确定性测试覆盖。
 
-`reusable-quality.yml` 的 `system-e2e` 在 Rust 或现有浏览器门禁被选中时以 PG/SQLite matrix 运行，
-构建嵌入式二进制并执行离线测试和完整系统链路，纳入 `quality-gate`/`ci-gate`。
+`reusable-quality.yml` 的 `system-e2e` 在 Rust 或现有浏览器门禁被选中时运行，
+单次构建嵌入式二进制与离线测试后依次验证 SQLite 与 PostgreSQL 完整系统链路，纳入 `quality-gate`/`ci-gate`。
 根 `e2e/`、`mock/` 可执行文件变更选择 Rust/Console/文档检查；其 Markdown 只选文档。
 PR 不写 Rust cache；系统测试报告保留七天。CI 安装固定客户端，不访问付费模型。
 

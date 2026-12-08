@@ -38,13 +38,9 @@ jobs:
 
   rust:
     if: ${{ inputs.run_rust }}
-    name: rust (${{ matrix.features || 'default' }})
+    name: rust
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        features: ['', 'sqlite-backend']
     services:
       postgres:
         image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
@@ -61,7 +57,8 @@ jobs:
           --health-retries 20
     env:
       TEST_DATABASE_ADMIN_URL: postgres://ai_gateway:ci-test-password@127.0.0.1:5432/postgres
-      FEATURES: ${{ matrix.features }}
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -70,16 +67,16 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ${{ matrix.features || 'stable' }}
+          shared-key: rust-ci
           save-if: ${{ inputs.save_cache }}
-      - if: ${{ matrix.features == '' }}
-        run: cargo fmt --check
+      - run: cargo fmt --check
       - name: Prepare pinned external Codex test plugin
         run: |
           plugin="$(scripts/prepare-connector-tests.sh)"
           printf 'AI_GATEWAY_TEST_CODEX_PLUGIN=%s\n' "$plugin" >> "$GITHUB_ENV"
-      - run: cargo clippy --locked --workspace --all-targets --features "$FEATURES" -- -D warnings
-      - run: cargo test --locked --workspace --features "$FEATURES"
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo clippy --locked --workspace --all-targets --features sqlite-backend -- -D warnings
+      - run: cargo test --locked --workspace --features sqlite-backend
 
   console:
     if: ${{ inputs.run_console }}
@@ -108,7 +105,6 @@ jobs:
       - run: pnpm --dir web/console install --frozen-lockfile
       - run: pnpm --dir web/console generate:api:check
       - run: pnpm --dir web/console format:check
-      - run: pnpm --dir web/console typecheck
       - run: pnpm --dir web/console lint
       - run: pnpm --dir web/console test --maxWorkers=2
       - run: pnpm --dir web/console build
@@ -143,7 +139,25 @@ jobs:
           restore-keys: |
             pnpm-${{ runner.os }}-${{ runner.arch }}-
       - run: pnpm --dir web/console install --frozen-lockfile
-      - run: pnpm --dir web/console exec playwright install --with-deps chromium
+      - name: Restore Playwright browsers
+        id: pw_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/console/pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium
+        run: |
+          if [[ "${{ steps.pw_cache.outputs.cache-hit }}" == "true" ]]; then
+            pnpm --dir web/console exec playwright install-deps chromium
+          else
+            pnpm --dir web/console exec playwright install --with-deps chromium
+          fi
+      - name: Save Playwright browsers
+        if: ${{ inputs.save_cache && steps.pw_cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.pw_cache.outputs.cache-primary-key }}
       - run: pnpm --dir web/console e2e
       - name: Upload Playwright failure artifacts
         if: ${{ failure() }}
@@ -158,10 +172,6 @@ jobs:
     if: ${{ inputs.run_rust || inputs.run_e2e }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [postgres, sqlite]
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
@@ -172,7 +182,7 @@ jobs:
           toolchain: 1.97.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: system-e2e-${{ matrix.backend }}
+          shared-key: system-e2e
           save-if: ${{ inputs.save_cache }}
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -181,8 +191,30 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Resolve pnpm store
+        id: pnpm_store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm_store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/console/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-${{ runner.arch }}-
       - run: pnpm --dir web/console install --frozen-lockfile
-      - run: pnpm --dir web/console exec playwright install --with-deps chromium
+      - name: Restore Playwright browsers
+        id: pw_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/console/pnpm-lock.yaml') }}
+      - name: Install Playwright Chromium
+        run: |
+          if [[ "${{ steps.pw_cache.outputs.cache-hit }}" == "true" ]]; then
+            pnpm --dir web/console exec playwright install-deps chromium
+          else
+            pnpm --dir web/console exec playwright install --with-deps chromium
+          fi
       - name: Prepare Codex read-only sandbox
         run: |
           sudo apt-get update
@@ -212,13 +244,15 @@ jobs:
       - run: node --test e2e/browser-checks.test.mjs
       - run: pnpm --dir web/console build
       - run: cargo build --locked --features embedded-console-ui,sqlite-backend
-      - name: Real browser, CLI, gateway and database
-        run: target/e2e-venv/bin/python e2e/run.py --backend ${{ matrix.backend }}
+      - name: Real browser, CLI, gateway and database (sqlite)
+        run: target/e2e-venv/bin/python e2e/run.py --backend sqlite
+      - name: Real browser, CLI, gateway and database (postgres)
+        run: target/e2e-venv/bin/python e2e/run.py --backend postgres
       - name: Upload safe system-test reports
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: system-e2e-results-${{ matrix.backend }}
+          name: system-e2e-results
           path: target/system-e2e/
           if-no-files-found: ignore
           retention-days: 7

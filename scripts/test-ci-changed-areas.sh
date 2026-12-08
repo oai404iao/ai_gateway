@@ -9,7 +9,6 @@ docs_and_rust=$'docs=true\nrust=true\nconsole=false\nimage=false'
 rust_only=$'docs=false\nrust=true\nconsole=false\nimage=false'
 console_only=$'docs=false\nrust=false\nconsole=true\nimage=false'
 rust_and_image=$'docs=false\nrust=true\nconsole=false\nimage=true'
-console_and_image=$'docs=false\nrust=false\nconsole=true\nimage=true'
 system_e2e=$'docs=true\nrust=true\nconsole=true\nimage=false'
 image_only=$'docs=false\nrust=false\nconsole=false\nimage=true'
 all_areas=$'docs=true\nrust=true\nconsole=true\nimage=true'
@@ -47,12 +46,10 @@ assert_areas "Rust source" "$rust_only" "src/main.rs"
 assert_areas "Connector SDK source" "$rust_only" "crates/connector-sdk/src/lib.rs"
 assert_areas "Connector SDK manifest" "$rust_only" "crates/connector-sdk/Cargo.toml"
 assert_areas "Connector ABI fixture" "$rust_only" "crates/connector-sdk/tests/fixture.c"
-assert_areas "Rust image recipe" "$rust_and_image" "Cargo.lock" "rustfmt.toml" "deny.toml"
+assert_areas "Rust manifests and lint configs" "$rust_only" "Cargo.lock" "rustfmt.toml" "deny.toml"
+assert_areas "Rust toolchain pin" "$rust_and_image" "rust-toolchain.toml"
 assert_areas "Console source" "$console_only" "web/console/src/main.tsx"
-assert_areas \
-    "Console image recipe" \
-    "$console_and_image" \
-    "web/console/package.json"
+assert_areas "Console manifest" "$console_only" "web/console/package.json"
 assert_areas "Docker image recipe" "$image_only" "Dockerfile"
 assert_areas "OpenAPI contract" "$all_areas" "docs/openapi/console-v1.yaml"
 assert_areas "Embedded request policy" "$docs_and_rust" "docs/reference/request-allowlists.json"
