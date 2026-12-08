@@ -51,13 +51,12 @@ while IFS= read -r path; do
         src/* | tests/* | migrations/* | tools/* | crates/*)
             rust=true
             ;;
-        Cargo.toml | Cargo.lock | rust-toolchain.toml | rustfmt.toml | deny.toml)
+        rust-toolchain.toml)
             rust=true
             image=true
             ;;
-        web/console/package.json | web/console/pnpm-lock.yaml | web/console/pnpm-workspace.yaml)
-            console=true
-            image=true
+        Cargo.toml | Cargo.lock | rustfmt.toml | deny.toml)
+            rust=true
             ;;
         web/console/*)
             console=true
