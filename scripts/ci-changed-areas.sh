@@ -24,17 +24,20 @@ while IFS= read -r path; do
         AGENTS.md | */AGENTS.md)
             docs=true
             ;;
+        scripts/generate-third-party-notices.py | scripts/normalize-cargo-chef-version.py)
+            docs=true
+            rust=true
+            image=true
+            ;;
         .github/* | scripts/*)
             docs=true
             rust=true
             console=true
-            image=true
             ;;
         docs/openapi/*)
             docs=true
             rust=true
             console=true
-            image=true
             ;;
         docs/reference/request-allowlists.json)
             docs=true

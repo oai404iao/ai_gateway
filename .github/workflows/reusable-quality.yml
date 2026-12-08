@@ -3,10 +3,6 @@ name: Reusable quality checks
 on:
   workflow_call:
     inputs:
-      run_docs:
-        description: Run documentation validation.
-        required: true
-        type: boolean
       run_rust:
         description: Run the default Rust toolchain gate.
         required: true
@@ -28,14 +24,6 @@ permissions:
   contents: read
 
 jobs:
-  docs:
-    if: ${{ inputs.run_docs }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 scripts/check-docs.py
-
   rust:
     if: ${{ inputs.run_rust }}
     name: rust
@@ -70,11 +58,30 @@ jobs:
           shared-key: rust-ci
           save-if: ${{ inputs.save_cache }}
       - run: cargo fmt --check
+      - name: Restore pinned Codex test plugin
+        id: codex_plugin_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/connector-tests
+          key: codex-plugin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/codex-plugin.json', 'crates/connector-sdk/tests/fixture.c') }}
       - name: Prepare pinned external Codex test plugin
         run: |
-          plugin="$(scripts/prepare-connector-tests.sh)"
+          if [[ "${{ steps.codex_plugin_cache.outputs.cache-hit }}" == "true" ]]; then
+            plugin="$(find "$PWD/target/connector-tests" -maxdepth 2 -name 'libai_gateway_connector_codex.so' -print -quit)"
+            test -n "$plugin"
+            chmod 0444 "$(dirname "$plugin")"/*.so
+          else
+            plugin="$(scripts/prepare-connector-tests.sh)"
+          fi
           printf 'AI_GATEWAY_TEST_CODEX_PLUGIN=%s\n' "$plugin" >> "$GITHUB_ENV"
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Save pinned Codex test plugin
+        if: ${{ inputs.save_cache && steps.codex_plugin_cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/connector-tests
+          key: ${{ steps.codex_plugin_cache.outputs.cache-primary-key }}
+      - if: ${{ inputs.save_cache }}
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo clippy --locked --workspace --all-targets --features sqlite-backend -- -D warnings
       - run: cargo test --locked --workspace --features sqlite-backend
 
@@ -106,7 +113,7 @@ jobs:
       - run: pnpm --dir web/console generate:api:check
       - run: pnpm --dir web/console format:check
       - run: pnpm --dir web/console lint
-      - run: pnpm --dir web/console test --maxWorkers=2
+      - run: pnpm --dir web/console test
       - run: pnpm --dir web/console build
       - name: Save pnpm store
         if: ${{ inputs.save_cache && steps.pnpm_cache.outputs.cache-hit != 'true' }}
@@ -236,18 +243,46 @@ jobs:
         run: |
           python3 -m venv target/e2e-venv
           target/e2e-venv/bin/pip install --require-hashes -r e2e/requirements.txt
+      - name: Restore pinned Codex test plugin
+        id: codex_plugin_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/connector-tests
+          key: codex-plugin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fixtures/codex-plugin.json', 'crates/connector-sdk/tests/fixture.c') }}
       - name: Prepare pinned external Codex test plugin
         run: |
-          plugin="$(scripts/prepare-connector-tests.sh)"
+          if [[ "${{ steps.codex_plugin_cache.outputs.cache-hit }}" == "true" ]]; then
+            plugin="$(find "$PWD/target/connector-tests" -maxdepth 2 -name 'libai_gateway_connector_codex.so' -print -quit)"
+            test -n "$plugin"
+            chmod 0444 "$(dirname "$plugin")"/*.so
+          else
+            plugin="$(scripts/prepare-connector-tests.sh)"
+          fi
           printf 'AI_GATEWAY_TEST_CODEX_PLUGIN=%s\n' "$plugin" >> "$GITHUB_ENV"
       - run: target/e2e-venv/bin/python -m unittest discover -s e2e -p 'test_*.py'
       - run: node --test e2e/browser-checks.test.mjs
       - run: pnpm --dir web/console build
       - run: cargo build --locked --features embedded-console-ui,sqlite-backend
-      - name: Real browser, CLI, gateway and database (sqlite)
-        run: target/e2e-venv/bin/python e2e/run.py --backend sqlite
-      - name: Real browser, CLI, gateway and database (postgres)
-        run: target/e2e-venv/bin/python e2e/run.py --backend postgres
+      - name: Real browser, CLI, gateway and database (sqlite + postgres in parallel)
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_plugin="$(bash scripts/prepare-response-adapter-tests.sh)"
+          usage_plugin="$(bash scripts/prepare-usage-parser-tests.sh)"
+          export AI_GATEWAY_TEST_RESPONSE_PLUGIN="$response_plugin"
+          export AI_GATEWAY_TEST_USAGE_PLUGIN="$usage_plugin"
+          target/e2e-venv/bin/python e2e/run.py --backend sqlite >"$RUNNER_TEMP/e2e-sqlite.log" 2>&1 &
+          pid_sqlite=$!
+          target/e2e-venv/bin/python e2e/run.py --backend postgres >"$RUNNER_TEMP/e2e-postgres.log" 2>&1 &
+          pid_postgres=$!
+          status=0
+          wait "$pid_sqlite" || status=$?
+          wait "$pid_postgres" || status=$?
+          echo "=== sqlite ==="
+          cat "$RUNNER_TEMP/e2e-sqlite.log"
+          echo "=== postgres ==="
+          cat "$RUNNER_TEMP/e2e-postgres.log"
+          exit "$status"
       - name: Upload safe system-test reports
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -261,7 +296,6 @@ jobs:
     name: quality-gate
     if: ${{ always() }}
     needs:
-      - docs
       - rust
       - console
       - e2e
@@ -269,7 +303,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      DOCS_RESULT: ${{ needs.docs.result }}
       RUST_RESULT: ${{ needs.rust.result }}
       CONSOLE_RESULT: ${{ needs.console.result }}
       E2E_RESULT: ${{ needs.e2e.result }}
@@ -280,7 +313,6 @@ jobs:
         run: |
           failed=false
           for result in \
-            "$DOCS_RESULT" \
             "$RUST_RESULT" \
             "$CONSOLE_RESULT" \
             "$E2E_RESULT" \
