@@ -271,8 +271,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export AI_GATEWAY_TEST_RESPONSE_PLUGIN="$(scripts/prepare-response-adapter-tests.sh)"
-          export AI_GATEWAY_TEST_USAGE_PLUGIN="$(scripts/prepare-usage-parser-tests.sh)"
+          response_plugin="$(bash scripts/prepare-response-adapter-tests.sh)"
+          usage_plugin="$(bash scripts/prepare-usage-parser-tests.sh)"
+          export AI_GATEWAY_TEST_RESPONSE_PLUGIN="$response_plugin"
+          export AI_GATEWAY_TEST_USAGE_PLUGIN="$usage_plugin"
           target/e2e-venv/bin/python e2e/run.py --backend sqlite >"$RUNNER_TEMP/e2e-sqlite.log" 2>&1 &
           pid_sqlite=$!
           target/e2e-venv/bin/python e2e/run.py --backend postgres >"$RUNNER_TEMP/e2e-postgres.log" 2>&1 &
