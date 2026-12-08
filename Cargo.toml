@@ -19,7 +19,7 @@ embedded-console-ui = ["dep:rust-embed", "dep:mime_guess"]
 ai-gateway-connector-host = { path = "crates/connector-host" }
 ai-gateway-connector-sdk = { path = "crates/connector-sdk" }
 arc-swap = "1.7"
-argon2 = { version = "0.5", features = ["password-hash"] }
+argon2 = { version = "0.5", features = ["password-hash", "std"] }
 async-compression = { version = "0.4", features = ["tokio", "gzip", "zlib", "brotli", "zstd"] }
 axum = { version = "0.8", features = ["ws"] }
 base64 = "0.23"
@@ -31,7 +31,7 @@ futures-util = "0.3"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["server-auto", "server-graceful", "service", "tokio"] }
 http-body-util = "0.1"
-jsonwebtoken = { version = "11", default-features = false, features = ["rust_crypto", "use_pem"] }
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
 json-patch = "4.2"
 json-skimmer = "1.0"
 libc = "0.2"
@@ -42,7 +42,7 @@ rand = "0.10"
 rust_decimal = { version = "1.36", features = ["serde"] }
 rustix = { version = "1.1", optional = true, features = ["fs", "process"] }
 # Native callbacks use SQLx's semver-exempt handle; upgrade the SQLx/SQLite FFI pins together.
-libsqlite3-sys = { version = "=0.37.0", optional = true, default-features = false }
+libsqlite3-sys = { version = "=0.40.0", optional = true, default-features = false }
 md5 = { package = "md-5", version = "0.10", optional = true }
 num-bigint = { version = "0.5.1", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -76,13 +76,13 @@ webpki-roots = "1"
 zeroize = { version = "1.8", features = ["derive"] }
 uuid = { version = "1.11", features = ["v4", "serde"] }
 urlencoding = "2.1"
-zstd = "0.13"
+zstd = "0.14"
 rust-embed = { version = "8", optional = true }
 mime_guess = { version = "2", optional = true }
 
 [dev-dependencies]
 flate2 = "1"
-syn = { version = "2", features = ["full", "visit"] }
+syn = { version = "3", features = ["full", "visit"] }
 tar = "0.4"
 
 [lints]
