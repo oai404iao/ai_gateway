@@ -27,6 +27,7 @@ jobs:
       rust: ${{ steps.areas.outputs.rust }}
       console: ${{ steps.areas.outputs.console }}
       image: ${{ steps.areas.outputs.image }}
+      deps: ${{ steps.areas.outputs.deps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +63,12 @@ jobs:
             echo "automation=false" >> "$GITHUB_OUTPUT"
           fi
 
+          if grep -Eq '^(Cargo\.lock$|web/console/pnpm-lock\.yaml$|e2e/requirements\.txt$|e2e/clients\.json$)' /tmp/changed-files; then
+            echo "deps=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deps=false" >> "$GITHUB_OUTPUT"
+          fi
+
           scripts/ci-changed-areas.sh < /tmp/changed-files | tee -a "$GITHUB_OUTPUT"
 
           {
@@ -69,6 +76,9 @@ jobs:
             echo
             sed 's/^/- `/' /tmp/changed-files | sed 's/$/`/'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check documentation
+        if: ${{ steps.areas.outputs.docs == 'true' }}
+        run: python3 scripts/check-docs.py
       - name: Test CI and release automation
         if: ${{ steps.areas.outputs.automation == 'true' }}
         run: |
@@ -84,7 +94,6 @@ jobs:
     needs: changes
     uses: ./.github/workflows/reusable-quality.yml
     with:
-      run_docs: ${{ needs.changes.outputs.docs == 'true' }}
       run_rust: ${{ needs.changes.outputs.rust == 'true' }}
       run_console: ${{ needs.changes.outputs.console == 'true' }}
       run_e2e: ${{ needs.changes.outputs.console == 'true' }}
@@ -92,7 +101,8 @@ jobs:
 
   dependency-review:
     name: dependency-review
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.deps == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -104,19 +114,12 @@ jobs:
 
   image:
     name: image
-    if: >-
-      ${{ (github.event_name == 'push'
-           && (needs.changes.outputs.image == 'true'
-               || needs.changes.outputs.rust == 'true'
-               || needs.changes.outputs.console == 'true'))
-          || (github.event_name == 'pull_request'
-              && needs.changes.outputs.image == 'true') }}
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.image == 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       DOCKER_BUILD_RECORD_UPLOAD: "false"
-      CACHE_TO: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=ci-image-amd64' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -130,7 +133,6 @@ jobs:
           cache-from: |
             type=gha,scope=ci-image-amd64
             type=gha,scope=release-image-amd64
-          cache-to: ${{ env.CACHE_TO }}
           build-args: |
             VERSION=ci
             REVISION=${{ github.sha }}

@@ -58,43 +58,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: ./scripts/require-successful-main-ci.sh "$GITHUB_SHA" --wait-seconds 300
 
-  verify:
-    needs: preflight
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12.23.0
-          run_install: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Resolve pnpm store
-        id: pnpm_store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - name: Restore pnpm store
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.pnpm_store.outputs.path }}
-          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/console/pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-${{ runner.os }}-${{ runner.arch }}-
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
-        with:
-          toolchain: 1.97.1
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: stable
-          save-if: false
-
-      - run: pnpm --dir web/console install --frozen-lockfile
-      - run: pnpm --dir web/console build
-      - run: cargo clippy --locked --all-targets --features embedded-console-ui,sqlite-backend -- -D warnings
-      - run: cargo test --locked --features embedded-console-ui,sqlite-backend --lib console_ui
-
   publish-platform-images:
     name: publish-platform-image (${{ matrix.arch }})
     needs: preflight
@@ -235,7 +198,6 @@ jobs:
   publish-image:
     needs:
       - preflight
-      - verify
       - publish-platform-images
     runs-on: ubuntu-24.04
     timeout-minutes: 15
