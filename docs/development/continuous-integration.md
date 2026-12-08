@@ -9,7 +9,7 @@
 | 门禁 | 验证什么 |
 | --- | --- |
 | 文档 | 在 `changes` 任务中验证 Markdown 链接、结构、元数据以及 diff 格式 |
-| Rust | 固定工具链上的 fmt、`sqlite-backend` workspace Clippy（`main` push 另含默认 Clippy），以及 `cargo-nextest` 并行全量测试（覆盖 PostgreSQL 与 SQLite，加载并缓存[真实插件](connector-plugins.md#验收边界)） |
+| Rust | 固定工具链上的 fmt、`sqlite-backend` workspace Clippy（`main` push 另含默认 Clippy），以及 `sqlite-backend` 全量测试（覆盖 PostgreSQL 与 SQLite，加载并缓存[真实插件](connector-plugins.md#验收边界)） |
 | Console | OpenAPI 类型漂移、格式、lint、满核组件测试、生产构建（含 `tsc -b`）及并行 Playwright 浏览器测试 |
 | 系统 | [真实 Gateway、浏览器和 CLI](system-e2e.md)，单次构建后同机并行验证临时 SQLite 与 PostgreSQL |
 | 镜像 | PR 仅在镜像/工具链/部署配方变更时构建并校验 `--version`；`main` 的镜像、Rust 或 Console 改动由异步预热工作流更新 AMD64/ARM64 缓存 |

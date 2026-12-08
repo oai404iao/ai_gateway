@@ -57,10 +57,6 @@ jobs:
         with:
           shared-key: rust-ci
           save-if: ${{ inputs.save_cache }}
-      - name: Install cargo-nextest
-        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
-        with:
-          tool: nextest
       - run: cargo fmt --check
       - name: Restore pinned Codex test plugin
         id: codex_plugin_cache
@@ -87,7 +83,7 @@ jobs:
       - if: ${{ inputs.save_cache }}
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo clippy --locked --workspace --all-targets --features sqlite-backend -- -D warnings
-      - run: cargo nextest run --locked --workspace --features sqlite-backend --no-fail-fast
+      - run: cargo test --locked --workspace --features sqlite-backend
 
   console:
     if: ${{ inputs.run_console }}
