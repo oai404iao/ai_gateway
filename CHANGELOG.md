@@ -7,6 +7,23 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-09
+
+### Added
+
+- **Floating card drawers & workspace aggregation APIs (`#271`, `#272`):** Unified Console list actions and admin workspaces into guarded floating card drawers with ETag conflict handling and `GET /console/v1/{models,routing/logical-channels,plugins}/{id}/workspace` aggregation endpoints.
+- **Executable repository & CI guards (`#285`):** Added automated guards for Console formatting, UI primitives, storage isolation, PostgreSQL/SQLite migration parity, and SHA-pinned GitHub Actions.
+
+### Changed
+
+- **Billing pipeline & `service_tier` normalization (`#270`, `#284`):** Normalized the `service_tier` billing pipeline, replaced `fast_mode` with `service_tier` (including PostgreSQL/SQLite migration `0004` and legacy multiplier migration), dropped full-resource `PUT` system settings, and raised usage/WebSocket caps while cutting hot-path clones.
+- **Dependency & CI updates (`#286`, `#287`, `#288`, `#289`):** Applied Dependabot updates across Rust and Console dependencies (including `fast-uri` `3.1.9`) and streamlined GitHub Actions workflows with parallelized Playwright and system E2E jobs.
+- **Codebase & documentation cleanup (`#270`, `#285`):** Removed dead Rust/Console code and orphaned i18n keys, synced v0.15 deployment and Console documentation, and pruned redundant agent instructions.
+
+### Fixed
+
+- **Response observation & spool compatibility (`#284`):** Hardened outbound upstream request inspection, pre-patch SSE observation, and v10/v11 spool compatibility.
+
 ## [0.15.1] - 2026-12-03
 
 ### Added
