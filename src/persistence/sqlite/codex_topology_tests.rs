@@ -7,8 +7,8 @@ use crate::domain::{ApiOperation, ConnectorKind};
 use crate::persistence::sqlite::SqliteDatabase;
 use crate::persistence::{
     CodexCredentialBatchInput, CodexCredentialBatchOperation, CodexCredentialBatchTarget,
-    CodexCredentialCreate, ControlPlaneMutation, ControlPlaneRepository, RoutingGroupInput,
-    sqlite_load,
+    CodexCredentialCreate, ControlPlaneMutation, ControlPlaneRepository, RepositoryError,
+    RoutingGroupInput, sqlite_load,
 };
 use uuid::Uuid;
 
@@ -308,11 +308,19 @@ async fn canonical_create_lifecycle_and_delete_round_trip() {
     .unwrap();
     transaction.commit().await.unwrap();
 
+    let mut out_of_scope = input.clone();
+    out_of_scope.base_url = "https://new-codex.test/backend-api/codex".into();
+    assert!(matches!(
+        repository
+            .prepare_codex_credential_create(admin, out_of_scope, None)
+            .await,
+        Err(RepositoryError::Validation)
+    ));
+
     let mut reimport = input.clone();
     reimport.label = "Reimported credential".into();
-    reimport.base_url = "https://new-codex.test/backend-api/codex".into();
     repository
-        .prepare_codex_credential_create(admin, reimport.clone(), None)
+        .prepare_codex_credential_create(admin, reimport, None)
         .await
         .unwrap()
         .commit()
