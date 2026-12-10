@@ -15,12 +15,12 @@ use super::{
     CodexRefresh, ConsoleApiKey, ConsoleAuditLog, ControlPlaneApiKey, ControlPlaneApiKeyPolicy,
     ControlPlaneConfigTemplate, ControlPlaneConfigTemplateDetail, ControlPlaneModel,
     ControlPlaneMutation, ControlPlaneProxy, ControlPlaneRecords, ControlPlaneUser,
-    ControlPlaneUserGroup, ModelSourceVersions, MutationResult, PageOptions, PageResult,
-    PostgresControlPlaneRepository, ProxyRecord, RepositoryError, RuntimeConfigRecords,
-    SelfApiKeyCreate, SelfApiKeyOptions, SelfApiKeyUpdate, SelfCodexQuotaCredentialView,
-    SelfCodexQuotaWindowHistory, SyncedModelInput, SystemProbeIdentity, SystemSettingsInput,
-    SystemSettingsView, UserBatchUpdateInput, UserListFilter,
-    control_plane_write::PostgresPreparedControlPlaneChange,
+    ControlPlaneUserGroup, ModelSourceVersions, MutationResult, OauthCredentialRuntimeRecord,
+    PageOptions, PageResult, PostgresControlPlaneRepository, ProxyRecord, RepositoryError,
+    RuntimeConfigRecords, SelfApiKeyCreate, SelfApiKeyOptions, SelfApiKeyUpdate,
+    SelfCodexQuotaCredentialView, SelfCodexQuotaWindowHistory, SyncedModelInput,
+    SystemProbeIdentity, SystemSettingsInput, SystemSettingsView, UserBatchUpdateInput,
+    UserListFilter, control_plane_write::PostgresPreparedControlPlaneChange,
 };
 
 #[cfg(feature = "sqlite-backend")]
@@ -620,14 +620,25 @@ impl ControlPlaneRepository {
         input: CodexCredentialCreate,
         oauth_flow_id: Option<Uuid>,
     ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
+        self.prepare_oauth_credential_create(actor, "codex", input, oauth_flow_id)
+            .await
+    }
+
+    pub async fn prepare_oauth_credential_create(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        input: CodexCredentialCreate,
+        oauth_flow_id: Option<Uuid>,
+    ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
         match &self.backend {
             Backend::Postgres(r) => r
-                .prepare_codex_credential_create(actor, input, oauth_flow_id)
+                .prepare_oauth_credential_create(actor, plugin_id, input, oauth_flow_id)
                 .await
                 .map(PreparedControlPlaneChange::from_postgres),
             #[cfg(feature = "sqlite-backend")]
             Backend::Sqlite(r) => r
-                .prepare_codex_credential_create(actor, input, oauth_flow_id)
+                .prepare_oauth_credential_create(actor, plugin_id, input, oauth_flow_id)
                 .await
                 .map(PreparedControlPlaneChange::from_sqlite),
         }
@@ -640,14 +651,38 @@ impl ControlPlaneRepository {
         input: CodexCredentialUpdateInput,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
+        self.prepare_oauth_credential_update(actor, "codex", channel_id, input, expected_updated_at)
+            .await
+    }
+
+    pub async fn prepare_oauth_credential_update(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        channel_id: Uuid,
+        input: CodexCredentialUpdateInput,
+        expected_updated_at: DateTime<Utc>,
+    ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
         match &self.backend {
             Backend::Postgres(r) => r
-                .prepare_codex_credential_update(actor, channel_id, input, expected_updated_at)
+                .prepare_oauth_credential_update(
+                    actor,
+                    plugin_id,
+                    channel_id,
+                    input,
+                    expected_updated_at,
+                )
                 .await
                 .map(PreparedControlPlaneChange::from_postgres),
             #[cfg(feature = "sqlite-backend")]
             Backend::Sqlite(r) => r
-                .prepare_codex_credential_update(actor, channel_id, input, expected_updated_at)
+                .prepare_oauth_credential_update(
+                    actor,
+                    plugin_id,
+                    channel_id,
+                    input,
+                    expected_updated_at,
+                )
                 .await
                 .map(PreparedControlPlaneChange::from_sqlite),
         }
@@ -659,14 +694,25 @@ impl ControlPlaneRepository {
         channel_id: Uuid,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
+        self.prepare_oauth_credential_delete(actor, "codex", channel_id, expected_updated_at)
+            .await
+    }
+
+    pub async fn prepare_oauth_credential_delete(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        channel_id: Uuid,
+        expected_updated_at: DateTime<Utc>,
+    ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
         match &self.backend {
             Backend::Postgres(r) => r
-                .prepare_codex_credential_delete(actor, channel_id, expected_updated_at)
+                .prepare_oauth_credential_delete(actor, plugin_id, channel_id, expected_updated_at)
                 .await
                 .map(PreparedControlPlaneChange::from_postgres),
             #[cfg(feature = "sqlite-backend")]
             Backend::Sqlite(r) => r
-                .prepare_codex_credential_delete(actor, channel_id, expected_updated_at)
+                .prepare_oauth_credential_delete(actor, plugin_id, channel_id, expected_updated_at)
                 .await
                 .map(PreparedControlPlaneChange::from_sqlite),
         }
@@ -677,24 +723,41 @@ impl ControlPlaneRepository {
         actor: Uuid,
         input: CodexCredentialBatchInput,
     ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
+        self.prepare_oauth_credentials_batch(actor, "codex", input)
+            .await
+    }
+
+    pub async fn prepare_oauth_credentials_batch(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        input: CodexCredentialBatchInput,
+    ) -> Result<PreparedControlPlaneChange<'_>, RepositoryError> {
         match &self.backend {
             Backend::Postgres(r) => r
-                .prepare_codex_credentials_batch(actor, input)
+                .prepare_oauth_credentials_batch(actor, plugin_id, input)
                 .await
                 .map(PreparedControlPlaneChange::from_postgres),
             #[cfg(feature = "sqlite-backend")]
             Backend::Sqlite(r) => r
-                .prepare_codex_credentials_batch(actor, input)
+                .prepare_oauth_credentials_batch(actor, plugin_id, input)
                 .await
                 .map(PreparedControlPlaneChange::from_sqlite),
         }
     }
 
     pub async fn codex_credentials(&self) -> Result<Vec<CodexCredentialView>, RepositoryError> {
+        self.oauth_credentials("codex").await
+    }
+
+    pub async fn oauth_credentials(
+        &self,
+        plugin_id: &str,
+    ) -> Result<Vec<CodexCredentialView>, RepositoryError> {
         match &self.backend {
-            Backend::Postgres(r) => r.codex_credentials().await,
+            Backend::Postgres(r) => r.oauth_credentials(plugin_id).await,
             #[cfg(feature = "sqlite-backend")]
-            Backend::Sqlite(r) => r.codex_credentials().await,
+            Backend::Sqlite(r) => r.oauth_credentials(plugin_id).await,
         }
     }
 
@@ -702,10 +765,18 @@ impl ControlPlaneRepository {
         &self,
         channel_id: Uuid,
     ) -> Result<Option<CodexCredentialView>, RepositoryError> {
+        self.oauth_credential_view("codex", channel_id).await
+    }
+
+    pub async fn oauth_credential_view(
+        &self,
+        plugin_id: &str,
+        channel_id: Uuid,
+    ) -> Result<Option<CodexCredentialView>, RepositoryError> {
         match &self.backend {
-            Backend::Postgres(r) => r.codex_credential_view(channel_id).await,
+            Backend::Postgres(r) => r.oauth_credential_view(plugin_id, channel_id).await,
             #[cfg(feature = "sqlite-backend")]
-            Backend::Sqlite(r) => r.codex_credential_view(channel_id).await,
+            Backend::Sqlite(r) => r.oauth_credential_view(plugin_id, channel_id).await,
         }
     }
 
@@ -778,14 +849,32 @@ impl ControlPlaneRepository {
         }
     }
 
+    pub(crate) async fn load_oauth_credentials(
+        &self,
+    ) -> Result<Vec<OauthCredentialRuntimeRecord>, RepositoryError> {
+        match &self.backend {
+            Backend::Postgres(r) => r.load_oauth_credentials().await,
+            #[cfg(feature = "sqlite-backend")]
+            Backend::Sqlite(r) => r.load_oauth_credentials().await,
+        }
+    }
+
     pub async fn export_codex_credentials(
         &self,
         input: CodexCredentialExportInput,
     ) -> Result<CodexCredentialExportBundle, RepositoryError> {
+        self.export_oauth_credentials("codex", input).await
+    }
+
+    pub async fn export_oauth_credentials(
+        &self,
+        plugin_id: &str,
+        input: CodexCredentialExportInput,
+    ) -> Result<CodexCredentialExportBundle, RepositoryError> {
         match &self.backend {
-            Backend::Postgres(r) => r.export_codex_credentials(input).await,
+            Backend::Postgres(r) => r.export_oauth_credentials(plugin_id, input).await,
             #[cfg(feature = "sqlite-backend")]
-            Backend::Sqlite(r) => r.export_codex_credentials(input).await,
+            Backend::Sqlite(r) => r.export_oauth_credentials(plugin_id, input).await,
         }
     }
 
@@ -797,10 +886,31 @@ impl ControlPlaneRepository {
         code_verifier: String,
         expires_at: DateTime<Utc>,
     ) -> Result<CodexOauthFlowRecord, RepositoryError> {
+        self.create_oauth_flow(
+            actor_user_id,
+            "codex",
+            input,
+            state_hash,
+            code_verifier,
+            expires_at,
+        )
+        .await
+    }
+
+    pub async fn create_oauth_flow(
+        &self,
+        actor_user_id: Uuid,
+        plugin_id: &str,
+        input: CodexOauthStartInput,
+        state_hash: Vec<u8>,
+        code_verifier: String,
+        expires_at: DateTime<Utc>,
+    ) -> Result<CodexOauthFlowRecord, RepositoryError> {
         match &self.backend {
             Backend::Postgres(r) => {
-                r.create_codex_oauth_flow(
+                r.create_oauth_flow(
                     actor_user_id,
+                    plugin_id,
                     input,
                     state_hash,
                     code_verifier,
@@ -810,8 +920,9 @@ impl ControlPlaneRepository {
             }
             #[cfg(feature = "sqlite-backend")]
             Backend::Sqlite(r) => {
-                r.create_codex_oauth_flow(
+                r.create_oauth_flow(
                     actor_user_id,
+                    plugin_id,
                     input,
                     state_hash,
                     code_verifier,
@@ -827,10 +938,19 @@ impl ControlPlaneRepository {
         id: Uuid,
         actor_user_id: Uuid,
     ) -> Result<Option<CodexOauthFlowRecord>, RepositoryError> {
+        self.oauth_flow("codex", id, actor_user_id).await
+    }
+
+    pub async fn oauth_flow(
+        &self,
+        plugin_id: &str,
+        id: Uuid,
+        actor_user_id: Uuid,
+    ) -> Result<Option<CodexOauthFlowRecord>, RepositoryError> {
         match &self.backend {
-            Backend::Postgres(r) => r.codex_oauth_flow(id, actor_user_id).await,
+            Backend::Postgres(r) => r.oauth_flow(plugin_id, id, actor_user_id).await,
             #[cfg(feature = "sqlite-backend")]
-            Backend::Sqlite(r) => r.codex_oauth_flow(id, actor_user_id).await,
+            Backend::Sqlite(r) => r.oauth_flow(plugin_id, id, actor_user_id).await,
         }
     }
 
@@ -914,14 +1034,22 @@ impl ControlPlaneRepository {
         &self,
         channel_id: Uuid,
     ) -> Result<Option<(CodexCredentialRecord, CodexRefresh<'_>)>, RepositoryError> {
+        self.lock_oauth_refresh("codex", channel_id).await
+    }
+
+    pub async fn lock_oauth_refresh(
+        &self,
+        plugin_id: &str,
+        channel_id: Uuid,
+    ) -> Result<Option<(CodexCredentialRecord, CodexRefresh<'_>)>, RepositoryError> {
         match &self.backend {
             Backend::Postgres(r) => Ok(r
-                .lock_codex_refresh(channel_id)
+                .lock_oauth_refresh(plugin_id, channel_id)
                 .await?
                 .map(|(record, guard)| (record, CodexRefresh::postgres(guard)))),
             #[cfg(feature = "sqlite-backend")]
             Backend::Sqlite(r) => Ok(r
-                .reserve_codex_operation(channel_id, "refresh")
+                .reserve_oauth_operation(plugin_id, channel_id, "refresh")
                 .await?
                 .map(|(record, guard)| (record, CodexRefresh::sqlite(guard)))),
         }
@@ -938,7 +1066,7 @@ impl ControlPlaneRepository {
                 .map(|(record, guard)| (record, CodexQuotaReset::postgres(guard)))),
             #[cfg(feature = "sqlite-backend")]
             Backend::Sqlite(r) => Ok(r
-                .reserve_codex_operation(channel_id, "quota_reset")
+                .reserve_oauth_operation("codex", channel_id, "quota_reset")
                 .await?
                 .map(|(record, guard)| (record, CodexQuotaReset::sqlite(guard)))),
         }

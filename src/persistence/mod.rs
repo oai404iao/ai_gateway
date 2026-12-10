@@ -34,6 +34,7 @@ pub use backend_codex::{CodexQuotaReset, CodexRefresh};
 pub use backend_control_plane::{ControlPlaneRepository, PreparedControlPlaneChange};
 pub use backend_pipeline::{MeteringRepository, RequestLogRepository, SettlementRepository};
 pub use backend_queries::{MeteringQueries, RequestLogQueries};
+pub(crate) use codex::OauthCredentialRuntimeRecord;
 pub use codex::{
     CodexCredentialBatchInput, CodexCredentialBatchOperation, CodexCredentialBatchTarget,
     CodexCredentialCreate, CodexCredentialExportBundle, CodexCredentialExportInput,

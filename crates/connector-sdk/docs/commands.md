@@ -539,6 +539,12 @@ When any operation declares `auth_mode: "host_oauth"`, the manifest must list
 all seven versioned OAuth commands. The host checks presence during attempt
 preflight. `"channel_standard"` imposes no OAuth command requirements.
 
+Bind a host OAuth credential from the same plugin to the channel. The
+credential's allowed base URL must match the access base URL. For generic
+OAuth connectors, the host injects `Authorization: Bearer <access_token>`
+after `attempt.headers`; request adapter commands do not receive the token.
+Codex uses the provider-specific header contract below.
+
 | Command | Contract |
 | --- | --- |
 | `oauth.endpoints/v1` | `{}` → an object with `issuer` and any provider-specific endpoints. |

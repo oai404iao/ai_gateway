@@ -2994,7 +2994,10 @@ async fn codex_credentials_export_secrets_and_protect_assigned_proxies_from_dele
     assert_eq!(exported.export_type, "ai-gateway-codex-credentials");
     assert_eq!(exported.version, 3);
     assert_eq!(exported.credentials.len(), 1);
-    assert_eq!(exported.credentials[0].id_token, "portable-id-token");
+    assert_eq!(
+        exported.credentials[0].id_token.as_deref(),
+        Some("portable-id-token")
+    );
     assert_eq!(
         exported.credentials[0].access_token,
         "portable-access-token"

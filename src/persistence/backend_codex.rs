@@ -58,7 +58,19 @@ impl<'a> CodexRefresh<'a> {
         match self.0 {
             RefreshBackend::Postgres(g) => g.fail(permanent, code, summary).await,
             #[cfg(feature = "sqlite-backend")]
-            RefreshBackend::Sqlite(g) => g.fail(permanent, code, summary).await,
+            RefreshBackend::Sqlite(g) => g.fail(permanent, true, code, summary).await,
+        }
+    }
+    pub(crate) async fn reject(
+        self,
+        permanent: bool,
+        code: &str,
+        summary: &str,
+    ) -> Result<(), RepositoryError> {
+        match self.0 {
+            RefreshBackend::Postgres(g) => g.fail(permanent, code, summary).await,
+            #[cfg(feature = "sqlite-backend")]
+            RefreshBackend::Sqlite(g) => g.fail(permanent, false, code, summary).await,
         }
     }
 }

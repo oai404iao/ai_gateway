@@ -256,26 +256,40 @@ async fn native_host_oauth_exchanges_and_refreshes_once_after_upstream_unauthori
     println!("loopback OAuth evidence: {evidence}");
 }
 
-#[tokio::test]
-async fn concurrent_401_reports_share_a_failed_refresh_and_a_later_report_retries() {
-    use axum::{Json, Router, extract::State, routing::post};
+async fn retrying_oauth_issuer(
+    first_status: StatusCode,
+) -> (Arc<AtomicUsize>, String, tokio::task::JoinHandle<()>) {
+    use axum::{
+        Json, Router,
+        body::Body,
+        extract::State,
+        response::{IntoResponse, Response},
+        routing::post,
+    };
+
+    use futures_util::StreamExt;
 
     async fn refresh(
-        State(posts): State<Arc<AtomicUsize>>,
+        State((posts, first_status)): State<(Arc<AtomicUsize>, StatusCode)>,
         body: String,
-    ) -> (StatusCode, Json<Value>) {
+    ) -> Response {
         assert_eq!(
             body,
             "grant_type=refresh_token&refresh_token=fixture-refresh"
         );
-        let attempt = posts.fetch_add(1, Ordering::Relaxed);
-        if attempt == 0 {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"error":"temporarily_unavailable"})),
-            )
-        } else {
-            (StatusCode::OK, Json(json!({"access_token":"fresh"})))
+        match posts.fetch_add(1, Ordering::Relaxed) {
+            0 => (first_status, Json(json!({"error":"retry_later"}))).into_response(),
+            1 => (StatusCode::OK, Json(json!({"access_token":"fresh"}))).into_response(),
+            2 => {
+                let chunks = futures_util::stream::once(async { Ok("{\"error\":") }).chain(
+                    futures_util::stream::once(async {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                        Err(std::io::Error::other("fixture disconnected"))
+                    }),
+                );
+                (StatusCode::SERVICE_UNAVAILABLE, Body::from_stream(chunks)).into_response()
+            }
+            _ => panic!("unexpected refresh attempt"),
         }
     }
 
@@ -283,10 +297,16 @@ async fn concurrent_401_reports_share_a_failed_refresh_and_a_later_report_retrie
     let router = Router::new()
         .route("/vendor/token", post(refresh))
         .route("/v1/responses", post(|| async { StatusCode::UNAUTHORIZED }))
-        .with_state(Arc::clone(&posts));
+        .with_state((Arc::clone(&posts), first_status));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (posts, origin, server)
+}
+
+#[tokio::test]
+async fn concurrent_401_reports_share_a_failed_refresh_and_a_later_report_retries() {
+    let (posts, origin, server) = retrying_oauth_issuer(StatusCode::SERVICE_UNAVAILABLE).await;
     let (plugin, oauth_client, client) = connector(&origin);
     let endpoints = HostOauthEndpoints::from_plugin(&plugin).unwrap();
     let service = HostOauthService::<()>::default();
@@ -333,11 +353,13 @@ async fn concurrent_401_reports_share_a_failed_refresh_and_a_later_report_retrie
     );
     assert!(matches!(
         first,
-        Err(HostOauthError::TokenEndpointStatus(503))
+        Err(HostOauthError::RetryableRefreshRejection(error))
+            if matches!(*error, HostOauthError::TokenEndpointStatus(503))
     ));
     assert!(matches!(
         duplicate,
-        Err(HostOauthError::TokenEndpointStatus(503))
+        Err(HostOauthError::RetryableRefreshRejection(error))
+            if matches!(*error, HostOauthError::TokenEndpointStatus(503))
     ));
     assert_eq!(
         service
@@ -351,5 +373,247 @@ async fn concurrent_401_reports_share_a_failed_refresh_and_a_later_report_retrie
     report().await.unwrap();
     assert_eq!(posts.load(Ordering::Relaxed), 2);
     println!("OAuth issuer refresh POSTs: 1 shared 503, 1 successful independent retry");
+    server.abort();
+}
+
+#[cfg(feature = "sqlite-backend")]
+#[tokio::test]
+async fn sqlite_generic_oauth_retries_after_protocol_rejection() {
+    use ai_gateway::{
+        application::{CodexConnectorError, CodexConnectorService, ControlPlaneCoordinator},
+        persistence::{
+            AuthRepository, CodexCredentialExportInput, CodexCredentialImportInput,
+            CodexCredentialUpdateInput, ControlPlaneMutation, ControlPlaneRepository,
+            LogicalChannelInput, RepositoryError, RoutingGroupInput,
+            SystemSessionAffinitySettingsInput, UpstreamAccessInput, sqlite::SqliteDatabase,
+        },
+        routing::{PassiveHealthPolicy, RoutingRuntime},
+        runtime_config::{RuntimeConfig, compile_runtime_config},
+    };
+    use ai_gateway_connector_host::ConnectorPlugins;
+
+    let (posts, origin, server) = retrying_oauth_issuer(StatusCode::TOO_MANY_REQUESTS).await;
+    let (plugin, _, _) = connector(&origin);
+    let directory = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let database = Arc::new(
+        SqliteDatabase::open(&directory.path().join("gateway.sqlite"))
+            .await
+            .unwrap(),
+    );
+    database.install_schema().await.unwrap();
+    let repository = ControlPlaneRepository::from_sqlite(Arc::clone(&database));
+    let actor = AuthRepository::from_sqlite(Arc::clone(&database))
+        .bootstrap_admin("oauth-retry@example.test", "Admin", "$argon2id$fixture")
+        .await
+        .unwrap();
+    repository.ensure_system_settings(serde_json::from_value(json!({
+        "upstream": {"connect_timeout_seconds":1,"response_header_timeout_seconds":3,"stream_idle_timeout_seconds":3},
+        "passive_health": {"connection_failure_threshold":3,"cooldown_seconds":30},
+        "session_affinity": SystemSessionAffinitySettingsInput::default()
+    })).unwrap()).await.unwrap();
+    let runtime = Arc::new(RuntimeConfig::new_with_plugins(
+        compile_runtime_config(repository.load_runtime().await.unwrap()).unwrap(),
+        ConnectorPlugins::from_plugins([plugin]).unwrap(),
+    ));
+    let coordinator = ControlPlaneCoordinator::new(
+        repository.clone(),
+        Arc::clone(&runtime),
+        RoutingRuntime::new(PassiveHealthPolicy::default()),
+    );
+    let service = CodexConnectorService::new(
+        repository,
+        coordinator.clone(),
+        runtime,
+        Arc::new(UpstreamClientRegistry::new()),
+    )
+    .await
+    .unwrap()
+    .for_oauth_plugin(PLUGIN_ID)
+    .unwrap();
+    let created = service
+        .import_oauth_credential(
+            actor,
+            origin.clone(),
+            CodexCredentialImportInput {
+                label: "Anonymous fixture".into(),
+                enabled: true,
+                proxy_id: None,
+                quota_threshold_percent: 95,
+                id_token: None,
+                access_token: "old-access".into(),
+                refresh_token: "fixture-refresh".into(),
+                account_id: None,
+                user_id: None,
+            },
+        )
+        .await
+        .unwrap();
+    let id = created.id;
+    let group_id = Uuid::new_v4();
+    coordinator
+        .mutate(
+            actor,
+            ControlPlaneMutation::SaveRoutingGroup {
+                id: group_id,
+                input: RoutingGroupInput {
+                    name: "OAuth retry group".into(),
+                    enabled: true,
+                },
+                expected: None,
+            },
+        )
+        .await
+        .unwrap();
+    let access = coordinator
+        .mutate(
+            actor,
+            ControlPlaneMutation::CreateUpstreamAccess(UpstreamAccessInput {
+                name: "OAuth retry access".into(),
+                connector_kind: ConnectorKind::parse(PLUGIN_ID).unwrap(),
+                base_url: origin,
+                proxy_id: None,
+                connect_timeout_ms: None,
+                response_header_timeout_ms: None,
+                stream_idle_timeout_ms: None,
+                enabled: true,
+            }),
+        )
+        .await
+        .unwrap();
+    let channel_id = Uuid::new_v4();
+    let mut binding = LogicalChannelInput {
+        name: "OAuth retry channel".into(),
+        group_id,
+        access_id: access.id,
+        credential_id: Some(id),
+        enabled: true,
+    };
+    let channel = coordinator
+        .mutate(
+            actor,
+            ControlPlaneMutation::SaveLogicalChannel {
+                id: channel_id,
+                input: binding.clone(),
+                expected: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        service.refresh_credential(actor, id).await,
+        Err(CodexConnectorError::PluginUnavailable)
+    ));
+    assert_eq!(posts.load(Ordering::Relaxed), 1);
+    let failed = service.credential(id).await.unwrap().unwrap();
+    assert!(failed.account_id.is_none() && failed.user_id.is_none());
+    assert_eq!(
+        failed.last_error_code.as_deref(),
+        Some("connector_plugin_unavailable")
+    );
+    let pending = async || {
+        let mut connection = database.acquire_read().await.unwrap();
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM _gateway_codex_operations")
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        pending().await,
+        0,
+        "complete 429 releases the refresh fence"
+    );
+
+    service
+        .refresh_credential(actor, id)
+        .await
+        .expect("the same credential can refresh after 429");
+    assert_eq!(posts.load(Ordering::Relaxed), 2);
+    let exported = service
+        .export_credentials(
+            actor,
+            CodexCredentialExportInput {
+                credential_ids: vec![id],
+                include_proxies: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(exported.credentials[0].access_token, "fresh");
+    let refreshed = service.credential(id).await.unwrap().unwrap();
+    assert!(refreshed.last_error_code.is_none());
+    let disabled = service
+        .update_credential(
+            actor,
+            id,
+            CodexCredentialUpdateInput {
+                label: refreshed.label,
+                enabled: false,
+                proxy_id: None,
+                quota_threshold_percent: 95,
+            },
+            refreshed.updated_at,
+        )
+        .await
+        .unwrap();
+    assert!(!service.credential(id).await.unwrap().unwrap().enabled);
+    let item = &exported.credentials[0];
+    let backup = serde_json::to_value(item).unwrap();
+    assert!(backup.get("id_token").is_none());
+    let replacement = service
+        .import_oauth_credential(
+            actor,
+            item.base_url.clone().unwrap(),
+            serde_json::from_value(backup.clone()).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_ne!(replacement.id, id);
+    let restored = service
+        .export_credentials(
+            actor,
+            CodexCredentialExportInput {
+                credential_ids: vec![replacement.id],
+                include_proxies: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&restored.credentials[0]).unwrap(),
+        backup
+    );
+    binding.credential_id = Some(replacement.id);
+    coordinator
+        .mutate(
+            actor,
+            ControlPlaneMutation::SaveLogicalChannel {
+                id: channel_id,
+                input: binding,
+                expected: Some(channel.updated_at),
+            },
+        )
+        .await
+        .unwrap();
+    service
+        .delete_credential(actor, id, disabled.updated_at)
+        .await
+        .unwrap();
+    assert!(service.credential(id).await.unwrap().is_none());
+
+    assert!(matches!(
+        service.refresh_credential(actor, replacement.id).await,
+        Err(CodexConnectorError::UpstreamUnavailable)
+    ));
+    assert_eq!(posts.load(Ordering::Relaxed), 3);
+    assert_eq!(pending().await, 1, "truncated 503 keeps the refresh fence");
+    assert!(matches!(
+        service.refresh_credential(actor, replacement.id).await,
+        Err(CodexConnectorError::Repository(error)) if matches!(*error, RepositoryError::Conflict)
+    ));
+    assert_eq!(posts.load(Ordering::Relaxed), 3);
+    database.close().await;
     server.abort();
 }

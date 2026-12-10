@@ -346,7 +346,7 @@ pub(super) fn validate_channel(
     }
     if !matches!(
         record.upstream_auth_kind.as_str(),
-        "none" | "bearer" | "header"
+        "none" | "bearer" | "header" | "host_oauth"
     ) {
         return Err(ConfigError::Compile(
             "unsupported upstream auth kind".into(),
@@ -363,6 +363,14 @@ pub(super) fn validate_channel(
     }
     .validate(record.connector_kind)
     .map_err(|error| ConfigError::Compile(error.to_string()))?;
+    if record.upstream_auth_kind == "host_oauth"
+        && (!matches!(record.connector_kind, ConnectorKind::Plugin(_))
+            || record.credential.is_none())
+    {
+        return Err(ConfigError::Compile(
+            "invalid host-managed OAuth channel configuration".into(),
+        ));
+    }
     if record.connector_kind == ConnectorKind::CodexOauth
         && (record.upstream_auth_kind != "none"
             || record.upstream_auth_header_name.is_some()
@@ -511,7 +519,11 @@ pub(super) fn validate_rule(record: &ModelRuleRecord) -> Result<(), ConfigError>
 }
 pub(super) fn compile_auth(channel: &ChannelRecord) -> Result<UpstreamAuth, ConfigError> {
     UpstreamAuth::compile(
-        &channel.upstream_auth_kind,
+        if channel.upstream_auth_kind == "host_oauth" {
+            "none"
+        } else {
+            &channel.upstream_auth_kind
+        },
         channel.upstream_auth_header_name.as_deref(),
         channel.upstream_api_key.as_deref(),
     )

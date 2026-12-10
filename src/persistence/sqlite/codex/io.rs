@@ -107,7 +107,7 @@ async fn history(
     if !(1..=500).contains(&limit) {
         return Err(RepositoryError::Validation);
     }
-    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM codex_oauth_credentials WHERE channel_id=? AND deleted_at IS NULL)")
+    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM codex_oauth_credentials WHERE channel_id=? AND plugin_id='codex' AND deleted_at IS NULL)")
         .bind(SqliteUuid(id)).fetch_one(&mut *connection).await?;
     if !exists {
         return Err(RepositoryError::NotFound);
@@ -140,7 +140,7 @@ async fn history(
     })
 }
 
-const VISIBLE: &str = "WHERE c.deleted_at IS NULL AND EXISTS (
+const VISIBLE: &str = "WHERE c.plugin_id='codex' AND c.deleted_at IS NULL AND EXISTS (
     SELECT 1 FROM upstream_channels ch
     JOIN user_group_codex_quota_visibility visibility ON visibility.channel_group_id=ch.group_id
     JOIN users console_user ON console_user.user_group_id=visibility.user_group_id
@@ -171,18 +171,39 @@ async fn visible_channels(
 impl SqliteControlPlaneRepository {
     pub async fn create_codex_oauth_flow(
         &self,
-        actor: Uuid,
+        actor_user_id: Uuid,
         input: CodexOauthStartInput,
         state_hash: Vec<u8>,
         code_verifier: String,
         expires_at: DateTime<Utc>,
     ) -> Result<CodexOauthFlowRecord, RepositoryError> {
+        self.create_oauth_flow(
+            actor_user_id,
+            "codex",
+            input,
+            state_hash,
+            code_verifier,
+            expires_at,
+        )
+        .await
+    }
+
+    pub async fn create_oauth_flow(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        input: CodexOauthStartInput,
+        state_hash: Vec<u8>,
+        code_verifier: String,
+        expires_at: DateTime<Utc>,
+    ) -> Result<CodexOauthFlowRecord, RepositoryError> {
+        crate::persistence::codex::oauth_connector_kind(plugin_id)?;
         validate_credential_settings(&input.label, input.quota_threshold_percent)?;
         let mut tx = self.database.begin_write().await.map_err(open_failure)?;
         validate_codex_proxy(&mut tx, input.proxy_id).await?;
         let row = sqlx::query_as::<_, CodexOauthFlowRecordRow>(
             "INSERT INTO codex_oauth_flows(id,actor_user_id,label,proxy_id,quota_threshold_percent,
-             state_hash,code_verifier,expires_at) VALUES (?,?,?,?,?,?,?,?) RETURNING *",
+             state_hash,code_verifier,expires_at,plugin_id) VALUES (?,?,?,?,?,?,?,?,?) RETURNING *",
         )
         .bind(SqliteUuid(Uuid::new_v4()))
         .bind(SqliteUuid(actor))
@@ -192,6 +213,7 @@ impl SqliteControlPlaneRepository {
         .bind(state_hash)
         .bind(code_verifier)
         .bind(SqliteTimestamp(expires_at))
+        .bind(plugin_id)
         .fetch_one(&mut *tx)
         .await?
         .0;
@@ -201,15 +223,32 @@ impl SqliteControlPlaneRepository {
     pub async fn codex_oauth_flow(
         &self,
         id: Uuid,
+        actor_user_id: Uuid,
+    ) -> Result<Option<CodexOauthFlowRecord>, RepositoryError> {
+        self.oauth_flow("codex", id, actor_user_id).await
+    }
+
+    pub async fn oauth_flow(
+        &self,
+        plugin_id: &str,
+        id: Uuid,
         actor: Uuid,
     ) -> Result<Option<CodexOauthFlowRecord>, RepositoryError> {
         let mut reader = self.database.acquire_read().await.map_err(open_failure)?;
         Ok(sqlx::query_as::<_,CodexOauthFlowRecordRow>(
-            "SELECT * FROM codex_oauth_flows WHERE id=? AND actor_user_id=? AND completed_at IS NULL AND expires_at>ag_now()")
-            .bind(SqliteUuid(id)).bind(SqliteUuid(actor)).fetch_optional(&mut *reader).await?.map(|r|r.0))
+            "SELECT * FROM codex_oauth_flows WHERE id=? AND actor_user_id=? AND plugin_id=? AND completed_at IS NULL AND expires_at>ag_now()")
+            .bind(SqliteUuid(id)).bind(SqliteUuid(actor)).bind(plugin_id).fetch_optional(&mut *reader).await?.map(|r|r.0))
     }
     pub async fn export_codex_credentials(
         &self,
+        input: CodexCredentialExportInput,
+    ) -> Result<CodexCredentialExportBundle, RepositoryError> {
+        self.export_oauth_credentials("codex", input).await
+    }
+
+    pub async fn export_oauth_credentials(
+        &self,
+        plugin_id: &str,
         input: CodexCredentialExportInput,
     ) -> Result<CodexCredentialExportBundle, RepositoryError> {
         let ids = input
@@ -222,17 +261,44 @@ impl SqliteControlPlaneRepository {
         }
         let mut reader = self.database.acquire_read().await.map_err(open_failure)?;
         let mut tx = reader.begin().await?;
-        let rows=sqlx::query_as::<_,CodexCredentialRecordRow>(sqlx::AssertSqlSafe(credential_select(
-            "WHERE c.deleted_at IS NULL
-             AND (?1 OR c.channel_id IN (SELECT value FROM json_each(?2))) ORDER BY c.label,c.channel_id")))
-            .bind(ids.is_empty()).bind(sqlx::types::Json(&ids))
-            .fetch_all(&mut *tx).await?;
-        if !ids.is_empty() && rows.len() != ids.len() {
+        let credentials = sqlx::query::<Sqlite>(
+            "SELECT c.*, CASE WHEN c.plugin_id='codex' THEN c.id_token ELSE NULLIF(c.id_token, '') END AS export_id_token,
+                     CASE WHEN c.plugin_id<>'codex' THEN json_extract(u.allowed_base_urls, '$[0]')
+                     END AS base_url
+             FROM codex_oauth_credentials c JOIN upstream_credentials u ON u.id=c.channel_id
+             WHERE (?1 OR c.channel_id IN (SELECT value FROM json_each(?2)))
+               AND c.plugin_id=?3 AND c.deleted_at IS NULL ORDER BY c.label,c.channel_id",
+        )
+        .bind(ids.is_empty())
+        .bind(sqlx::types::Json(&ids))
+        .bind(plugin_id)
+        .try_map(|row| {
+            Ok(CodexCredentialExportItem {
+                label: row.try_get("label")?,
+                base_url: row.try_get("base_url")?,
+                email: row.try_get("email")?,
+                account_id: row.try_get("account_id")?,
+                user_id: row.try_get("user_id")?,
+                plan_type: row.try_get("plan_type")?,
+                is_fedramp: row.try_get("is_fedramp")?,
+                id_token: row.try_get("export_id_token")?,
+                access_token: row.try_get("access_token")?,
+                refresh_token: row.try_get("refresh_token")?,
+                proxy_key: row.try_get::<Option<SqliteUuid>, _>("proxy_id")?
+                    .map(|id| id.0)
+                    .filter(|_| input.include_proxies),
+                quota_threshold_percent: row.try_get("quota_threshold_percent")?,
+                enabled: row.try_get("enabled")?,
+            })
+        })
+        .fetch_all(&mut *tx)
+        .await?;
+        if !ids.is_empty() && credentials.len() != ids.len() {
             return Err(RepositoryError::NotFound);
         }
-        let proxy_ids = rows
+        let proxy_ids = credentials
             .iter()
-            .filter_map(|r| r.0.proxy_id)
+            .filter_map(|record| record.proxy_key)
             .collect::<BTreeSet<_>>();
         let mut proxies = Vec::new();
         if input.include_proxies && !proxy_ids.is_empty() {
@@ -266,29 +332,13 @@ impl SqliteControlPlaneRepository {
                 });
             }
         }
-        let credentials = rows
-            .into_iter()
-            .map(|r| {
-                let r = r.0;
-                CodexCredentialExportItem {
-                    label: r.label,
-                    email: r.email,
-                    account_id: r.account_id,
-                    user_id: r.user_id,
-                    plan_type: r.plan_type,
-                    is_fedramp: r.is_fedramp,
-                    id_token: r.id_token,
-                    access_token: r.access_token,
-                    refresh_token: r.refresh_token,
-                    proxy_key: r.proxy_id.filter(|_| input.include_proxies),
-                    quota_threshold_percent: r.quota_threshold_percent,
-                    enabled: r.enabled,
-                }
-            })
-            .collect();
         tx.commit().await?;
         Ok(CodexCredentialExportBundle {
-            export_type: "ai-gateway-codex-credentials",
+            export_type: if plugin_id == "codex" {
+                "ai-gateway-codex-credentials"
+            } else {
+                "ai-gateway-oauth-credentials"
+            },
             version: 3,
             exported_at: Utc::now(),
             proxies,
@@ -296,13 +346,22 @@ impl SqliteControlPlaneRepository {
         })
     }
     pub async fn codex_credentials(&self) -> Result<Vec<CodexCredentialView>, RepositoryError> {
+        self.oauth_credentials("codex").await
+    }
+
+    pub async fn oauth_credentials(
+        &self,
+        plugin_id: &str,
+    ) -> Result<Vec<CodexCredentialView>, RepositoryError> {
         let mut reader = self.database.acquire_read().await.map_err(open_failure)?;
         let mut tx = reader.begin().await?;
-        let rows = sqlx::query_as::<_, CodexCredentialRecordRow>(sqlx::AssertSqlSafe(
-            credential_select("WHERE c.deleted_at IS NULL ORDER BY c.label,c.channel_id"),
-        ))
-        .fetch_all(&mut *tx)
-        .await?;
+        let rows =
+            sqlx::query_as::<_, CodexCredentialRecordRow>(sqlx::AssertSqlSafe(credential_select(
+                "WHERE c.plugin_id=?1 AND c.deleted_at IS NULL ORDER BY c.label,c.channel_id",
+            )))
+            .bind(plugin_id)
+            .fetch_all(&mut *tx)
+            .await?;
         let mut result = Vec::with_capacity(rows.len());
         for row in rows {
             result.push(view(&mut tx, row.0).await?);
@@ -312,14 +371,23 @@ impl SqliteControlPlaneRepository {
     }
     pub async fn codex_credential_view(
         &self,
+        channel_id: Uuid,
+    ) -> Result<Option<CodexCredentialView>, RepositoryError> {
+        self.oauth_credential_view("codex", channel_id).await
+    }
+
+    pub async fn oauth_credential_view(
+        &self,
+        plugin_id: &str,
         id: Uuid,
     ) -> Result<Option<CodexCredentialView>, RepositoryError> {
         let mut reader = self.database.acquire_read().await.map_err(open_failure)?;
         let mut tx = reader.begin().await?;
         let row = sqlx::query_as::<_, CodexCredentialRecordRow>(sqlx::AssertSqlSafe(
-            credential_select("WHERE c.channel_id=? AND c.deleted_at IS NULL"),
+            credential_select("WHERE c.channel_id=? AND c.plugin_id=?2 AND c.deleted_at IS NULL"),
         ))
         .bind(SqliteUuid(id))
+        .bind(plugin_id)
         .fetch_optional(&mut *tx)
         .await?;
         let result = match row {
@@ -416,8 +484,10 @@ impl SqliteControlPlaneRepository {
         summary: &str,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.database.begin_write().await.map_err(open_failure)?;
-        self.mark_codex_credential_error_transaction(&mut tx, id, permanent, code, summary)
-            .await?;
+        self.mark_codex_credential_error_transaction(
+            &mut tx, "codex", id, permanent, code, summary,
+        )
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -443,7 +513,7 @@ impl SqliteControlPlaneRepository {
         let mut transaction = self.database.begin_write().await.map_err(open_failure)?;
         let locked = sqlx::query_scalar::<_, SqliteUuid>(
             "SELECT channel_id FROM codex_oauth_credentials \
-             WHERE channel_id=?1 AND deleted_at IS NULL",
+             WHERE channel_id=?1 AND plugin_id='codex' AND deleted_at IS NULL",
         )
         .bind(SqliteUuid(channel_id))
         .fetch_optional(&mut *transaction)
@@ -467,7 +537,7 @@ impl SqliteControlPlaneRepository {
              quota_checked_at=?10,quota_reset_credits_available=?11, \
              last_error_code=CASE WHEN reauth_required THEN last_error_code ELSE NULL END, \
              last_error_summary=CASE WHEN reauth_required THEN last_error_summary ELSE NULL END \
-             WHERE channel_id=?1 AND deleted_at IS NULL \
+             WHERE channel_id=?1 AND plugin_id='codex' AND deleted_at IS NULL \
                AND (quota_checked_at IS NULL OR quota_checked_at <= ?10)",
         )
         .bind(SqliteUuid(channel_id))
@@ -502,7 +572,7 @@ impl SqliteControlPlaneRepository {
         let reset_credits_available = sqlx::query_scalar::<_, Option<i64>>(
             "SELECT quota_reset_credits_available \
              FROM codex_oauth_credentials \
-             WHERE channel_id=?1 AND deleted_at IS NULL",
+             WHERE channel_id=?1 AND plugin_id='codex' AND deleted_at IS NULL",
         )
         .bind(SqliteUuid(channel_id))
         .fetch_optional(&mut *transaction)

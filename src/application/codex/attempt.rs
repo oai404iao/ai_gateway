@@ -1,9 +1,9 @@
-//! Credential-bound host context for externally implemented Codex attempts.
+//! Credential-bound context for host-managed OAuth attempts.
 
 use std::sync::{Arc, OnceLock};
 
 use ai_gateway_connector_host::PluginError;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -11,7 +11,7 @@ use crate::{application::oauth::HostOauthCredential, domain::ApiOperation};
 
 use super::{CodexConnectorService, CodexCredentialContext};
 
-pub(crate) struct CodexAttempt {
+pub(crate) struct HostOauthAttempt {
     credential: Arc<HostOauthCredential<CodexCredentialContext>>,
     service: CodexConnectorService,
     routing_inputs: OnceLock<(Value, Value)>,
@@ -32,7 +32,7 @@ pub(crate) enum CodexAttemptError {
     },
 }
 
-impl CodexAttempt {
+impl HostOauthAttempt {
     pub(crate) fn new(
         credential: Arc<HostOauthCredential<CodexCredentialContext>>,
         service: CodexConnectorService,
@@ -85,6 +85,19 @@ impl CodexAttempt {
         Ok(())
     }
 
+    pub(crate) fn inject_bearer(&self, headers: &mut HeaderMap) -> Result<(), CodexAttemptError> {
+        let mut bearer =
+            HeaderValue::from_str(&format!("Bearer {}", self.credential.access_token()))
+                .map_err(|_| CodexAttemptError::InvalidCredentials)?;
+        bearer.set_sensitive(true);
+        headers.insert(AUTHORIZATION, bearer);
+        Ok(())
+    }
+
+    pub(crate) fn is_codex(&self) -> bool {
+        self.credential.context().plugin_id == "codex"
+    }
+
     pub(crate) fn credential_id(&self) -> Uuid {
         self.credential.credential_id()
     }
@@ -92,10 +105,14 @@ impl CodexAttempt {
     pub(crate) fn report_unauthorized(&self) {
         let service = self.service.clone();
         let credential_id = self.credential_id();
-        let refresh_generation = self.credential.refresh_generation();
+        let credential = Arc::clone(&self.credential);
         tokio::spawn(async move {
             service
-                .report_unauthorized(credential_id, refresh_generation)
+                .report_oauth_unauthorized(
+                    &credential.context().plugin_id,
+                    credential_id,
+                    credential.refresh_generation(),
+                )
                 .await;
         });
     }

@@ -74,29 +74,18 @@ impl SqliteControlPlaneRepository {
     pub(super) async fn insert_codex_credential(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
+        actor: Uuid,
+        plugin_id: &str,
         input: CodexCredentialCreate,
         oauth_flow_id: Option<Uuid>,
     ) -> Result<MutationResult, RepositoryError> {
         validate_credential_settings(&input.label, input.quota_threshold_percent)?;
         validate_codex_proxy(transaction, input.proxy_id).await?;
-        if input
-            .account_id
-            .as_ref()
-            .is_some_and(|value| value.trim().is_empty() || value.len() > 300)
-            || input
-                .user_id
-                .as_ref()
-                .is_some_and(|value| value.trim().is_empty() || value.len() > 300)
-            || (input.account_id.is_none() && input.user_id.is_none())
-            || input.id_token.is_empty()
-            || input.access_token.is_empty()
-            || input.refresh_token.is_empty()
-            || input.available_models.is_empty()
-        {
-            return Err(RepositoryError::Validation);
-        }
+        let target =
+            crate::persistence::codex::validate_oauth_credential_create(plugin_id, &input)?;
         let existing_channel_id = existing_codex_channel_id(
             transaction,
+            plugin_id,
             input.account_id.as_deref(),
             input.user_id.as_deref(),
             input.email.as_deref(),
@@ -105,9 +94,12 @@ impl SqliteControlPlaneRepository {
         if let Some(flow_id) = oauth_flow_id {
             let updated = sqlx::query(
                 "UPDATE codex_oauth_flows SET completed_at=ag_now() \
-                 WHERE id=?1 AND completed_at IS NULL AND expires_at>ag_now()",
+                 WHERE id=?1 AND plugin_id=?2 AND actor_user_id=?3 \
+                 AND completed_at IS NULL AND expires_at>ag_now()",
             )
             .bind(SqliteUuid(flow_id))
+            .bind(plugin_id)
+            .bind(SqliteUuid(actor))
             .execute(&mut **transaction)
             .await?;
             if updated.rows_affected() != 1 {
@@ -117,7 +109,13 @@ impl SqliteControlPlaneRepository {
 
         if let Some(channel_id) = existing_channel_id {
             let _reauthorization = operation::reauthorize(self, transaction, channel_id).await?;
-            let before = codex_credential_audit(transaction, channel_id).await?;
+            let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
+            crate::persistence::upstream_credentials::codex::sqlite_check_target(
+                transaction,
+                channel_id,
+                &target,
+            )
+            .await?;
             let existing_quota_checked_at = sqlx::query_scalar::<_, Option<SqliteTimestamp>>(
                 "SELECT quota_checked_at FROM codex_oauth_credentials WHERE channel_id=?1",
             )
@@ -126,6 +124,7 @@ impl SqliteControlPlaneRepository {
             .await?;
             crate::persistence::upstream_credentials::codex::sqlite_reconfigure(
                 transaction,
+                plugin_id,
                 channel_id,
                 &input.label,
                 input.proxy_id,
@@ -133,6 +132,7 @@ impl SqliteControlPlaneRepository {
             .await?;
             crate::persistence::upstream_credentials::codex::sqlite_update_credential_lifecycle(
                 transaction,
+                plugin_id,
                 channel_id,
                 input.enabled,
                 true,
@@ -209,10 +209,10 @@ impl SqliteControlPlaneRepository {
 
             return Ok(MutationResult {
                 id: channel_id,
-                object_type: "codex_oauth_credential",
+                object_type: crate::persistence::codex::oauth_credential_object_type(plugin_id),
                 action: "update",
                 before_redacted: before,
-                after_redacted: codex_credential_audit(transaction, channel_id).await?,
+                after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
                 created_secret: None,
                 reason: None,
                 updated_at: updated_at.0,
@@ -223,10 +223,11 @@ impl SqliteControlPlaneRepository {
         let channel_id = Uuid::new_v4();
         crate::persistence::upstream_credentials::codex::sqlite_create(
             transaction,
-            crate::persistence::upstream_credentials::codex::CodexIdentityCreate {
+            crate::persistence::upstream_credentials::codex::OauthIdentityCreate {
+                plugin_id,
                 credential_id: channel_id,
                 label: input.label.trim(),
-                base_url: &input.base_url,
+                target: &target,
                 enabled: input.enabled,
             },
         )
@@ -247,8 +248,8 @@ impl SqliteControlPlaneRepository {
               enabled,quota_threshold_percent,runtime_status,quota_allowed,quota_limit_reached, \
               primary_used_percent,primary_window_seconds,primary_reset_at, \
               secondary_used_percent,secondary_window_seconds,secondary_reset_at, \
-              quota_reset_credits_available,quota_checked_at) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27) \
+              quota_reset_credits_available,quota_checked_at,plugin_id) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28) \
              RETURNING updated_at",
         )
         .bind(SqliteUuid(channel_id))
@@ -278,6 +279,7 @@ impl SqliteControlPlaneRepository {
         .bind(quota.and_then(|quota| quota.secondary_reset_at).map(SqliteTimestamp))
         .bind(quota.and_then(|quota| quota.reset_credits_available))
         .bind(quota.map(|quota| quota.checked_at).map(SqliteTimestamp))
+        .bind(plugin_id)
         .fetch_one(&mut **transaction)
         .await?;
         if let Some(quota) = quota {
@@ -286,10 +288,10 @@ impl SqliteControlPlaneRepository {
 
         Ok(MutationResult {
             id: channel_id,
-            object_type: "codex_oauth_credential",
+            object_type: crate::persistence::codex::oauth_credential_object_type(plugin_id),
             action: "create",
             before_redacted: json!({}),
-            after_redacted: codex_credential_audit(transaction, channel_id).await?,
+            after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
             created_secret: None,
             reason: None,
             updated_at: updated_at.0,
@@ -300,12 +302,13 @@ impl SqliteControlPlaneRepository {
     pub(super) async fn update_codex_credential(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
+        plugin_id: &str,
         channel_id: Uuid,
         input: CodexCredentialUpdateInput,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<MutationResult, RepositoryError> {
         validate_credential_settings(&input.label, input.quota_threshold_percent)?;
-        let before = codex_credential_audit(transaction, channel_id).await?;
+        let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
         validate_codex_proxy(transaction, input.proxy_id).await?;
         let updated_at = sqlx::query_scalar::<_, SqliteTimestamp>(
             "UPDATE codex_oauth_credentials \
@@ -330,6 +333,7 @@ impl SqliteControlPlaneRepository {
         .ok_or(RepositoryError::Conflict)?;
         crate::persistence::upstream_credentials::codex::sqlite_reconfigure(
             transaction,
+            plugin_id,
             channel_id,
             &input.label,
             input.proxy_id,
@@ -337,6 +341,7 @@ impl SqliteControlPlaneRepository {
         .await?;
         crate::persistence::upstream_credentials::codex::sqlite_update_credential_lifecycle(
             transaction,
+            plugin_id,
             channel_id,
             input.enabled,
             false,
@@ -345,10 +350,10 @@ impl SqliteControlPlaneRepository {
 
         Ok(MutationResult {
             id: channel_id,
-            object_type: "codex_oauth_credential",
+            object_type: crate::persistence::codex::oauth_credential_object_type(plugin_id),
             action: "update",
             before_redacted: before,
-            after_redacted: codex_credential_audit(transaction, channel_id).await?,
+            after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
             created_secret: None,
             reason: None,
             updated_at: updated_at.0,
@@ -359,15 +364,17 @@ impl SqliteControlPlaneRepository {
     pub(super) async fn delete_codex_credential(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
+        plugin_id: &str,
         channel_id: Uuid,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<MutationResult, RepositoryError> {
-        delete_codex_credential(transaction, channel_id, expected_updated_at).await
+        delete_codex_credential(transaction, plugin_id, channel_id, expected_updated_at).await
     }
 
     pub(super) async fn update_codex_credentials_batch(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
+        plugin_id: &str,
         input: CodexCredentialBatchInput,
     ) -> Result<Vec<MutationResult>, RepositoryError> {
         const MAX_BATCH_SIZE: usize = 100;
@@ -384,15 +391,28 @@ impl SqliteControlPlaneRepository {
         for item in input.items {
             let result = match input.operation {
                 CodexCredentialBatchOperation::Enable => {
-                    set_codex_credential_enabled(transaction, item.id, item.updated_at, true)
-                        .await?
+                    set_codex_credential_enabled(
+                        transaction,
+                        plugin_id,
+                        item.id,
+                        item.updated_at,
+                        true,
+                    )
+                    .await?
                 }
                 CodexCredentialBatchOperation::Disable => {
-                    set_codex_credential_enabled(transaction, item.id, item.updated_at, false)
-                        .await?
+                    set_codex_credential_enabled(
+                        transaction,
+                        plugin_id,
+                        item.id,
+                        item.updated_at,
+                        false,
+                    )
+                    .await?
                 }
                 CodexCredentialBatchOperation::Delete => {
-                    delete_codex_credential(transaction, item.id, item.updated_at).await?
+                    delete_codex_credential(transaction, plugin_id, item.id, item.updated_at)
+                        .await?
                 }
             };
             results.push(result);
@@ -503,6 +523,7 @@ impl SqliteControlPlaneRepository {
     pub(super) async fn mark_codex_credential_error_transaction(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
+        plugin_id: &str,
         channel_id: Uuid,
         permanent: bool,
         code: &str,
@@ -514,12 +535,13 @@ impl SqliteControlPlaneRepository {
              runtime_status=CASE WHEN ?2 THEN 'unavailable' ELSE runtime_status END, \
              last_error_code=CASE WHEN reauth_required AND NOT ?2 THEN last_error_code ELSE ?3 END, \
              last_error_summary=CASE WHEN reauth_required AND NOT ?2 THEN last_error_summary ELSE ?4 END \
-             WHERE channel_id=?1 AND deleted_at IS NULL",
+             WHERE channel_id=?1 AND plugin_id=?5 AND deleted_at IS NULL",
         )
         .bind(SqliteUuid(channel_id))
         .bind(permanent)
         .bind(code)
         .bind(summary)
+        .bind(plugin_id)
         .execute(&mut **transaction)
         .await?;
         Ok(())
@@ -791,20 +813,22 @@ fn timestamps_within(left: DateTime<Utc>, right: DateTime<Utc>, tolerance: Durat
 
 async fn existing_codex_channel_id(
     transaction: &mut Transaction<'_, Sqlite>,
+    plugin_id: &str,
     account_id: Option<&str>,
     user_id: Option<&str>,
     email: Option<&str>,
 ) -> Result<Option<Uuid>, RepositoryError> {
     use crate::persistence::codex::unique_identity;
     if account_id.is_none() && user_id.is_none() {
-        return Err(RepositoryError::Validation);
+        return Ok(None);
     }
     let exact = sqlx::query_scalar::<_, SqliteUuid>(
         "SELECT channel_id FROM codex_oauth_credentials
-         WHERE account_id IS ?1 AND user_id IS ?2 AND deleted_at IS NULL ORDER BY channel_id",
+         WHERE account_id IS ?1 AND user_id IS ?2 AND plugin_id=?3 AND deleted_at IS NULL ORDER BY channel_id",
     )
     .bind(account_id)
     .bind(user_id)
+    .bind(plugin_id)
     .fetch_all(&mut **transaction)
     .await?
     .into_iter()
@@ -823,11 +847,12 @@ async fn existing_codex_channel_id(
     let matches = sqlx::query_scalar::<_, SqliteUuid>(
         "SELECT channel_id FROM codex_oauth_credentials
          WHERE account_id IS ?1 AND ag_lower(email)=ag_lower(?2)
-           AND (?3 OR user_id IS NULL) AND deleted_at IS NULL ORDER BY channel_id",
+           AND (?3 OR user_id IS NULL) AND plugin_id=?4 AND deleted_at IS NULL ORDER BY channel_id",
     )
     .bind(account_id)
     .bind(email)
     .bind(user_id.is_none())
+    .bind(plugin_id)
     .fetch_all(&mut **transaction)
     .await?;
     unique_identity(matches.into_iter().map(|id| id.0).collect())
@@ -835,11 +860,12 @@ async fn existing_codex_channel_id(
 
 async fn set_codex_credential_enabled(
     transaction: &mut Transaction<'_, Sqlite>,
+    plugin_id: &str,
     channel_id: Uuid,
     expected_updated_at: DateTime<Utc>,
     enabled: bool,
 ) -> Result<MutationResult, RepositoryError> {
-    let before = codex_credential_audit(transaction, channel_id).await?;
+    let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
     let updated_at = sqlx::query_scalar::<_, SqliteTimestamp>(
         "UPDATE codex_oauth_credentials SET updated_at=ag_now(),\
          enabled=?3,runtime_status=CASE \
@@ -861,6 +887,7 @@ async fn set_codex_credential_enabled(
     .ok_or(RepositoryError::Conflict)?;
     crate::persistence::upstream_credentials::codex::sqlite_update_credential_lifecycle(
         transaction,
+        plugin_id,
         channel_id,
         enabled,
         false,
@@ -868,10 +895,10 @@ async fn set_codex_credential_enabled(
     .await?;
     Ok(MutationResult {
         id: channel_id,
-        object_type: "codex_oauth_credential",
+        object_type: crate::persistence::codex::oauth_credential_object_type(plugin_id),
         action: "batch_update",
         before_redacted: before,
-        after_redacted: codex_credential_audit(transaction, channel_id).await?,
+        after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
         created_secret: None,
         reason: None,
         updated_at: updated_at.0,
@@ -881,10 +908,11 @@ async fn set_codex_credential_enabled(
 
 async fn delete_codex_credential(
     transaction: &mut Transaction<'_, Sqlite>,
+    plugin_id: &str,
     channel_id: Uuid,
     expected_updated_at: DateTime<Utc>,
 ) -> Result<MutationResult, RepositoryError> {
-    let before = codex_credential_audit(transaction, channel_id).await?;
+    let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
     let updated_at = sqlx::query_scalar::<_, SqliteTimestamp>(
         "UPDATE codex_oauth_credentials SET updated_at=ag_now(),\
          enabled=false,runtime_status='disabled',reauth_required=false, \
@@ -902,10 +930,15 @@ async fn delete_codex_credential(
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(RepositoryError::Conflict)?;
-    crate::persistence::upstream_credentials::codex::sqlite_delete(transaction, channel_id).await?;
+    crate::persistence::upstream_credentials::codex::sqlite_delete(
+        transaction,
+        plugin_id,
+        channel_id,
+    )
+    .await?;
     Ok(MutationResult {
         id: channel_id,
-        object_type: "codex_oauth_credential",
+        object_type: crate::persistence::codex::oauth_credential_object_type(plugin_id),
         action: "delete",
         before_redacted: before,
         after_redacted: json!({}),
@@ -960,10 +993,36 @@ fn runtime_status_for_quota(quota: &CodexQuotaUpdate, threshold: i16) -> &'stati
     }
 }
 
+struct OauthCredentialRuntimeRow(OauthCredentialRuntimeRecord);
+
+impl<'r> FromRow<'r, sqlx::sqlite::SqliteRow> for OauthCredentialRuntimeRow {
+    fn from_row(row: &'r sqlx::sqlite::SqliteRow) -> Result<Self, sqlx::Error> {
+        Ok(Self(OauthCredentialRuntimeRecord {
+            channel_id: row.try_get::<SqliteUuid, _>("channel_id")?.0,
+            plugin_id: row.try_get("plugin_id")?,
+            account_id: row.try_get("account_id")?,
+            is_fedramp: row.try_get("is_fedramp")?,
+            access_token: row.try_get("access_token")?,
+            access_token_expires_at: row
+                .try_get::<Option<SqliteTimestamp>, _>("access_token_expires_at")?
+                .map(|v| v.0),
+            last_refreshed_at: row.try_get::<SqliteTimestamp, _>("last_refreshed_at")?.0,
+            refresh_generation: row.try_get("refresh_generation")?,
+            reauth_required: row.try_get("reauth_required")?,
+            runtime_status: row.try_get("runtime_status")?,
+            quota_checked_at: row
+                .try_get::<Option<SqliteTimestamp>, _>("quota_checked_at")?
+                .map(|v| v.0),
+            enabled: row.try_get("enabled")?,
+        }))
+    }
+}
+
 struct CodexCredentialRecordRow(CodexCredentialRecord);
 impl<'r> FromRow<'r, sqlx::sqlite::SqliteRow> for CodexCredentialRecordRow {
     fn from_row(row: &'r sqlx::sqlite::SqliteRow) -> Result<Self, sqlx::Error> {
         Ok(Self(CodexCredentialRecord {
+            plugin_id: row.try_get("plugin_id")?,
             channel_id: row.try_get::<SqliteUuid, _>("channel_id")?.0,
             label: row.try_get::<String, _>("label")?,
             email: row.try_get::<Option<String>, _>("email")?,
@@ -1071,7 +1130,7 @@ impl SqliteControlPlaneRepository {
         let mut reader = self.database.acquire_read().await.map_err(open_failure)?;
         Ok(
             sqlx::query_as::<_, CodexCredentialRecordRow>(sqlx::AssertSqlSafe(credential_select(
-                "WHERE c.channel_id=? AND c.deleted_at IS NULL",
+                "WHERE c.channel_id=? AND c.plugin_id='codex' AND c.deleted_at IS NULL",
             )))
             .bind(SqliteUuid(channel_id))
             .fetch_optional(&mut *reader)
@@ -1085,24 +1144,50 @@ impl SqliteControlPlaneRepository {
         let mut reader = self.database.acquire_read().await.map_err(open_failure)?;
         Ok(
             sqlx::query_as::<_, CodexCredentialRecordRow>(sqlx::AssertSqlSafe(credential_select(
-                "WHERE c.deleted_at IS NULL ORDER BY c.channel_id",
+                "WHERE c.plugin_id='codex' AND c.deleted_at IS NULL ORDER BY c.channel_id",
             )))
             .fetch_all(&mut *reader)
             .await?
             .into_iter()
-            .map(|r| r.0)
+            .map(|row| row.0)
             .collect(),
         )
     }
+
+    pub(crate) async fn load_oauth_credentials(
+        &self,
+    ) -> Result<Vec<OauthCredentialRuntimeRecord>, RepositoryError> {
+        let mut reader = self.database.acquire_read().await.map_err(open_failure)?;
+        Ok(sqlx::query_as::<_, OauthCredentialRuntimeRow>(
+            crate::persistence::codex::LOAD_OAUTH_CREDENTIALS_SQL,
+        )
+        .fetch_all(&mut *reader)
+        .await?
+        .into_iter()
+        .map(|row| row.0)
+        .collect())
+    }
+
     pub async fn prepare_codex_credential_create(
         &self,
         actor: Uuid,
         input: CodexCredentialCreate,
         oauth_flow_id: Option<Uuid>,
     ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
+        self.prepare_oauth_credential_create(actor, "codex", input, oauth_flow_id)
+            .await
+    }
+
+    pub async fn prepare_oauth_credential_create(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        input: CodexCredentialCreate,
+        oauth_flow_id: Option<Uuid>,
+    ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
         let mut tx = self.admin_write(actor).await?;
         let mutation = self
-            .insert_codex_credential(&mut tx, input, oauth_flow_id)
+            .insert_codex_credential(&mut tx, actor, plugin_id, input, oauth_flow_id)
             .await?;
         Ok(self.prepared(
             tx,
@@ -1117,9 +1202,21 @@ impl SqliteControlPlaneRepository {
         input: CodexCredentialUpdateInput,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
+        self.prepare_oauth_credential_update(actor, "codex", channel_id, input, expected_updated_at)
+            .await
+    }
+
+    pub async fn prepare_oauth_credential_update(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        channel_id: Uuid,
+        input: CodexCredentialUpdateInput,
+        expected_updated_at: DateTime<Utc>,
+    ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
         let mut tx = self.admin_write(actor).await?;
         let mutation = self
-            .update_codex_credential(&mut tx, channel_id, input, expected_updated_at)
+            .update_codex_credential(&mut tx, plugin_id, channel_id, input, expected_updated_at)
             .await?;
         Ok(self.prepared(
             tx,
@@ -1133,9 +1230,20 @@ impl SqliteControlPlaneRepository {
         channel_id: Uuid,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
+        self.prepare_oauth_credential_delete(actor, "codex", channel_id, expected_updated_at)
+            .await
+    }
+
+    pub async fn prepare_oauth_credential_delete(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        channel_id: Uuid,
+        expected_updated_at: DateTime<Utc>,
+    ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
         let mut tx = self.admin_write(actor).await?;
         let mutation = self
-            .delete_codex_credential(&mut tx, channel_id, expected_updated_at)
+            .delete_codex_credential(&mut tx, plugin_id, channel_id, expected_updated_at)
             .await?;
         Ok(self.prepared(
             tx,
@@ -1148,19 +1256,32 @@ impl SqliteControlPlaneRepository {
         actor: Uuid,
         input: CodexCredentialBatchInput,
     ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
+        self.prepare_oauth_credentials_batch(actor, "codex", input)
+            .await
+    }
+
+    pub async fn prepare_oauth_credentials_batch(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        input: CodexCredentialBatchInput,
+    ) -> Result<super::SqlitePreparedControlPlaneChange, RepositoryError> {
         let mut tx = self.admin_write(actor).await?;
-        let mutations = self.update_codex_credentials_batch(&mut tx, input).await?;
+        let mutations = self
+            .update_codex_credentials_batch(&mut tx, plugin_id, input)
+            .await?;
         Ok(self.prepared(tx, mutations, super::control_plane::AuditKind::Admin(actor)))
     }
 }
 
 async fn codex_credential_audit(
     transaction: &mut Transaction<'_, Sqlite>,
+    plugin_id: &str,
     channel_id: Uuid,
 ) -> Result<Value, RepositoryError> {
     let record = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(
         "SELECT json_object(
-             'id',c.channel_id,
+             'id',c.channel_id,'plugin_id',c.plugin_id,
              'label',c.label,'email',c.email,'account_id',c.account_id,'user_id',c.user_id,'plan_type',c.plan_type,
              'is_fedramp',json(CASE c.is_fedramp WHEN 1 THEN 'true' ELSE 'false' END),
              'access_token_expires_at',c.access_token_expires_at,'last_refreshed_at',c.last_refreshed_at,
@@ -1169,9 +1290,10 @@ async fn codex_credential_audit(
              'available_models',json(c.available_models),
              'created_at',c.created_at,'updated_at',c.updated_at)
          FROM codex_oauth_credentials c
-         WHERE c.channel_id=? AND c.deleted_at IS NULL",
+         WHERE c.channel_id=? AND c.plugin_id=?2 AND c.deleted_at IS NULL",
     )
     .bind(SqliteUuid(channel_id))
+    .bind(plugin_id)
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(RepositoryError::NotFound)?;

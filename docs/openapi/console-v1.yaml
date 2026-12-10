@@ -49,6 +49,7 @@ tags:
   - name: Channels
   - name: ModelRules
   - name: CodexOAuth
+  - name: ConnectorOAuth
   - name: RoutingTopology
   - name: Proxies
   - name: Templates
@@ -2058,6 +2059,244 @@ paths:
         "422": { $ref: "#/components/responses/Unprocessable" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
+  /routing/upstream-credentials/{plugin_id}/oauth:
+    parameters:
+      - $ref: "#/components/parameters/OAuthPluginId"
+    get:
+      tags: [ConnectorOAuth]
+      operationId: listConnectorOAuthCredentials
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: OAuth credentials owned by this connector, including unbound credentials. Available while the connector is inactive.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CodexCredentialView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    post:
+      tags: [ConnectorOAuth]
+      operationId: importConnectorOAuthCredential
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectorOAuthImportInput" }
+      responses:
+        "200":
+          description: Existing credential reauthorized in place.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "201":
+          description: Credential validated and created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+
+  /routing/upstream-credentials/{plugin_id}/oauth/export:
+    parameters:
+      - $ref: "#/components/parameters/OAuthPluginId"
+    post:
+      tags: [ConnectorOAuth]
+      operationId: exportConnectorOAuthCredentials
+      description: |
+        Includes raw OAuth tokens and optional maintenance proxy definitions. The response is sensitive and is never cached.
+        To restore an item, send its `label`, `base_url`, `access_token`, `refresh_token`,
+        `enabled`, `quota_threshold_percent`, `account_id`, and `user_id` to the import endpoint
+        for the same plugin. Copy `id_token` only when present. If the item has a `proxy_key`,
+        use it to find the exported proxy and supply the destination proxy's UUID as `proxy_id`.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodexCredentialExportInput" }
+      responses:
+        "200":
+          description: OAuth credential backup scoped to the connector.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectorOAuthExportBundle" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /routing/upstream-credentials/{plugin_id}/oauth/batch:
+    parameters:
+      - $ref: "#/components/parameters/OAuthPluginId"
+    post:
+      tags: [ConnectorOAuth]
+      operationId: updateConnectorOAuthCredentialsBatch
+      description: Atomically enables, disables, or deletes up to 100 credentials. A live channel binding blocks deletion.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodexCredentialBatchInput" }
+      responses:
+        "200":
+          description: Selected credentials updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CodexCredentialBatchResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /routing/upstream-credentials/{plugin_id}/oauth/flows:
+    parameters:
+      - $ref: "#/components/parameters/OAuthPluginId"
+    post:
+      tags: [ConnectorOAuth]
+      operationId: startConnectorOAuthFlow
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodexOauthStartInput" }
+      responses:
+        "201":
+          description: One-time PKCE flow created for the connector.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CodexOauthStartResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /routing/upstream-credentials/{plugin_id}/oauth/flows/{id}/complete:
+    parameters:
+      - $ref: "#/components/parameters/OAuthPluginId"
+      - $ref: "#/components/parameters/PathId"
+    post:
+      tags: [ConnectorOAuth]
+      operationId: completeConnectorOAuthFlow
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectorOAuthCompleteInput" }
+      responses:
+        "200":
+          description: Existing credential reauthorized in place.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "201":
+          description: Authorization code exchanged and an independent credential created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410":
+          description: OAuth flow expired or was already consumed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorBody" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+
+  /routing/upstream-credentials/{plugin_id}/oauth/{id}:
+    parameters:
+      - $ref: "#/components/parameters/OAuthPluginId"
+      - $ref: "#/components/parameters/PathId"
+    get:
+      tags: [ConnectorOAuth]
+      operationId: getConnectorOAuthCredential
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: OAuth credential metadata.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CodexCredentialView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    put:
+      tags: [ConnectorOAuth]
+      operationId: updateConnectorOAuthCredential
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodexCredentialUpdateInput" }
+      responses:
+        "200":
+          description: Credential routing settings updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [ConnectorOAuth]
+      operationId: deleteConnectorOAuthCredential
+      description: Removes the credential and clears its stored OAuth tokens. A live channel binding blocks deletion.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Credential deleted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /routing/upstream-credentials/{plugin_id}/oauth/{id}/refresh:
+    parameters:
+      - $ref: "#/components/parameters/OAuthPluginId"
+      - $ref: "#/components/parameters/PathId"
+    post:
+      tags: [ConnectorOAuth]
+      operationId: refreshConnectorOAuthCredential
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Credential refresh completed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "504": { $ref: "#/components/responses/GatewayTimeout" }
+
   /routing/upstream-credentials/codex:
     get:
       tags: [CodexOAuth]
@@ -3204,6 +3443,12 @@ components:
       bearerFormat: JWT
 
   parameters:
+    OAuthPluginId:
+      name: plugin_id
+      in: path
+      required: true
+      description: OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`.
+      schema: { $ref: "#/components/schemas/ConnectorKind" }
     PluginId:
       name: id
       in: path
@@ -3444,10 +3689,13 @@ components:
         version: { type: string }
     PluginView:
       type: object
-      required: [id, built_in, enabled, revision, artifact_digest, version, status, artifacts, error_code]
+      required: [id, built_in, supports_host_oauth, enabled, revision, artifact_digest, version, status, artifacts, error_code]
       properties:
         id: { $ref: "#/components/schemas/ConnectorKind" }
         built_in: { type: boolean }
+        supports_host_oauth:
+          type: boolean
+          description: At least one operation of the active plugin uses host-managed OAuth.
         enabled: { type: boolean }
         revision: { type: integer, format: int64, minimum: 0 }
         artifact_digest: { type: [string, "null"] }
@@ -4880,7 +5128,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         connector_kind: { $ref: "#/components/schemas/ConnectorKind" }
-        kind: { type: string, enum: [bearer, header, codex_oauth] }
+        kind: { type: string, enum: [bearer, header, codex_oauth, host_oauth] }
         header_name: { type: string, nullable: true }
         allowed_base_urls: { type: array, items: { type: string } }
         enabled: { type: boolean }
@@ -5234,6 +5482,77 @@ components:
         include_proxies:
           type: boolean
           default: true
+
+    ConnectorOAuthBaseUrl:
+      type: string
+      format: uri
+      description: Exact upstream Base URL to allow for this credential, including its path.
+
+    ConnectorOAuthImportInput:
+      allOf:
+        - $ref: "#/components/schemas/CodexCredentialSettings"
+        - type: object
+          required: [base_url, access_token, refresh_token]
+          properties:
+            base_url: { $ref: "#/components/schemas/ConnectorOAuthBaseUrl" }
+            enabled: { type: boolean, default: true }
+            id_token:
+              type: string
+              minLength: 1
+              writeOnly: true
+              description: Omit when the provider does not supply an ID token.
+            access_token: { type: string, minLength: 1, writeOnly: true }
+            refresh_token: { type: string, minLength: 1, writeOnly: true }
+            account_id: { type: string, maxLength: 300, nullable: true }
+            user_id: { type: string, maxLength: 300, nullable: true }
+
+    ConnectorOAuthCompleteInput:
+      type: object
+      additionalProperties: false
+      required: [callback_url, base_url]
+      properties:
+        callback_url:
+          type: string
+          format: uri
+          description: Full callback URL returned by the connector after browser authorization.
+        base_url: { $ref: "#/components/schemas/ConnectorOAuthBaseUrl" }
+
+    ConnectorOAuthExportBundle:
+      type: object
+      required: [type, version, exported_at, proxies, credentials]
+      properties:
+        type: { type: string, enum: [ai-gateway-oauth-credentials] }
+        version: { type: integer, enum: [3] }
+        exported_at: { $ref: "#/components/schemas/DateTime" }
+        proxies:
+          type: array
+          items: { $ref: "#/components/schemas/CodexCredentialExportProxy" }
+        credentials:
+          type: array
+          items: { $ref: "#/components/schemas/ConnectorOAuthExportItem" }
+
+    ConnectorOAuthExportItem:
+      type: object
+      required:
+        [label, base_url, email, account_id, user_id, plan_type, is_fedramp,
+         access_token, refresh_token, proxy_key, quota_threshold_percent, enabled]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 100 }
+        base_url: { $ref: "#/components/schemas/ConnectorOAuthBaseUrl" }
+        email: { type: string, nullable: true }
+        account_id: { type: string, maxLength: 300, nullable: true }
+        user_id: { type: string, maxLength: 300, nullable: true }
+        plan_type: { type: string, nullable: true }
+        is_fedramp: { type: boolean }
+        id_token:
+          type: string
+          minLength: 1
+          description: Present only when an ID token is stored for the credential.
+        access_token: { type: string, minLength: 1 }
+        refresh_token: { type: string, minLength: 1 }
+        proxy_key: { type: string, format: uuid, nullable: true }
+        quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
+        enabled: { type: boolean }
 
     CodexCredentialExportBundle:
       type: object

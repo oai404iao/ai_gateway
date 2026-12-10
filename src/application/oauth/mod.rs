@@ -219,6 +219,8 @@ pub enum HostOauthError {
     InvalidTokenResponse,
     #[error("OAuth token endpoint returned HTTP {0}")]
     TokenEndpointStatus(u16),
+    #[error(transparent)]
+    RetryableRefreshRejection(Box<HostOauthError>),
     #[error("refresh token is no longer valid")]
     RefreshTokenInvalid,
     #[error("connector reported a protocol error")]

@@ -69,15 +69,18 @@ pub struct CodexCredentialExportProxy {
     pub enabled: bool,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, FromRow)]
 pub struct CodexCredentialExportItem {
     pub label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
     pub email: Option<String>,
     pub account_id: Option<String>,
     pub user_id: Option<String>,
     pub plan_type: Option<String>,
     pub is_fedramp: bool,
-    pub id_token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id_token: Option<String>,
     pub access_token: String,
     pub refresh_token: String,
     pub proxy_key: Option<Uuid>,
@@ -148,6 +151,7 @@ pub struct CodexOauthFlowRecord {
 
 #[derive(Clone, FromRow)]
 pub struct CodexCredentialRecord {
+    pub plugin_id: String,
     /// Historical column name; this is the upstream credential UUID, not a channel.
     pub channel_id: Uuid,
     pub label: String,
@@ -184,11 +188,33 @@ pub struct CodexCredentialRecord {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(FromRow)]
+pub(crate) struct OauthCredentialRuntimeRecord {
+    pub channel_id: Uuid,
+    pub plugin_id: String,
+    pub account_id: Option<String>,
+    pub is_fedramp: bool,
+    pub access_token: String,
+    pub access_token_expires_at: Option<DateTime<Utc>>,
+    pub last_refreshed_at: DateTime<Utc>,
+    pub refresh_generation: i64,
+    pub reauth_required: bool,
+    pub runtime_status: String,
+    pub quota_checked_at: Option<DateTime<Utc>>,
+    pub enabled: bool,
+}
+
+pub(crate) const LOAD_OAUTH_CREDENTIALS_SQL: &str =
+    "SELECT channel_id,plugin_id,account_id,is_fedramp,access_token,access_token_expires_at, \
+            last_refreshed_at,refresh_generation,reauth_required,runtime_status,quota_checked_at,enabled
+     FROM codex_oauth_credentials WHERE deleted_at IS NULL ORDER BY channel_id";
+
 impl std::fmt::Debug for CodexCredentialRecord {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("CodexCredentialRecord")
             .field("channel_id", &self.channel_id)
+            .field("plugin_id", &self.plugin_id)
             .field("label", &self.label)
             .field("email", &self.email)
             .field("account_id", &self.account_id)
@@ -432,24 +458,30 @@ pub struct CodexTokenRefreshUpdate {
 }
 
 impl PostgresControlPlaneRepository {
-    pub async fn codex_credentials(&self) -> Result<Vec<CodexCredentialView>, RepositoryError> {
+    pub async fn oauth_credentials(
+        &self,
+        plugin_id: &str,
+    ) -> Result<Vec<CodexCredentialView>, RepositoryError> {
         sqlx::query_as::<_, CodexCredentialView>(sqlx::AssertSqlSafe(credential_view_select(
-            "WHERE credential.deleted_at IS NULL \
+            "WHERE credential.plugin_id=$1 AND credential.deleted_at IS NULL \
              ORDER BY credential.label,credential.channel_id",
         )))
+        .bind(plugin_id)
         .fetch_all(&self.pool)
         .await
         .map_err(RepositoryError::from)
     }
 
-    pub async fn codex_credential_view(
+    pub async fn oauth_credential_view(
         &self,
+        plugin_id: &str,
         channel_id: Uuid,
     ) -> Result<Option<CodexCredentialView>, RepositoryError> {
         sqlx::query_as::<_, CodexCredentialView>(sqlx::AssertSqlSafe(credential_view_select(
-            "WHERE credential.channel_id=$1 AND credential.deleted_at IS NULL",
+            "WHERE credential.channel_id=$1 AND credential.plugin_id=$2 AND credential.deleted_at IS NULL",
         )))
         .bind(channel_id)
+        .bind(plugin_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(RepositoryError::from)
@@ -466,7 +498,7 @@ impl PostgresControlPlaneRepository {
         let exists = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS( \
                  SELECT 1 FROM codex_oauth_credentials \
-                 WHERE channel_id=$1 AND deleted_at IS NULL \
+                 WHERE channel_id=$1 AND plugin_id='codex' AND deleted_at IS NULL \
              )",
         )
         .bind(channel_id)
@@ -530,7 +562,7 @@ impl PostgresControlPlaneRepository {
                 "WHERE console_user.id=$1 \
              AND console_user.status='active' \
              AND console_user.deleted_at IS NULL \
-             AND credential.deleted_at IS NULL \
+             AND credential.plugin_id='codex' AND credential.deleted_at IS NULL \
              ORDER BY credential.channel_id",
             ),
         ))
@@ -555,7 +587,7 @@ impl PostgresControlPlaneRepository {
                  AND console_user.status='active' \
                  AND console_user.deleted_at IS NULL \
                  AND credential.channel_id=$2 \
-                 AND credential.deleted_at IS NULL",
+                 AND credential.plugin_id='codex' AND credential.deleted_at IS NULL",
             ),
         ))
         .bind(user_id)
@@ -576,7 +608,7 @@ impl PostgresControlPlaneRepository {
                  FROM codex_quota_window_periods AS period \
                  JOIN codex_oauth_credentials AS credential \
                    ON credential.channel_id=period.credential_id \
-                  AND credential.deleted_at IS NULL \
+                  AND credential.plugin_id='codex' AND credential.deleted_at IS NULL \
                  WHERE credential.channel_id=$2 \
                    AND EXISTS(SELECT 1 FROM upstream_channels ch \
                        JOIN user_group_codex_quota_visibility visibility ON visibility.channel_group_id=ch.group_id \
@@ -627,7 +659,7 @@ impl PostgresControlPlaneRepository {
         channel_id: Uuid,
     ) -> Result<Option<CodexCredentialRecord>, RepositoryError> {
         sqlx::query_as::<_, CodexCredentialRecord>(sqlx::AssertSqlSafe(credential_select(
-            "WHERE c.channel_id=$1 AND c.deleted_at IS NULL",
+            "WHERE c.channel_id=$1 AND c.plugin_id='codex' AND c.deleted_at IS NULL",
         )))
         .bind(channel_id)
         .fetch_optional(&self.pool)
@@ -635,15 +667,17 @@ impl PostgresControlPlaneRepository {
         .map_err(RepositoryError::from)
     }
 
-    pub(super) async fn codex_credential_for_update(
+    pub(super) async fn oauth_credential_for_update(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
+        plugin_id: &str,
         channel_id: Uuid,
     ) -> Result<Option<CodexCredentialRecord>, RepositoryError> {
         sqlx::query_as::<_, CodexCredentialRecord>(sqlx::AssertSqlSafe(credential_select(
-            "WHERE c.channel_id=$1 AND c.deleted_at IS NULL FOR UPDATE OF c",
+            "WHERE c.channel_id=$1 AND c.plugin_id=$2 AND c.deleted_at IS NULL FOR UPDATE OF c",
         )))
         .bind(channel_id)
+        .bind(plugin_id)
         .fetch_optional(&mut **transaction)
         .await
         .map_err(RepositoryError::from)
@@ -653,15 +687,25 @@ impl PostgresControlPlaneRepository {
         &self,
     ) -> Result<Vec<CodexCredentialRecord>, RepositoryError> {
         sqlx::query_as::<_, CodexCredentialRecord>(sqlx::AssertSqlSafe(credential_select(
-            "WHERE c.deleted_at IS NULL ORDER BY c.channel_id",
+            "WHERE c.plugin_id='codex' AND c.deleted_at IS NULL ORDER BY c.channel_id",
         )))
         .fetch_all(&self.pool)
         .await
         .map_err(RepositoryError::from)
     }
 
-    pub async fn export_codex_credentials(
+    pub(crate) async fn load_oauth_credentials(
         &self,
+    ) -> Result<Vec<OauthCredentialRuntimeRecord>, RepositoryError> {
+        sqlx::query_as(LOAD_OAUTH_CREDENTIALS_SQL)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(RepositoryError::from)
+    }
+
+    pub async fn export_oauth_credentials(
+        &self,
+        plugin_id: &str,
         input: CodexCredentialExportInput,
     ) -> Result<CodexCredentialExportBundle, RepositoryError> {
         const MAX_SELECTED_CREDENTIALS: usize = 1_000;
@@ -678,33 +722,28 @@ impl PostgresControlPlaneRepository {
             return Err(RepositoryError::Validation);
         }
 
-        let records = if selected_ids.is_empty() {
-            sqlx::query_as::<_, CodexCredentialRecord>(sqlx::AssertSqlSafe(credential_select(
-                "WHERE c.deleted_at IS NULL \
-                 ORDER BY c.label,c.channel_id",
-            )))
-            .fetch_all(&self.pool)
-            .await?
-        } else {
-            let selected_ids = selected_ids.into_iter().collect::<Vec<_>>();
-            let records =
-                sqlx::query_as::<_, CodexCredentialRecord>(sqlx::AssertSqlSafe(credential_select(
-                    "WHERE c.channel_id=ANY($1) \
-                 AND c.deleted_at IS NULL \
-                 ORDER BY c.label,c.channel_id",
-                )))
-                .bind(&selected_ids)
-                .fetch_all(&self.pool)
-                .await?;
-            if records.len() != selected_ids.len() {
-                return Err(RepositoryError::NotFound);
-            }
-            records
-        };
-
-        let proxy_ids = records
+        let selected_ids = selected_ids.into_iter().collect::<Vec<_>>();
+        let credentials = sqlx::query_as::<_, CodexCredentialExportItem>(
+            "SELECT c.label,c.email,c.account_id,c.user_id,c.plan_type,c.is_fedramp,
+                    CASE WHEN c.plugin_id='codex' THEN c.id_token ELSE NULLIF(c.id_token, '') END AS id_token,
+                    c.access_token,c.refresh_token,c.quota_threshold_percent,c.enabled,
+                    CASE WHEN $3 THEN c.proxy_id END AS proxy_key,
+                    CASE WHEN c.plugin_id<>'codex' THEN u.allowed_base_urls->>0 END AS base_url
+             FROM codex_oauth_credentials c JOIN upstream_credentials u ON u.id=c.channel_id
+             WHERE (cardinality($1::uuid[])=0 OR c.channel_id=ANY($1))
+               AND c.plugin_id=$2 AND c.deleted_at IS NULL ORDER BY c.label,c.channel_id",
+        )
+        .bind(&selected_ids)
+        .bind(plugin_id)
+        .bind(input.include_proxies)
+        .fetch_all(&self.pool)
+        .await?;
+        if !selected_ids.is_empty() && credentials.len() != selected_ids.len() {
+            return Err(RepositoryError::NotFound);
+        }
+        let proxy_ids = credentials
             .iter()
-            .filter_map(|record| record.proxy_id)
+            .filter_map(|record| record.proxy_key)
             .collect::<BTreeSet<_>>();
         let proxies = if input.include_proxies && !proxy_ids.is_empty() {
             let proxy_ids = proxy_ids.into_iter().collect::<Vec<_>>();
@@ -718,26 +757,12 @@ impl PostgresControlPlaneRepository {
         } else {
             Vec::new()
         };
-        let credentials = records
-            .into_iter()
-            .map(|record| CodexCredentialExportItem {
-                label: record.label,
-                email: record.email,
-                account_id: record.account_id,
-                user_id: record.user_id,
-                plan_type: record.plan_type,
-                is_fedramp: record.is_fedramp,
-                id_token: record.id_token,
-                access_token: record.access_token,
-                refresh_token: record.refresh_token,
-                proxy_key: record.proxy_id.filter(|_| input.include_proxies),
-                quota_threshold_percent: record.quota_threshold_percent,
-                enabled: record.enabled,
-            })
-            .collect();
-
         Ok(CodexCredentialExportBundle {
-            export_type: "ai-gateway-codex-credentials",
+            export_type: if plugin_id == "codex" {
+                "ai-gateway-codex-credentials"
+            } else {
+                "ai-gateway-oauth-credentials"
+            },
             version: 3,
             exported_at: Utc::now(),
             proxies,
@@ -745,14 +770,16 @@ impl PostgresControlPlaneRepository {
         })
     }
 
-    pub async fn create_codex_oauth_flow(
+    pub async fn create_oauth_flow(
         &self,
         actor_user_id: Uuid,
+        plugin_id: &str,
         input: CodexOauthStartInput,
         state_hash: Vec<u8>,
         code_verifier: String,
         expires_at: DateTime<Utc>,
     ) -> Result<CodexOauthFlowRecord, RepositoryError> {
+        oauth_connector_kind(plugin_id)?;
         validate_credential_settings(&input.label, input.quota_threshold_percent)?;
         let mut transaction = self.pool.begin().await?;
         validate_codex_proxy(&mut transaction, input.proxy_id).await?;
@@ -760,8 +787,8 @@ impl PostgresControlPlaneRepository {
         let flow = sqlx::query_as::<_, CodexOauthFlowRecord>(
             "INSERT INTO codex_oauth_flows \
              (id,actor_user_id,label,proxy_id,quota_threshold_percent, \
-              state_hash,code_verifier,expires_at) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) \
+              state_hash,code_verifier,expires_at,plugin_id) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) \
              RETURNING id,actor_user_id,label,proxy_id, \
                        quota_threshold_percent,state_hash,code_verifier,expires_at",
         )
@@ -773,14 +800,16 @@ impl PostgresControlPlaneRepository {
         .bind(state_hash)
         .bind(code_verifier)
         .bind(expires_at)
+        .bind(plugin_id)
         .fetch_one(&mut *transaction)
         .await?;
         transaction.commit().await?;
         Ok(flow)
     }
 
-    pub async fn codex_oauth_flow(
+    pub async fn oauth_flow(
         &self,
+        plugin_id: &str,
         id: Uuid,
         actor_user_id: Uuid,
     ) -> Result<Option<CodexOauthFlowRecord>, RepositoryError> {
@@ -788,10 +817,11 @@ impl PostgresControlPlaneRepository {
             "SELECT id,actor_user_id,label,proxy_id, \
                     quota_threshold_percent,state_hash,code_verifier,expires_at \
              FROM codex_oauth_flows \
-             WHERE id=$1 AND actor_user_id=$2 AND completed_at IS NULL AND expires_at>now()",
+             WHERE id=$1 AND actor_user_id=$2 AND plugin_id=$3 AND completed_at IS NULL AND expires_at>now()",
         )
         .bind(id)
         .bind(actor_user_id)
+        .bind(plugin_id)
         .fetch_optional(&self.pool)
         .await
         .map_err(RepositoryError::from)
@@ -800,29 +830,17 @@ impl PostgresControlPlaneRepository {
     pub(super) async fn insert_codex_credential(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
+        actor: Uuid,
+        plugin_id: &str,
         input: CodexCredentialCreate,
         oauth_flow_id: Option<Uuid>,
     ) -> Result<MutationResult, RepositoryError> {
         validate_credential_settings(&input.label, input.quota_threshold_percent)?;
         validate_codex_proxy(transaction, input.proxy_id).await?;
-        if input
-            .account_id
-            .as_ref()
-            .is_some_and(|value| value.trim().is_empty() || value.len() > 300)
-            || input
-                .user_id
-                .as_ref()
-                .is_some_and(|value| value.trim().is_empty() || value.len() > 300)
-            || (input.account_id.is_none() && input.user_id.is_none())
-            || input.id_token.is_empty()
-            || input.access_token.is_empty()
-            || input.refresh_token.is_empty()
-            || input.available_models.is_empty()
-        {
-            return Err(RepositoryError::Validation);
-        }
+        let target = validate_oauth_credential_create(plugin_id, &input)?;
         let existing_channel_id = existing_codex_channel_id(
             transaction,
+            plugin_id,
             input.account_id.as_deref(),
             input.user_id.as_deref(),
             input.email.as_deref(),
@@ -831,9 +849,12 @@ impl PostgresControlPlaneRepository {
         if let Some(flow_id) = oauth_flow_id {
             let updated = sqlx::query(
                 "UPDATE codex_oauth_flows SET completed_at=now() \
-                 WHERE id=$1 AND completed_at IS NULL AND expires_at>now()",
+                 WHERE id=$1 AND plugin_id=$2 AND actor_user_id=$3 \
+                 AND completed_at IS NULL AND expires_at>now()",
             )
             .bind(flow_id)
+            .bind(plugin_id)
+            .bind(actor)
             .execute(&mut **transaction)
             .await?;
             if updated.rows_affected() != 1 {
@@ -842,7 +863,9 @@ impl PostgresControlPlaneRepository {
         }
 
         if let Some(channel_id) = existing_channel_id {
-            let before = codex_credential_audit(transaction, channel_id).await?;
+            let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
+            super::upstream_credentials::codex::pg_check_target(transaction, channel_id, &target)
+                .await?;
             let existing_quota_checked_at = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
                 "SELECT quota_checked_at FROM codex_oauth_credentials WHERE channel_id=$1",
             )
@@ -851,6 +874,7 @@ impl PostgresControlPlaneRepository {
             .await?;
             super::upstream_credentials::codex::pg_reconfigure(
                 transaction,
+                plugin_id,
                 channel_id,
                 &input.label,
                 input.proxy_id,
@@ -858,6 +882,7 @@ impl PostgresControlPlaneRepository {
             .await?;
             super::upstream_credentials::codex::pg_update_credential_lifecycle(
                 transaction,
+                plugin_id,
                 channel_id,
                 input.enabled,
                 true,
@@ -934,10 +959,10 @@ impl PostgresControlPlaneRepository {
 
             return Ok(MutationResult {
                 id: channel_id,
-                object_type: "codex_oauth_credential",
+                object_type: oauth_credential_object_type(plugin_id),
                 action: "update",
                 before_redacted: before,
-                after_redacted: codex_credential_audit(transaction, channel_id).await?,
+                after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
                 created_secret: None,
                 reason: None,
                 updated_at,
@@ -948,10 +973,11 @@ impl PostgresControlPlaneRepository {
         let channel_id = Uuid::new_v4();
         super::upstream_credentials::codex::pg_create(
             transaction,
-            super::upstream_credentials::codex::CodexIdentityCreate {
+            super::upstream_credentials::codex::OauthIdentityCreate {
+                plugin_id,
                 credential_id: channel_id,
                 label: input.label.trim(),
-                base_url: &input.base_url,
+                target: &target,
                 enabled: input.enabled,
             },
         )
@@ -972,8 +998,8 @@ impl PostgresControlPlaneRepository {
               enabled,quota_threshold_percent,runtime_status,quota_allowed,quota_limit_reached, \
               primary_used_percent,primary_window_seconds,primary_reset_at, \
               secondary_used_percent,secondary_window_seconds,secondary_reset_at, \
-              quota_reset_credits_available,quota_checked_at) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) \
+              quota_reset_credits_available,quota_checked_at,plugin_id) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) \
              RETURNING updated_at",
         )
         .bind(channel_id)
@@ -1003,6 +1029,7 @@ impl PostgresControlPlaneRepository {
         .bind(quota.and_then(|quota| quota.secondary_reset_at))
         .bind(quota.and_then(|quota| quota.reset_credits_available))
         .bind(quota.map(|quota| quota.checked_at))
+        .bind(plugin_id)
         .fetch_one(&mut **transaction)
         .await?;
         if let Some(quota) = quota {
@@ -1011,10 +1038,10 @@ impl PostgresControlPlaneRepository {
 
         Ok(MutationResult {
             id: channel_id,
-            object_type: "codex_oauth_credential",
+            object_type: oauth_credential_object_type(plugin_id),
             action: "create",
             before_redacted: json!({}),
-            after_redacted: codex_credential_audit(transaction, channel_id).await?,
+            after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
             created_secret: None,
             reason: None,
             updated_at,
@@ -1025,12 +1052,13 @@ impl PostgresControlPlaneRepository {
     pub(super) async fn update_codex_credential(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
+        plugin_id: &str,
         channel_id: Uuid,
         input: CodexCredentialUpdateInput,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<MutationResult, RepositoryError> {
         validate_credential_settings(&input.label, input.quota_threshold_percent)?;
-        let before = codex_credential_audit(transaction, channel_id).await?;
+        let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
         validate_codex_proxy(transaction, input.proxy_id).await?;
         let updated_at = sqlx::query_scalar::<_, DateTime<Utc>>(
             "UPDATE codex_oauth_credentials \
@@ -1055,6 +1083,7 @@ impl PostgresControlPlaneRepository {
         .ok_or(RepositoryError::Conflict)?;
         super::upstream_credentials::codex::pg_reconfigure(
             transaction,
+            plugin_id,
             channel_id,
             &input.label,
             input.proxy_id,
@@ -1062,6 +1091,7 @@ impl PostgresControlPlaneRepository {
         .await?;
         super::upstream_credentials::codex::pg_update_credential_lifecycle(
             transaction,
+            plugin_id,
             channel_id,
             input.enabled,
             false,
@@ -1070,10 +1100,10 @@ impl PostgresControlPlaneRepository {
 
         Ok(MutationResult {
             id: channel_id,
-            object_type: "codex_oauth_credential",
+            object_type: oauth_credential_object_type(plugin_id),
             action: "update",
             before_redacted: before,
-            after_redacted: codex_credential_audit(transaction, channel_id).await?,
+            after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
             created_secret: None,
             reason: None,
             updated_at,
@@ -1084,15 +1114,17 @@ impl PostgresControlPlaneRepository {
     pub(super) async fn delete_codex_credential(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
+        plugin_id: &str,
         channel_id: Uuid,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<MutationResult, RepositoryError> {
-        delete_codex_credential(transaction, channel_id, expected_updated_at).await
+        delete_codex_credential(transaction, plugin_id, channel_id, expected_updated_at).await
     }
 
     pub(super) async fn update_codex_credentials_batch(
         &self,
         transaction: &mut Transaction<'_, Postgres>,
+        plugin_id: &str,
         input: CodexCredentialBatchInput,
     ) -> Result<Vec<MutationResult>, RepositoryError> {
         const MAX_BATCH_SIZE: usize = 100;
@@ -1109,15 +1141,28 @@ impl PostgresControlPlaneRepository {
         for item in input.items {
             let result = match input.operation {
                 CodexCredentialBatchOperation::Enable => {
-                    set_codex_credential_enabled(transaction, item.id, item.updated_at, true)
-                        .await?
+                    set_codex_credential_enabled(
+                        transaction,
+                        plugin_id,
+                        item.id,
+                        item.updated_at,
+                        true,
+                    )
+                    .await?
                 }
                 CodexCredentialBatchOperation::Disable => {
-                    set_codex_credential_enabled(transaction, item.id, item.updated_at, false)
-                        .await?
+                    set_codex_credential_enabled(
+                        transaction,
+                        plugin_id,
+                        item.id,
+                        item.updated_at,
+                        false,
+                    )
+                    .await?
                 }
                 CodexCredentialBatchOperation::Delete => {
-                    delete_codex_credential(transaction, item.id, item.updated_at).await?
+                    delete_codex_credential(transaction, plugin_id, item.id, item.updated_at)
+                        .await?
                 }
             };
             results.push(result);
@@ -1175,7 +1220,7 @@ impl PostgresControlPlaneRepository {
         let mut transaction = self.pool.begin().await?;
         let locked = sqlx::query_scalar::<_, Uuid>(
             "SELECT channel_id FROM codex_oauth_credentials \
-             WHERE channel_id=$1 AND deleted_at IS NULL FOR UPDATE",
+             WHERE channel_id=$1 AND plugin_id='codex' AND deleted_at IS NULL FOR UPDATE",
         )
         .bind(channel_id)
         .fetch_optional(&mut *transaction)
@@ -1199,7 +1244,7 @@ impl PostgresControlPlaneRepository {
              quota_checked_at=$10,quota_reset_credits_available=$11, \
              last_error_code=CASE WHEN reauth_required THEN last_error_code ELSE NULL END, \
              last_error_summary=CASE WHEN reauth_required THEN last_error_summary ELSE NULL END \
-             WHERE channel_id=$1 AND deleted_at IS NULL \
+             WHERE channel_id=$1 AND plugin_id='codex' AND deleted_at IS NULL \
                AND (quota_checked_at IS NULL OR quota_checked_at <= $10)",
         )
         .bind(channel_id)
@@ -1235,7 +1280,7 @@ impl PostgresControlPlaneRepository {
         let reset_credits_available = sqlx::query_scalar::<_, Option<i64>>(
             "SELECT quota_reset_credits_available \
              FROM codex_oauth_credentials \
-             WHERE channel_id=$1 AND deleted_at IS NULL FOR UPDATE",
+             WHERE channel_id=$1 AND plugin_id='codex' AND deleted_at IS NULL FOR UPDATE",
         )
         .bind(channel_id)
         .fetch_optional(&mut *transaction)
@@ -1322,7 +1367,7 @@ impl PostgresControlPlaneRepository {
              runtime_status=CASE WHEN $2 THEN 'unavailable' ELSE runtime_status END, \
              last_error_code=CASE WHEN reauth_required AND NOT $2 THEN last_error_code ELSE $3 END, \
              last_error_summary=CASE WHEN reauth_required AND NOT $2 THEN last_error_summary ELSE $4 END \
-             WHERE channel_id=$1 AND deleted_at IS NULL",
+             WHERE channel_id=$1 AND plugin_id='codex' AND deleted_at IS NULL",
         )
         .bind(channel_id)
         .bind(permanent)
@@ -1679,7 +1724,7 @@ fn self_credential_view_select(suffix: &str) -> String {
 
 fn credential_select(suffix: &str) -> String {
     format!(
-        "SELECT c.channel_id, \
+        "SELECT c.channel_id,c.plugin_id, \
                 c.label,c.email,c.account_id,c.user_id,c.plan_type, \
                 c.is_fedramp,c.id_token,c.access_token,c.refresh_token, \
                 c.access_token_expires_at,c.last_refreshed_at,c.refresh_generation, \
@@ -1699,20 +1744,22 @@ fn credential_select(suffix: &str) -> String {
 
 async fn existing_codex_channel_id(
     transaction: &mut Transaction<'_, Postgres>,
+    plugin_id: &str,
     account_id: Option<&str>,
     user_id: Option<&str>,
     email: Option<&str>,
 ) -> Result<Option<Uuid>, RepositoryError> {
     if account_id.is_none() && user_id.is_none() {
-        return Err(RepositoryError::Validation);
+        return Ok(None);
     }
     let exact = sqlx::query_scalar::<_, Uuid>(
         "SELECT channel_id FROM codex_oauth_credentials
          WHERE account_id IS NOT DISTINCT FROM $1 AND user_id IS NOT DISTINCT FROM $2
-           AND deleted_at IS NULL ORDER BY channel_id FOR UPDATE",
+           AND plugin_id=$3 AND deleted_at IS NULL ORDER BY channel_id FOR UPDATE",
     )
     .bind(account_id)
     .bind(user_id)
+    .bind(plugin_id)
     .fetch_all(&mut **transaction)
     .await?;
     if user_id.is_some() || email.is_none() || account_id.is_none() {
@@ -1728,11 +1775,12 @@ async fn existing_codex_channel_id(
     let matches = sqlx::query_scalar::<_, Uuid>(
         "SELECT channel_id FROM codex_oauth_credentials
          WHERE account_id IS NOT DISTINCT FROM $1 AND lower(email)=lower($2)
-           AND ($3 OR user_id IS NULL) AND deleted_at IS NULL ORDER BY channel_id FOR UPDATE",
+           AND ($3 OR user_id IS NULL) AND plugin_id=$4 AND deleted_at IS NULL ORDER BY channel_id FOR UPDATE",
     )
     .bind(account_id)
     .bind(email)
     .bind(user_id.is_none())
+    .bind(plugin_id)
     .fetch_all(&mut **transaction)
     .await?;
     unique_identity(matches)
@@ -1748,11 +1796,12 @@ pub(crate) fn unique_identity(matches: Vec<Uuid>) -> Result<Option<Uuid>, Reposi
 
 async fn set_codex_credential_enabled(
     transaction: &mut Transaction<'_, Postgres>,
+    plugin_id: &str,
     channel_id: Uuid,
     expected_updated_at: DateTime<Utc>,
     enabled: bool,
 ) -> Result<MutationResult, RepositoryError> {
-    let before = codex_credential_audit(transaction, channel_id).await?;
+    let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
     let updated_at = sqlx::query_scalar::<_, DateTime<Utc>>(
         "UPDATE codex_oauth_credentials SET \
          enabled=$3,runtime_status=CASE \
@@ -1774,6 +1823,7 @@ async fn set_codex_credential_enabled(
     .ok_or(RepositoryError::Conflict)?;
     super::upstream_credentials::codex::pg_update_credential_lifecycle(
         transaction,
+        plugin_id,
         channel_id,
         enabled,
         false,
@@ -1781,10 +1831,10 @@ async fn set_codex_credential_enabled(
     .await?;
     Ok(MutationResult {
         id: channel_id,
-        object_type: "codex_oauth_credential",
+        object_type: oauth_credential_object_type(plugin_id),
         action: "batch_update",
         before_redacted: before,
-        after_redacted: codex_credential_audit(transaction, channel_id).await?,
+        after_redacted: codex_credential_audit(transaction, plugin_id, channel_id).await?,
         created_secret: None,
         reason: None,
         updated_at,
@@ -1794,10 +1844,11 @@ async fn set_codex_credential_enabled(
 
 async fn delete_codex_credential(
     transaction: &mut Transaction<'_, Postgres>,
+    plugin_id: &str,
     channel_id: Uuid,
     expected_updated_at: DateTime<Utc>,
 ) -> Result<MutationResult, RepositoryError> {
-    let before = codex_credential_audit(transaction, channel_id).await?;
+    let before = codex_credential_audit(transaction, plugin_id, channel_id).await?;
     let updated_at = sqlx::query_scalar::<_, DateTime<Utc>>(
         "UPDATE codex_oauth_credentials SET \
          enabled=false,runtime_status='disabled',reauth_required=false, \
@@ -1815,10 +1866,10 @@ async fn delete_codex_credential(
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(RepositoryError::Conflict)?;
-    super::upstream_credentials::codex::pg_delete(transaction, channel_id).await?;
+    super::upstream_credentials::codex::pg_delete(transaction, plugin_id, channel_id).await?;
     Ok(MutationResult {
         id: channel_id,
-        object_type: "codex_oauth_credential",
+        object_type: oauth_credential_object_type(plugin_id),
         action: "delete",
         before_redacted: before,
         after_redacted: json!({}),
@@ -1849,11 +1900,12 @@ async fn validate_codex_proxy(
 
 async fn codex_credential_audit(
     transaction: &mut Transaction<'_, Postgres>,
+    plugin_id: &str,
     channel_id: Uuid,
 ) -> Result<Value, RepositoryError> {
     sqlx::query_scalar::<_, Value>(
         "SELECT json_build_object( \
-             'id',c.channel_id,'label',c.label, \
+             'id',c.channel_id,'plugin_id',c.plugin_id,'label',c.label, \
              'email',c.email,'account_id',c.account_id,'user_id',c.user_id, \
              'plan_type',c.plan_type, \
              'is_fedramp',c.is_fedramp,'access_token_expires_at',c.access_token_expires_at, \
@@ -1863,12 +1915,55 @@ async fn codex_credential_audit(
              'enabled',c.enabled,'available_models',c.available_models, \
              'created_at',c.created_at,'updated_at',c.updated_at) \
          FROM codex_oauth_credentials c \
-         WHERE c.channel_id=$1 AND c.deleted_at IS NULL FOR UPDATE OF c",
+         WHERE c.channel_id=$1 AND c.plugin_id=$2 AND c.deleted_at IS NULL FOR UPDATE OF c",
     )
     .bind(channel_id)
+    .bind(plugin_id)
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(RepositoryError::NotFound)
+}
+
+pub(super) fn oauth_credential_object_type(plugin_id: &str) -> &'static str {
+    if plugin_id == "codex" {
+        "codex_oauth_credential"
+    } else {
+        "oauth_credential"
+    }
+}
+
+pub(super) fn oauth_connector_kind(
+    plugin_id: &str,
+) -> Result<crate::domain::ConnectorKind, RepositoryError> {
+    use crate::domain::ConnectorKind;
+
+    match ConnectorKind::parse(plugin_id) {
+        Some(kind @ (ConnectorKind::CodexOauth | ConnectorKind::Plugin(_))) => Ok(kind),
+        _ => Err(RepositoryError::Validation),
+    }
+}
+
+pub(super) fn validate_oauth_credential_create(
+    plugin_id: &str,
+    input: &CodexCredentialCreate,
+) -> Result<crate::domain::CredentialTarget, RepositoryError> {
+    use crate::domain::CredentialTarget;
+
+    oauth_connector_kind(plugin_id)?;
+    if [input.account_id.as_deref(), input.user_id.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(|value| value.trim().is_empty() || value.len() > 300)
+        || input.access_token.is_empty()
+        || input.refresh_token.is_empty()
+        || (plugin_id == "codex"
+            && ((input.account_id.is_none() && input.user_id.is_none())
+                || input.id_token.is_empty()
+                || input.available_models.is_empty()))
+    {
+        return Err(RepositoryError::Validation);
+    }
+    CredentialTarget::parse(&input.base_url).map_err(|_| RepositoryError::Validation)
 }
 
 fn validate_credential_settings(

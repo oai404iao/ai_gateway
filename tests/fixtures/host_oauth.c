@@ -110,8 +110,13 @@ static uint32_t dispatch(AiGatewayByteSlice command, AiGatewayByteSlice metadata
         output->body = copy(form, strlen(form));
         return emit(output, result);
     }
-    if (equals(command, "oauth.refresh_parse/v1") && strcmp(input, "{\"status\":503}") == 0) {
-        return emit(output, "{\"protocol_error\":{\"TokenEndpointStatus\":503}}");
+    if (equals(command, "oauth.refresh_parse/v1")) {
+        if (strcmp(input, "{\"status\":429}") == 0) {
+            return emit(output, "{\"protocol_error\":\"rate_limited\"}");
+        }
+        if (strcmp(input, "{\"status\":503}") == 0) {
+            return emit(output, "{\"protocol_error\":{\"TokenEndpointStatus\":503}}");
+        }
     }
     if (equals(command, "oauth.exchange_parse/v1") || equals(command, "oauth.refresh_parse/v1")) {
         if (strcmp(input, "{\"status\":200}") != 0 || body.len == 0 || body.len >= 1024) goto invalid;

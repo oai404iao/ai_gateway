@@ -1,10 +1,9 @@
-use std::time::Duration;
+use std::{convert::identity, time::Duration};
 
 use ai_gateway_connector_host::Plugin;
 use ai_gateway_connector_sdk::{
-    AttemptAuthMode, OAUTH_AUTHORIZE_URL, OAUTH_ENDPOINTS, OAUTH_EXCHANGE_PARSE,
-    OAUTH_EXCHANGE_PLAN, OAUTH_PARSE_CALLBACK, OAUTH_REFRESH_PARSE, OAUTH_REFRESH_PLAN,
-    PluginOutput,
+    OAUTH_AUTHORIZE_URL, OAUTH_ENDPOINTS, OAUTH_EXCHANGE_PARSE, OAUTH_EXCHANGE_PLAN,
+    OAUTH_PARSE_CALLBACK, OAUTH_REFRESH_PARSE, OAUTH_REFRESH_PLAN, PluginOutput,
 };
 use bytes::{Bytes, BytesMut};
 use futures_util::StreamExt;
@@ -35,7 +34,7 @@ pub struct HostOauthEndpoints {
 impl HostOauthEndpoints {
     pub fn from_plugin(plugin: &Plugin) -> Result<Self, HostOauthError> {
         validate_host_oauth_contract(plugin)?;
-        Self::from_metadata(call(plugin, OAUTH_ENDPOINTS, &json!({}), &[])?.metadata)
+        Self::from_metadata(call(plugin, OAUTH_ENDPOINTS, &json!({}), &[], identity)?.metadata)
     }
 
     pub(crate) fn from_metadata(metadata: Value) -> Result<Self, HostOauthError> {
@@ -99,11 +98,7 @@ pub(crate) fn validate_host_oauth_contract(plugin: &Plugin) -> Result<(), HostOa
     plugin
         .validate_attempt_contract()
         .map_err(|_| HostOauthError::PluginUnavailable)?;
-    if plugin.manifest().operations.iter().any(|operation| {
-        plugin
-            .attempt_descriptor(operation)
-            .is_ok_and(|descriptor| descriptor.auth_mode == AttemptAuthMode::HostOauth)
-    }) {
+    if plugin.supports_host_oauth() {
         Ok(())
     } else {
         Err(HostOauthError::PluginUnavailable)
@@ -252,12 +247,13 @@ fn call(
     command: &str,
     metadata: &Value,
     body: &[u8],
+    classify_rejection: impl FnOnce(HostOauthError) -> HostOauthError,
 ) -> Result<PluginOutput, HostOauthError> {
     let mut output = plugin
         .call(command, metadata, body)
         .map_err(|_| HostOauthError::PluginUnavailable)?;
     if let Some(error) = output.metadata.get_mut("protocol_error") {
-        return Err(match error.as_str() {
+        let error = match error.as_str() {
             Some("InvalidEndpoint") => HostOauthError::InvalidEndpoint,
             Some("InvalidCallback") => HostOauthError::InvalidCallback,
             Some("OauthDenied") => HostOauthError::OauthDenied,
@@ -268,7 +264,8 @@ fn call(
                 Some(status) => HostOauthError::TokenEndpointStatus(status),
                 None => HostOauthError::Protocol(error.take()),
             },
-        });
+        };
+        return Err(classify_rejection(error));
     }
     output.metadata = output
         .metadata
@@ -291,7 +288,7 @@ pub(crate) fn decode<T: serde::de::DeserializeOwned>(
     metadata: &Value,
     body: &[u8],
 ) -> Result<T, HostOauthError> {
-    decoded(call(plugin, command, metadata, body)?.metadata)
+    decoded(call(plugin, command, metadata, body, identity)?.metadata)
 }
 
 pub(crate) fn decoded<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, HostOauthError> {
@@ -307,7 +304,7 @@ pub(crate) fn prepare_plan(
     method: Method,
     headers_match: impl FnOnce(&HeaderMap) -> bool,
 ) -> Result<Request, HostOauthError> {
-    let plan = call(plugin, command, metadata, &[])?;
+    let plan = call(plugin, command, metadata, &[], identity)?;
     let url = parse_url(&plan.metadata, "url")?;
     if url.origin() != scope.origin() || plan.metadata["method"].as_str() != Some(method.as_str()) {
         return Err(HostOauthError::InvalidEndpoint);
@@ -364,7 +361,22 @@ pub(crate) async fn execute_plan(
         .map_err(|_| HostOauthError::UpstreamUnavailable)?;
     let status = response.status().as_u16();
     let body = read_body(response, idle_timeout, maximum).await?;
-    Ok(call(plugin, command, &json!({"status":status}), &body)?.metadata)
+    let output = call(plugin, command, &json!({"status":status}), &body, |error| {
+        if command != OAUTH_REFRESH_PARSE {
+            return error;
+        }
+        let error = match error {
+            HostOauthError::TokenEndpointStatus(reported) if reported != status => {
+                HostOauthError::InvalidTokenResponse
+            }
+            error => error,
+        };
+        match status {
+            429 | 503 => HostOauthError::RetryableRefreshRejection(Box::new(error)),
+            _ => error,
+        }
+    })?;
+    Ok(output.metadata)
 }
 
 pub(crate) async fn read_body(

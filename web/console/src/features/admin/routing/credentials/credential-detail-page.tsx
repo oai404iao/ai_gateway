@@ -102,8 +102,8 @@ export function CredentialDetailPage({
   );
   const managed = credential?.provider_managed ?? false;
   const returnTo = useReturnPath(
-    managed
-      ? "/admin/routing/upstream-credentials?connector=codex"
+    credential?.provider_managed
+      ? `/admin/routing/upstream-credentials?connector=${encodeURIComponent(credential.connector_kind)}`
       : "/admin/routing/upstream-credentials",
   );
   const busy = create.isPending || update.isPending || remove.isPending;

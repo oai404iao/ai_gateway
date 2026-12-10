@@ -3,7 +3,9 @@
 mod host_boundary;
 
 use ai_gateway_connector_host::{ConnectorPlugins, Plugin, PluginError};
-use ai_gateway_connector_sdk::{AttemptDescriptor, ConnectorProtocol, ResponseMode};
+use ai_gateway_connector_sdk::{
+    AttemptAuthMode, AttemptDescriptor, ConnectorProtocol, ResponseMode,
+};
 use axum::http::{
     HeaderMap, HeaderName, HeaderValue, Uri,
     header::{AUTHORIZATION, CONTENT_TYPE},
@@ -20,7 +22,7 @@ use crate::{
 };
 
 use super::codex::{
-    CodexAttempt, CodexAttemptError, CodexConnectorService, plugin_error as codex_plugin_error,
+    CodexAttemptError, CodexConnectorService, HostOauthAttempt, plugin_error as codex_plugin_error,
 };
 use super::oauth::HostOauthCredentialUnavailable;
 use super::request_body::{ImageEditBodyError, ImageEditRequestBody, ReplayableRequestBody};
@@ -31,13 +33,13 @@ use host_boundary::{apply_plugin_headers, validate_plugin_body, validate_plugin_
 
 #[derive(Clone, Default)]
 pub struct UpstreamConnectorRegistry {
-    codex: Option<CodexConnectorService>,
+    oauth: Option<CodexConnectorService>,
 }
 
 impl UpstreamConnectorRegistry {
     #[must_use]
     pub fn with_codex(mut self, service: CodexConnectorService) -> Self {
-        self.codex = Some(service);
+        self.oauth = Some(service);
         self
     }
 
@@ -79,28 +81,13 @@ impl UpstreamConnectorRegistry {
         affinity_hash: Option<[u8; 32]>,
         plugins: &ConnectorPlugins,
     ) -> Result<PreparedUpstreamAttempt, ConnectorUnavailable> {
-        let (plugin, codex) = match channel.connector_kind() {
-            ConnectorKind::OpenAiCompatible => unreachable!("built-in connector has no plugin"),
-            ConnectorKind::CodexOauth => {
-                let service = self.codex.as_ref().ok_or(ConnectorUnavailable::Missing)?;
-                let credential_id = channel
-                    .credential_id()
-                    .ok_or(ConnectorUnavailable::Missing)?;
-                let plugin = plugins.get("codex").ok_or(ConnectorUnavailable::Missing)?;
-                let credential = service
-                    .runtime()
-                    .credential(credential_id, affinity_cache_hit)
-                    .map_err(ConnectorUnavailable::Codex)?;
-                (plugin, Some(CodexAttempt::new(credential, service.clone())))
-            }
-            ConnectorKind::Plugin(id) => (
-                plugins
-                    .get(id.as_str())
-                    .ok_or(ConnectorUnavailable::Missing)?,
-                None,
-            ),
-        };
-        let unavailable = if codex.is_some() {
+        let connector = channel.connector_kind();
+        let plugin_id = connector.as_str();
+        let plugin = plugins
+            .get(plugin_id)
+            .ok_or(ConnectorUnavailable::Missing)?;
+        let codex = connector == ConnectorKind::CodexOauth;
+        let unavailable = if codex {
             ConnectorUnavailable::Codex(HostOauthCredentialUnavailable::Unavailable)
         } else {
             ConnectorUnavailable::Missing
@@ -109,6 +96,30 @@ impl UpstreamConnectorRegistry {
             .attempt_descriptor(api_operation.as_str())
             .map_err(|_| unavailable)?
             .clone();
+        let oauth = if descriptor.auth_mode == AttemptAuthMode::HostOauth {
+            let service = self.oauth.as_ref().ok_or(ConnectorUnavailable::Missing)?;
+            let credential_id = channel
+                .credential_id()
+                .ok_or(ConnectorUnavailable::Missing)?;
+            let credential = service
+                .runtime()
+                .credential(credential_id, affinity_cache_hit)
+                .map_err(|error| {
+                    if codex {
+                        ConnectorUnavailable::Codex(error)
+                    } else {
+                        ConnectorUnavailable::Oauth(error)
+                    }
+                })?;
+            if credential.context().plugin_id != plugin_id {
+                return Err(ConnectorUnavailable::Missing);
+            }
+            Some(HostOauthAttempt::new(credential, service.clone()))
+        } else if codex {
+            return Err(unavailable);
+        } else {
+            None
+        };
         let request_context = if plugin
             .manifest()
             .commands
@@ -122,7 +133,7 @@ impl UpstreamConnectorRegistry {
                         "attempt.context",
                         &json!({
                             "operation": api_operation,
-                            "credential_id": codex.as_ref().map(CodexAttempt::credential_id),
+                            "credential_id": oauth.as_ref().map(HostOauthAttempt::credential_id),
                             "request_id": request_id,
                             "affinity_hash": affinity_hash,
                             "headers": headers,
@@ -141,7 +152,7 @@ impl UpstreamConnectorRegistry {
             descriptor,
             request_context,
             image_content_type: OnceLock::new(),
-            codex,
+            oauth,
         })))
     }
 
@@ -151,23 +162,36 @@ impl UpstreamConnectorRegistry {
         channel: &CompiledChannel,
         plugins: &ConnectorPlugins,
     ) -> bool {
-        match channel.connector_kind() {
-            ConnectorKind::OpenAiCompatible => true,
-            ConnectorKind::CodexOauth => self.codex.as_ref().is_some_and(|service| {
-                // The model and request-specific affinity are unavailable during
-                // Upgrade, so draining credentials remain potential candidates.
-                plugins.get("codex").is_some()
-                    && channel
-                        .credential_id()
-                        .is_some_and(|id| service.runtime().credential(id, true).is_ok())
-            }),
-            ConnectorKind::Plugin(id) => plugins.get(id.as_str()).is_some_and(|p| {
-                p.manifest()
-                    .operations
-                    .iter()
-                    .any(|operation| operation == "responses-ws")
-            }),
+        let connector = channel.connector_kind();
+        if connector == ConnectorKind::OpenAiCompatible {
+            return true;
         }
+        let Some(plugin) = plugins.get(connector.as_str()) else {
+            return false;
+        };
+        let Ok(descriptor) = plugin.attempt_descriptor(ApiOperation::ResponsesWebSocket.as_str())
+        else {
+            return false;
+        };
+        if !descriptor
+            .protocols
+            .iter()
+            .any(|entry| entry.protocol == ConnectorProtocol::Websocket)
+        {
+            return false;
+        }
+        descriptor.auth_mode == AttemptAuthMode::ChannelStandard
+            || self.oauth.as_ref().is_some_and(|service| {
+                // Model and request affinity are unavailable at Upgrade. Draining leases may still qualify.
+                channel.credential_id().is_some_and(|id| {
+                    service
+                        .runtime()
+                        .credential(id, true)
+                        .is_ok_and(|credential| {
+                            credential.context().plugin_id == connector.as_str()
+                        })
+                })
+            })
     }
 }
 
@@ -182,7 +206,7 @@ pub(crate) struct PluginAttempt {
     descriptor: AttemptDescriptor,
     request_context: Option<Value>,
     image_content_type: OnceLock<HeaderValue>,
-    codex: Option<CodexAttempt>,
+    oauth: Option<HostOauthAttempt>,
 }
 
 impl PreparedUpstreamAttempt {
@@ -275,15 +299,15 @@ impl PreparedUpstreamAttempt {
     }
 
     pub(crate) fn uses_codex_websocket_protocol(&self) -> bool {
-        matches!(self, Self::Plugin(attempt) if attempt.codex.is_some())
+        matches!(self, Self::Plugin(attempt) if attempt.is_codex())
     }
 
     pub(crate) fn observe_response(&self, status: StatusCode) {
         if status == StatusCode::UNAUTHORIZED
             && let Self::Plugin(attempt) = self
-            && let Some(codex) = &attempt.codex
+            && let Some(oauth) = &attempt.oauth
         {
-            codex.report_unauthorized();
+            oauth.report_unauthorized();
         }
     }
 
@@ -304,6 +328,10 @@ impl PreparedUpstreamAttempt {
 }
 
 impl PluginAttempt {
+    fn is_codex(&self) -> bool {
+        self.oauth.as_ref().is_some_and(HostOauthAttempt::is_codex)
+    }
+
     fn response_mode(&self, protocol: RequestProtocol) -> Option<ResponseMode> {
         self.descriptor
             .protocols
@@ -325,7 +353,7 @@ impl PluginAttempt {
         error: PluginError,
         default: ConnectorAttemptError,
     ) -> ConnectorAttemptError {
-        if self.codex.is_some() {
+        if self.is_codex() {
             codex_plugin_error(error).into()
         } else {
             default
@@ -343,7 +371,7 @@ impl PluginAttempt {
             .to_plugin_body(&self.plugin)
             .await
             .map_err(ConnectorAttemptError::RequestBody)?;
-        if self.codex.is_some() && content_type != "application/json" {
+        if self.is_codex() && content_type != "application/json" {
             return Err(ConnectorAttemptError::InvalidTarget);
         }
         self.image_content_type
@@ -359,7 +387,7 @@ impl PluginAttempt {
     ) -> Result<Bytes, ConnectorAttemptError> {
         let supported_protocol = self.response_mode(protocol).is_some();
         // Pinned Codex returns operation-specific client errors for unsupported streaming modes.
-        if !supported_protocol && self.codex.is_none() {
+        if !supported_protocol && !self.is_codex() {
             return Err(ConnectorAttemptError::InvalidTarget);
         }
         let output = self
@@ -370,7 +398,7 @@ impl PluginAttempt {
             return Err(ConnectorAttemptError::InvalidTarget);
         }
         let validated = validate_plugin_body(&body, &output.body)?;
-        if let Some(codex) = &self.codex {
+        if let Some(codex) = self.oauth.as_ref().filter(|oauth| oauth.is_codex()) {
             codex.bind_response_routing(self.operation, validated)?;
         }
         Ok(Bytes::from(output.body))
@@ -385,7 +413,7 @@ impl PluginAttempt {
         let mut metadata = json!({
             "operation": self.operation, "base_url": base.as_str(), "query": uri.query(),
         });
-        if self.codex.is_none() {
+        if !self.is_codex() {
             metadata["path"] = json!(uri.path());
         }
         let output = self
@@ -405,7 +433,7 @@ impl PluginAttempt {
         protocol: RequestProtocol,
     ) -> Result<(), ConnectorAttemptError> {
         let mut metadata = self.metadata(protocol);
-        if let Some(codex) = &self.codex {
+        if let Some(codex) = self.oauth.as_ref().filter(|oauth| oauth.is_codex()) {
             headers.remove("x-codex-routing-hint");
             codex.add_header_metadata(&mut metadata);
         }
@@ -418,8 +446,12 @@ impl PluginAttempt {
         if let Some(content_type) = self.image_content_type.get() {
             updated.insert(CONTENT_TYPE, content_type.clone());
         }
-        if let Some(codex) = &self.codex {
-            codex.validate_headers(&updated)?;
+        if let Some(oauth) = &self.oauth {
+            if oauth.is_codex() {
+                oauth.validate_headers(&updated)?;
+            } else {
+                oauth.inject_bearer(&mut updated)?;
+            }
         } else {
             updated.remove(AUTHORIZATION);
             inject_standard_auth(&mut updated, channel)?;
@@ -467,6 +499,7 @@ fn connector_protocol(protocol: RequestProtocol) -> ConnectorProtocol {
 pub(crate) enum ConnectorUnavailable {
     Missing,
     Codex(HostOauthCredentialUnavailable),
+    Oauth(HostOauthCredentialUnavailable),
 }
 
 impl ConnectorUnavailable {
@@ -481,6 +514,13 @@ impl ConnectorUnavailable {
             }
             Self::Codex(HostOauthCredentialUnavailable::Disabled) => "codex_credential_disabled",
             Self::Codex(HostOauthCredentialUnavailable::Expired) => "codex_credential_expired",
+            Self::Oauth(HostOauthCredentialUnavailable::Missing) => "oauth_credential_missing",
+            Self::Oauth(HostOauthCredentialUnavailable::Draining) => "oauth_credential_draining",
+            Self::Oauth(HostOauthCredentialUnavailable::Unavailable) => {
+                "oauth_credential_unavailable"
+            }
+            Self::Oauth(HostOauthCredentialUnavailable::Disabled) => "oauth_credential_disabled",
+            Self::Oauth(HostOauthCredentialUnavailable::Expired) => "oauth_credential_expired",
         }
     }
 
@@ -488,6 +528,7 @@ impl ConnectorUnavailable {
     pub(crate) const fn sticky_code(self) -> &'static str {
         match self {
             Self::Codex(_) => "codex_sticky_credential_unavailable",
+            Self::Oauth(_) => "oauth_sticky_credential_unavailable",
             Self::Missing => "upstream_connector_sticky_unavailable",
         }
     }

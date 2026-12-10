@@ -25,8 +25,14 @@ async fn pending(database: &SqliteDatabase) -> i64 {
         .unwrap()
 }
 
-#[tokio::test]
-async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
+async fn sqlite_fixture(
+    email: &str,
+) -> (
+    tempfile::TempDir,
+    Arc<SqliteDatabase>,
+    ControlPlaneRepository,
+    Uuid,
+) {
     let directory = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -36,7 +42,7 @@ async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
     database.install_schema().await.unwrap();
     let repo = ControlPlaneRepository::from_sqlite(Arc::clone(&database));
     let admin = AuthRepository::from_sqlite(Arc::clone(&database))
-        .bootstrap_admin("sqlite-codex@example.test", "Admin", "$argon2id$fixture")
+        .bootstrap_admin(email, "Admin", "$argon2id$fixture")
         .await
         .unwrap();
     repo.ensure_system_settings(SystemSettingsInput {
@@ -61,7 +67,11 @@ async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
     })
     .await
     .unwrap();
-    let input = CodexCredentialCreate {
+    (directory, database, repo, admin)
+}
+
+fn credential_fixture(access_token: &str) -> CodexCredentialCreate {
+    CodexCredentialCreate {
         label: "Fixture".into(),
         enabled: true,
         proxy_id: None,
@@ -73,12 +83,19 @@ async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
         plan_type: Some("business".into()),
         is_fedramp: false,
         id_token: "fixture-id".into(),
-        access_token: "invalid\nheader".into(),
+        access_token: access_token.into(),
         refresh_token: "fixture-refresh".into(),
         access_token_expires_at: Some(Utc::now() + chrono::Duration::hours(1)),
         available_models: vec!["gpt-5-codex".into()],
         quota: None,
-    };
+    }
+}
+
+#[tokio::test]
+async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
+    let (directory, database, repo, admin) = sqlite_fixture("sqlite-codex@example.test").await;
+    let path = directory.path().join("gateway.sqlite");
+    let input = credential_fixture("invalid\nheader");
     let id = repo
         .prepare_codex_credential_create(admin, input.clone(), None)
         .await
@@ -208,6 +225,73 @@ async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
             .is_err()
     );
     reopened.close().await;
+    server.abort();
+}
+
+#[tokio::test]
+async fn complete_503_with_invalidated_token_requires_reauth_and_releases_intent() {
+    let (_directory, database, repo, admin) =
+        sqlite_fixture("sqlite-codex-invalidated@example.test").await;
+    let id = repo
+        .prepare_codex_credential_create(admin, credential_fixture("valid-fixture-access"), None)
+        .await
+        .unwrap()
+        .commit()
+        .await
+        .unwrap()
+        .0[0]
+        .id;
+    let runtime = Arc::new(RuntimeConfig::new_with_plugins(
+        compile_runtime_config(repo.load_runtime().await.unwrap()).unwrap(),
+        crate::test_plugins::codex_plugins(),
+    ));
+    let coordinator = ControlPlaneCoordinator::new(
+        repo.clone(),
+        Arc::clone(&runtime),
+        RoutingRuntime::new(PassiveHealthPolicy::default()),
+    );
+    let router = Router::new().route(
+        "/oauth/token",
+        post(|| async {
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({"error":{"code":"refresh_token_invalidated"}})),
+            )
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let service = CodexConnectorService::new_with_endpoints(
+        repo.clone(),
+        coordinator,
+        runtime,
+        Arc::new(UpstreamClientRegistry::new()),
+        CodexEndpoints::for_test(
+            origin.parse().unwrap(),
+            format!("{origin}/backend-api/codex").parse().unwrap(),
+        ),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        service.refresh_credential(admin, id).await,
+        Err(CodexConnectorError::RefreshTokenInvalid)
+    ));
+    assert_eq!(pending(&database).await, 0);
+    let failed = repo.codex_credential(id).await.unwrap().unwrap();
+    assert!(failed.reauth_required);
+    assert_eq!(failed.runtime_status, "unavailable");
+    assert_eq!(
+        failed.last_error_code.as_deref(),
+        Some("codex_refresh_token_invalid")
+    );
+    assert!(matches!(
+        service.refresh_quota(admin, id).await,
+        Err(CodexConnectorError::CredentialReauthenticationRequired)
+    ));
+    database.close().await;
     server.abort();
 }
 

@@ -21,13 +21,14 @@ pub(super) struct PostgresCodexQuotaReset<'a> {
 }
 
 impl PostgresControlPlaneRepository {
-    pub async fn lock_codex_refresh(
+    pub async fn lock_oauth_refresh(
         &self,
+        plugin_id: &str,
         channel_id: Uuid,
     ) -> Result<Option<(CodexCredentialRecord, PostgresCodexRefresh<'_>)>, RepositoryError> {
         let mut transaction = self.pool.begin().await?;
         let Some(record) = self
-            .codex_credential_for_update(&mut transaction, channel_id)
+            .oauth_credential_for_update(&mut transaction, plugin_id, channel_id)
             .await?
         else {
             return Ok(None);
@@ -48,7 +49,7 @@ impl PostgresControlPlaneRepository {
     ) -> Result<Option<(CodexCredentialRecord, PostgresCodexQuotaReset<'_>)>, RepositoryError> {
         let mut transaction = self.pool.begin().await?;
         let Some(record) = self
-            .codex_credential_for_update(&mut transaction, channel_id)
+            .oauth_credential_for_update(&mut transaction, "codex", channel_id)
             .await?
         else {
             return Ok(None);

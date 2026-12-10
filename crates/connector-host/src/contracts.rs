@@ -30,6 +30,13 @@ pub(super) fn descriptor_cache(
 }
 
 impl Plugin {
+    pub fn supports_host_oauth(&self) -> bool {
+        self.manifest.operations.iter().any(|operation| {
+            self.attempt_descriptor(operation)
+                .is_ok_and(|descriptor| descriptor.auth_mode == AttemptAuthMode::HostOauth)
+        })
+    }
+
     pub fn attempt_descriptor(&self, operation: &str) -> Result<&AttemptDescriptor, PluginError> {
         let cache = self
             .attempt_descriptors

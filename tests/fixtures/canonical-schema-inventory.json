@@ -266,6 +266,7 @@
       "codex_oauth_credentials_check",
       "codex_oauth_credentials_id_token_check",
       "codex_oauth_credentials_label_check",
+      "codex_oauth_credentials_plugin_id_check",
       "codex_oauth_credentials_primary_used_percent_check",
       "codex_oauth_credentials_primary_window_seconds_check",
       "codex_oauth_credentials_quota_threshold_percent_check",
@@ -311,7 +312,8 @@
       "deleted_at",
       "quota_reset_credits_available",
       "proxy_id",
-      "available_models"
+      "available_models",
+      "plugin_id"
     ],
     "constraints": [
       "codex_oauth_credentials_channel_id_fkey",
@@ -335,6 +337,7 @@
       "last_error_summary": "varchar",
       "last_refreshed_at": "timestamptz",
       "plan_type": "varchar",
+      "plugin_id": "text",
       "primary_reset_at": "timestamptz",
       "primary_used_percent": "int4",
       "primary_window_seconds": "int4",
@@ -359,6 +362,7 @@
     "checks": [
       "codex_oauth_flows_code_verifier_check",
       "codex_oauth_flows_label_check",
+      "codex_oauth_flows_plugin_id_check",
       "codex_oauth_flows_quota_threshold_percent_check",
       "codex_oauth_flows_state_hash_check"
     ],
@@ -372,7 +376,8 @@
       "code_verifier",
       "expires_at",
       "completed_at",
-      "created_at"
+      "created_at",
+      "plugin_id"
     ],
     "constraints": [
       "codex_oauth_flows_actor_user_id_fkey",
@@ -387,6 +392,7 @@
       "expires_at": "timestamptz",
       "id": "uuid",
       "label": "varchar",
+      "plugin_id": "text",
       "proxy_id": "uuid",
       "quota_threshold_percent": "int2",
       "state_hash": "bytea"
@@ -1394,6 +1400,7 @@
       "connector_kind"
     ],
     "constraints": [
+      "upstream_credentials_id_connector_kind_key",
       "upstream_credentials_pkey"
     ],
     "types": {

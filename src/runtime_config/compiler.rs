@@ -128,9 +128,17 @@ fn compile_runtime_config_with_plugin_errors(
             continue;
         }
         let operation = channel.api_operation;
-        let implemented = plugins
-            .get(connector.as_str())
-            .is_some_and(|plugin| plugin.attempt_descriptor(operation.as_str()).is_ok());
+        let needs_oauth =
+            connector == ConnectorKind::CodexOauth || channel.upstream_auth_kind == "host_oauth";
+        let implemented = plugins.get(connector.as_str()).is_some_and(|plugin| {
+            plugin
+                .attempt_descriptor(operation.as_str())
+                .is_ok_and(|descriptor| {
+                    needs_oauth
+                        == (descriptor.auth_mode
+                            == ai_gateway_connector_sdk::AttemptAuthMode::HostOauth)
+                })
+        });
         if !implemented {
             channel.enabled = false;
         }

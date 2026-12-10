@@ -86,7 +86,20 @@ pub struct UpstreamCredentialDetail {
 
 pub(crate) type CredentialBinding = (Uuid, Uuid);
 
+fn provider_managed(kind: &str) -> bool {
+    matches!(kind, "codex_oauth" | "host_oauth")
+}
+
 impl CredentialRecord {
+    pub(crate) fn matches_connector(&self, connector: ConnectorKind) -> bool {
+        self.connector_kind == connector
+            && match self.kind.as_str() {
+                "codex_oauth" => connector == ConnectorKind::CodexOauth,
+                "host_oauth" => matches!(connector, ConnectorKind::Plugin(_)),
+                _ => connector != ConnectorKind::CodexOauth,
+            }
+    }
+
     pub(crate) fn validate(&self) -> Result<(), RepositoryError> {
         if self.deleted_at.is_some() {
             return Ok(());
@@ -94,10 +107,10 @@ impl CredentialRecord {
         if self.name.trim().is_empty() || self.name.chars().count() > 100 {
             return Err(RepositoryError::Validation);
         }
-        if (self.kind == "codex_oauth") != (self.connector_kind == ConnectorKind::CodexOauth) {
+        if !self.matches_connector(self.connector_kind) {
             return Err(RepositoryError::Validation);
         }
-        if self.kind == "codex_oauth" {
+        if provider_managed(&self.kind) {
             if self.secret.is_some() || self.header_name.is_some() {
                 return Err(RepositoryError::Validation);
             }
@@ -109,8 +122,11 @@ impl CredentialRecord {
             )
             .map_err(|_| RepositoryError::Validation)?;
         }
-        if !matches!(self.kind.as_str(), "bearer" | "header" | "codex_oauth")
-            || self.allowed_base_urls.is_empty()
+        if !matches!(
+            self.kind.as_str(),
+            "bearer" | "header" | "codex_oauth" | "host_oauth"
+        ) || self.allowed_base_urls.is_empty()
+            || (self.kind == "host_oauth" && self.allowed_base_urls.len() != 1)
         {
             return Err(RepositoryError::Validation);
         }
@@ -152,7 +168,7 @@ impl CredentialRecord {
             header_name: self.header_name.clone(),
             allowed_base_urls: self.allowed_base_urls.clone(),
             enabled: self.enabled,
-            provider_managed: self.kind == "codex_oauth",
+            provider_managed: provider_managed(&self.kind),
             channel_ids,
             created_at: self.created_at,
             updated_at: self.updated_at,
@@ -186,12 +202,12 @@ pub(crate) fn prepare_record(
         }
         if previous.kind != input.kind
             || previous.connector_kind != input.connector_kind
-            || previous.kind == "codex_oauth"
+            || provider_managed(&previous.kind)
         {
             return Err(RepositoryError::Validation);
         }
     }
-    if input.kind == "codex_oauth" {
+    if provider_managed(&input.kind) {
         return Err(RepositoryError::Validation);
     }
     let now = Utc::now();
@@ -394,7 +410,7 @@ pub(crate) fn check_delete(
     if record.updated_at != expected {
         return Err(RepositoryError::Conflict);
     }
-    if record.kind == "codex_oauth" {
+    if provider_managed(&record.kind) {
         return Err(RepositoryError::Validation);
     }
     if bindings

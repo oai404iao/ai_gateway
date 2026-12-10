@@ -158,6 +158,7 @@ impl From<HostOauthError> for CodexConnectorError {
             HostOauthError::InvalidCredential => Self::InvalidCredential,
             HostOauthError::InvalidTokenResponse => Self::InvalidTokenResponse,
             HostOauthError::TokenEndpointStatus(status) => Self::TokenEndpointStatus(status),
+            HostOauthError::RetryableRefreshRejection(error) => Self::from(*error),
             HostOauthError::RefreshTokenInvalid => Self::RefreshTokenInvalid,
             HostOauthError::UpstreamTimeout => Self::UpstreamTimeout,
             HostOauthError::UpstreamUnavailable => Self::UpstreamUnavailable,

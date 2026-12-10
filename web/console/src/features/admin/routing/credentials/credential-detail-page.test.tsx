@@ -210,14 +210,17 @@ describe("upstream credential management", () => {
     });
   });
 
-  it("does not expose ordinary credential editing for provider-managed identities", async () => {
+  it.each([
+    ["codex", "codex_oauth"],
+    ["acme", "host_oauth"],
+  ])("keeps %s OAuth credentials read-only in the generic detail page", async (connector, kind) => {
     server.use(
       http.get("/console/v1/routing/upstream-credentials/:id", () =>
         HttpResponse.json(
           {
             ...UPSTREAM_CREDENTIAL_DETAIL,
-            connector_kind: "codex",
-            kind: "codex_oauth",
+            connector_kind: connector,
+            kind,
             provider_managed: true,
             secret: null,
           },
@@ -229,7 +232,7 @@ describe("upstream credential management", () => {
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Back to credentials" })).toHaveAttribute(
         "href",
-        "/admin/routing/upstream-credentials?connector=codex",
+        `/admin/routing/upstream-credentials?connector=${connector}`,
       ),
     );
     expect(screen.queryByRole("button", { name: "Save credential" })).not.toBeInTheDocument();
