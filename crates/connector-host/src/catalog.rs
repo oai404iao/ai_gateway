@@ -965,7 +965,7 @@ mod tests {
                 .attempt_descriptor("responses")
                 .unwrap()
                 .auth_mode,
-            ai_gateway_connector_sdk::AttemptAuthMode::ChannelStandard
+            ai_gateway_connector_sdk::AttemptAuthMode::HostOauth
         );
         fs::remove_file(&artifact.path).unwrap();
         assert!(catalog.discover().unwrap().is_empty());

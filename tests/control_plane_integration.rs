@@ -3646,27 +3646,6 @@ async fn codex_connector_forwards_responses_and_images_with_shared_credentials()
     );
     assert!(non_streaming_event.billing.is_none());
 
-    let previous = app
-        .clone()
-        .oneshot(request(
-            "session-123",
-            serde_json::json!({
-                "model": client_model.clone(),
-                "stream": true,
-                "previous_response_id": "resp_previous",
-                "input": responses_message_input("hello")
-            }),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(previous.status(), StatusCode::BAD_REQUEST);
-    let previous_body = previous.into_body().collect().await.unwrap().to_bytes();
-    assert!(
-        String::from_utf8_lossy(&previous_body)
-            .contains("codex_request_body_field_value_unsupported")
-    );
-    assert_eq!(captured.http_requests.lock().unwrap().len(), 1);
-
     let search_response = app
         .clone()
         .oneshot(
@@ -4382,6 +4361,7 @@ async fn codex_connector_forwards_responses_and_images_with_shared_credentials()
             serde_json::json!({
                 "model": client_model.clone(),
                 "stream": true,
+                "previous_response_id": "resp_previous",
                 "input": responses_message_input("continue")
             }),
         ))
@@ -4392,6 +4372,10 @@ async fn codex_connector_forwards_responses_and_images_with_shared_credentials()
     let http_requests = captured.http_requests.lock().unwrap().clone();
     assert_eq!(http_requests.len(), 2);
     let synthesized_http = &http_requests[1];
+    assert_eq!(
+        synthesized_http.body["previous_response_id"],
+        "resp_previous"
+    );
     assert_eq!(synthesized_http.body["prompt_cache_key"], "session-123");
     assert_eq!(
         synthesized_http.body["client_metadata"]["x-codex-installation-id"],

@@ -267,7 +267,11 @@ Generic input metadata:
 ```
 
 Headers are represented as a string-to-string object, not a repeated-header
-list. Return both `set` and `remove`, even when empty:
+list. For Codex Responses over HTTP or WebSocket, the host also supplies
+`model` and `service_tier` from the validated outbound JSON body. An absent
+body tier is represented as `null`.
+
+Return both `set` and `remove`, even when empty:
 
 ```json
 {"set":{"x-provider-feature":"enabled"},"remove":["x-unused"]}
@@ -289,9 +293,7 @@ manifest declares it. The input contains `operation`, nullable `credential_id`,
 The same `request_id` is used across candidates for an HTTP request or one
 WebSocket `response.create`. The host matches `context_headers` case-insensitively
 against its client header policy and excludes protected and Connection-nominated
-headers. An empty list produces an empty object. As a compatibility exception,
-Codex OAuth with the pinned 0.2.1 `channel_standard` descriptor uses `session-id`,
-`thread-id`, and `x-codex-window-id` when the list is empty.
+headers. An empty list produces an empty object.
 
 The host passes the opaque result as `request_context` on body and header calls.
 

@@ -3,9 +3,7 @@
 mod host_boundary;
 
 use ai_gateway_connector_host::{ConnectorPlugins, Plugin, PluginError};
-use ai_gateway_connector_sdk::{
-    AttemptAuthMode, AttemptDescriptor, ConnectorProtocol, ResponseMode,
-};
+use ai_gateway_connector_sdk::{AttemptDescriptor, ConnectorProtocol, ResponseMode};
 use axum::http::{
     HeaderMap, HeaderName, HeaderValue, Uri,
     header::{AUTHORIZATION, CONTENT_TYPE},
@@ -23,7 +21,7 @@ use crate::{
 
 use super::codex::{
     CodexAttempt, CodexAttemptError, CodexConnectorService, CodexCredentialUnavailable,
-    LEGACY_CODEX_CONTEXT_HEADERS, plugin_error as codex_plugin_error,
+    plugin_error as codex_plugin_error,
 };
 use super::request_body::{ImageEditBodyError, ImageEditRequestBody, ReplayableRequestBody};
 use super::response_adapter::ResponseAdapterConfig;
@@ -117,8 +115,7 @@ impl UpstreamConnectorRegistry {
             .iter()
             .any(|command| command == "attempt.context")
         {
-            let codex_version = codex.as_ref().map(|_| plugin.manifest().version.as_str());
-            let headers = context_headers(client_headers, &descriptor, codex_version);
+            let headers = context_headers(client_headers, &descriptor);
             Some(
                 plugin
                     .call(
@@ -374,7 +371,7 @@ impl PluginAttempt {
         }
         let validated = validate_plugin_body(&body, &output.body)?;
         if let Some(codex) = &self.codex {
-            codex.bind_response_routing(self.operation, &validated)?;
+            codex.bind_response_routing(self.operation, validated)?;
         }
         Ok(Bytes::from(output.body))
     }
@@ -408,10 +405,11 @@ impl PluginAttempt {
         protocol: RequestProtocol,
     ) -> Result<(), ConnectorAttemptError> {
         let mut metadata = self.metadata(protocol);
-        metadata["headers"] = header_metadata(headers.iter());
         if let Some(codex) = &self.codex {
-            codex.add_credentials(&mut metadata);
+            headers.remove("x-codex-routing-hint");
+            codex.add_header_metadata(&mut metadata);
         }
+        metadata["headers"] = header_metadata(headers.iter());
         let output = self
             .plugin
             .call("attempt.headers", &metadata, &[])
@@ -421,7 +419,7 @@ impl PluginAttempt {
             updated.insert(CONTENT_TYPE, content_type.clone());
         }
         if let Some(codex) = &self.codex {
-            codex.validate_headers(&mut updated)?;
+            codex.validate_headers(&updated)?;
         } else {
             updated.remove(AUTHORIZATION);
             inject_standard_auth(&mut updated, channel)?;
@@ -431,25 +429,13 @@ impl PluginAttempt {
     }
 }
 
-fn context_headers(
-    headers: &HeaderMap,
-    descriptor: &AttemptDescriptor,
-    codex_version: Option<&str>,
-) -> Value {
-    let declared = &descriptor.context_headers;
-    let legacy_codex = codex_version == Some("0.2.1")
-        && descriptor.auth_mode == AttemptAuthMode::ChannelStandard
-        && declared.is_empty();
+fn context_headers(headers: &HeaderMap, descriptor: &AttemptDescriptor) -> Value {
     let connection_names = connection_header_names(headers);
     header_metadata(headers.iter().filter(|(name, _)| {
-        let allowed = if legacy_codex {
-            LEGACY_CODEX_CONTEXT_HEADERS.contains(&name.as_str())
-        } else {
-            declared
-                .iter()
-                .any(|header| name.as_str().eq_ignore_ascii_case(header))
-        };
-        allowed
+        descriptor
+            .context_headers
+            .iter()
+            .any(|header| name.as_str().eq_ignore_ascii_case(header))
             && client_header_allowed(name)
             && !request_header_is_protected(name.as_str())
             && !connection_names.contains(*name)
@@ -605,7 +591,7 @@ pub(crate) mod tests {
     use super::*;
 
     #[test]
-    fn context_headers_follow_the_descriptor_with_a_pinned_codex_fallback() {
+    fn context_headers_follow_the_descriptor_and_host_policy() {
         let mut headers = HeaderMap::new();
         for (name, value) in [
             ("session-id", "session"),
@@ -625,29 +611,11 @@ pub(crate) mod tests {
             "context_headers": ["Session-Id", "Authorization", "Cookie", "X-Request-Id"],
         })).unwrap();
         assert_eq!(
-            context_headers(&headers, &descriptor, None),
+            context_headers(&headers, &descriptor),
             json!({"session-id":"session"})
         );
-        assert_eq!(
-            context_headers(&headers, &descriptor, Some("0.2.1")),
-            json!({"session-id":"session"})
-        );
-
         descriptor.context_headers.clear();
-        assert_eq!(context_headers(&headers, &descriptor, None), json!({}));
-        assert_eq!(
-            context_headers(&headers, &descriptor, Some("0.2.2")),
-            json!({})
-        );
-        assert_eq!(
-            context_headers(&headers, &descriptor, Some("0.2.1")),
-            json!({"session-id":"session","thread-id":"thread","x-codex-window-id":"window"})
-        );
-        descriptor.auth_mode = AttemptAuthMode::HostOauth;
-        assert_eq!(
-            context_headers(&headers, &descriptor, Some("0.2.1")),
-            json!({})
-        );
+        assert_eq!(context_headers(&headers, &descriptor), json!({}));
     }
 
     #[cfg(target_os = "linux")]
