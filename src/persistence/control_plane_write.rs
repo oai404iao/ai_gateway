@@ -225,54 +225,64 @@ impl PostgresControlPlaneRepository {
         Ok(self.prepared(transaction, results, Audit::Admin(actor)))
     }
 
-    pub async fn prepare_codex_credential_create(
+    pub async fn prepare_oauth_credential_create(
         &self,
         actor: Uuid,
+        plugin_id: &str,
         input: CodexCredentialCreate,
         oauth_flow_id: Option<Uuid>,
     ) -> Result<PostgresPreparedControlPlaneChange<'_>, RepositoryError> {
         let mut transaction = self.admin_write(actor).await?;
         let result = self
-            .insert_codex_credential(&mut transaction, input, oauth_flow_id)
+            .insert_codex_credential(&mut transaction, actor, plugin_id, input, oauth_flow_id)
             .await?;
         Ok(self.prepared(transaction, vec![result], Audit::Admin(actor)))
     }
 
-    pub async fn prepare_codex_credential_update(
+    pub async fn prepare_oauth_credential_update(
         &self,
         actor: Uuid,
+        plugin_id: &str,
         channel_id: Uuid,
         input: CodexCredentialUpdateInput,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<PostgresPreparedControlPlaneChange<'_>, RepositoryError> {
         let mut transaction = self.admin_write(actor).await?;
         let result = self
-            .update_codex_credential(&mut transaction, channel_id, input, expected_updated_at)
+            .update_codex_credential(
+                &mut transaction,
+                plugin_id,
+                channel_id,
+                input,
+                expected_updated_at,
+            )
             .await?;
         Ok(self.prepared(transaction, vec![result], Audit::Admin(actor)))
     }
 
-    pub async fn prepare_codex_credential_delete(
+    pub async fn prepare_oauth_credential_delete(
         &self,
         actor: Uuid,
+        plugin_id: &str,
         channel_id: Uuid,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<PostgresPreparedControlPlaneChange<'_>, RepositoryError> {
         let mut transaction = self.admin_write(actor).await?;
         let result = self
-            .delete_codex_credential(&mut transaction, channel_id, expected_updated_at)
+            .delete_codex_credential(&mut transaction, plugin_id, channel_id, expected_updated_at)
             .await?;
         Ok(self.prepared(transaction, vec![result], Audit::Admin(actor)))
     }
 
-    pub async fn prepare_codex_credentials_batch(
+    pub async fn prepare_oauth_credentials_batch(
         &self,
         actor: Uuid,
+        plugin_id: &str,
         input: CodexCredentialBatchInput,
     ) -> Result<PostgresPreparedControlPlaneChange<'_>, RepositoryError> {
         let mut transaction = self.admin_write(actor).await?;
         let results = self
-            .update_codex_credentials_batch(&mut transaction, input)
+            .update_codex_credentials_batch(&mut transaction, plugin_id, input)
             .await?;
         Ok(self.prepared(transaction, results, Audit::Admin(actor)))
     }

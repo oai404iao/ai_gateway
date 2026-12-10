@@ -68,6 +68,7 @@ export const CONNECTOR_PLUGINS: ConnectorPluginView[] = [
 export const PLUGIN: PluginView = {
   id: "example",
   built_in: false,
+  supports_host_oauth: false,
   enabled: true,
   revision: 3,
   artifact_digest: "a".repeat(64),
@@ -83,6 +84,7 @@ export const PLUGIN: PluginView = {
 export const BUILT_IN_PLUGIN: PluginView = {
   id: "general",
   built_in: true,
+  supports_host_oauth: false,
   enabled: true,
   revision: 0,
   artifact_digest: null,

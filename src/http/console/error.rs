@@ -203,9 +203,12 @@ pub(super) fn codex_error_response(error: &CodexConnectorError) -> (StatusCode, 
         CodexConnectorError::ControlPlane(_) | CodexConnectorError::Repository(_) => {
             unreachable!("nested Codex errors returned above")
         }
-        CodexConnectorError::CredentialNotFound => StatusCode::NOT_FOUND,
+        CodexConnectorError::CredentialNotFound | CodexConnectorError::UnknownOauthPlugin => {
+            StatusCode::NOT_FOUND
+        }
         CodexConnectorError::OauthFlowExpired => StatusCode::GONE,
-        CodexConnectorError::OauthStateMismatch
+        CodexConnectorError::UnsupportedOauthPlugin
+        | CodexConnectorError::OauthStateMismatch
         | CodexConnectorError::InvalidCallback
         | CodexConnectorError::OauthDenied
         | CodexConnectorError::InvalidCredential

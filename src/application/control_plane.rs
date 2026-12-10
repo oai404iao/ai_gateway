@@ -54,26 +54,30 @@ pub struct ConnectorPluginView {
     pub operations: Vec<String>,
 }
 
+fn built_in_connector() -> ConnectorPluginView {
+    ConnectorPluginView {
+        id: "general".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        abi_version: ai_gateway_connector_sdk::ABI_VERSION,
+        built_in: true,
+        operations: [
+            "chat_completion",
+            "responses",
+            "responses-ws",
+            "web_search",
+            "images_edit",
+            "images_generation",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+    }
+}
+
 impl ControlPlaneCoordinator {
     pub fn connector_plugins(&self) -> Vec<ConnectorPluginView> {
         let plugins = self.runtime.plugins();
-        let mut connectors = vec![ConnectorPluginView {
-            id: "general".into(),
-            version: env!("CARGO_PKG_VERSION").into(),
-            abi_version: ai_gateway_connector_sdk::ABI_VERSION,
-            built_in: true,
-            operations: [
-                "chat_completion",
-                "responses",
-                "responses-ws",
-                "web_search",
-                "images_edit",
-                "images_generation",
-            ]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-        }];
+        let mut connectors = vec![built_in_connector()];
         connectors.extend(
             plugins
                 .manifests()
@@ -336,10 +340,21 @@ impl ControlPlaneCoordinator {
         input: CodexCredentialCreate,
         oauth_flow_id: Option<Uuid>,
     ) -> Result<MutationResult, ControlPlaneError> {
+        self.create_oauth_credential(actor, "codex", input, oauth_flow_id)
+            .await
+    }
+
+    pub(crate) async fn create_oauth_credential(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        input: CodexCredentialCreate,
+        oauth_flow_id: Option<Uuid>,
+    ) -> Result<MutationResult, ControlPlaneError> {
         let _guard = self.serial.lock().await;
         let change = self
             .repository
-            .prepare_codex_credential_create(actor, input, oauth_flow_id)
+            .prepare_oauth_credential_create(actor, plugin_id, input, oauth_flow_id)
             .await?;
         self.commit_mutation(change).await
     }
@@ -351,10 +366,28 @@ impl ControlPlaneCoordinator {
         input: CodexCredentialUpdateInput,
         expected_updated_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<MutationResult, ControlPlaneError> {
+        self.update_oauth_credential(actor, "codex", channel_id, input, expected_updated_at)
+            .await
+    }
+
+    pub(crate) async fn update_oauth_credential(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        channel_id: Uuid,
+        input: CodexCredentialUpdateInput,
+        expected_updated_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<MutationResult, ControlPlaneError> {
         let _guard = self.serial.lock().await;
         let change = self
             .repository
-            .prepare_codex_credential_update(actor, channel_id, input, expected_updated_at)
+            .prepare_oauth_credential_update(
+                actor,
+                plugin_id,
+                channel_id,
+                input,
+                expected_updated_at,
+            )
             .await?;
         self.commit_mutation(change).await
     }
@@ -365,10 +398,21 @@ impl ControlPlaneCoordinator {
         channel_id: Uuid,
         expected_updated_at: chrono::DateTime<chrono::Utc>,
     ) -> Result<MutationResult, ControlPlaneError> {
+        self.delete_oauth_credential(actor, "codex", channel_id, expected_updated_at)
+            .await
+    }
+
+    pub(crate) async fn delete_oauth_credential(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        channel_id: Uuid,
+        expected_updated_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<MutationResult, ControlPlaneError> {
         let _guard = self.serial.lock().await;
         let change = self
             .repository
-            .prepare_codex_credential_delete(actor, channel_id, expected_updated_at)
+            .prepare_oauth_credential_delete(actor, plugin_id, channel_id, expected_updated_at)
             .await?;
         self.commit_mutation(change).await
     }
@@ -378,10 +422,20 @@ impl ControlPlaneCoordinator {
         actor: Uuid,
         input: CodexCredentialBatchInput,
     ) -> Result<CodexCredentialBatchResult, ControlPlaneError> {
+        self.update_oauth_credentials_batch(actor, "codex", input)
+            .await
+    }
+
+    pub(crate) async fn update_oauth_credentials_batch(
+        &self,
+        actor: Uuid,
+        plugin_id: &str,
+        input: CodexCredentialBatchInput,
+    ) -> Result<CodexCredentialBatchResult, ControlPlaneError> {
         let _guard = self.serial.lock().await;
         let change = self
             .repository
-            .prepare_codex_credentials_batch(actor, input)
+            .prepare_oauth_credentials_batch(actor, plugin_id, input)
             .await?;
         let (mutations, correlation_id) = self.commit_change(change).await?;
         Ok(CodexCredentialBatchResult {

@@ -225,7 +225,6 @@ async fn app_with_catalog_config(
         coordinator.clone(),
         Arc::clone(&runtime),
         Arc::clone(&upstream_clients),
-        runtime.plugins(),
     )
     .await
     .unwrap();
@@ -4777,6 +4776,48 @@ async fn connector_registry_reports_loaded_implementations_without_install_paths
         assert!(!connector["operations"].as_array().unwrap().is_empty());
         assert_eq!(connector.as_object().unwrap().len(), 5);
     }
+    database.cleanup().await;
+}
+
+#[tokio::test]
+async fn generic_oauth_backup_omits_absent_id_token() {
+    use serde_json::json;
+
+    let database = TestDatabase::new().await;
+    let app = app(database.pool.clone()).await;
+    let repository = ControlPlaneRepository::new(database.pool.clone());
+    for (label, id_token) in [("No ID token", ""), ("With ID token", "test-id-token")] {
+        let mut input = codex_fixture_input(Uuid::nil(), label);
+        input.account_id = None;
+        input.user_id = None;
+        input.available_models.clear();
+        input.id_token = id_token.into();
+        repository
+            .prepare_oauth_credential_create(app.user_id, "fixture-oauth", input, None)
+            .await
+            .unwrap()
+            .commit()
+            .await
+            .unwrap();
+    }
+    let response = request(
+        &app,
+        "POST",
+        "/console/v1/routing/upstream-credentials/fixture-oauth/oauth/export",
+        json!({}),
+        &[],
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bundle = body_json(response).await;
+    assert_eq!(bundle["type"], "ai-gateway-oauth-credentials");
+    assert_eq!(bundle["version"], 3);
+    let credentials = bundle["credentials"].as_array().unwrap();
+    assert_eq!(credentials.len(), 2);
+    assert_eq!(credentials[0]["label"], "No ID token");
+    assert!(credentials[0].get("id_token").is_none());
+    assert_eq!(credentials[1]["label"], "With ID token");
+    assert_eq!(credentials[1]["id_token"], "test-id-token");
     database.cleanup().await;
 }
 

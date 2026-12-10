@@ -15,9 +15,9 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::{
+    application::sanitize_outbound_request_headers,
     domain::{CredentialTarget, UpstreamAuth},
     persistence::UpstreamCredentialDetail,
-    request_policy::sanitize_outbound_request_headers,
     runtime_config::{RuntimeConfig, compile_channel_discovery_target},
     transforms::apply_header_plan,
     upstream::{ResolvedUpstreamPolicy, UpstreamClientRegistry},

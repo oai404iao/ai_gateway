@@ -663,6 +663,7 @@ struct TransformDocuments {
     responses_http_enabled: bool,
     responses_request_compression: ai_gateway::domain::RequestCompression,
     responses_plugin: Option<ai_gateway_connector_host::ConnectorPlugins>,
+    responses_retry_with_affinity: bool,
     images_override: Value,
     upstream_auth_kind: &'static str,
     upstream_auth_header_name: Option<&'static str>,
@@ -687,6 +688,7 @@ impl Default for TransformDocuments {
             responses_http_enabled: true,
             responses_request_compression: ai_gateway::domain::RequestCompression::Default,
             responses_plugin: None,
+            responses_retry_with_affinity: false,
             images_override: serde_json::json!({}),
             upstream_auth_kind: "bearer",
             upstream_auth_header_name: None,
@@ -1095,6 +1097,44 @@ fn configured_proxy_with_policy_and_transforms(
         ));
         records.channels.push(ws);
     }
+    let mut session_affinity = serde_json::to_value(
+        ai_gateway::persistence::SystemSessionAffinitySettingsInput::default(),
+    )
+    .unwrap();
+    let mut request_retry = ai_gateway::persistence::SystemRequestRetrySettingsInput::default();
+    if transforms.responses_retry_with_affinity {
+        let fallback_model = "responses-fallback";
+        records.channels[1]
+            .available_models
+            .push(fallback_model.into());
+        let responses_rule = records
+            .model_rules
+            .iter_mut()
+            .find(|rule| {
+                rule.api_operation == ApiOperation::Responses
+                    && rule.client_model == "responses-model"
+            })
+            .unwrap();
+        let tier = &mut responses_rule.routing_tiers[0];
+        tier.selection_strategy = "weighted_round_robin".into();
+        tier.candidates[0].weight = 2;
+        tier.candidates.push(ModelRuleRouteCandidate {
+            channel_id: responses,
+            upstream_model: fallback_model.into(),
+            weight: 1,
+        });
+        session_affinity = serde_json::json!({
+            "enabled": true, "max_entries": 100, "default_ttl_seconds": 60,
+            "rules": [{"name":"responses-session", "enabled":true,
+                "api_formats":["open_ai_responses"], "model_regex":["^responses-model$"],
+                "key_sources":[{"type":"request_header","name":"x-session-id"}]}]
+        });
+        request_retry = ai_gateway::persistence::SystemRequestRetrySettingsInput {
+            enabled: true,
+            max_retries: 1,
+            retryable_status_codes: vec![429],
+        };
+    }
     let OutboundTestPolicy {
         proxy,
         connect_timeout_ms,
@@ -1137,7 +1177,8 @@ fn configured_proxy_with_policy_and_transforms(
                         "standalone_web_search_response_header_timeout_seconds": upstream_config.standalone_web_search_response_header_timeout_seconds,
                     },
                     "passive_health": {"connection_failure_threshold": 3, "cooldown_seconds": 30},
-                    "session_affinity": ai_gateway::persistence::SystemSessionAffinitySettingsInput::default(),
+                    "request_retry": request_retry,
+                    "session_affinity": session_affinity,
                 }),
                 updated_at: chrono::Utc::now(),
             }
@@ -3317,6 +3358,107 @@ fn response_fixture_plugin(
         .validate_attempt_contract()
         .unwrap();
     plugins
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn plugin_retry_reuses_request_id_and_preserves_a_warm_affinity_binding() {
+    use ai_gateway::routing::{PassiveHealthPolicy, RoutingRuntime};
+
+    let attempts = Arc::new(Mutex::new(Vec::new()));
+    let captured = Arc::clone(&attempts);
+    let upstream = start_server(Router::new().route(
+        "/v1/responses",
+        post(move |request: Request| {
+            let captured = Arc::clone(&captured);
+            async move {
+                let (parts, body) = request.into_parts();
+                let id = Uuid::parse_str(parts.headers["x-fixture-request-id"].to_str().unwrap())
+                    .unwrap();
+                let body: Value =
+                    serde_json::from_slice(&to_bytes(body, 8192).await.unwrap()).unwrap();
+                let mut captured = captured.lock().unwrap();
+                let status = [429, 200, 429, 200][captured.len()];
+                captured.push((id, body["model"].as_str().unwrap().to_owned()));
+                (
+                    StatusCode::from_u16(status).unwrap(),
+                    axum::Json(serde_json::json!({"id":"resp_fixture","output":[]})),
+                )
+            }
+        }),
+    ))
+    .await;
+    let base = format!("http://{}", upstream.address);
+    let plugins = response_fixture_plugin(&format!("{base}/v1/responses"), 0, 11);
+    let logs = RecordingRequestLogSink::default();
+    let configured = configured_proxy_with_policy_and_transforms(
+        &base,
+        logs.clone(),
+        None,
+        None,
+        None,
+        Decimal::ZERO,
+        None,
+        UpstreamConfig {
+            connect_timeout_seconds: 1,
+            response_header_timeout_seconds: 2,
+            images_response_header_timeout_seconds: 2,
+            standalone_web_search_response_header_timeout_seconds: 2,
+            stream_idle_timeout_seconds: 1,
+        },
+        TransformDocuments {
+            responses_plugin: Some(plugins),
+            responses_retry_with_affinity: true,
+            ..Default::default()
+        },
+        OutboundTestPolicy::default(),
+        true,
+    );
+    let routing = RoutingRuntime::new(PassiveHealthPolicy::default());
+    let proxy = ProxyService::with_log_sink_and_routing(
+        configured.runtime,
+        1_048_576,
+        Arc::new(logs),
+        routing.clone(),
+    )
+    .unwrap();
+    let app = http::router(proxy);
+    let send = || {
+        let app = app.clone();
+        async move {
+            let request = Request::post("/v1/responses")
+                .header("authorization", format!("Bearer {CLIENT_KEY}"))
+                .header("content-type", "application/json")
+                .header("x-session-id", "retry-session")
+                .body(Body::from(r#"{"model":"responses-model","input":"hello"}"#))
+                .unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            let status = response.status();
+            to_bytes(response.into_body(), 8192).await.unwrap();
+            status
+        }
+    };
+
+    assert_eq!(send().await, StatusCode::OK);
+    let cold_attempts = attempts.lock().unwrap().clone();
+    assert_eq!(cold_attempts.len(), 2);
+    assert_eq!(cold_attempts[0].1, "responses-model");
+    assert_eq!(
+        cold_attempts[1],
+        (cold_attempts[0].0, "responses-fallback".into())
+    );
+    assert_eq!(routing.session_affinity_cache_snapshot().total_entries, 1);
+
+    assert_eq!(send().await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(attempts.lock().unwrap().len(), 3);
+    assert_eq!(routing.session_affinity_cache_snapshot().total_entries, 1);
+    assert_eq!(send().await, StatusCode::OK);
+    let attempts = attempts.lock().unwrap();
+    assert_eq!(attempts.len(), 4);
+    assert_eq!(attempts[2].1, "responses-fallback");
+    assert_eq!(attempts[3].1, "responses-fallback");
+    assert_ne!(attempts[2].0, cold_attempts[0].0);
+    assert_ne!(attempts[3].0, attempts[2].0);
 }
 
 #[cfg(target_os = "linux")]

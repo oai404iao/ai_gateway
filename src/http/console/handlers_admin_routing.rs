@@ -184,6 +184,9 @@ pub(super) async fn discover_channel_models(
         .as_ref()
         .filter(|detail| detail.credential.provider_managed)
     {
+        if detail.credential.connector_kind != crate::domain::ConnectorKind::CodexOauth {
+            return Err(ConsoleError::Validation);
+        }
         let models = state
             .codex_connector
             .discover_models(detail.credential.id)
@@ -766,12 +769,7 @@ pub(super) async fn complete_codex_oauth(
         .codex_connector
         .complete_oauth(principal.user_id(), flow_id, input)
         .await?;
-    let status = if result.action == "create" {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
-    Ok((status, Json(mutation_response(result))))
+    Ok(oauth_credentials::upsert_response(result))
 }
 
 pub(super) async fn import_codex_credential(
@@ -783,12 +781,7 @@ pub(super) async fn import_codex_credential(
         .codex_connector
         .import_credential(principal.user_id(), input)
         .await?;
-    let status = if result.action == "create" {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
-    };
-    Ok((status, Json(mutation_response(result))))
+    Ok(oauth_credentials::upsert_response(result))
 }
 
 pub(super) async fn export_codex_credentials(

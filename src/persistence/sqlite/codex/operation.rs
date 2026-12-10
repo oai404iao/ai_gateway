@@ -6,6 +6,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 pub(crate) struct SqliteCodexOperation {
     database: Arc<super::super::SqliteDatabase>,
+    plugin_id: String,
     channel: Uuid,
     attempt: Uuid,
     generation: i64,
@@ -32,8 +33,9 @@ fn credential_lock(database: &super::super::SqliteDatabase, id: Uuid) -> Arc<Mut
 }
 
 impl SqliteControlPlaneRepository {
-    pub(crate) async fn reserve_codex_operation(
+    pub(crate) async fn reserve_oauth_operation(
         &self,
+        plugin_id: &str,
         id: Uuid,
         kind: &'static str,
     ) -> Result<Option<(CodexCredentialRecord, SqliteCodexOperation)>, RepositoryError> {
@@ -41,9 +43,10 @@ impl SqliteControlPlaneRepository {
         let lock = credential_lock(&self.database, id).lock_owned().await;
         let mut tx = self.database.begin_write().await.map_err(open_failure)?;
         let record = sqlx::query_as::<_, CodexCredentialRecordRow>(sqlx::AssertSqlSafe(
-            credential_select("WHERE c.channel_id=? AND c.deleted_at IS NULL"),
+            credential_select("WHERE c.channel_id=? AND c.plugin_id=? AND c.deleted_at IS NULL"),
         ))
         .bind(SqliteUuid(id))
+        .bind(plugin_id)
         .fetch_optional(&mut *tx)
         .await?;
         let Some(record) = record else {
@@ -63,6 +66,7 @@ impl SqliteControlPlaneRepository {
         tx.commit().await?;
         let operation = SqliteCodexOperation {
             database: Arc::clone(&self.database),
+            plugin_id: record.plugin_id.clone(),
             channel: id,
             attempt,
             generation: record.refresh_generation,
@@ -86,7 +90,7 @@ impl SqliteCodexOperation {
         let started = sqlx::query_scalar::<_, SqliteTimestamp>(
             "INSERT INTO _gateway_codex_operations(credential_id,attempt_id,kind,generation)
              SELECT channel_id,?,?,refresh_generation FROM codex_oauth_credentials
-             WHERE channel_id=? AND refresh_generation=? AND updated_at=? AND deleted_at IS NULL
+             WHERE channel_id=? AND refresh_generation=? AND updated_at=? AND plugin_id=? AND deleted_at IS NULL
              ON CONFLICT(credential_id) DO NOTHING RETURNING started_at",
         )
         .bind(SqliteUuid(self.attempt))
@@ -94,6 +98,7 @@ impl SqliteCodexOperation {
         .bind(SqliteUuid(self.channel))
         .bind(self.generation)
         .bind(SqliteTimestamp(self.updated_at))
+        .bind(&self.plugin_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(RepositoryError::Conflict)?
@@ -109,11 +114,12 @@ impl SqliteCodexOperation {
         let removed = sqlx::query(
             "DELETE FROM _gateway_codex_operations WHERE credential_id=?1 AND attempt_id=?2
              AND generation=?3 AND EXISTS(SELECT 1 FROM codex_oauth_credentials
-               WHERE channel_id=?1 AND refresh_generation=?3 AND deleted_at IS NULL)",
+               WHERE channel_id=?1 AND refresh_generation=?3 AND plugin_id=?4 AND deleted_at IS NULL)",
         )
         .bind(SqliteUuid(self.channel))
         .bind(SqliteUuid(self.attempt))
         .bind(self.generation)
+        .bind(&self.plugin_id)
         .execute(&mut **tx)
         .await?
         .rows_affected();
@@ -150,6 +156,7 @@ impl SqliteCodexOperation {
     pub(crate) async fn fail(
         self,
         permanent: bool,
+        retain_intent: bool,
         code: &str,
         summary: &str,
     ) -> Result<(), RepositoryError> {
@@ -158,22 +165,23 @@ impl SqliteCodexOperation {
         SqliteControlPlaneRepository::new(Arc::clone(&self.database))
             .mark_codex_credential_error_transaction(
                 &mut tx,
+                &self.plugin_id,
                 self.channel,
                 permanent,
                 code,
                 summary,
             )
             .await?;
-        // Even a reported provider error may follow rotation. Explicit reauthorization, not
-        // automatic expiry or retry, is required to replace the unresolved refresh intent.
-        sqlx::query("INSERT INTO _gateway_codex_operations VALUES (?,?,?,?,?)")
-            .bind(SqliteUuid(self.channel))
-            .bind(SqliteUuid(self.attempt))
-            .bind(self.kind)
-            .bind(self.generation)
-            .bind(self.started_at.map(SqliteTimestamp))
-            .execute(&mut *tx)
-            .await?;
+        if retain_intent {
+            sqlx::query("INSERT INTO _gateway_codex_operations VALUES (?,?,?,?,?)")
+                .bind(SqliteUuid(self.channel))
+                .bind(SqliteUuid(self.attempt))
+                .bind(self.kind)
+                .bind(self.generation)
+                .bind(self.started_at.map(SqliteTimestamp))
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(())
     }

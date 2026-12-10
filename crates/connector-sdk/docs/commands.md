@@ -20,6 +20,7 @@ features your connector needs:
 | Plan replayable multipart edits | [Images edit planning](#images-edit-planning) |
 | Adapt same-format JSON or SSE content | [Response adaptation](#bounded-response-adaptation-protocol-3) |
 | Select or implement a pure usage parser | [Usage normalization](#usage-normalization) |
+| Declare host-managed OAuth support | [Host-managed OAuth](#host-managed-oauth) |
 | Implement the provider-specific Codex lifecycle | [Codex control adapter](#codex-control-adapter) |
 
 ## Protocol versions
@@ -149,26 +150,45 @@ Input is `{"operation":"chat_completion"}` with an empty raw body. Return an
   "capabilities": {
     "preserves_affinity_on_failure": false,
     "successful_response_is_sse": false,
-    "changes_request_body": false
+    "changes_request_body": false,
+    "allows_automatic_retry": false
   },
   "protocols": [
     {"protocol":"non_stream","response":"json"},
     {"protocol":"sse","response":"sse"}
-  ]
+  ],
+  "auth_mode": "channel_standard",
+  "context_headers": []
 }
 ```
 
-All three capability flags are required booleans. `successful_response_is_sse` means a successful
+`preserves_affinity_on_failure`, `successful_response_is_sse`, and
+`changes_request_body` are required booleans. `successful_response_is_sse` means a successful
 response is intrinsically SSE even when its upstream Content-Type is missing
 or misleading; it is **not** merely a declaration that the operation supports
 client-selected SSE. Ordinary Responses pass-through plugins should return
 `false`.
 
-The generic host adapter consumes the SSE flag, always treats plugin body
-adaptation as potentially modifying bytes, does not preserve failed-request
-affinity, and never automatically retries a dispatched plugin request. The
-Codex adapter additionally uses the other two flags. A plugin cannot use these
-fields to acquire retry privileges or bypass admission.
+The host uses these flags for every plugin. For HTTP, `changes_request_body`
+signals that body-dependent request headers may be stale. A failed attempt
+with a cache hit and `preserves_affinity_on_failure: true` keeps the binding
+and suppresses automatic HTTP failover.
+
+The descriptor also accepts three optional fields:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `auth_mode` | `"channel_standard"` | Use the channel's standard authentication or declare `"host_oauth"` to require the [host-managed OAuth commands](#host-managed-oauth). |
+| `context_headers` | `[]` | List of incoming header names eligible for inclusion in the `attempt.context` input. |
+| `capabilities.allows_automatic_retry` | `false` | Opt into HTTP retry subject to the operation, host retry policy and budget, and the affinity rule above. |
+
+The host applies these defaults when reading older descriptors. The Rust SDK
+emits all three fields when serializing `AttemptDescriptor`, even at their
+defaults. Earlier protocol-3 hosts reject these fields as unknown.
+
+Preflight checks the `host_oauth` command declarations. The host selects
+credentials and applies retry policy. The descriptor controls the projection
+of incoming headers into `attempt.context`.
 
 Protocol entries are unique and nonempty and must match
 the operation's protocol values above. `response` is `passthrough`, `json`, or
@@ -179,9 +199,8 @@ transport grant. The host intersects these declarations with configured
 capabilities before routing; it does not add a database transport or rewrite
 the client's API format. `successful_response_is_sse:true` cannot be combined
 with a `json` response entry.
-Codex protocol 3 may select usage normalization, but its response entries must
-remain `passthrough`: the Codex host adapter does not dispatch response-adapter
-commands.
+The selected protocol's `response` mode controls response adaptation for every
+plugin.
 
 Descriptors are deterministic for the pinned configured generation, including
 its settings; the host may cache them. New settings do not modify in-flight
@@ -248,7 +267,11 @@ Generic input metadata:
 ```
 
 Headers are represented as a string-to-string object, not a repeated-header
-list. Return both `set` and `remove`, even when empty:
+list. For Codex Responses over HTTP or WebSocket, the host also supplies
+`model` and `service_tier` from the validated outbound JSON body. An absent
+body tier is represented as `null`.
+
+Return both `set` and `remove`, even when empty:
 
 ```json
 {"set":{"x-provider-feature":"enabled"},"remove":["x-unused"]}
@@ -264,12 +287,15 @@ it absent, and custom-header authentication sets only its configured header.
 Shared outbound policy remains
 in force immediately before transport dispatch.
 
-The Codex adapter first invokes `attempt.context` with `operation`,
-`credential_id`, a per-logical-request `request_id`, nullable `affinity_hash`
-(32 integer bytes), and a `headers` object containing only the supplied
-`session-id`, `thread-id`, and `x-codex-window-id` identity headers. The host
-passes the opaque result as `request_context` on body/header calls. The plugin owns
-installation-ID derivation, request identity, and privacy normalization.
+Before preparing an attempt, the host invokes `attempt.context` if the plugin
+manifest declares it. The input contains `operation`, nullable `credential_id`,
+`request_id`, nullable `affinity_hash` (32 integer bytes), and a `headers` object.
+The same `request_id` is used across candidates for an HTTP request or one
+WebSocket `response.create`. The host matches `context_headers` case-insensitively
+against its client header policy and excludes protected and Connection-nominated
+headers. An empty list produces an empty object.
+
+The host passes the opaque result as `request_context` on body and header calls.
 
 Both Codex body and header calls receive `operation`, `protocol`, and
 `request_context`. Only the header call receives the current `headers` and the
@@ -507,35 +533,50 @@ The SDK exposes `CanonicalUsage::validate`, `UsageDescriptor::validate_bounds`,
 The host independently checks output body emptiness and never accepts monetary
 fields in the counter-only result.
 
+## Host-managed OAuth
+
+When any operation declares `auth_mode: "host_oauth"`, the manifest must list
+all seven versioned OAuth commands. The host checks presence during attempt
+preflight. `"channel_standard"` imposes no OAuth command requirements.
+
+Bind a host OAuth credential from the same plugin to the channel. The
+credential's allowed base URL must match the access base URL. For generic
+OAuth connectors, the host injects `Authorization: Bearer <access_token>`
+after `attempt.headers`; request adapter commands do not receive the token.
+Codex uses the provider-specific header contract below.
+
+| Command | Contract |
+| --- | --- |
+| `oauth.endpoints/v1` | `{}` → an object with `issuer` and any provider-specific endpoints. |
+| `oauth.authorize_url/v1` | `endpoints`, PKCE `challenge`, `state` → authorization URL string. |
+| `oauth.parse_callback/v1` | callback `url` → `{code, state}`. |
+| `oauth.exchange_plan/v1` | `endpoints`, authorization `code`, PKCE `verifier` → POST plan. |
+| `oauth.exchange_parse/v1` | HTTP `status` and raw response body → `access_token`, `refresh_token`, optional `id_token`. |
+| `oauth.refresh_plan/v1` | `endpoints`, `refresh_token` → POST plan. |
+| `oauth.refresh_parse/v1` | HTTP `status` and raw response body → one or more of `access_token`, `refresh_token`, `id_token`. |
+
+Successful metadata uses `{"result": VALUE}`. Plan results contain `method`,
+`url`, and string-to-string `headers`, with the HTTP payload in the separate
+raw body. The host validates the state and restricts the authorization URL
+and token requests to the issuer origin. It executes token requests without
+redirects and applies response-header and idle timeouts and a 1 MiB response
+limit. Provider protocol failures use `{"protocol_error": VALUE}` with an
+empty body and ABI success status.
+
 ## Codex control adapter
 
-These commands are specific to connector ID `codex`; generic connectors do
-not gain OAuth lifecycle behavior by declaring them. The current Codex host
-adapter requires the following exact command set in addition to `attempt.*`:
+The Codex host adapter uses the seven OAuth commands above and these
+additional credential and maintenance commands.
 
 | Commands | Purpose / input metadata |
 | --- | --- |
-| `endpoints` | `{}` → issuer, Responses base URL, and redirect URI |
-| `authorize_url` | `endpoints`, PKCE `challenge`, OAuth `state`, configured `identity` |
-| `parse_callback` | callback `url` |
 | `parse_identity`, `parse_expiration` | `token` |
-| `exchange_plan` | `endpoints`, authorization `code`, PKCE `verifier` |
-| `refresh_plan` | `endpoints`, `refresh_token` |
 | `models_plan`, `quota_plan` | `endpoints`, `identity`, `access_token`, nullable `account_id`, `is_fedramp` |
 | `quota_reset_plan` | Same credential context plus `redeem_request_id` |
-| `exchange_parse`, `refresh_parse`, `models_parse`, `quota_parse`, `quota_reset_parse` | HTTP `status`; raw body is the provider response |
+| `models_parse`, `quota_parse`, `quota_reset_parse` | HTTP `status` and raw provider response body |
 
-Successful metadata uses `{"result": VALUE}`. Plan results are objects with
-`method`, `url`, and string-to-string `headers`; their separate raw body holds
-the outbound HTTP payload. The host validates URL/auth/identity constraints
-and performs HTTP itself. Parse results must deserialize into the host's
-corresponding token, identity, model, quota, or reset types.
-
-Provider protocol failures use `{"protocol_error": VALUE}` with an empty body
-and ABI success status, where `VALUE` is the shared Codex error representation.
-This is distinct from ABI `PluginCallError`. The concrete result/error schemas
-are coupled to the host Codex adapter and external connector release; neither
-the generic loader nor ABI version alone establishes their compatibility.
+These commands use the same result and error envelopes and plan structure.
+The host validates the credential and identity headers before dispatch.
 
 ## Errors and memory
 
@@ -556,6 +597,7 @@ secret wrappers when their owned contents are no longer needed.
 
 - [Generic host adapter](../../../src/application/connector.rs)
 - [Codex data-plane adapter](../../../src/application/codex/attempt.rs)
+- [Host OAuth protocol](../../../src/application/oauth/protocol.rs)
 - [Codex control adapter](../../../src/application/codex/protocol.rs)
 - [Multipart host adapter](../../../src/application/request_body.rs)
 - [Runnable Responses example](../examples/responses.rs)

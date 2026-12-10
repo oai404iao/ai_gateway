@@ -401,9 +401,8 @@ fn resolve_credential(
     credential: Option<&CredentialRecord>,
     channel_id: &Uuid,
 ) -> Result<bool, CanonicalGraphError> {
-    let managed = access.connector_kind == ConnectorKind::CodexOauth;
     let Some(credential) = credential else {
-        if managed {
+        if access.connector_kind == ConnectorKind::CodexOauth {
             // An unauthenticated Codex access is unusable.
             return Err(CanonicalGraphError::UnknownCredential {
                 channel_id: *channel_id,
@@ -411,8 +410,7 @@ fn resolve_credential(
         }
         return Ok(true);
     };
-    let provider_managed = credential.kind == "codex_oauth";
-    if managed != provider_managed || access.connector_kind != credential.connector_kind {
+    if !credential.matches_connector(access.connector_kind) {
         return Err(CanonicalGraphError::CredentialKindMismatch);
     }
     if credential.deleted_at.is_some() {
@@ -432,10 +430,9 @@ fn build_channels(live: &[LiveCapability<'_>]) -> Vec<ChannelRecord> {
     live.iter()
         .map(|capability| {
             let settings = &capability.capability.settings;
-            let managed = capability.connector_kind == ConnectorKind::CodexOauth;
             let (upstream_auth_kind, upstream_auth_header_name, upstream_api_key) =
                 match capability.credential {
-                    Some(credential) if !managed => (
+                    Some(credential) if credential.kind != "codex_oauth" => (
                         credential.kind.clone(),
                         credential.header_name.clone(),
                         credential.secret.clone(),

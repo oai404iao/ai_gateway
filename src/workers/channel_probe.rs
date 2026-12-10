@@ -23,6 +23,7 @@ use crate::{
         AutomaticDisableService, ControlPlaneCoordinator, ErrorKeywordMatcher, OutboundRequestBody,
         RequestBillingFactors, RequestLogSink, ResponseErrorDetails, ResponseUsage,
         UpstreamRequestFacts, UsageCollector, inspect_upstream_request, request_billing,
+        sanitize_outbound_request_headers,
     },
     domain::{
         ApiOperation, AutomaticDisableTrigger, CompiledChannel, CompiledScheduledTestModel,
@@ -30,7 +31,6 @@ use crate::{
         ScheduledTestingMode, UpstreamAuth, effective_service_tier,
     },
     persistence::SystemProbeIdentity,
-    request_policy::sanitize_outbound_request_headers,
     runtime_config::RuntimeConfig,
     transforms::{apply_header_plan, apply_json_patch_plan},
     upstream::{ResolvedUpstreamPolicy, UpstreamClientRegistry},

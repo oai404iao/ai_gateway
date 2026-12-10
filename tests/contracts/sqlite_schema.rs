@@ -20,7 +20,7 @@ const CODEX_CHANNEL: &str = "50000000-0000-0000-0000-000000000002";
 
 async fn schema() -> (tempfile::TempDir, SqliteDatabase) {
     let (directory, db) = database().await;
-    assert_eq!(db.install_schema().await.unwrap(), 4);
+    assert_eq!(db.install_schema().await.unwrap(), 5);
     (directory, db)
 }
 
@@ -828,7 +828,7 @@ async fn migration_0003_migrates_legacy_service_tier_multipliers_including_soft_
     .unwrap();
 
     // Apply migration 0003.
-    assert_eq!(db.install_schema().await.unwrap(), 2);
+    assert_eq!(db.install_schema().await.unwrap(), 3);
     // Re-running install_schema is idempotent.
     assert_eq!(db.install_schema().await.unwrap(), 0);
 
@@ -913,5 +913,93 @@ async fn migration_0003_migrates_legacy_service_tier_multipliers_including_soft_
     assert!(columns.iter().any(|c| c == "requested_service_tier"));
     assert!(columns.iter().any(|c| c == "service_tier"));
 
+    db.close().await;
+}
+
+#[tokio::test]
+async fn migration_0005_preserves_codex_credentials_flows_and_bindings() {
+    use sha2::{Digest, Sha256};
+
+    let (_directory, db) = database().await;
+    let mut tx = db.begin_write().await.unwrap();
+    for (version, description, sql) in [
+        (
+            1,
+            "gateway baseline",
+            include_str!("../../migrations/sqlite/0001_baseline.sql"),
+        ),
+        (
+            2,
+            "remove ws toggles and fast filter",
+            include_str!("../../migrations/sqlite/0002_remove_ws_toggles_and_fast_filter.sql"),
+        ),
+        (
+            3,
+            "migrate legacy service tier multipliers",
+            include_str!(
+                "../../migrations/sqlite/0003_migrate_legacy_service_tier_multipliers.sql"
+            ),
+        ),
+        (
+            4,
+            "replace fast mode with service tier",
+            include_str!("../../migrations/sqlite/0004_replace_fast_mode_with_service_tier.sql"),
+        ),
+    ] {
+        sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();
+        sqlx::query("INSERT INTO _gateway_sqlite_migrations (version, description, checksum) VALUES (?, ?, ?)")
+            .bind(version)
+            .bind(description)
+            .bind(Sha256::digest(sql.as_bytes()).to_vec())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let credential_id = "91000000-0000-0000-0000-000000000001";
+    execute(&db, &format!(
+        "INSERT INTO users(id,display_name) VALUES ('{USER}','Administrator');
+         INSERT INTO routing_groups(id,name) VALUES ('{GROUP}','Group');
+         INSERT INTO upstream_accesses(id,name,base_url,connector_kind)
+         VALUES ('{ACCESS}','Existing access','https://codex.invalid','codex');
+         INSERT INTO upstream_credentials(id,name,kind,connector_kind,allowed_base_urls)
+         VALUES ('{credential_id}','Existing OAuth','codex_oauth','codex','[\"https://codex.invalid\"]');
+         INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name)
+         VALUES ('{CHANNEL}','{GROUP}','{ACCESS}','{credential_id}','Existing binding');
+         INSERT INTO codex_oauth_credentials(channel_id,label,account_id,id_token,access_token,
+             refresh_token,last_refreshed_at,refresh_generation,primary_used_percent,updated_at)
+         VALUES ('{credential_id}','Existing OAuth','account','test-id','test-access','test-refresh',
+                 ag_now(),7,35,'2026-01-01T00:00:00.000000Z');
+         INSERT INTO codex_oauth_flows(id,actor_user_id,label,quota_threshold_percent,state_hash,code_verifier,expires_at)
+         VALUES ('{credential_id}','{USER}','Pending OAuth',95,zeroblob(32),lower(hex(zeroblob(32))),
+                 '2080-01-01T00:00:00.000000Z');"
+    )).await.unwrap();
+
+    assert_eq!(db.install_schema().await.unwrap(), 1);
+    let mut reader = db.acquire_read().await.unwrap();
+    let preserved: (String, String, i64, i64, String, String, String) = sqlx::query_as(
+        "SELECT c.plugin_id, c.refresh_token, c.refresh_generation, c.primary_used_percent,
+           c.updated_at, f.plugin_id, ch.credential_id
+         FROM codex_oauth_credentials c
+         JOIN codex_oauth_flows f ON f.id=c.channel_id
+         JOIN upstream_channels ch ON ch.credential_id=c.channel_id",
+    )
+    .fetch_one(&mut *reader)
+    .await
+    .unwrap();
+    assert_eq!(
+        preserved,
+        (
+            "codex".into(),
+            "test-refresh".into(),
+            7,
+            35,
+            "2026-01-01T00:00:00.000000Z".into(),
+            "codex".into(),
+            credential_id.into(),
+        )
+    );
+    drop(reader);
     db.close().await;
 }

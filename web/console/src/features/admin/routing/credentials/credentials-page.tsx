@@ -92,7 +92,11 @@ export function CredentialsPage() {
                     key: "kind",
                     header: t("Authentication type"),
                     render: (credential) =>
-                      credential.kind === "bearer" ? "Bearer" : t("Custom header"),
+                      credential.provider_managed
+                        ? "OAuth"
+                        : credential.kind === "bearer"
+                          ? "Bearer"
+                          : t("Custom header"),
                   },
                   {
                     key: "channels",

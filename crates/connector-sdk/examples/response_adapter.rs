@@ -84,6 +84,7 @@ fn capabilities() -> AttemptCapabilities {
         preserves_affinity_on_failure: false,
         successful_response_is_sse: false,
         changes_request_body: false,
+        allows_automatic_retry: false,
     }
 }
 
@@ -163,6 +164,8 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
                     capabilities: capabilities(),
                     protocols,
                     usage: None,
+                    auth_mode: Default::default(),
+                    context_headers: Vec::new(),
                 })
                 .map_err(|_| invalid())?,
             ))

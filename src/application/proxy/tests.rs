@@ -329,7 +329,7 @@ fn client_cookie_is_removed_before_explicit_upstream_cookie_authentication() {
         crate::domain::CompiledChannelUpstreamPolicy::transparent(ApiFormat::OpenAiResponses),
     );
     crate::application::connector::inject_standard_auth(&mut forwarded, &channel).unwrap();
-    crate::request_policy::sanitize_outbound_request_headers(&mut forwarded);
+    crate::application::sanitize_outbound_request_headers(&mut forwarded);
     assert_eq!(forwarded["cookie"], "upstream-session=secret");
     assert!(crate::request_policy::connector_header_is_forbidden(
         &HeaderName::from_static("cookie")

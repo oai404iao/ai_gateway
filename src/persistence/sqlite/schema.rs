@@ -14,6 +14,8 @@ const MIGRATE_LEGACY_SERVICE_TIER_MULTIPLIERS: &str =
     include_str!("../../../migrations/sqlite/0003_migrate_legacy_service_tier_multipliers.sql");
 const REPLACE_FAST_MODE_WITH_SERVICE_TIER: &str =
     include_str!("../../../migrations/sqlite/0004_replace_fast_mode_with_service_tier.sql");
+const HOST_OAUTH_CREDENTIALS: &str =
+    include_str!("../../../migrations/sqlite/0005_host_oauth_credentials.sql");
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, BASELINE_DESCRIPTION, BASELINE),
     (
@@ -31,6 +33,7 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         "replace fast mode with service tier",
         REPLACE_FAST_MODE_WITH_SERVICE_TIER,
     ),
+    (5, "host oauth credentials", HOST_OAUTH_CREDENTIALS),
 ];
 
 const APPLICATION_ID: i64 = 0x41494757;
@@ -215,6 +218,10 @@ impl SqliteDatabase {
         // SQLite may roll back a failed COMMIT itself. Discard the install connection
         // instead of returning a stale SQLx transaction depth to the serving pool.
         writer.close_on_drop();
+        // Table rebuilds leave referencing tables in place. Check every FK before committing.
+        sqlx::query("PRAGMA foreign_keys = OFF")
+            .execute(&mut *writer)
+            .await?;
         let mut tx = writer.begin_with("BEGIN IMMEDIATE").await?;
         super::functions::set_transaction_time(&mut tx).await?;
         pools.owner.verify()?;

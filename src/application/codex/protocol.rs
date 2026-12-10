@@ -1,24 +1,25 @@
-//! Host-owned execution, resource limits, and OAuth state for connector protocol calls.
-use super::CodexConnectorError;
-use crate::persistence::{CodexQuotaResetOutcome, CodexQuotaUpdate};
+use std::time::Duration;
+
 use ai_gateway_connector_host::Plugin;
 use ai_gateway_connector_sdk::PluginManifest;
-use base64::Engine;
-use bytes::{Bytes, BytesMut};
 use chrono::{DateTime, Utc};
-use futures_util::StreamExt;
-use rand::Rng;
-use reqwest::{
-    Client, Response, Url,
-    header::{HeaderName, HeaderValue},
-};
+use reqwest::{Client, Method, Url};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::time::Duration;
-use subtle::ConstantTimeEq;
-use tokio::time::timeout;
-const MAX_TOKEN_RESPONSE_BYTES: usize = 1024 * 1024;
+
+use crate::{
+    application::oauth::{
+        HostOauthEndpoints, HostOauthError,
+        protocol::{
+            decode, decoded, execute_plan, parse_url, prepare_plan, protocol_status,
+            validate_host_oauth_contract,
+        },
+    },
+    persistence::{CodexQuotaResetOutcome, CodexQuotaUpdate},
+};
+
+use super::CodexConnectorError;
+
 const MAX_MODELS_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_QUOTA_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_QUOTA_RESET_RESPONSE_BYTES: usize = 1024 * 1024;
@@ -27,15 +28,8 @@ const CONTROL_PLANE_COMMANDS: &[&str] = &[
     "settings.validate/v1",
     "settings.compile/v1",
     "attempt.context",
-    "endpoints",
-    "authorize_url",
-    "parse_callback",
     "parse_identity",
     "parse_expiration",
-    "exchange_plan",
-    "exchange_parse",
-    "refresh_plan",
-    "refresh_parse",
     "models_plan",
     "models_parse",
     "quota_plan",
@@ -45,111 +39,50 @@ const CONTROL_PLANE_COMMANDS: &[&str] = &[
 ];
 
 pub fn validate_plugin_manifest(manifest: &PluginManifest) -> Result<(), CodexConnectorError> {
-    if manifest.id != "codex"
-        || CONTROL_PLANE_COMMANDS
-            .iter()
-            .any(|required| !manifest.commands.iter().any(|command| command == required))
+    if CONTROL_PLANE_COMMANDS
+        .iter()
+        .any(|required| !manifest.commands.iter().any(|command| command == required))
     {
         return Err(CodexConnectorError::PluginUnavailable);
     }
     Ok(())
 }
 
+pub fn validate_plugin(plugin: &Plugin) -> Result<(), &'static str> {
+    validate_plugin_manifest(plugin.manifest()).map_err(|_| "incomplete_plugin_contract")?;
+    validate_host_oauth_contract(plugin).map_err(|_| "invalid_capabilities")
+}
+
 #[derive(Clone, Debug)]
 pub struct CodexEndpoints {
-    pub issuer: Url,
+    pub oauth: HostOauthEndpoints,
     pub responses_base_url: Url,
 }
+
 impl CodexEndpoints {
-    fn metadata(&self) -> Value {
-        json!({"issuer":self.issuer.as_str(),"responses_base_url":self.responses_base_url.as_str()})
-    }
     pub fn from_plugin(plugin: &Plugin) -> Result<Self, CodexConnectorError> {
-        validate_plugin_manifest(plugin.manifest())?;
-        let value = call(plugin, "endpoints", &json!({}), &[])?.metadata;
+        Self::from_oauth(HostOauthEndpoints::from_plugin(plugin)?)
+    }
+
+    #[cfg(test)]
+    pub fn for_test(issuer: Url, responses_base_url: Url) -> Self {
+        Self::from_oauth(
+            HostOauthEndpoints::from_metadata(json!({
+                "issuer":issuer.as_str(), "responses_base_url":responses_base_url.as_str(),
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn from_oauth(oauth: HostOauthEndpoints) -> Result<Self, CodexConnectorError> {
         Ok(Self {
-            issuer: parse_url(&value, "issuer")?,
-            responses_base_url: parse_url(&value, "responses_base_url")?,
+            responses_base_url: parse_url(oauth.metadata(), "responses_base_url")?,
+            oauth: oauth.with_token_header_policy(|headers| {
+                super::credential_headers_match(headers, None, None, false)
+            }),
         })
     }
-}
-fn parse_url(value: &Value, key: &str) -> Result<Url, CodexConnectorError> {
-    let url = Url::parse(
-        value[key]
-            .as_str()
-            .ok_or(CodexConnectorError::InvalidEndpoint)?,
-    )
-    .map_err(|_| CodexConnectorError::InvalidEndpoint)?;
-    if !matches!(url.scheme(), "https" | "http")
-        || url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(CodexConnectorError::InvalidEndpoint);
-    }
-    Ok(url)
-}
-fn call(
-    plugin: &Plugin,
-    command: &str,
-    metadata: &Value,
-    body: &[u8],
-) -> Result<ai_gateway_connector_sdk::PluginOutput, CodexConnectorError> {
-    let mut output = plugin
-        .call(command, metadata, body)
-        .map_err(|_| CodexConnectorError::PluginUnavailable)?;
-    if let Some(error) = output.metadata.get("protocol_error") {
-        return Err(match error.as_str() {
-            Some("InvalidEndpoint") => CodexConnectorError::InvalidEndpoint,
-            Some("InvalidCallback") => CodexConnectorError::InvalidCallback,
-            Some("OauthDenied") => CodexConnectorError::OauthDenied,
-            Some("InvalidCredential") => CodexConnectorError::InvalidCredential,
-            Some("InvalidJwt") => CodexConnectorError::InvalidJwt,
-            Some("InvalidTokenResponse") => CodexConnectorError::InvalidTokenResponse,
-            Some("RefreshTokenInvalid") => CodexConnectorError::RefreshTokenInvalid,
-            Some("InvalidModelsResponse") => CodexConnectorError::InvalidModelsResponse,
-            Some("NoModels") => CodexConnectorError::NoModels,
-            Some("InvalidQuotaResponse") => CodexConnectorError::InvalidQuotaResponse,
-            _ => {
-                if let Some(status) = error
-                    .get("TokenEndpointStatus")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| u16::try_from(v).ok())
-                {
-                    CodexConnectorError::TokenEndpointStatus(status)
-                } else if let Some(status) = error
-                    .get("CodexBackendStatus")
-                    .and_then(Value::as_u64)
-                    .and_then(|v| u16::try_from(v).ok())
-                {
-                    CodexConnectorError::CodexBackendStatus(status)
-                } else {
-                    CodexConnectorError::PluginUnavailable
-                }
-            }
-        });
-    }
-    output.metadata = output
-        .metadata
-        .get_mut("result")
-        .map(Value::take)
-        .ok_or(CodexConnectorError::PluginUnavailable)?;
-    Ok(output)
-}
-fn decode<T: serde::de::DeserializeOwned>(
-    plugin: &Plugin,
-    command: &str,
-    metadata: &Value,
-    body: &[u8],
-) -> Result<T, CodexConnectorError> {
-    serde_json::from_value(call(plugin, command, metadata, body)?.metadata)
-        .map_err(|_| CodexConnectorError::PluginUnavailable)
-}
-#[derive(Clone, Deserialize)]
-pub struct PkceCodes {
-    pub verifier: String,
-    pub challenge: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -161,117 +94,30 @@ pub struct CodexIdentity {
     pub is_fedramp: bool,
 }
 
-#[derive(Clone, Deserialize)]
-pub struct ExchangedTokens {
-    pub id_token: String,
-    pub access_token: String,
-    pub refresh_token: String,
-}
-
-#[derive(Clone, Deserialize)]
-pub struct RefreshedTokens {
-    pub id_token: Option<String>,
-    pub access_token: Option<String>,
-    pub refresh_token: Option<String>,
-}
-
-#[derive(Clone, Deserialize)]
-pub struct CallbackCode {
-    pub code: String,
-    pub state: String,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct CodexQuotaResetResult {
     pub outcome: CodexQuotaResetOutcome,
     pub windows_reset: i32,
 }
 
-pub fn generate_pkce() -> PkceCodes {
-    let mut bytes = [0_u8; 64];
-    rand::rng().fill_bytes(&mut bytes);
-    let verifier = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(Sha256::digest(verifier.as_bytes()));
-    PkceCodes {
-        verifier,
-        challenge,
-    }
-}
-pub fn generate_oauth_state() -> String {
-    let mut bytes = [0_u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-}
-pub fn state_hash(generation: &str, state: &str) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(b"ai-gateway/oauth-generation/v1\0");
-    hash.update((generation.len() as u64).to_be_bytes());
-    hash.update(generation.as_bytes());
-    hash.update(state.as_bytes());
-    hash.finalize().into()
-}
-pub fn state_matches(expected_hash: &[u8], generation: &str, state: &str) -> bool {
-    let actual = state_hash(generation, state);
-    expected_hash.len() == actual.len() && expected_hash.ct_eq(&actual).into()
-}
-async fn read_body(
-    response: Response,
-    stream_idle_timeout: Duration,
-    maximum_bytes: usize,
-) -> Result<Bytes, CodexConnectorError> {
-    if response
-        .content_length()
-        .is_some_and(|length| length > maximum_bytes as u64)
-    {
-        return Err(CodexConnectorError::UpstreamResponseTooLarge);
-    }
-    let mut body = BytesMut::new();
-    let mut stream = response.bytes_stream();
-    loop {
-        match timeout(stream_idle_timeout, stream.next()).await {
-            Ok(Some(Ok(chunk))) => {
-                if body.len().saturating_add(chunk.len()) > maximum_bytes {
-                    return Err(CodexConnectorError::UpstreamResponseTooLarge);
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(Some(Err(_))) => return Err(CodexConnectorError::UpstreamUnavailable),
-            Ok(None) => return Ok(body.freeze()),
-            Err(_) => return Err(CodexConnectorError::UpstreamTimeout),
-        }
-    }
-}
-
-pub fn build_authorize_url(
-    plugin: &Plugin,
-    endpoints: &CodexEndpoints,
-    pkce: &PkceCodes,
-    state: &str,
-) -> Result<String, CodexConnectorError> {
-    let url: String = decode(
-        plugin,
-        "authorize_url",
-        &json!({"endpoints":endpoints.metadata(),"challenge":pkce.challenge,"state":state}),
-        &[],
-    )?;
-    let parsed = parse_url(&json!({"url":url}), "url")?;
-    if parsed.origin() != endpoints.issuer.origin() {
-        return Err(CodexConnectorError::InvalidEndpoint);
-    }
-    Ok(url)
-}
-pub fn parse_callback_url(plugin: &Plugin, url: &str) -> Result<CallbackCode, CodexConnectorError> {
-    decode(plugin, "parse_callback", &json!({"url":url}), &[])
-}
 pub fn parse_identity(plugin: &Plugin, token: &str) -> Result<CodexIdentity, CodexConnectorError> {
-    decode(plugin, "parse_identity", &json!({"token":token}), &[])
+    Ok(decode(
+        plugin,
+        "parse_identity",
+        &json!({"token":token}),
+        &[],
+    )?)
 }
 pub fn parse_jwt_expiration(
     plugin: &Plugin,
     token: &str,
 ) -> Result<Option<DateTime<Utc>>, CodexConnectorError> {
-    decode(plugin, "parse_expiration", &json!({"token":token}), &[])
+    Ok(decode(
+        plugin,
+        "parse_expiration",
+        &json!({"token":token}),
+        &[],
+    )?)
 }
 fn prepare(
     client: &Client,
@@ -279,165 +125,63 @@ fn prepare(
     command: &str,
     metadata: &Value,
     scope: &Url,
-    method: &str,
+    method: Method,
     access_token: Option<&str>,
 ) -> Result<reqwest::Request, CodexConnectorError> {
-    let plan = call(plugin, command, metadata, &[])?;
-    let url = parse_url(&plan.metadata, "url")?;
-    if url.origin() != scope.origin() || plan.metadata["method"].as_str() != Some(method) {
-        return Err(CodexConnectorError::InvalidEndpoint);
-    }
-    let headers = validate_plan_headers(&plan.metadata, metadata, access_token)?;
-    client
-        .request(
-            reqwest::Method::from_bytes(method.as_bytes())
-                .map_err(|_| CodexConnectorError::InvalidEndpoint)?,
-            url,
-        )
-        .headers(headers)
-        .body(plan.body)
-        .build()
-        .map_err(|_| CodexConnectorError::UpstreamUnavailable)
+    Ok(prepare_plan(
+        client,
+        plugin,
+        command,
+        metadata,
+        scope,
+        method,
+        |headers| {
+            super::credential_headers_match(
+                headers,
+                access_token,
+                metadata["account_id"].as_str(),
+                metadata["is_fedramp"].as_bool().unwrap_or(false),
+            )
+        },
+    )?)
 }
 
-fn validate_plan_headers(
-    plan: &Value,
-    metadata: &Value,
-    access_token: Option<&str>,
-) -> Result<reqwest::header::HeaderMap, CodexConnectorError> {
-    let headers = plan["headers"]
-        .as_object()
-        .ok_or(CodexConnectorError::InvalidCredential)?;
-    let mut planned_headers = reqwest::header::HeaderMap::new();
-    for (name, value) in headers {
-        let name = HeaderName::from_bytes(name.as_bytes())
-            .map_err(|_| CodexConnectorError::InvalidCredential)?;
-        if crate::request_policy::connector_header_is_forbidden(&name)
-            || planned_headers.contains_key(&name)
-        {
-            return Err(CodexConnectorError::InvalidCredential);
+impl From<HostOauthError> for CodexConnectorError {
+    fn from(error: HostOauthError) -> Self {
+        match error {
+            HostOauthError::PluginUnavailable => Self::PluginUnavailable,
+            HostOauthError::InvalidEndpoint => Self::InvalidEndpoint,
+            HostOauthError::InvalidCallback => Self::InvalidCallback,
+            HostOauthError::OauthDenied => Self::OauthDenied,
+            HostOauthError::OauthFlowExpired => Self::OauthFlowExpired,
+            HostOauthError::OauthStateMismatch => Self::OauthStateMismatch,
+            HostOauthError::InvalidCredential => Self::InvalidCredential,
+            HostOauthError::InvalidTokenResponse => Self::InvalidTokenResponse,
+            HostOauthError::TokenEndpointStatus(status) => Self::TokenEndpointStatus(status),
+            HostOauthError::RetryableRefreshRejection(error) => Self::from(*error),
+            HostOauthError::RefreshTokenInvalid => Self::RefreshTokenInvalid,
+            HostOauthError::UpstreamTimeout => Self::UpstreamTimeout,
+            HostOauthError::UpstreamUnavailable => Self::UpstreamUnavailable,
+            HostOauthError::UpstreamResponseTooLarge => Self::UpstreamResponseTooLarge,
+            HostOauthError::Protocol(error) => match error.as_str() {
+                Some("InvalidJwt") => Self::InvalidJwt,
+                Some("InvalidModelsResponse") => Self::InvalidModelsResponse,
+                Some("NoModels") => Self::NoModels,
+                Some("InvalidQuotaResponse") => Self::InvalidQuotaResponse,
+                _ => protocol_status(&error, "CodexBackendStatus")
+                    .map_or(Self::PluginUnavailable, Self::CodexBackendStatus),
+            },
         }
-        let value = value
-            .as_str()
-            .ok_or(CodexConnectorError::InvalidCredential)?;
-        planned_headers.insert(
-            name,
-            HeaderValue::from_str(value).map_err(|_| CodexConnectorError::InvalidCredential)?,
-        );
     }
-    if !super::credential_headers_match(
-        &planned_headers,
-        access_token,
-        metadata["account_id"].as_str(),
-        metadata["is_fedramp"].as_bool().unwrap_or(false),
-    ) {
-        return Err(CodexConnectorError::InvalidCredential);
-    }
-    Ok(planned_headers)
 }
-async fn execute(
-    client: &Client,
-    plugin: &Plugin,
-    request: reqwest::Request,
-    command: &str,
-    header_timeout: Duration,
-    idle_timeout: Duration,
-    maximum: usize,
-) -> Result<Value, CodexConnectorError> {
-    let response = timeout(header_timeout, client.execute(request))
-        .await
-        .map_err(|_| CodexConnectorError::UpstreamTimeout)?
-        .map_err(|_| CodexConnectorError::UpstreamUnavailable)?;
-    let status = response.status().as_u16();
-    let body = read_body(response, idle_timeout, maximum).await?;
-    Ok(call(plugin, command, &json!({"status":status}), &body)?.metadata)
-}
-fn decoded<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, CodexConnectorError> {
-    serde_json::from_value(value).map_err(|_| CodexConnectorError::PluginUnavailable)
-}
-pub async fn exchange_code(
-    plugin: &Plugin,
-    client: &Client,
-    endpoints: &CodexEndpoints,
-    code: &str,
-    verifier: &str,
-    response_header_timeout: Duration,
-    stream_idle_timeout: Duration,
-) -> Result<ExchangedTokens, CodexConnectorError> {
-    let request = prepare(
-        client,
-        plugin,
-        "exchange_plan",
-        &json!({"endpoints":endpoints.metadata(),"code":code,"verifier":verifier}),
-        &endpoints.issuer,
-        "POST",
-        None,
-    )?;
-    decoded(
-        execute(
-            client,
-            plugin,
-            request,
-            "exchange_parse",
-            response_header_timeout,
-            stream_idle_timeout,
-            MAX_TOKEN_RESPONSE_BYTES,
-        )
-        .await?,
-    )
-}
-pub fn prepare_refresh_request(
-    plugin: &Plugin,
-    client: &Client,
-    endpoints: &CodexEndpoints,
-    refresh_token: &str,
-) -> Result<reqwest::Request, CodexConnectorError> {
-    prepare(
-        client,
-        plugin,
-        "refresh_plan",
-        &json!({"endpoints":endpoints.metadata(),"refresh_token":refresh_token}),
-        &endpoints.issuer,
-        "POST",
-        None,
-    )
-}
-pub async fn refresh_tokens(
-    plugin: &Plugin,
-    client: &Client,
-    request: reqwest::Request,
-    response_header_timeout: Duration,
-    stream_idle_timeout: Duration,
-) -> Result<RefreshedTokens, CodexConnectorError> {
-    let tokens: RefreshedTokens = decoded(
-        execute(
-            client,
-            plugin,
-            request,
-            "refresh_parse",
-            response_header_timeout,
-            stream_idle_timeout,
-            MAX_TOKEN_RESPONSE_BYTES,
-        )
-        .await?,
-    )?;
-    let updates = [
-        tokens.id_token.as_deref(),
-        tokens.access_token.as_deref(),
-        tokens.refresh_token.as_deref(),
-    ];
-    if updates.iter().all(Option::is_none) || updates.contains(&Some("")) {
-        return Err(CodexConnectorError::InvalidTokenResponse);
-    }
-    Ok(tokens)
-}
+
 fn backend_metadata(
     endpoints: &CodexEndpoints,
     access_token: &str,
     account_id: Option<&str>,
     is_fedramp: bool,
 ) -> Value {
-    json!({"endpoints":endpoints.metadata(),"access_token":access_token,"account_id":account_id,"is_fedramp":is_fedramp})
+    json!({"endpoints":endpoints.oauth.metadata(),"access_token":access_token,"account_id":account_id,"is_fedramp":is_fedramp})
 }
 #[allow(clippy::too_many_arguments)]
 pub async fn fetch_models(
@@ -456,11 +200,11 @@ pub async fn fetch_models(
         "models_plan",
         &backend_metadata(endpoints, access_token, account_id, is_fedramp),
         &endpoints.responses_base_url,
-        "GET",
+        Method::GET,
         Some(access_token),
     )?;
-    decoded(
-        execute(
+    Ok(decoded(
+        execute_plan(
             client,
             plugin,
             request,
@@ -470,7 +214,7 @@ pub async fn fetch_models(
             MAX_MODELS_RESPONSE_BYTES,
         )
         .await?,
-    )
+    )?)
 }
 #[derive(Deserialize)]
 struct QuotaObservation {
@@ -502,11 +246,11 @@ pub async fn fetch_quota(
         "quota_plan",
         &backend_metadata(endpoints, access_token, account_id, is_fedramp),
         &endpoints.responses_base_url,
-        "GET",
+        Method::GET,
         Some(access_token),
     )?;
     let quota: QuotaObservation = decoded(
-        execute(
+        execute_plan(
             client,
             plugin,
             request,
@@ -548,7 +292,7 @@ pub fn prepare_quota_reset_request(
         "quota_reset_plan",
         &metadata,
         &endpoints.responses_base_url,
-        "POST",
+        Method::POST,
         Some(access_token),
     )
 }
@@ -559,7 +303,7 @@ pub async fn consume_quota_reset_credit(
     response_header_timeout: Duration,
     stream_idle_timeout: Duration,
 ) -> Result<CodexQuotaResetResult, CodexConnectorError> {
-    let value = execute(
+    let value = execute_plan(
         client,
         plugin,
         request,
@@ -592,6 +336,25 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::application::oauth::protocol::{
+        read_body, validate_plan_headers as validate_headers,
+    };
+    use bytes::Bytes;
+
+    fn validate_plan_headers(
+        plan: &Value,
+        metadata: &Value,
+        access_token: Option<&str>,
+    ) -> Result<reqwest::header::HeaderMap, HostOauthError> {
+        validate_headers(plan, |headers| {
+            super::super::credential_headers_match(
+                headers,
+                access_token,
+                metadata["account_id"].as_str(),
+                metadata["is_fedramp"].as_bool().unwrap_or(false),
+            )
+        })
+    }
     use axum::{
         Json, Router,
         http::{HeaderMap as AxumHeaderMap, StatusCode as AxumStatusCode},
@@ -654,16 +417,6 @@ mod tests {
             );
         }
     }
-    #[test]
-    fn oauth_state_comparison_accepts_only_the_original_value() {
-        let hash = state_hash("artifact:1", "original");
-        assert!(state_matches(&hash, "artifact:1", "original"));
-        assert!(!state_matches(&hash, "artifact:1", "different"));
-        assert!(!state_matches(&hash, "artifact:2", "original"));
-        assert!(!state_matches(&hash, "upgraded-artifact:1", "original"));
-        assert!(!state_matches(&hash[..16], "artifact:1", "original"));
-    }
-
     async fn mock_models(headers: AxumHeaderMap) -> Result<Json<Value>, AxumStatusCode> {
         validate_mock_codex_headers(&headers)?;
         Ok(Json(json!({
@@ -761,10 +514,10 @@ mod tests {
         let server = tokio::spawn(async move {
             axum::serve(listener, router).await.unwrap();
         });
-        let endpoints = CodexEndpoints {
-            issuer: Url::parse(&format!("http://{address}")).unwrap(),
-            responses_base_url: Url::parse(&format!("http://{address}/backend-api/codex")).unwrap(),
-        };
+        let endpoints = CodexEndpoints::for_test(
+            Url::parse(&format!("http://{address}")).unwrap(),
+            Url::parse(&format!("http://{address}/backend-api/codex")).unwrap(),
+        );
         let client = Client::new();
         let models = fetch_models(
             &plugin,
@@ -884,7 +637,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             read_body(large, Duration::from_secs(1), 4).await,
-            Err(CodexConnectorError::UpstreamResponseTooLarge)
+            Err(HostOauthError::UpstreamResponseTooLarge)
         ));
         let slow = client
             .get(format!("http://{address}/slow"))
@@ -893,7 +646,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             read_body(slow, Duration::from_millis(10), 10).await,
-            Err(CodexConnectorError::UpstreamTimeout)
+            Err(HostOauthError::UpstreamTimeout)
         ));
         server.abort();
     }
@@ -909,8 +662,8 @@ mod tests {
                 &plugin,
                 "models_plan",
                 &metadata,
-                &endpoints.issuer,
-                "GET",
+                &parse_url(endpoints.oauth.metadata(), "issuer").unwrap(),
+                Method::GET,
                 Some("access")
             ),
             Err(CodexConnectorError::InvalidEndpoint)
@@ -922,7 +675,7 @@ mod tests {
                 "models_plan",
                 &metadata,
                 &endpoints.responses_base_url,
-                "GET",
+                Method::GET,
                 Some("different")
             ),
             Err(CodexConnectorError::InvalidCredential)

@@ -9,7 +9,7 @@ use ai_gateway_connector_sdk::{PluginSettingsDescriptor, PluginSettingsDocument}
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::{ControlPlaneCoordinator, ControlPlaneError};
+use super::{ControlPlaneCoordinator, ControlPlaneError, built_in_connector};
 use crate::persistence::{
     ControlPlaneMutation, MutationResult, PluginArtifactInput, PluginInstallJob,
     PluginJobCompletion, PluginRuntimeRecords, PluginSaveInput, PluginSettingsInput,
@@ -34,6 +34,7 @@ pub struct ManagedPluginArtifactView {
 pub struct ManagedPluginView {
     pub id: String,
     pub built_in: bool,
+    pub supports_host_oauth: bool,
     pub enabled: bool,
     pub revision: i64,
     pub artifact_digest: Option<String>,
@@ -100,13 +101,15 @@ impl ControlPlaneCoordinator {
             .iter()
             .map(|state| state.plugin_id.as_str())
             .collect();
+        let built_in = built_in_connector();
         let mut views = vec![ManagedPluginView {
-            id: "general".into(),
-            built_in: true,
+            id: built_in.id,
+            built_in: built_in.built_in,
+            supports_host_oauth: false,
             enabled: true,
             revision: 0,
             artifact_digest: None,
-            version: Some(env!("CARGO_PKG_VERSION").into()),
+            version: Some(built_in.version),
             status: "active",
             artifacts: Vec::new(),
             error_code: None,
@@ -126,14 +129,18 @@ impl ControlPlaneCoordinator {
                 .iter()
                 .find(|artifact| Some(&artifact.digest) == current.artifact_digest.as_ref())
                 .map(|artifact| artifact.version.clone());
+            let active = snapshot.plugins().get(id);
             views.push(ManagedPluginView {
                 id: id.into(),
                 built_in: false,
+                supports_host_oauth: active
+                    .as_ref()
+                    .is_some_and(|plugin| plugin.supports_host_oauth()),
                 enabled: current.enabled,
                 revision: current.revision,
                 artifact_digest: current.artifact_digest.clone(),
                 version,
-                status: if current.enabled && snapshot.plugins().get(id).is_some() {
+                status: if current.enabled && active.is_some() {
                     "active"
                 } else if current.enabled {
                     "unavailable"

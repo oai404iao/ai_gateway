@@ -76,7 +76,7 @@ impl Backend {
                 .install_schema()
                 .await
                 .expect("infrastructure: SQLite schema must install"),
-            4
+            5
         );
         Self::Sqlite {
             directory,

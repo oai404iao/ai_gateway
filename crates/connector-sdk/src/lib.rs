@@ -62,6 +62,14 @@ pub const STATUS_ERROR: u32 = 1;
 pub const STATUS_PANIC: u32 = 2;
 pub const STATUS_INVALID: u32 = 3;
 
+pub const OAUTH_ENDPOINTS: &str = "oauth.endpoints/v1";
+pub const OAUTH_AUTHORIZE_URL: &str = "oauth.authorize_url/v1";
+pub const OAUTH_PARSE_CALLBACK: &str = "oauth.parse_callback/v1";
+pub const OAUTH_EXCHANGE_PLAN: &str = "oauth.exchange_plan/v1";
+pub const OAUTH_EXCHANGE_PARSE: &str = "oauth.exchange_parse/v1";
+pub const OAUTH_REFRESH_PLAN: &str = "oauth.refresh_plan/v1";
+pub const OAUTH_REFRESH_PARSE: &str = "oauth.refresh_parse/v1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PluginManifest {

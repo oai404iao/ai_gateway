@@ -391,6 +391,7 @@ pub fn router(state: ConsoleState) -> Router {
         .route("/console/v1/system/connectors", get(list_connector_plugins))
         .route("/console/v1/system/reload", post(reload))
         .merge(plugins::routes())
+        .merge(oauth_credentials::routes())
         .route_layer(middleware::from_fn(require_admin));
 
     let password_change_routes = Router::new()
@@ -573,6 +574,7 @@ mod handlers_admin_routing;
 mod handlers_admin_system;
 mod handlers_admin_users;
 mod handlers_self;
+mod oauth_credentials;
 
 use dto::*;
 use error::*;

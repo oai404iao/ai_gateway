@@ -1100,6 +1100,151 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/routing/upstream-credentials/{plugin_id}/oauth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        get: operations["listConnectorOAuthCredentials"];
+        put?: never;
+        post: operations["importConnectorOAuthCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{plugin_id}/oauth/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Includes raw OAuth tokens and optional maintenance proxy definitions. The response is sensitive and is never cached.
+         *     To restore an item, send its `label`, `base_url`, `access_token`, `refresh_token`,
+         *     `enabled`, `quota_threshold_percent`, `account_id`, and `user_id` to the import endpoint
+         *     for the same plugin. Copy `id_token` only when present. If the item has a `proxy_key`,
+         *     use it to find the exported proxy and supply the destination proxy's UUID as `proxy_id`.
+         */
+        post: operations["exportConnectorOAuthCredentials"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{plugin_id}/oauth/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Atomically enables, disables, or deletes up to 100 credentials. A live channel binding blocks deletion. */
+        post: operations["updateConnectorOAuthCredentialsBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{plugin_id}/oauth/flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startConnectorOAuthFlow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{plugin_id}/oauth/flows/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeConnectorOAuthFlow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{plugin_id}/oauth/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        get: operations["getConnectorOAuthCredential"];
+        put: operations["updateConnectorOAuthCredential"];
+        post?: never;
+        /** @description Removes the credential and clears its stored OAuth tokens. A live channel binding blocks deletion. */
+        delete: operations["deleteConnectorOAuthCredential"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{plugin_id}/oauth/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refreshConnectorOAuthCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/routing/upstream-credentials/codex": {
         parameters: {
             query?: never;
@@ -1891,6 +2036,8 @@ export interface components {
         PluginView: {
             id: components["schemas"]["ConnectorKind"];
             built_in: boolean;
+            /** @description At least one operation of the active plugin uses host-managed OAuth. */
+            supports_host_oauth: boolean;
             enabled: boolean;
             /** Format: int64 */
             revision: number;
@@ -2876,7 +3023,7 @@ export interface components {
             name: string;
             connector_kind: components["schemas"]["ConnectorKind"];
             /** @enum {string} */
-            kind: "bearer" | "header" | "codex_oauth";
+            kind: "bearer" | "header" | "codex_oauth" | "host_oauth";
             header_name: string | null;
             allowed_base_urls: string[];
             enabled: boolean;
@@ -3115,6 +3262,56 @@ export interface components {
             credential_ids: string[];
             /** @default true */
             include_proxies: boolean;
+        };
+        /**
+         * Format: uri
+         * @description Exact upstream Base URL to allow for this credential, including its path.
+         */
+        ConnectorOAuthBaseUrl: string;
+        ConnectorOAuthImportInput: components["schemas"]["CodexCredentialSettings"] & {
+            base_url: components["schemas"]["ConnectorOAuthBaseUrl"];
+            /** @default true */
+            enabled: boolean;
+            /** @description Omit when the provider does not supply an ID token. */
+            id_token?: string;
+            access_token: string;
+            refresh_token: string;
+            account_id?: string | null;
+            user_id?: string | null;
+        };
+        ConnectorOAuthCompleteInput: {
+            /**
+             * Format: uri
+             * @description Full callback URL returned by the connector after browser authorization.
+             */
+            callback_url: string;
+            base_url: components["schemas"]["ConnectorOAuthBaseUrl"];
+        };
+        ConnectorOAuthExportBundle: {
+            /** @enum {string} */
+            type: "ai-gateway-oauth-credentials";
+            /** @enum {integer} */
+            version: 3;
+            exported_at: components["schemas"]["DateTime"];
+            proxies: components["schemas"]["CodexCredentialExportProxy"][];
+            credentials: components["schemas"]["ConnectorOAuthExportItem"][];
+        };
+        ConnectorOAuthExportItem: {
+            label: string;
+            base_url: components["schemas"]["ConnectorOAuthBaseUrl"];
+            email: string | null;
+            account_id: string | null;
+            user_id: string | null;
+            plan_type: string | null;
+            is_fedramp: boolean;
+            /** @description Present only when an ID token is stored for the credential. */
+            id_token?: string;
+            access_token: string;
+            refresh_token: string;
+            /** Format: uuid */
+            proxy_key: string | null;
+            quota_threshold_percent: number;
+            enabled: boolean;
         };
         CodexCredentialExportBundle: {
             /** @enum {string} */
@@ -4144,6 +4341,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+        OAuthPluginId: components["schemas"]["ConnectorKind"];
         PluginId: components["schemas"]["ConnectorKind"];
         /** @description Single-use session-bound token issued by /plugins/reauth; expires in five minutes and must never persist in browser storage. */
         PluginAuthorization: string;
@@ -6947,6 +7146,347 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];
             502: components["responses"]["BadGateway"];
+        };
+    };
+    listConnectorOAuthCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OAuth credentials owned by this connector, including unbound credentials. Available while the connector is inactive. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    importConnectorOAuthCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorOAuthImportInput"];
+            };
+        };
+        responses: {
+            /** @description Existing credential reauthorized in place. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            /** @description Credential validated and created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    exportConnectorOAuthCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodexCredentialExportInput"];
+            };
+        };
+        responses: {
+            /** @description OAuth credential backup scoped to the connector. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorOAuthExportBundle"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    updateConnectorOAuthCredentialsBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodexCredentialBatchInput"];
+            };
+        };
+        responses: {
+            /** @description Selected credentials updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialBatchResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    startConnectorOAuthFlow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodexOauthStartInput"];
+            };
+        };
+        responses: {
+            /** @description One-time PKCE flow created for the connector. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexOauthStartResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    completeConnectorOAuthFlow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorOAuthCompleteInput"];
+            };
+        };
+        responses: {
+            /** @description Existing credential reauthorized in place. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            /** @description Authorization code exchanged and an independent credential created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description OAuth flow expired or was already consumed. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            422: components["responses"]["Unprocessable"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
+        };
+    };
+    getConnectorOAuthCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OAuth credential metadata. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexCredentialView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    updateConnectorOAuthCredential: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodexCredentialUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description Credential routing settings updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    deleteConnectorOAuthCredential: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Credential deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    refreshConnectorOAuthCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
+                plugin_id: components["parameters"]["OAuthPluginId"];
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Credential refresh completed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+            502: components["responses"]["BadGateway"];
+            504: components["responses"]["GatewayTimeout"];
         };
     };
     listCodexOAuthCredentials: {

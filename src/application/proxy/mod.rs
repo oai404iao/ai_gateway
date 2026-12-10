@@ -471,6 +471,7 @@ impl ProxyService {
             original_body.json_bytes().cloned(),
         );
         completion.admit_request_log()?;
+        let request_id = completion.request_id();
         let retry_settings = snapshot.system_settings().request_retry();
         let max_retries = if retry_settings.enabled() {
             retry_settings.max_retries()
@@ -500,6 +501,7 @@ impl ProxyService {
             let prepared_attempt = match self.connectors.prepare(
                 &current_channel,
                 api_operation,
+                request_id,
                 affinity_hit,
                 &client_headers,
                 session_affinity
@@ -558,20 +560,22 @@ impl ProxyService {
                     continue;
                 }
             };
-            completion
-                .set_preserve_affinity_on_failure(prepared_attempt.preserves_affinity_on_failure());
+            let preserves_affinity = prepared_attempt.preserves_affinity_on_failure();
+            completion.set_preserve_affinity_on_failure(preserves_affinity);
             completion.set_usage_parser(prepared_attempt.usage_parser(api_operation));
-            let outbound = request_input
-                .build_for(
+            let outbound = {
+                let mut prepare = std::pin::pin!(request_input.build_for(
                     &current_channel,
                     &current_upstream_model,
                     current_rule.advanced_billing(),
                     &prepared_attempt,
                     &self.upstream_clients,
                     snapshot.system_settings().upstream_timeouts(),
-                )
-                .await
-                .map_err(|error| error.finish(&mut completion))?;
+                ));
+                std::future::poll_fn(|cx| http_attempt::poll_http_phase(prepare.as_mut(), cx))
+                    .await
+                    .map_err(|error| error.finish(&mut completion))?
+            };
             completion.apply_upstream_facts(outbound.facts, outbound.diagnostic_request_body);
             completion.begin_dispatch();
             let send_result =
@@ -594,26 +598,30 @@ impl ProxyService {
                     Ok(Ok(response)) => Ok(response),
                 };
 
+            let retry_allowed = || {
+                !(affinity_hit && preserves_affinity)
+                    && prepared_attempt.allows_automatic_retry()
+                    && api_operation.permits_automatic_retry()
+                    && attempt < max_attempts
+            };
             let upstream_response = match send_result {
                 Ok(response) => {
                     let status = response.status();
                     prepared_attempt.observe_response(status);
                     completion.response_headers_received();
                     let retry_route = (retry_settings.retries_status(status.as_u16())
-                        && prepared_attempt.allows_automatic_retry()
-                        && api_operation.permits_automatic_retry()
-                        && attempt < max_attempts)
-                        .then(|| {
-                            self.routing.select_operation_with_affinity_excluding(
-                                &snapshot,
-                                &api_key,
-                                api_operation,
-                                parsed.request_protocol,
-                                &parsed.model,
-                                session_affinity.clone(),
-                                attempted_candidate_slots.as_slice(),
-                            )
-                        });
+                        && retry_allowed())
+                    .then(|| {
+                        self.routing.select_operation_with_affinity_excluding(
+                            &snapshot,
+                            &api_key,
+                            api_operation,
+                            parsed.request_protocol,
+                            &parsed.model,
+                            session_affinity.clone(),
+                            attempted_candidate_slots.as_slice(),
+                        )
+                    });
                     if let Some(SelectionResult::Selected(route)) = retry_route {
                         completion.set_upstream_status(status.as_u16());
                         let crate::routing::SelectedRoute {
@@ -648,20 +656,17 @@ impl ProxyService {
                 }
                 Err(failure) => {
                     failure.record_health(&mut completion);
-                    let retry_route = (prepared_attempt.allows_automatic_retry()
-                        && api_operation.permits_automatic_retry()
-                        && attempt < max_attempts)
-                        .then(|| {
-                            self.routing.select_operation_with_affinity_excluding(
-                                &snapshot,
-                                &api_key,
-                                api_operation,
-                                parsed.request_protocol,
-                                &parsed.model,
-                                session_affinity.clone(),
-                                attempted_candidate_slots.as_slice(),
-                            )
-                        });
+                    let retry_route = retry_allowed().then(|| {
+                        self.routing.select_operation_with_affinity_excluding(
+                            &snapshot,
+                            &api_key,
+                            api_operation,
+                            parsed.request_protocol,
+                            &parsed.model,
+                            session_affinity.clone(),
+                            attempted_candidate_slots.as_slice(),
+                        )
+                    });
                     let Some(SelectionResult::Selected(route)) = retry_route else {
                         let error = failure.proxy_error();
                         completion.finish_with_proxy_error(failure.outcome(), &error);
@@ -699,7 +704,7 @@ impl ProxyService {
             let connector_success_response_is_sse = prepared_attempt.successful_response_is_sse();
 
             let transforms = current_channel.upstream_policy().effective_transforms();
-            return response_from_upstream(
+            let mut response = std::pin::pin!(response_from_upstream(
                 upstream_response,
                 outbound.timeouts.stream_idle(),
                 completion,
@@ -707,8 +712,9 @@ impl ProxyService {
                 transforms.response_headers(),
                 transforms.sse_event_patches().clone(),
                 prepared_attempt.response_adapter(parsed.request_protocol),
-            )
-            .await;
+            ));
+            return std::future::poll_fn(|cx| http_attempt::poll_http_phase(response.as_mut(), cx))
+                .await;
         }
     }
 
