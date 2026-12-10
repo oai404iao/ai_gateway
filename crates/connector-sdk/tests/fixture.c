@@ -277,6 +277,12 @@ static const char manifest[] =
 #ifdef FIXTURE_SETTINGS
     "\"settings.describe/v1\",\"settings.validate/v1\",\"settings.compile/v1\",\"settings.migrate/v1\","
 #endif
+#ifdef FIXTURE_CODEX_LEGACY
+    "\"attempt.context\",\"endpoints\",\"authorize_url\",\"parse_callback\","
+    "\"exchange_plan\",\"exchange_parse\",\"refresh_plan\",\"refresh_parse\","
+    "\"parse_identity\",\"parse_expiration\",\"models_plan\",\"models_parse\","
+    "\"quota_plan\",\"quota_parse\",\"quota_reset_plan\",\"quota_reset_parse\","
+#endif
     "\"attempt.body\",\"attempt.target\","
 #if FIXTURE_DESCRIPTOR_MODE == 11
     "\"attempt.context\","

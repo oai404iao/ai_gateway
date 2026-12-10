@@ -7,11 +7,10 @@ mod sqlite_tests;
 
 use std::{collections::HashMap, sync::Arc};
 
-use ai_gateway_connector_host::{ConnectorPlugins, Plugin};
+use ai_gateway_connector_host::Plugin;
 use ai_gateway_connector_sdk::PluginManifest;
 use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::Mutex;
@@ -32,24 +31,23 @@ use crate::{
     upstream::{ResolvedUpstreamPolicy, UpstreamClientError, UpstreamClientRegistry},
 };
 
-use super::{CodexCredentialBatchResult, ControlPlaneCoordinator, ControlPlaneError};
-use protocol::{
-    CodexEndpoints, build_authorize_url, consume_quota_reset_credit, exchange_code, fetch_models,
-    fetch_quota, generate_oauth_state, generate_pkce, parse_callback_url, parse_identity,
-    parse_jwt_expiration, prepare_quota_reset_request, prepare_refresh_request, refresh_tokens,
-    state_hash, state_matches,
+use super::{
+    CodexCredentialBatchResult, ControlPlaneCoordinator, ControlPlaneError,
+    oauth::{HostOauthClient, HostOauthCredentialRuntime, HostOauthService},
 };
+use protocol::{
+    CodexEndpoints, consume_quota_reset_credit, fetch_models, fetch_quota, parse_identity,
+    parse_jwt_expiration, prepare_quota_reset_request,
+};
+use runtime::{CodexCredentialContext, compile_credential};
 
 pub(crate) use attempt::{CodexAttempt, CodexAttemptError, plugin_error};
-pub use runtime::{CodexCredentialRuntime, CodexCredentialUnavailable, CompiledCodexCredential};
 
-const OAUTH_FLOW_TTL: chrono::Duration = chrono::Duration::minutes(15);
 const ACCESS_TOKEN_REFRESH_WINDOW: chrono::Duration = chrono::Duration::minutes(5);
 const REFRESH_FALLBACK_AGE: chrono::Duration = chrono::Duration::days(8);
 const QUOTA_REFRESH_INTERVAL: chrono::Duration = chrono::Duration::minutes(15);
 const MAINTENANCE_CONCURRENCY: usize = 8;
 
-type CredentialRefreshLocks = Arc<Mutex<HashMap<Uuid, Arc<Mutex<()>>>>>;
 type CredentialQuotaLocks = Arc<Mutex<HashMap<Uuid, Arc<Mutex<()>>>>>;
 
 #[derive(Clone, Deserialize)]
@@ -79,14 +77,17 @@ pub struct CodexConnectorService {
     coordinator: ControlPlaneCoordinator,
     runtime_config: Arc<RuntimeConfig>,
     upstream_clients: Arc<UpstreamClientRegistry>,
-    credentials: CodexCredentialRuntime,
+    oauth: HostOauthService<CodexCredentialContext, CodexConnectorError>,
     endpoints: Option<Arc<CodexEndpoints>>,
     plugin: Option<Arc<Plugin>>,
-    refresh_locks: CredentialRefreshLocks,
     quota_locks: CredentialQuotaLocks,
 }
 
 impl CodexConnectorService {
+    pub(crate) fn validate_plugin(plugin: &Plugin) -> Result<(), &'static str> {
+        protocol::validate_plugin(plugin)
+    }
+
     pub(crate) fn validate_plugin_manifest(
         manifest: &PluginManifest,
     ) -> Result<(), CodexConnectorError> {
@@ -98,7 +99,6 @@ impl CodexConnectorService {
         coordinator: ControlPlaneCoordinator,
         runtime_config: Arc<RuntimeConfig>,
         upstream_clients: Arc<UpstreamClientRegistry>,
-        plugins: ConnectorPlugins,
     ) -> Result<Self, CodexConnectorError> {
         Self::initialize(
             repository,
@@ -106,7 +106,6 @@ impl CodexConnectorService {
             runtime_config,
             upstream_clients,
             None,
-            plugins,
         )
         .await
     }
@@ -118,7 +117,6 @@ impl CodexConnectorService {
         runtime_config: Arc<RuntimeConfig>,
         upstream_clients: Arc<UpstreamClientRegistry>,
         endpoints: CodexEndpoints,
-        plugins: ConnectorPlugins,
     ) -> Result<Self, CodexConnectorError> {
         Self::initialize(
             repository,
@@ -126,7 +124,6 @@ impl CodexConnectorService {
             runtime_config,
             upstream_clients,
             Some(endpoints),
-            plugins,
         )
         .await
     }
@@ -137,17 +134,15 @@ impl CodexConnectorService {
         runtime_config: Arc<RuntimeConfig>,
         upstream_clients: Arc<UpstreamClientRegistry>,
         endpoints: Option<CodexEndpoints>,
-        _plugins: ConnectorPlugins,
     ) -> Result<Self, CodexConnectorError> {
         let service = Self {
             repository,
             coordinator,
             runtime_config,
             upstream_clients,
-            credentials: CodexCredentialRuntime::new(),
+            oauth: HostOauthService::default(),
             endpoints: endpoints.map(Arc::new),
             plugin: None,
-            refresh_locks: Arc::new(Mutex::new(HashMap::new())),
             quota_locks: Arc::new(Mutex::new(HashMap::new())),
         };
         service.reload_runtime().await?;
@@ -186,8 +181,8 @@ impl CodexConnectorService {
     }
 
     #[must_use]
-    pub fn runtime(&self) -> CodexCredentialRuntime {
-        self.credentials.clone()
+    pub(crate) fn runtime(&self) -> &HostOauthCredentialRuntime<CodexCredentialContext> {
+        self.oauth.runtime()
     }
 
     pub async fn list_credentials(&self) -> Result<Vec<CodexCredentialView>, CodexConnectorError> {
@@ -264,25 +259,23 @@ impl CodexConnectorService {
         actor: Uuid,
         input: CodexOauthStartInput,
     ) -> Result<CodexOauthStartResponse, CodexConnectorError> {
-        let pkce = generate_pkce();
-        let state = generate_oauth_state();
-        let authorization_url =
-            build_authorize_url(self.require_plugin()?, self.endpoints()?, &pkce, &state)?;
-        let expires_at = Utc::now() + OAUTH_FLOW_TTL;
+        let started = self
+            .oauth
+            .start(self.require_plugin()?, &self.endpoints()?.oauth)?;
         let flow = self
             .repository
             .create_codex_oauth_flow(
                 actor,
                 input,
-                state_hash(self.require_plugin()?.generation_id(), &state).to_vec(),
-                pkce.verifier,
-                expires_at,
+                started.state_hash.to_vec(),
+                started.code_verifier,
+                started.expires_at,
             )
             .await?;
         Ok(CodexOauthStartResponse {
             flow_id: flow.id,
-            authorization_url,
-            expires_at,
+            authorization_url: started.authorization_url,
+            expires_at: started.expires_at,
         })
     }
 
@@ -309,38 +302,32 @@ impl CodexConnectorService {
             .codex_oauth_flow(flow_id, actor)
             .await?
             .ok_or(CodexConnectorError::OauthFlowExpired)?;
-        let callback = parse_callback_url(self.require_plugin()?, &input.callback_url)?;
-        if !state_matches(
+        let plugin = self.require_plugin()?;
+        let code = self.oauth.callback_code(
+            plugin,
+            &input.callback_url,
             &flow.state_hash,
-            self.require_plugin()?.generation_id(),
-            &callback.state,
-        ) {
-            return Err(CodexConnectorError::OauthStateMismatch);
-        }
-        let (client, policy) = self.client_for_proxy(flow.proxy_id)?;
-        let tokens = exchange_code(
-            self.require_plugin()?,
-            &client,
-            self.endpoints()?,
-            &callback.code,
-            &flow.code_verifier,
-            policy.timeouts().response_header(),
-            policy.timeouts().stream_idle(),
-        )
-        .await?;
+            flow.expires_at,
+        )?;
+        let client = self.client_for_proxy(flow.proxy_id)?;
+        let tokens = client
+            .exchange_code(plugin, &self.endpoints()?.oauth, &code, &flow.code_verifier)
+            .await?;
+        let id_token = tokens
+            .id_token
+            .ok_or(CodexConnectorError::PluginUnavailable)?;
         let create = self
             .prepare_credential(
                 flow.label,
                 true,
                 flow.proxy_id,
                 flow.quota_threshold_percent,
-                Some(tokens.id_token),
+                Some(id_token),
                 tokens.access_token,
                 tokens.refresh_token,
                 None,
                 None,
                 &client,
-                policy,
             )
             .await?;
         let result = self
@@ -365,7 +352,7 @@ impl CodexConnectorService {
         actor: Uuid,
         input: CodexCredentialImportInput,
     ) -> Result<MutationResult, CodexConnectorError> {
-        let (client, policy) = self.client_for_proxy(input.proxy_id)?;
+        let client = self.client_for_proxy(input.proxy_id)?;
         let create = self
             .prepare_credential(
                 input.label,
@@ -378,7 +365,6 @@ impl CodexConnectorService {
                 input.account_id,
                 input.user_id,
                 &client,
-                policy,
             )
             .await?;
         let result = self
@@ -496,16 +482,16 @@ impl CodexConnectorService {
                 .await?
                 .ok_or(CodexConnectorError::CredentialNotFound)?;
         }
-        let (client, policy) = self.client_for_proxy(record.proxy_id)?;
+        let client = self.client_for_proxy(record.proxy_id)?;
         fetch_models(
             self.require_plugin()?,
-            &client,
+            client.client(),
             self.endpoints()?,
             &record.access_token,
             record.account_id.as_deref(),
             record.is_fedramp,
-            policy.timeouts().response_header(),
-            policy.timeouts().stream_idle(),
+            client.policy().timeouts().response_header(),
+            client.policy().timeouts().stream_idle(),
         )
         .await
     }
@@ -532,12 +518,12 @@ impl CodexConnectorService {
             .await?
             .ok_or(CodexConnectorError::CredentialNotFound)?;
         validate_usable_credential(&record)?;
-        let (client, policy) = self.client_for_proxy(record.proxy_id)?;
+        let client = self.client_for_proxy(record.proxy_id)?;
         let requested_at = Utc::now();
         let redeem_request_id = Uuid::new_v4();
         let request = prepare_quota_reset_request(
             self.require_plugin()?,
-            &client,
+            client.client(),
             self.endpoints()?,
             &record.access_token,
             record.account_id.as_deref(),
@@ -547,10 +533,10 @@ impl CodexConnectorService {
         reset_operation.prepare_dispatch().await?;
         let reset = consume_quota_reset_credit(
             self.require_plugin()?,
-            &client,
+            client.client(),
             request,
-            policy.timeouts().response_header(),
-            policy.timeouts().stream_idle(),
+            client.policy().timeouts().response_header(),
+            client.policy().timeouts().stream_idle(),
         )
         .await?;
         let correlation_id = reset_operation
@@ -584,7 +570,7 @@ impl CodexConnectorService {
 
     pub async fn run_maintenance(&self) -> Result<(), CodexConnectorError> {
         let records = self.repository.load_codex_credentials().await?;
-        self.credentials.replace(records.clone());
+        self.replace_runtime(&records);
         let service = self.clone();
         stream::iter(records)
             .for_each_concurrent(MAINTENANCE_CONCURRENCY, move |record| {
@@ -654,8 +640,7 @@ impl CodexConnectorService {
         refresh_token: String,
         supplied_account_id: Option<String>,
         supplied_user_id: Option<String>,
-        client: &Client,
-        policy: ResolvedUpstreamPolicy,
+        client: &HostOauthClient,
     ) -> Result<CodexCredentialCreate, CodexConnectorError> {
         let id_token = id_token
             .map(|value| value.trim().to_owned())
@@ -677,24 +662,24 @@ impl CodexConnectorService {
         let access_token_expires_at = parse_jwt_expiration(self.require_plugin()?, &access_token)?;
         let models = fetch_models(
             self.require_plugin()?,
-            client,
+            client.client(),
             self.endpoints()?,
             &access_token,
             account_id.as_deref(),
             identity.is_fedramp,
-            policy.timeouts().response_header(),
-            policy.timeouts().stream_idle(),
+            client.policy().timeouts().response_header(),
+            client.policy().timeouts().stream_idle(),
         )
         .await?;
         let quota = match fetch_quota(
             self.require_plugin()?,
-            client,
+            client.client(),
             self.endpoints()?,
             &access_token,
             account_id.as_deref(),
             identity.is_fedramp,
-            policy.timeouts().response_header(),
-            policy.timeouts().stream_idle(),
+            client.policy().timeouts().response_header(),
+            client.policy().timeouts().stream_idle(),
         )
         .await
         {
@@ -728,9 +713,11 @@ impl CodexConnectorService {
     }
 
     async fn refresh_credential_system(&self, channel_id: Uuid) -> Result<(), CodexConnectorError> {
-        let refresh_lock = self.refresh_lock(channel_id).await;
-        let _guard = refresh_lock.lock().await;
-        self.refresh_credential_locked(channel_id, None).await
+        self.oauth
+            .refresh_once(channel_id, None, async || {
+                self.refresh_credential_locked(channel_id, None).await
+            })
+            .await
     }
 
     async fn refresh_credential_if_generation(
@@ -738,9 +725,11 @@ impl CodexConnectorService {
         channel_id: Uuid,
         observed_generation: i64,
     ) -> Result<(), CodexConnectorError> {
-        let refresh_lock = self.refresh_lock(channel_id).await;
-        let _guard = refresh_lock.lock().await;
-        self.refresh_credential_locked(channel_id, Some(observed_generation))
+        self.oauth
+            .refresh_once(channel_id, Some(observed_generation), async || {
+                self.refresh_credential_locked(channel_id, Some(observed_generation))
+                    .await
+            })
             .await
     }
 
@@ -764,25 +753,17 @@ impl CodexConnectorService {
         if record.reauth_required && observed_generation.is_some() {
             return Err(CodexConnectorError::CredentialReauthenticationRequired);
         }
-        let (client, policy) = self.client_for_proxy(record.proxy_id)?;
-        let request = prepare_refresh_request(
-            self.require_plugin()?,
-            &client,
-            self.endpoints()?,
-            &record.refresh_token,
-        )?;
+        let client = self.client_for_proxy(record.proxy_id)?;
+        let plugin = self.require_plugin()?;
+        let plan =
+            self.endpoints()?
+                .oauth
+                .prepare_refresh(plugin, &client, &record.refresh_token)?;
         refresh.prepare_dispatch().await?;
-        let refreshed = match refresh_tokens(
-            self.require_plugin()?,
-            &client,
-            request,
-            policy.timeouts().response_header(),
-            policy.timeouts().stream_idle(),
-        )
-        .await
-        {
+        let refreshed = match client.refresh_tokens(plugin, plan).await {
             Ok(refreshed) => refreshed,
             Err(error) => {
+                let error = CodexConnectorError::from(error);
                 self.commit_refresh_failure(refresh, error.permanent_refresh_failure(), &error)
                     .await?;
                 return Err(error);
@@ -856,15 +837,6 @@ impl CodexConnectorService {
         Ok(())
     }
 
-    async fn refresh_lock(&self, channel_id: Uuid) -> Arc<Mutex<()>> {
-        let mut locks = self.refresh_locks.lock().await;
-        Arc::clone(
-            locks
-                .entry(channel_id)
-                .or_insert_with(|| Arc::new(Mutex::new(()))),
-        )
-    }
-
     async fn quota_lock(&self, channel_id: Uuid) -> Arc<Mutex<()>> {
         let mut locks = self.quota_locks.lock().await;
         Arc::clone(
@@ -905,16 +877,16 @@ impl CodexConnectorService {
         let channel_id = record.channel_id;
         let mut refreshed_after_unauthorized = false;
         loop {
-            let (client, policy) = self.client_for_proxy(record.proxy_id)?;
+            let client = self.client_for_proxy(record.proxy_id)?;
             match fetch_quota(
                 self.require_plugin()?,
-                &client,
+                client.client(),
                 self.endpoints()?,
                 &record.access_token,
                 record.account_id.as_deref(),
                 record.is_fedramp,
-                policy.timeouts().response_header(),
-                policy.timeouts().stream_idle(),
+                client.policy().timeouts().response_header(),
+                client.policy().timeouts().stream_idle(),
             )
             .await
             {
@@ -956,7 +928,7 @@ impl CodexConnectorService {
     fn client_for_proxy(
         &self,
         proxy_id: Option<Uuid>,
-    ) -> Result<(Client, ResolvedUpstreamPolicy), CodexConnectorError> {
+    ) -> Result<HostOauthClient, CodexConnectorError> {
         let snapshot = self.runtime_config.snapshot();
         let proxy = proxy_id
             .map(|id| snapshot.proxy(id).ok_or(CodexConnectorError::InvalidProxy))
@@ -976,14 +948,21 @@ impl CodexConnectorService {
             &policy,
         )
         .map_err(|_| CodexConnectorError::InvalidProxy)?;
-        let client = self.upstream_clients.client_for(&policy, resolved)?;
-        Ok((client, resolved))
+        Ok(HostOauthClient::new(
+            &self.upstream_clients,
+            &policy,
+            resolved,
+        )?)
     }
 
     async fn reload_runtime(&self) -> Result<(), CodexConnectorError> {
-        self.credentials
-            .replace(self.repository.load_codex_credentials().await?);
+        self.replace_runtime(&self.repository.load_codex_credentials().await?);
         Ok(())
+    }
+
+    fn replace_runtime(&self, records: &[CodexCredentialRecord]) {
+        self.runtime()
+            .replace(records.iter().filter_map(compile_credential));
     }
 }
 
@@ -1075,14 +1054,14 @@ fn validate_usable_credential(record: &CodexCredentialRecord) -> Result<(), Code
     Ok(())
 }
 
-#[derive(Debug, Error)]
+#[derive(Clone, Debug, Error)]
 pub enum CodexConnectorError {
     #[error("Codex connector plugin is unavailable")]
     PluginUnavailable,
     #[error("Codex persistence operation failed")]
-    Repository(#[from] RepositoryError),
+    Repository(#[source] Arc<RepositoryError>),
     #[error("Codex control-plane operation failed")]
-    ControlPlane(#[from] ControlPlaneError),
+    ControlPlane(#[source] Arc<ControlPlaneError>),
     #[error("Codex upstream client is unavailable")]
     UpstreamClient(#[from] UpstreamClientError),
     #[error("invalid Codex endpoint configuration")]
@@ -1129,6 +1108,18 @@ pub enum CodexConnectorError {
     CredentialDisabled,
     #[error("Codex credential requires reauthentication")]
     CredentialReauthenticationRequired,
+}
+
+impl From<RepositoryError> for CodexConnectorError {
+    fn from(error: RepositoryError) -> Self {
+        Self::Repository(Arc::new(error))
+    }
+}
+
+impl From<ControlPlaneError> for CodexConnectorError {
+    fn from(error: ControlPlaneError) -> Self {
+        Self::ControlPlane(Arc::new(error))
+    }
 }
 
 impl CodexConnectorError {

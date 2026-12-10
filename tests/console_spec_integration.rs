@@ -225,7 +225,6 @@ async fn app_with_catalog_config(
         coordinator.clone(),
         Arc::clone(&runtime),
         Arc::clone(&upstream_clients),
-        runtime.plugins(),
     )
     .await
     .unwrap();

@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::CodexConnectorService;
 
 pub struct RuntimeConfig {
     current: ArcSwap<CompiledRuntimeConfig>,
@@ -91,17 +92,32 @@ pub(super) fn compile_runtime_config_for_plugins(
 }
 
 pub fn compile_runtime_config_with_plugins(
-    mut records: RuntimeConfigRecords,
+    records: RuntimeConfigRecords,
     plugins: &ConnectorPlugins,
 ) -> Result<CompiledRuntimeConfig, ConfigError> {
+    compile_runtime_config_with_plugin_errors(records, plugins, HashMap::new())
+}
+
+fn compile_runtime_config_with_plugin_errors(
+    mut records: RuntimeConfigRecords,
+    plugins: &ConnectorPlugins,
+    mut errors: HashMap<String, &'static str>,
+) -> Result<CompiledRuntimeConfig, ConfigError> {
     let mut valid_plugins = Vec::new();
-    let mut errors = HashMap::new();
     for manifest in plugins.manifests() {
         let plugin = plugins.get(&manifest.id).expect("registered plugin");
-        if plugin.validate_attempt_contract().is_ok() {
-            valid_plugins.push(plugin);
+        let preflight = if manifest.id == ConnectorKind::CodexOauth.as_str() {
+            CodexConnectorService::validate_plugin(&plugin)
         } else {
-            errors.insert(manifest.id.clone(), "invalid_capabilities");
+            plugin
+                .validate_attempt_contract()
+                .map_err(|_| "invalid_capabilities")
+        };
+        match preflight {
+            Ok(()) => valid_plugins.push(plugin),
+            Err(code) => {
+                errors.insert(manifest.id.clone(), code);
+            }
         }
     }
     let plugins = ConnectorPlugins::from_plugins(valid_plugins)
@@ -112,17 +128,9 @@ pub fn compile_runtime_config_with_plugins(
             continue;
         }
         let operation = channel.api_operation;
-        let implemented = plugins.get(connector.as_str()).is_some_and(|plugin| {
-            let manifest = plugin.manifest();
-            (connector != ConnectorKind::CodexOauth
-                || crate::application::CodexConnectorService::validate_plugin_manifest(manifest)
-                    .is_ok())
-                && manifest
-                    .operations
-                    .iter()
-                    .any(|value| value == operation.as_str())
-                && plugin.attempt_descriptor(operation.as_str()).is_ok()
-        });
+        let implemented = plugins
+            .get(connector.as_str())
+            .is_some_and(|plugin| plugin.attempt_descriptor(operation.as_str()).is_ok());
         if !implemented {
             channel.enabled = false;
         }
@@ -154,11 +162,9 @@ pub fn compile_runtime_config_with_catalog(
                     .resolve(&state.plugin_id, digest)
                     .map_err(|_| "artifact_unavailable")?;
                 let plugin = catalog.load(&artifact).map_err(|_| "plugin_load_failed")?;
-                if artifact.id == "codex" {
-                    crate::application::CodexConnectorService::validate_plugin_manifest(
-                        plugin.manifest(),
-                    )
-                    .map_err(|_| "incomplete_plugin_contract")?;
+                if artifact.id == ConnectorKind::CodexOauth.as_str() {
+                    CodexConnectorService::validate_plugin_manifest(plugin.manifest())
+                        .map_err(|_| "incomplete_plugin_contract")?;
                 }
                 let descriptor = plugin
                     .settings_descriptor()
@@ -187,13 +193,7 @@ pub fn compile_runtime_config_with_catalog(
                         state.revision.try_into().map_err(|_| "invalid_revision")?,
                     )
                     .map_err(|_| "invalid_settings")
-            })()
-            .and_then(|plugin| {
-                plugin
-                    .validate_attempt_contract()
-                    .map_err(|_| "invalid_capabilities")?;
-                Ok(plugin)
-            });
+            })();
         match result {
             Ok(plugin) => configured.push(plugin),
             Err(code) => {
@@ -203,7 +203,7 @@ pub fn compile_runtime_config_with_catalog(
     }
     let plugins = ConnectorPlugins::from_plugins(configured)
         .map_err(|_| ConfigError::Compile("invalid plugin registry".into()))?;
-    Ok(compile_runtime_config_with_plugins(records, &plugins)?.with_plugin_errors(errors))
+    compile_runtime_config_with_plugin_errors(records, &plugins, errors)
 }
 
 /// Compiles control-plane resources with an already validated system policy.

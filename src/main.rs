@@ -261,7 +261,6 @@ async fn serve_connected(
         coordinator.clone(),
         Arc::clone(&runtime),
         Arc::clone(&upstream_clients),
-        runtime.plugins(),
     )
     .await?;
     let codex_credential_worker = CodexCredentialWorker::start(codex_connector.clone());

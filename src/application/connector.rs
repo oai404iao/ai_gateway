@@ -20,9 +20,9 @@ use crate::{
 };
 
 use super::codex::{
-    CodexAttempt, CodexAttemptError, CodexConnectorService, CodexCredentialUnavailable,
-    plugin_error as codex_plugin_error,
+    CodexAttempt, CodexAttemptError, CodexConnectorService, plugin_error as codex_plugin_error,
 };
+use super::oauth::HostOauthCredentialUnavailable;
 use super::request_body::{ImageEditBodyError, ImageEditRequestBody, ReplayableRequestBody};
 use super::response_adapter::ResponseAdapterConfig;
 use super::usage::UsageParserConfig;
@@ -101,7 +101,7 @@ impl UpstreamConnectorRegistry {
             ),
         };
         let unavailable = if codex.is_some() {
-            ConnectorUnavailable::Codex(CodexCredentialUnavailable::Unavailable)
+            ConnectorUnavailable::Codex(HostOauthCredentialUnavailable::Unavailable)
         } else {
             ConnectorUnavailable::Missing
         };
@@ -466,7 +466,7 @@ fn connector_protocol(protocol: RequestProtocol) -> ConnectorProtocol {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ConnectorUnavailable {
     Missing,
-    Codex(CodexCredentialUnavailable),
+    Codex(HostOauthCredentialUnavailable),
 }
 
 impl ConnectorUnavailable {
@@ -474,11 +474,13 @@ impl ConnectorUnavailable {
     pub(crate) const fn code(self) -> &'static str {
         match self {
             Self::Missing => "upstream_connector_missing",
-            Self::Codex(CodexCredentialUnavailable::Missing) => "codex_credential_missing",
-            Self::Codex(CodexCredentialUnavailable::Draining) => "codex_credential_draining",
-            Self::Codex(CodexCredentialUnavailable::Unavailable) => "codex_credential_unavailable",
-            Self::Codex(CodexCredentialUnavailable::Disabled) => "codex_credential_disabled",
-            Self::Codex(CodexCredentialUnavailable::Expired) => "codex_credential_expired",
+            Self::Codex(HostOauthCredentialUnavailable::Missing) => "codex_credential_missing",
+            Self::Codex(HostOauthCredentialUnavailable::Draining) => "codex_credential_draining",
+            Self::Codex(HostOauthCredentialUnavailable::Unavailable) => {
+                "codex_credential_unavailable"
+            }
+            Self::Codex(HostOauthCredentialUnavailable::Disabled) => "codex_credential_disabled",
+            Self::Codex(HostOauthCredentialUnavailable::Expired) => "codex_credential_expired",
         }
     }
 

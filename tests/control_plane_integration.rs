@@ -3369,7 +3369,6 @@ async fn codex_connector_forwards_responses_and_images_with_shared_credentials()
         coordinator,
         Arc::clone(&runtime),
         Arc::clone(&upstream_clients),
-        codex_plugins,
     )
     .await
     .unwrap();
@@ -5490,7 +5489,6 @@ async fn admin_app_with_models_dev(
         coordinator.clone(),
         Arc::clone(&runtime),
         Arc::clone(&upstream_clients),
-        plugins::codex_plugins(),
     )
     .await
     .unwrap();

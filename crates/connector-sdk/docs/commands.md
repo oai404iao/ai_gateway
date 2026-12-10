@@ -541,46 +541,36 @@ preflight. `"channel_standard"` imposes no OAuth command requirements.
 
 | Command | Contract |
 | --- | --- |
-| `oauth.endpoints/v1` | Describe the endpoints needed by the host to coordinate the OAuth flow. |
-| `oauth.authorize_url/v1` | Build the authorization URL using the host's state and PKCE challenge. |
-| `oauth.parse_callback/v1` | Extract the authorization code and state from the callback URL. The host validates state. |
-| `oauth.exchange_plan/v1` | Plan the token exchange HTTP request from the authorization code and PKCE verifier. |
-| `oauth.exchange_parse/v1` | Parse the exchange response from its HTTP status and raw body. |
-| `oauth.refresh_plan/v1` | Plan the token refresh HTTP request from the current refresh token. |
-| `oauth.refresh_parse/v1` | Parse the refresh response from its HTTP status and raw body. |
+| `oauth.endpoints/v1` | `{}` → an object with `issuer` and any provider-specific endpoints. |
+| `oauth.authorize_url/v1` | `endpoints`, PKCE `challenge`, `state` → authorization URL string. |
+| `oauth.parse_callback/v1` | callback `url` → `{code, state}`. |
+| `oauth.exchange_plan/v1` | `endpoints`, authorization `code`, PKCE `verifier` → POST plan. |
+| `oauth.exchange_parse/v1` | HTTP `status` and raw response body → `access_token`, `refresh_token`, optional `id_token`. |
+| `oauth.refresh_plan/v1` | `endpoints`, `refresh_token` → POST plan. |
+| `oauth.refresh_parse/v1` | HTTP `status` and raw response body → one or more of `access_token`, `refresh_token`, `id_token`. |
 
-The host owns state, credential handling, and execution of exchange and refresh
-requests. The existing Codex OAuth runtime uses the commands below.
+Successful metadata uses `{"result": VALUE}`. Plan results contain `method`,
+`url`, and string-to-string `headers`, with the HTTP payload in the separate
+raw body. The host validates the state and restricts the authorization URL
+and token requests to the issuer origin. It executes token requests without
+redirects and applies response-header and idle timeouts and a 1 MiB response
+limit. Provider protocol failures use `{"protocol_error": VALUE}` with an
+empty body and ABI success status.
 
 ## Codex control adapter
 
-These commands are specific to connector ID `codex`; generic connectors do
-not gain OAuth lifecycle behavior by declaring them. The current Codex host
-adapter requires the following exact command set in addition to `attempt.*`:
+The Codex host adapter uses the seven OAuth commands above and these
+additional credential and maintenance commands.
 
 | Commands | Purpose / input metadata |
 | --- | --- |
-| `endpoints` | `{}` → issuer, Responses base URL, and redirect URI |
-| `authorize_url` | `endpoints`, PKCE `challenge`, OAuth `state`, configured `identity` |
-| `parse_callback` | callback `url` |
 | `parse_identity`, `parse_expiration` | `token` |
-| `exchange_plan` | `endpoints`, authorization `code`, PKCE `verifier` |
-| `refresh_plan` | `endpoints`, `refresh_token` |
 | `models_plan`, `quota_plan` | `endpoints`, `identity`, `access_token`, nullable `account_id`, `is_fedramp` |
 | `quota_reset_plan` | Same credential context plus `redeem_request_id` |
-| `exchange_parse`, `refresh_parse`, `models_parse`, `quota_parse`, `quota_reset_parse` | HTTP `status`; raw body is the provider response |
+| `models_parse`, `quota_parse`, `quota_reset_parse` | HTTP `status` and raw provider response body |
 
-Successful metadata uses `{"result": VALUE}`. Plan results are objects with
-`method`, `url`, and string-to-string `headers`; their separate raw body holds
-the outbound HTTP payload. The host validates URL/auth/identity constraints
-and performs HTTP itself. Parse results must deserialize into the host's
-corresponding token, identity, model, quota, or reset types.
-
-Provider protocol failures use `{"protocol_error": VALUE}` with an empty body
-and ABI success status, where `VALUE` is the shared Codex error representation.
-This is distinct from ABI `PluginCallError`. The concrete result/error schemas
-are coupled to the host Codex adapter and external connector release; neither
-the generic loader nor ABI version alone establishes their compatibility.
+These commands use the same result and error envelopes and plan structure.
+The host validates the credential and identity headers before dispatch.
 
 ## Errors and memory
 
@@ -601,6 +591,7 @@ secret wrappers when their owned contents are no longer needed.
 
 - [Generic host adapter](../../../src/application/connector.rs)
 - [Codex data-plane adapter](../../../src/application/codex/attempt.rs)
+- [Host OAuth protocol](../../../src/application/oauth/protocol.rs)
 - [Codex control adapter](../../../src/application/codex/protocol.rs)
 - [Multipart host adapter](../../../src/application/request_body.rs)
 - [Runnable Responses example](../examples/responses.rs)

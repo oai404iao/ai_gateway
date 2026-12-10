@@ -49,6 +49,101 @@ fn uppercase_digest_is_rejected_before_loading_a_valid_library() {
 }
 
 #[test]
+fn codex_without_host_oauth_is_unavailable_in_both_snapshot_paths() {
+    use ai_gateway::{
+        persistence::{
+            FORWARDING_SETTINGS_KEY, PluginArtifactRecord, PluginRuntimeRecords,
+            PluginSettingsRecord, PluginStateRecord, RuntimeConfigRecords,
+            SystemSessionAffinitySettingsInput, SystemSettingsRecord,
+        },
+        runtime_config::{
+            compile_runtime_config_with_catalog, compile_runtime_config_with_plugins,
+        },
+    };
+    use ai_gateway_connector_host::DirectoryPluginCatalog;
+
+    let (_directory, path, digest) = fixture_with_flags(
+        1,
+        &[
+            "-DFIXTURE_PLUGIN_ID=\"codex\"",
+            "-DFIXTURE_SETTINGS",
+            "-DFIXTURE_CODEX_LEGACY",
+        ],
+    );
+    let codex = Plugin::load(&path, &digest, "codex").unwrap();
+    let settings = codex
+        .settings_descriptor()
+        .unwrap()
+        .unwrap()
+        .default_document();
+    let configured = codex.configured(&settings, 1).unwrap();
+    configured.validate_attempt_contract().unwrap();
+    let directory = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let catalog = DirectoryPluginCatalog::open(directory.path().join("plugins")).unwrap();
+    let package = catalog.root().join("artifacts/codex").join(&digest);
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::copy(path, package.join("connector.so")).unwrap();
+    let manifest = json!(codex.manifest());
+    std::fs::write(package.join("manifest.json"), manifest.to_string()).unwrap();
+    std::fs::write(
+        package.join("build-info.json"),
+        json!({
+            "schema_version":1,"connector_abi":1,"connector_version":codex.manifest().version,
+            "target":format!("{}-unknown-linux-gnu",std::env::consts::ARCH),
+            "library":"connector.so","library_sha256":digest,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let now = chrono::Utc::now();
+    let records = || RuntimeConfigRecords {
+        control_plane: Default::default(),
+        system_settings: SystemSettingsRecord {
+            setting_key: FORWARDING_SETTINGS_KEY.into(),
+            value: json!({
+                "upstream":{"connect_timeout_seconds":5,"response_header_timeout_seconds":30,"stream_idle_timeout_seconds":30},
+                "passive_health":{"connection_failure_threshold":3,"cooldown_seconds":60},
+                "session_affinity":SystemSessionAffinitySettingsInput::default(),
+            }),
+            updated_at: now,
+        },
+        plugin_records: PluginRuntimeRecords {
+            artifacts: vec![PluginArtifactRecord {
+                plugin_id: "codex".into(),
+                version: codex.manifest().version.clone(),
+                digest: digest.clone(),
+                manifest: manifest.clone(),
+                created_at: now,
+            }],
+            states: vec![PluginStateRecord {
+                plugin_id: "codex".into(),
+                enabled: true,
+                artifact_digest: Some(digest.clone()),
+                revision: 1,
+                updated_at: now,
+            }],
+            settings: vec![PluginSettingsRecord {
+                plugin_id: "codex".into(),
+                schema_version: 1,
+                values: settings.values.clone(),
+                revision: 1,
+                updated_at: now,
+            }],
+        },
+    };
+    let plugins = ConnectorPlugins::from_plugins([configured]).unwrap();
+    let installed = compile_runtime_config_with_catalog(records(), &catalog).unwrap();
+    let direct = compile_runtime_config_with_plugins(records(), &plugins).unwrap();
+    for snapshot in [installed, direct] {
+        assert!(
+            snapshot.plugins().get("codex").is_none(),
+            "registered Codex cannot initialize host OAuth"
+        );
+        assert_eq!(snapshot.plugin_error("codex"), Some("invalid_capabilities"));
+    }
+}
+
+#[test]
 fn managed_plugins_isolate_settings_and_keep_other_channels_when_missing_or_disabled() {
     use ai_gateway::{
         domain::ApiOperation,

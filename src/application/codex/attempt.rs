@@ -7,12 +7,12 @@ use axum::http::HeaderMap;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::domain::ApiOperation;
+use crate::{application::oauth::HostOauthCredential, domain::ApiOperation};
 
-use super::{CodexConnectorService, CompiledCodexCredential};
+use super::{CodexConnectorService, CodexCredentialContext};
 
 pub(crate) struct CodexAttempt {
-    credential: Arc<CompiledCodexCredential>,
+    credential: Arc<HostOauthCredential<CodexCredentialContext>>,
     service: CodexConnectorService,
     routing_inputs: OnceLock<(Value, Value)>,
 }
@@ -34,7 +34,7 @@ pub(crate) enum CodexAttemptError {
 
 impl CodexAttempt {
     pub(crate) fn new(
-        credential: Arc<CompiledCodexCredential>,
+        credential: Arc<HostOauthCredential<CodexCredentialContext>>,
         service: CodexConnectorService,
     ) -> Self {
         Self {
@@ -65,8 +65,8 @@ impl CodexAttempt {
 
     pub(crate) fn add_header_metadata(&self, metadata: &mut Value) {
         metadata["access_token"] = json!(self.credential.access_token());
-        metadata["account_id"] = json!(self.credential.account_id());
-        metadata["is_fedramp"] = json!(self.credential.is_fedramp());
+        metadata["account_id"] = json!(self.credential.context().account_id.as_deref());
+        metadata["is_fedramp"] = json!(self.credential.context().is_fedramp);
         if let Some((model, tier)) = self.routing_inputs.get() {
             metadata["model"] = model.clone();
             metadata["service_tier"] = tier.clone();
@@ -77,8 +77,8 @@ impl CodexAttempt {
         if !super::credential_headers_match(
             headers,
             Some(self.credential.access_token()),
-            self.credential.account_id(),
-            self.credential.is_fedramp(),
+            self.credential.context().account_id.as_deref(),
+            self.credential.context().is_fedramp,
         ) {
             return Err(CodexAttemptError::InvalidCredentials);
         }

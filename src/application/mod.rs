@@ -9,6 +9,7 @@ mod connector;
 mod control_plane;
 pub mod diagnostics;
 mod model_sync;
+pub mod oauth;
 mod proxy;
 mod proxy_test;
 mod request_body;
@@ -34,9 +35,8 @@ pub use channel_models::{
     ChannelModelDiscoveryService,
 };
 pub use codex::{
-    CodexConnectorError, CodexConnectorService, CodexCredentialRuntime, CodexCredentialUnavailable,
-    CodexOauthCompleteInput, CodexOauthStartResponse, CodexQuotaResetResponse,
-    CompiledCodexCredential,
+    CodexConnectorError, CodexConnectorService, CodexOauthCompleteInput, CodexOauthStartResponse,
+    CodexQuotaResetResponse,
 };
 pub use connector::UpstreamConnectorRegistry;
 pub(crate) use connector::{

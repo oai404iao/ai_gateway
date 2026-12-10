@@ -1,5 +1,7 @@
 //! In-crate local-provider contract for the application's durable dispatch boundary.
 
+use ai_gateway_connector_host::ConnectorPlugins;
+
 use super::*;
 use crate::{
     persistence::{
@@ -138,11 +140,10 @@ async fn local_validation_precedes_intent_and_cancelled_http_remains_fenced() {
         coordinator,
         runtime,
         Arc::new(UpstreamClientRegistry::new()),
-        CodexEndpoints {
-            issuer: base.parse().unwrap(),
-            responses_base_url: format!("{base}/backend-api/codex").parse().unwrap(),
-        },
-        crate::test_plugins::codex_plugins(),
+        CodexEndpoints::for_test(
+            base.parse().unwrap(),
+            format!("{base}/backend-api/codex").parse().unwrap(),
+        ),
     )
     .await
     .unwrap();
@@ -334,11 +335,10 @@ async fn model_discovery_fetches_supported_codex_models_for_the_credential() {
         coordinator,
         Arc::clone(&runtime),
         Arc::new(UpstreamClientRegistry::new()),
-        CodexEndpoints {
-            issuer: base.parse().unwrap(),
-            responses_base_url: format!("{base}/backend-api/codex").parse().unwrap(),
-        },
-        crate::test_plugins::codex_plugins(),
+        CodexEndpoints::for_test(
+            base.parse().unwrap(),
+            format!("{base}/backend-api/codex").parse().unwrap(),
+        ),
     )
     .await
     .unwrap();
