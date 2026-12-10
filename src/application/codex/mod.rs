@@ -40,7 +40,9 @@ use protocol::{
     state_hash, state_matches,
 };
 
-pub(crate) use attempt::{CodexAttemptError, PreparedCodexAttempt};
+pub(crate) use attempt::{
+    CodexAttempt, CodexAttemptError, LEGACY_CODEX_CONTEXT_HEADERS, plugin_error,
+};
 pub use runtime::{CodexCredentialRuntime, CodexCredentialUnavailable, CompiledCodexCredential};
 
 const OAUTH_FLOW_TTL: chrono::Duration = chrono::Duration::minutes(15);

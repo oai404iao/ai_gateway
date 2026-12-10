@@ -1,6 +1,12 @@
 //! Materializes one HTTP candidate from the same policy-filtered client input on every attempt.
 
-use std::{io, time::Instant};
+use std::{
+    future::Future,
+    io,
+    pin::Pin,
+    task::{Context, Poll},
+    time::Instant,
+};
 
 use axum::http::{
     HeaderMap, HeaderValue, Method, Uri,
@@ -47,6 +53,15 @@ pub(super) struct PreparedHttpRequest {
     pub timeouts: ResolvedUpstreamTimeouts,
     pub facts: UpstreamRequestFacts,
     pub diagnostic_request_body: Option<Bytes>,
+}
+
+// Keep HTTP preparation and response assembly poll frames separate from the retry loop.
+#[inline(never)]
+pub(super) fn poll_http_phase<F: Future>(
+    future: Pin<&mut F>,
+    cx: &mut Context<'_>,
+) -> Poll<F::Output> {
+    future.poll(cx)
 }
 
 impl HttpRequestInput<'_> {

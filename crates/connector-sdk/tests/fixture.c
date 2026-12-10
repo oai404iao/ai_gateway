@@ -175,6 +175,8 @@ static uint32_t dispatch(
         const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"},{\"protocol\":\"sse\",\"response\":\"sse\"}]}";
 #elif FIXTURE_DESCRIPTOR_MODE == 10
         const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"}]" FIXTURE_USAGE_DESCRIPTOR "}";
+#elif FIXTURE_DESCRIPTOR_MODE == 11
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":true,\"successful_response_is_sse\":false,\"changes_request_body\":false,\"allows_automatic_retry\":true},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"}]}";
 #else
         const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"}]" FIXTURE_USAGE_DESCRIPTOR "}";
 #endif
@@ -199,8 +201,25 @@ static uint32_t dispatch(
         return AI_GATEWAY_CONNECTOR_OK;
     }
     if (equals(command, "attempt.headers")) {
+#if FIXTURE_DESCRIPTOR_MODE == 11
+        char *input = malloc((size_t)metadata.len + 1);
+        if (input == NULL) abort();
+        memcpy(input, metadata.ptr, (size_t)metadata.len);
+        input[metadata.len] = '\0';
+        const char *context = strstr(input, "\"request_context\":{");
+        const char *id = context == NULL ? NULL : strstr(context, "\"request_id\":\"");
+        char uuid[37];
+        int parsed = id == NULL ? 0 : sscanf(id, "\"request_id\":\"%36[0-9a-f-]", uuid);
+        free(input);
+        if (parsed != 1 || strlen(uuid) != 36) return AI_GATEWAY_CONNECTOR_ERROR;
+        char value[128];
+        int n = snprintf(value, sizeof(value), "{\"set\":{\"x-fixture-request-id\":\"%s\"},\"remove\":[]}", uuid);
+        if (n < 0 || (size_t)n >= sizeof(value)) abort();
+        output->metadata = copy(value, (size_t)n);
+#else
         const char value[] = "{\"set\":{\"x-provider\":\"fixture\",\"authorization\":\"plugin-value\",\"content-type\":\"application/json\"},\"remove\":[\"x-remove\"]}";
         output->metadata = copy(value, sizeof(value) - 1);
+#endif
         return AI_GATEWAY_CONNECTOR_OK;
     }
     if (equals(command, "attempt.body")) {
@@ -259,6 +278,9 @@ static const char manifest[] =
     "\"settings.describe/v1\",\"settings.validate/v1\",\"settings.compile/v1\",\"settings.migrate/v1\","
 #endif
     "\"attempt.body\",\"attempt.target\","
+#if FIXTURE_DESCRIPTOR_MODE == 11
+    "\"attempt.context\","
+#endif
 #ifndef FIXTURE_OMIT_HEADERS
     "\"attempt.headers\","
 #endif

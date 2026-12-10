@@ -2,18 +2,15 @@
 
 use std::sync::{Arc, OnceLock};
 
-use ai_gateway_connector_host::{Plugin, PluginError};
-use axum::http::{HeaderMap, HeaderValue, Uri};
-use bytes::Bytes;
-use reqwest::Url;
+use ai_gateway_connector_host::PluginError;
+use axum::http::{HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::domain::{ApiOperation, CompiledChannel, RequestProtocol};
+use crate::domain::ApiOperation;
 
-use super::{CodexCredentialRuntime, CodexCredentialUnavailable, CompiledCodexCredential};
+use super::{CodexConnectorService, CompiledCodexCredential};
 
-#[derive(Clone)]
 enum BoundResponseRouting {
     Invalid,
     Valid {
@@ -22,16 +19,13 @@ enum BoundResponseRouting {
     },
 }
 
-#[derive(Clone)]
-pub(crate) struct PreparedCodexAttempt {
+pub(crate) const LEGACY_CODEX_CONTEXT_HEADERS: &[&str] =
+    &["session-id", "thread-id", "x-codex-window-id"];
+
+pub(crate) struct CodexAttempt {
     credential: Arc<CompiledCodexCredential>,
-    plugin: Arc<Plugin>,
-    operation: ApiOperation,
-    request_context: Value,
+    service: CodexConnectorService,
     routing_state: OnceLock<BoundResponseRouting>,
-    preserves_affinity_on_failure: bool,
-    successful_response_is_sse: bool,
-    changes_request_body: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -49,79 +43,25 @@ pub(crate) enum CodexAttemptError {
     },
 }
 
-impl PreparedCodexAttempt {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare(
-        runtime: &CodexCredentialRuntime,
-        plugin: Arc<Plugin>,
-        credential_id: Uuid,
-        operation: ApiOperation,
-        affinity_cache_hit: bool,
-        client_headers: &HeaderMap,
-        affinity_hash: Option<[u8; 32]>,
-    ) -> Result<Self, CodexCredentialUnavailable> {
-        let capabilities = plugin
-            .attempt_descriptor(operation.as_str())
-            .map_err(|_| CodexCredentialUnavailable::Unavailable)?
-            .capabilities
-            .clone();
-        let request_context = plugin
-            .call(
-                "attempt.context",
-                &json!({
-                    "operation":operation,"credential_id":credential_id,"request_id":Uuid::new_v4(),
-                    "affinity_hash":affinity_hash,"headers":identity_headers(client_headers),
-                }),
-                &[],
-            )
-            .map_err(|_| CodexCredentialUnavailable::Unavailable)?
-            .metadata;
-        Ok(Self {
-            credential: runtime.credential(credential_id, affinity_cache_hit)?,
-            plugin,
-            operation,
-            request_context,
+impl CodexAttempt {
+    pub(crate) fn new(
+        credential: Arc<CompiledCodexCredential>,
+        service: CodexConnectorService,
+    ) -> Self {
+        Self {
+            credential,
+            service,
             routing_state: OnceLock::new(),
-            preserves_affinity_on_failure: capabilities.preserves_affinity_on_failure,
-            successful_response_is_sse: capabilities.successful_response_is_sse,
-            changes_request_body: capabilities.changes_request_body,
-        })
+        }
     }
 
-    pub(crate) fn plugin(&self) -> &Arc<Plugin> {
-        &self.plugin
-    }
-
-    pub(crate) fn adapt_body(
+    pub(crate) fn bind_response_routing(
         &self,
-        body: Bytes,
-        protocol: RequestProtocol,
-    ) -> Result<Bytes, CodexAttemptError> {
-        let metadata = body_metadata(self.operation, protocol, &self.request_context);
-        self.plugin
-            .call("attempt.body", &metadata, &body)
-            .map(|out| Bytes::from(out.body))
-            .map_err(plugin_error)
-    }
-
-    pub(crate) fn upstream_url(
-        &self,
-        channel: &CompiledChannel,
-        uri: &Uri,
-    ) -> Result<Url, CodexAttemptError> {
-        let output = self.plugin.call("attempt.target", &json!({
-            "operation": self.operation, "base_url": channel.base_url().as_str(), "query": uri.query(),
-        }), &[]).map_err(plugin_error)?;
-        let url = output.metadata["url"]
-            .as_str()
-            .ok_or(CodexAttemptError::InvalidTarget)?;
-        super::super::connector::validate_plugin_target(channel, url)
-            .map_err(|_| CodexAttemptError::InvalidTarget)
-    }
-
-    pub(crate) fn bind_response_routing(&self, body: &Value) -> Result<(), CodexAttemptError> {
+        operation: ApiOperation,
+        body: &Value,
+    ) -> Result<(), CodexAttemptError> {
         if matches!(
-            self.operation,
+            operation,
             ApiOperation::Responses | ApiOperation::ResponsesWebSocket
         ) {
             self.routing_state
@@ -131,39 +71,31 @@ impl PreparedCodexAttempt {
         Ok(())
     }
 
-    pub(crate) fn inject_headers(
-        &self,
-        headers: &mut HeaderMap,
-        protocol: RequestProtocol,
-    ) -> Result<(), CodexAttemptError> {
-        let mut metadata = body_metadata(self.operation, protocol, &self.request_context);
-        metadata["headers"] = super::super::connector::plugin_header_metadata(headers);
+    pub(crate) fn add_credentials(&self, metadata: &mut Value) {
         metadata["access_token"] = json!(self.credential.access_token());
         metadata["account_id"] = json!(self.credential.account_id());
         metadata["is_fedramp"] = json!(self.credential.is_fedramp());
-        let output = self
-            .plugin
-            .call("attempt.headers", &metadata, &[])
-            .map_err(plugin_error)?;
-        let mut updated = headers.clone();
-        super::super::connector::apply_plugin_headers(&mut updated, &output.metadata)
-            .map_err(|_| CodexAttemptError::InvalidCredentials)?;
+    }
+
+    pub(crate) fn validate_headers(
+        &self,
+        headers: &mut HeaderMap,
+    ) -> Result<(), CodexAttemptError> {
         if !super::credential_headers_match(
-            &updated,
+            headers,
             Some(self.credential.access_token()),
             self.credential.account_id(),
             self.credential.is_fedramp(),
         ) {
             return Err(CodexAttemptError::InvalidCredentials);
         }
-        // The hint must describe the validated outbound request, never a caller or plugin hint header.
-        updated.remove("x-codex-routing-hint");
+        // The pinned plugin relies on the host to generate the hint from the validated request.
+        headers.remove("x-codex-routing-hint");
         if let Some(state) = self.routing_state.get()
-            && let Some(hint) = build_response_routing_hint(state, &updated)
+            && let Some(hint) = build_response_routing_hint(state, headers)
         {
-            updated.insert("x-codex-routing-hint", hint);
+            headers.insert("x-codex-routing-hint", hint);
         }
-        *headers = updated;
         Ok(())
     }
 
@@ -171,47 +103,16 @@ impl PreparedCodexAttempt {
         self.credential.credential_id()
     }
 
-    pub(crate) fn refresh_generation(&self) -> i64 {
-        self.credential.refresh_generation()
+    pub(crate) fn report_unauthorized(&self) {
+        let service = self.service.clone();
+        let credential_id = self.credential_id();
+        let refresh_generation = self.credential.refresh_generation();
+        tokio::spawn(async move {
+            service
+                .report_unauthorized(credential_id, refresh_generation)
+                .await;
+        });
     }
-
-    pub(crate) fn preserves_affinity_on_failure(&self) -> bool {
-        self.preserves_affinity_on_failure
-    }
-
-    pub(crate) fn successful_response_is_sse(&self) -> bool {
-        self.successful_response_is_sse
-    }
-
-    pub(crate) fn is_image_edit(&self) -> bool {
-        self.operation == ApiOperation::ImagesEdit
-    }
-
-    pub(crate) fn changes_request_body(&self) -> bool {
-        self.changes_request_body
-    }
-}
-
-fn identity_headers(headers: &HeaderMap) -> Value {
-    Value::Object(
-        headers
-            .iter()
-            .filter_map(|(name, value)| match name.as_str() {
-                "session-id" | "thread-id" | "x-codex-window-id" => {
-                    Some((name.to_string(), Value::from(value.to_str().ok()?)))
-                }
-                _ => None,
-            })
-            .collect(),
-    )
-}
-
-fn body_metadata(
-    operation: ApiOperation,
-    protocol: RequestProtocol,
-    request_context: &Value,
-) -> Value {
-    json!({"operation":operation,"protocol":protocol,"request_context":request_context})
 }
 
 fn is_valid_routing_hint_component(s: &str) -> bool {
@@ -265,7 +166,7 @@ fn build_response_routing_hint(
     HeaderValue::from_str(&hint).ok()
 }
 
-fn plugin_error(error: PluginError) -> CodexAttemptError {
+pub(crate) fn plugin_error(error: PluginError) -> CodexAttemptError {
     match error.code() {
         Some("streaming_required") => CodexAttemptError::StreamingRequired,
         Some("search_streaming_unsupported") => CodexAttemptError::SearchStreamingUnsupported,
@@ -296,36 +197,6 @@ fn plugin_error(error: PluginError) -> CodexAttemptError {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn context_exposes_only_identity_headers_and_body_gets_no_credentials() {
-        let mut headers = HeaderMap::new();
-        for (name, value) in [
-            ("session-id", "session"),
-            ("thread-id", "thread"),
-            ("x-codex-window-id", "window"),
-            ("authorization", "Bearer downstream-secret"),
-            ("x-api-key", "downstream-secret"),
-            ("cookie", "id=private"),
-            ("x-custom", "private"),
-        ] {
-            headers.insert(name, HeaderValue::from_static(value));
-        }
-        assert_eq!(
-            identity_headers(&headers),
-            json!({"session-id":"session","thread-id":"thread","x-codex-window-id":"window"})
-        );
-        let context = json!({"session_id":"session"});
-        for (operation, protocol) in [
-            (ApiOperation::Responses, RequestProtocol::Sse),
-            (ApiOperation::ResponsesWebSocket, RequestProtocol::WebSocket),
-        ] {
-            assert_eq!(
-                body_metadata(operation, protocol, &context),
-                json!({"operation":operation,"protocol":protocol,"request_context":context})
-            );
-        }
-    }
 
     #[test]
     fn hint_uses_only_unambiguous_wire_model_and_tier() {

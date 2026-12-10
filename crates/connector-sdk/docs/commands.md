@@ -169,10 +169,10 @@ or misleading; it is **not** merely a declaration that the operation supports
 client-selected SSE. Ordinary Responses pass-through plugins should return
 `false`.
 
-The generic host adapter consumes the SSE flag, always treats plugin body
-adaptation as potentially modifying bytes, does not preserve failed-request
-affinity, and never automatically retries a dispatched plugin request. The
-Codex adapter additionally uses the other two required flags.
+The host uses these flags for every plugin. For HTTP, `changes_request_body`
+signals that body-dependent request headers may be stale. A failed attempt
+with a cache hit and `preserves_affinity_on_failure: true` keeps the binding
+and suppresses automatic HTTP failover.
 
 The descriptor also accepts three optional fields:
 
@@ -180,15 +180,15 @@ The descriptor also accepts three optional fields:
 | --- | --- | --- |
 | `auth_mode` | `"channel_standard"` | Use the channel's standard authentication or declare `"host_oauth"` to require the [host-managed OAuth commands](#host-managed-oauth). |
 | `context_headers` | `[]` | List of incoming header names eligible for inclusion in the `attempt.context` input. |
-| `capabilities.allows_automatic_retry` | `false` | Declare support for automatic retry subject to host policy. |
+| `capabilities.allows_automatic_retry` | `false` | Opt into HTTP retry subject to the operation, host retry policy and budget, and the affinity rule above. |
 
 The host applies these defaults when reading older descriptors. The Rust SDK
 emits all three fields when serializing `AttemptDescriptor`, even at their
 defaults. Earlier protocol-3 hosts reject these fields as unknown.
 
-The current host preflight checks the `host_oauth` command declarations.
-The existing request adapters continue to own credential selection, context
-projection, and retry decisions.
+Preflight checks the `host_oauth` command declarations. The host selects
+credentials and applies retry policy. The descriptor controls the projection
+of incoming headers into `attempt.context`.
 
 Protocol entries are unique and nonempty and must match
 the operation's protocol values above. `response` is `passthrough`, `json`, or
@@ -199,8 +199,8 @@ transport grant. The host intersects these declarations with configured
 capabilities before routing; it does not add a database transport or rewrite
 the client's API format. `successful_response_is_sse:true` cannot be combined
 with a `json` response entry.
-The existing Codex request adapter passes responses through without dispatching
-response-adapter commands.
+The selected protocol's `response` mode controls response adaptation for every
+plugin.
 
 Descriptors are deterministic for the pinned configured generation, including
 its settings; the host may cache them. New settings do not modify in-flight
@@ -283,12 +283,17 @@ it absent, and custom-header authentication sets only its configured header.
 Shared outbound policy remains
 in force immediately before transport dispatch.
 
-The Codex adapter first invokes `attempt.context` with `operation`,
-`credential_id`, a per-logical-request `request_id`, nullable `affinity_hash`
-(32 integer bytes), and a `headers` object containing only the supplied
-`session-id`, `thread-id`, and `x-codex-window-id` identity headers. The host
-passes the opaque result as `request_context` on body/header calls. The plugin owns
-installation-ID derivation, request identity, and privacy normalization.
+Before preparing an attempt, the host invokes `attempt.context` if the plugin
+manifest declares it. The input contains `operation`, nullable `credential_id`,
+`request_id`, nullable `affinity_hash` (32 integer bytes), and a `headers` object.
+The same `request_id` is used across candidates for an HTTP request or one
+WebSocket `response.create`. The host matches `context_headers` case-insensitively
+against its client header policy and excludes protected and Connection-nominated
+headers. An empty list produces an empty object. As a compatibility exception,
+Codex OAuth with the pinned 0.2.1 `channel_standard` descriptor uses `session-id`,
+`thread-id`, and `x-codex-window-id` when the list is empty.
+
+The host passes the opaque result as `request_context` on body and header calls.
 
 Both Codex body and header calls receive `operation`, `protocol`, and
 `request_context`. Only the header call receives the current `headers` and the

@@ -548,6 +548,7 @@ impl ResponsesWebSocketSession {
             send_proxy_error(client, error).await;
             return SessionAction::Close;
         }
+        let request_id = completion.request_id();
         let retry = snapshot.system_settings().request_retry();
         let max_retries = if retry.enabled() {
             retry.max_retries()
@@ -576,6 +577,7 @@ impl ResponsesWebSocketSession {
             let connector = match self.proxy.connectors.prepare(
                 &current_channel,
                 ApiOperation::ResponsesWebSocket,
+                request_id,
                 connector_affinity_hit,
                 &self.request_headers,
                 Some(connector_seed),
@@ -1187,7 +1189,7 @@ async fn relay_upstream_response(
                             created_id = event.response_id;
                         }
                         let ack = event.control.filter(|control| *control != InterruptControl::Metadata);
-                        if !interrupt.accepts_event(&event, created_id, matches!(connector, PreparedConnectorAttempt::Codex { .. })) {
+                        if !interrupt.accepts_event(&event, created_id, connector.uses_codex_websocket_protocol()) {
                             completion.finish_with_message(
                                 RequestOutcome::UpstreamBodyError,
                                 Some("invalid_interrupt_event"),

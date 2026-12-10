@@ -370,6 +370,13 @@ pub(super) struct AutomaticDisableContext {
 }
 
 impl CompletionGuard {
+    pub(super) fn request_id(&self) -> Uuid {
+        self.context
+            .as_ref()
+            .expect("active request context")
+            .event_id
+    }
+
     pub(super) fn admit_request_log(&mut self) -> Result<(), ProxyError> {
         let Some(context) = &self.context else {
             return Ok(());

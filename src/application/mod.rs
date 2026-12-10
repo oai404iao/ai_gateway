@@ -39,7 +39,9 @@ pub use codex::{
     CompiledCodexCredential,
 };
 pub use connector::UpstreamConnectorRegistry;
-pub(crate) use connector::{ConnectorAttemptError, ConnectorUnavailable};
+pub(crate) use connector::{
+    ConnectorAttemptError, ConnectorUnavailable, sanitize_outbound_request_headers,
+};
 pub use control_plane::{
     ChannelBatchUpdateResult, CodexCredentialBatchResult, ControlPlaneCoordinator,
     ControlPlaneError, ManagedPluginSettingsView, ManagedPluginView, ModelSyncResult,
