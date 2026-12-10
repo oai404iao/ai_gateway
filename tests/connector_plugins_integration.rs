@@ -585,22 +585,32 @@ fn upstream_usage_contracts_require_only_the_selected_parser_command() {
 }
 
 #[test]
-fn codex_protocol_three_accepts_usage_profiles_but_not_response_adapters() {
+fn codex_protocol_three_uses_descriptor_and_declared_response_commands() {
     let usage = r#"-DFIXTURE_USAGE_DESCRIPTOR=",\"usage\":{\"parser\":\"general\",\"format\":\"open_ai_responses\"}""#;
-    for (mode, valid) in [
-        ("-DFIXTURE_DESCRIPTOR_MODE=10", true),
-        ("-DFIXTURE_DESCRIPTOR_MODE=0", false),
-    ] {
-        let (_directory, path, hash) = fixture_with_flags(
-            1,
+    let cases: [(&[&str], bool); 3] = [
+        (
             &[
-                "-DFIXTURE_RESPONSE_ADAPTER",
-                "-DFIXTURE_PLUGIN_ID=\"codex\"",
-                mode,
-                usage,
+                "-DFIXTURE_DESCRIPTOR_MODE=10",
+                "-DFIXTURE_OMIT_RESPONSE_JSON",
             ],
-        );
+            true,
+        ),
+        (&["-DFIXTURE_OMIT_RESPONSE_JSON"], false),
+        (&[], true),
+    ];
+    for (options, valid) in cases {
+        let mut flags = vec![
+            "-DFIXTURE_RESPONSE_ADAPTER",
+            "-DFIXTURE_PLUGIN_ID=\"codex\"",
+            usage,
+        ];
+        flags.extend_from_slice(options);
+        let (_directory, path, hash) = fixture_with_flags(1, &flags);
         let plugin = Plugin::load(&path, &hash, "codex").unwrap();
-        assert_eq!(plugin.validate_attempt_contract().is_ok(), valid);
+        assert_eq!(
+            plugin.validate_attempt_contract().is_ok(),
+            valid,
+            "{flags:?}"
+        );
     }
 }

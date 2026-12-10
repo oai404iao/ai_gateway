@@ -29,6 +29,14 @@ pub enum ResponseMode {
     Sse,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AttemptAuthMode {
+    #[default]
+    ChannelStandard,
+    HostOauth,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ProtocolCapability {
@@ -42,6 +50,8 @@ pub struct AttemptCapabilities {
     pub preserves_affinity_on_failure: bool,
     pub successful_response_is_sse: bool,
     pub changes_request_body: bool,
+    #[serde(default)]
+    pub allows_automatic_retry: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -51,6 +61,10 @@ pub struct AttemptDescriptor {
     pub protocols: Vec<ProtocolCapability>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<crate::UsageDescriptor>,
+    #[serde(default)]
+    pub auth_mode: AttemptAuthMode,
+    #[serde(default)]
+    pub context_headers: Vec<String>,
 }
 
 impl AttemptDescriptor {
@@ -204,10 +218,13 @@ mod tests {
     fn descriptor() -> AttemptDescriptor {
         AttemptDescriptor {
             usage: None,
+            auth_mode: AttemptAuthMode::HostOauth,
+            context_headers: vec!["session-id".into()],
             capabilities: AttemptCapabilities {
                 preserves_affinity_on_failure: false,
                 successful_response_is_sse: false,
                 changes_request_body: false,
+                allows_automatic_retry: true,
             },
             protocols: vec![
                 ProtocolCapability {
@@ -227,6 +244,9 @@ mod tests {
         let descriptor = descriptor();
         let encoded = serde_json::to_value(&descriptor).unwrap();
         assert_eq!(encoded["protocols"][0]["protocol"], "non_stream");
+        assert_eq!(encoded["auth_mode"], "host_oauth");
+        assert_eq!(encoded["context_headers"], json!(["session-id"]));
+        assert_eq!(encoded["capabilities"]["allows_automatic_retry"], true);
         assert_eq!(
             serde_json::from_value::<AttemptDescriptor>(encoded).unwrap(),
             descriptor
@@ -260,6 +280,25 @@ mod tests {
             }))
             .is_err()
         );
+    }
+
+    #[test]
+    fn legacy_attempt_descriptors_default_new_fields() {
+        let descriptor: AttemptDescriptor = serde_json::from_value(json!({
+            "capabilities": {
+                "preserves_affinity_on_failure": true,
+                "successful_response_is_sse": false,
+                "changes_request_body": true
+            },
+            "protocols": [{"protocol":"non_stream","response":"passthrough"}]
+        }))
+        .unwrap();
+        assert_eq!(descriptor.auth_mode, AttemptAuthMode::ChannelStandard);
+        assert!(descriptor.context_headers.is_empty());
+        assert!(!descriptor.capabilities.allows_automatic_retry);
+        assert!(descriptor.capabilities.preserves_affinity_on_failure);
+        assert!(descriptor.capabilities.changes_request_body);
+        assert!(descriptor.validate_for_operation("responses"));
     }
 
     #[test]

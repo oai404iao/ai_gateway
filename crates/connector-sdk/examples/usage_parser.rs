@@ -65,6 +65,7 @@ fn capabilities() -> AttemptCapabilities {
         preserves_affinity_on_failure: false,
         successful_response_is_sse: false,
         changes_request_body: false,
+        allows_automatic_retry: false,
     }
 }
 
@@ -132,6 +133,8 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
                 })
                 .collect(),
             usage: Some(usage),
+            auth_mode: Default::default(),
+            context_headers: Vec::new(),
         }),
         "attempt.body" => Ok(PluginOutput {
             metadata: json!({}),

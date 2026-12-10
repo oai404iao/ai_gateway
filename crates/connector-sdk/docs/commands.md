@@ -20,6 +20,7 @@ features your connector needs:
 | Plan replayable multipart edits | [Images edit planning](#images-edit-planning) |
 | Adapt same-format JSON or SSE content | [Response adaptation](#bounded-response-adaptation-protocol-3) |
 | Select or implement a pure usage parser | [Usage normalization](#usage-normalization) |
+| Declare host-managed OAuth support | [Host-managed OAuth](#host-managed-oauth) |
 | Implement the provider-specific Codex lifecycle | [Codex control adapter](#codex-control-adapter) |
 
 ## Protocol versions
@@ -149,16 +150,20 @@ Input is `{"operation":"chat_completion"}` with an empty raw body. Return an
   "capabilities": {
     "preserves_affinity_on_failure": false,
     "successful_response_is_sse": false,
-    "changes_request_body": false
+    "changes_request_body": false,
+    "allows_automatic_retry": false
   },
   "protocols": [
     {"protocol":"non_stream","response":"json"},
     {"protocol":"sse","response":"sse"}
-  ]
+  ],
+  "auth_mode": "channel_standard",
+  "context_headers": []
 }
 ```
 
-All three capability flags are required booleans. `successful_response_is_sse` means a successful
+`preserves_affinity_on_failure`, `successful_response_is_sse`, and
+`changes_request_body` are required booleans. `successful_response_is_sse` means a successful
 response is intrinsically SSE even when its upstream Content-Type is missing
 or misleading; it is **not** merely a declaration that the operation supports
 client-selected SSE. Ordinary Responses pass-through plugins should return
@@ -167,8 +172,23 @@ client-selected SSE. Ordinary Responses pass-through plugins should return
 The generic host adapter consumes the SSE flag, always treats plugin body
 adaptation as potentially modifying bytes, does not preserve failed-request
 affinity, and never automatically retries a dispatched plugin request. The
-Codex adapter additionally uses the other two flags. A plugin cannot use these
-fields to acquire retry privileges or bypass admission.
+Codex adapter additionally uses the other two required flags.
+
+The descriptor also accepts three optional fields:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `auth_mode` | `"channel_standard"` | Use the channel's standard authentication or declare `"host_oauth"` to require the [host-managed OAuth commands](#host-managed-oauth). |
+| `context_headers` | `[]` | List of incoming header names eligible for inclusion in the `attempt.context` input. |
+| `capabilities.allows_automatic_retry` | `false` | Declare support for automatic retry subject to host policy. |
+
+The host applies these defaults when reading older descriptors. The Rust SDK
+emits all three fields when serializing `AttemptDescriptor`, even at their
+defaults. Earlier protocol-3 hosts reject these fields as unknown.
+
+The current host preflight checks the `host_oauth` command declarations.
+The existing request adapters continue to own credential selection, context
+projection, and retry decisions.
 
 Protocol entries are unique and nonempty and must match
 the operation's protocol values above. `response` is `passthrough`, `json`, or
@@ -179,9 +199,8 @@ transport grant. The host intersects these declarations with configured
 capabilities before routing; it does not add a database transport or rewrite
 the client's API format. `successful_response_is_sse:true` cannot be combined
 with a `json` response entry.
-Codex protocol 3 may select usage normalization, but its response entries must
-remain `passthrough`: the Codex host adapter does not dispatch response-adapter
-commands.
+The existing Codex request adapter passes responses through without dispatching
+response-adapter commands.
 
 Descriptors are deterministic for the pinned configured generation, including
 its settings; the host may cache them. New settings do not modify in-flight
@@ -506,6 +525,25 @@ The SDK exposes `CanonicalUsage::validate`, `UsageDescriptor::validate_bounds`,
 `UsageParseInput::validate_bounds`, and `UsageParseOutput::validate_bounds`.
 The host independently checks output body emptiness and never accepts monetary
 fields in the counter-only result.
+
+## Host-managed OAuth
+
+When any operation declares `auth_mode: "host_oauth"`, the manifest must list
+all seven versioned OAuth commands. The host checks presence during attempt
+preflight. `"channel_standard"` imposes no OAuth command requirements.
+
+| Command | Contract |
+| --- | --- |
+| `oauth.endpoints/v1` | Describe the endpoints needed by the host to coordinate the OAuth flow. |
+| `oauth.authorize_url/v1` | Build the authorization URL using the host's state and PKCE challenge. |
+| `oauth.parse_callback/v1` | Extract the authorization code and state from the callback URL. The host validates state. |
+| `oauth.exchange_plan/v1` | Plan the token exchange HTTP request from the authorization code and PKCE verifier. |
+| `oauth.exchange_parse/v1` | Parse the exchange response from its HTTP status and raw body. |
+| `oauth.refresh_plan/v1` | Plan the token refresh HTTP request from the current refresh token. |
+| `oauth.refresh_parse/v1` | Parse the refresh response from its HTTP status and raw body. |
+
+The host owns state, credential handling, and execution of exchange and refresh
+requests. The existing Codex OAuth runtime uses the commands below.
 
 ## Codex control adapter
 

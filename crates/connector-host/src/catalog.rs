@@ -959,7 +959,14 @@ mod tests {
         let configured = plugin
             .configured(&descriptor.default_document(), 7)
             .unwrap();
-        assert!(configured.attempt_descriptor("responses").is_ok());
+        configured.validate_attempt_contract().unwrap();
+        assert_eq!(
+            configured
+                .attempt_descriptor("responses")
+                .unwrap()
+                .auth_mode,
+            ai_gateway_connector_sdk::AttemptAuthMode::ChannelStandard
+        );
         fs::remove_file(&artifact.path).unwrap();
         assert!(catalog.discover().unwrap().is_empty());
         assert_eq!(
