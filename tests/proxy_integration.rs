@@ -3406,7 +3406,7 @@ async fn plugin_retry_reuses_request_id_and_preserves_a_warm_affinity_binding() 
         None,
         Decimal::ZERO,
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -3424,7 +3424,7 @@ async fn plugin_retry_reuses_request_id_and_preserves_a_warm_affinity_binding() 
     let routing = RoutingRuntime::new(PassiveHealthPolicy::default());
     let proxy = ProxyService::with_log_sink_and_routing(
         configured.runtime,
-        1_048_576,
+        Default::default(),
         Arc::new(logs),
         routing.clone(),
     )

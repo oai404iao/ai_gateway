@@ -824,7 +824,8 @@ async fn observed_auto_service_tier_preserves_outbound_tier_billing_in_sse_and_j
         .unwrap(),
     ));
     let app_sse = http::router(
-        ProxyService::with_log_sink(runtime_sse, 1_048_576, Arc::new(sink_sse.clone())).unwrap(),
+        ProxyService::with_log_sink(runtime_sse, Default::default(), Arc::new(sink_sse.clone()))
+            .unwrap(),
     );
     let resp_sse = app_sse
         .oneshot(
@@ -866,7 +867,12 @@ async fn observed_auto_service_tier_preserves_outbound_tier_billing_in_sse_and_j
         .unwrap(),
     ));
     let app_json = http::router(
-        ProxyService::with_log_sink(runtime_json, 1_048_576, Arc::new(sink_json.clone())).unwrap(),
+        ProxyService::with_log_sink(
+            runtime_json,
+            Default::default(),
+            Arc::new(sink_json.clone()),
+        )
+        .unwrap(),
     );
     let resp_json = app_json
         .oneshot(
@@ -951,7 +957,7 @@ async fn channel_request_json_transforms_affect_billing_and_recompute_on_retry()
     let sink = RecordingSink::default();
     let runtime = Arc::new(RuntimeConfig::new(compile_control_plane(records).unwrap()));
     let app = http::router(
-        ProxyService::with_log_sink(runtime, 1_048_576, Arc::new(sink.clone())).unwrap(),
+        ProxyService::with_log_sink(runtime, Default::default(), Arc::new(sink.clone())).unwrap(),
     );
     let resp = app
         .oneshot(
@@ -1035,8 +1041,12 @@ async fn channel_request_json_transforms_affect_billing_and_recompute_on_retry()
         compile_control_plane_with_system_settings(retry_records, retry_settings).unwrap(),
     ));
     let retry_app = http::router(
-        ProxyService::with_log_sink(retry_runtime, 1_048_576, Arc::new(retry_sink.clone()))
-            .unwrap(),
+        ProxyService::with_log_sink(
+            retry_runtime,
+            Default::default(),
+            Arc::new(retry_sink.clone()),
+        )
+        .unwrap(),
     );
     let retry_resp = retry_app
         .oneshot(
