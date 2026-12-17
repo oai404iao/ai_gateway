@@ -474,7 +474,7 @@ fn gateway(
         )
         .expect("the smoke-test route must compile"),
     ));
-    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, Arc::new(logs.clone()))
+    let proxy = ProxyService::with_log_sink(runtime, Default::default(), Arc::new(logs.clone()))
         .expect("the smoke-test upstream client must build");
     SmokeGateway {
         app: http::router(proxy),

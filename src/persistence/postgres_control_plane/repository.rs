@@ -256,7 +256,7 @@ impl PostgresControlPlaneRepository {
         })
     }
 
-    /// Inserts the first database-backed system policy from bootstrap TOML.
+    /// Inserts the first database-backed system policy using the defaults defined in code.
     ///
     /// Existing rows are never overwritten; later runtime reads use the
     /// database as the sole source of truth.

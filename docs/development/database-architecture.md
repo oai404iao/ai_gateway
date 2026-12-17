@@ -19,7 +19,7 @@
 
 | 层 | 所有权与边界 |
 | --- | --- |
-| TOML | 监听器、数据库、spool、秘密文件等进程配置；数据库动态设置缺失时的一次性 bootstrap 值 |
+| TOML | 监听器、数据库、spool、秘密文件等进程配置 |
 | 控制面数据库 | 身份、授权、路由、上游拓扑、动态策略及审计 |
 | `ArcSwap<CompiledRuntimeConfig>` | 完整编译后的不可变配置；数据面选路和策略读取来源 |
 | 独立 Codex 凭证状态 | Token、刷新 generation、额度观测及维护生命周期 |
@@ -79,9 +79,9 @@ SQLSTATE 或任意 executor。接口定位见[持久化操作接口](persistence
 用户匿名化、组成员迁移和秘密擦除见[控制面软删除](soft-deletion.md)。
 
 `system_settings.forwarding_policy` 保存超时、精确候选重试、被动健康、自动禁用、
-定时测试、Session affinity、Responses WebSocket 和 `diagnostics` 开关等通用运行时策略。
+定时测试、Session affinity、Responses WebSocket、公共请求上限、诊断策略和模型同步参数。
 插件设置与提供方隐私策略由插件独立拥有，不作为 host 通用系统设置解释。
-TOML 只在对应设置缺失时初始化，之后以数据库为准。
+启动时仅在整行缺失时写入程序默认值。已有记录缺少的字段在读取时补入默认值，下次保存系统设置时写入完整对象。
 
 ## 控制面提交与发布
 

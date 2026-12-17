@@ -7,24 +7,11 @@ pub struct AppConfig {
     pub plugins: PluginsConfig,
     pub server: ServerConfig,
     pub database: DatabaseConfig,
-    pub upstream: UpstreamConfig,
-    #[serde(default)]
-    pub request_retry: RequestRetryConfig,
     pub runtime_config: RuntimeConfigSettings,
     #[serde(default)]
     pub request_logging: RequestLoggingConfig,
     #[serde(default)]
-    pub passive_health: PassiveHealthConfig,
-    #[serde(default)]
-    pub automatic_disable: AutomaticDisableConfig,
-    #[serde(default)]
-    pub scheduled_testing: ScheduledTestingConfig,
-    #[serde(default)]
-    pub session_affinity: SessionAffinityConfig,
-    #[serde(default)]
-    pub models_sync: ModelsSyncConfig,
-    #[serde(default)]
-    pub request_limits: RequestLimitsFileConfig,
+    pub request_limits: RequestLimitsConfig,
     #[serde(default)]
     pub console: ConsoleFileConfig,
     #[serde(default)]
@@ -47,7 +34,7 @@ impl AppConfig {
             path: path.to_path_buf(),
             line: source
                 .span()
-                .and_then(|span| contents[..span.start].lines().count().checked_add(1)),
+                .and_then(|span| contents[..span.start].matches('\n').count().checked_add(1)),
             column: source.span().and_then(|span| {
                 contents[..span.start]
                     .rsplit_once('\n')
@@ -70,10 +57,7 @@ impl AppConfig {
         }
         validate_server(&self.server)?;
         validate_database(&self.database)?;
-        validate_upstream(&self.upstream)?;
-        validate_request_retry_config(&self.request_retry)?;
-        validate_models_sync(&self.models_sync)?;
-        let request_limits = RequestLimitsConfig::resolve(self.request_limits)?;
+        self.request_limits.validate()?;
         let console = validate_console(self.console, self.auth)?;
         if self.runtime_config.reload_interval_seconds == 0 {
             return Err(ConfigError::Compile(
@@ -109,23 +93,12 @@ impl AppConfig {
                 "request_logging metrics_interval_seconds must be zero or at least 10".into(),
             ));
         }
-        if self.passive_health.connection_failure_threshold == 0
-            || self.passive_health.cooldown_seconds == 0
-        {
-            return Err(ConfigError::Compile(
-                "passive_health threshold and cooldown must be greater than zero".into(),
-            ));
-        }
-        validate_automatic_disable_config(&self.automatic_disable)?;
-        validate_scheduled_testing_config(&self.scheduled_testing)?;
-        validate_session_affinity_config(&self.session_affinity)?;
         if self
             .diagnostics
             .directory
             .as_ref()
             .is_some_and(|dir| dir.as_os_str().is_empty())
             || self.diagnostics.queue_capacity == 0
-            || self.diagnostics.retention_days == 0
             || self.diagnostics.max_total_bytes == 0
         {
             return Err(ConfigError::Compile(
@@ -137,16 +110,9 @@ impl AppConfig {
             plugins: self.plugins,
             server: self.server,
             database: self.database,
-            upstream: self.upstream,
-            request_retry: self.request_retry,
             runtime_config: self.runtime_config,
             request_logging: self.request_logging,
-            passive_health: self.passive_health,
-            automatic_disable: self.automatic_disable,
-            scheduled_testing: self.scheduled_testing,
-            session_affinity: self.session_affinity,
-            models_sync: self.models_sync,
-            request_limits,
+            request_limits: self.request_limits,
             console,
             diagnostics: self.diagnostics,
             observability: self.observability,
@@ -158,15 +124,8 @@ pub struct BootstrapConfig {
     pub plugins: PluginsConfig,
     pub server: ServerConfig,
     pub database: DatabaseConfig,
-    pub upstream: UpstreamConfig,
-    pub request_retry: RequestRetryConfig,
     pub runtime_config: RuntimeConfigSettings,
     pub request_logging: RequestLoggingConfig,
-    pub passive_health: PassiveHealthConfig,
-    pub automatic_disable: AutomaticDisableConfig,
-    pub scheduled_testing: ScheduledTestingConfig,
-    pub session_affinity: SessionAffinityConfig,
-    pub models_sync: ModelsSyncConfig,
     pub request_limits: RequestLimitsConfig,
     pub console: Option<ConsoleListenerConfig>,
     pub diagnostics: DiagnosticsFileConfig,
@@ -180,8 +139,6 @@ pub struct DiagnosticsFileConfig {
     pub directory: Option<PathBuf>,
     #[serde(default = "default_diagnostics_queue_capacity")]
     pub queue_capacity: usize,
-    #[serde(default = "default_diagnostics_retention_days")]
-    pub retention_days: u32,
     #[serde(default = "default_diagnostics_max_total_bytes")]
     pub max_total_bytes: u64,
 }
@@ -191,7 +148,6 @@ impl Default for DiagnosticsFileConfig {
         Self {
             directory: None,
             queue_capacity: default_diagnostics_queue_capacity(),
-            retention_days: default_diagnostics_retention_days(),
             max_total_bytes: default_diagnostics_max_total_bytes(),
         }
     }
@@ -298,30 +254,6 @@ impl DatabaseConfig {
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One-time bootstrap source for the database-backed forwarding timeout
-/// policy. It is inserted only while the `system_settings` row is absent.
-pub struct UpstreamConfig {
-    pub connect_timeout_seconds: u64,
-    pub response_header_timeout_seconds: u64,
-    #[serde(default = "default_images_response_header_timeout_seconds")]
-    pub images_response_header_timeout_seconds: u64,
-    #[serde(default = "default_standalone_web_search_response_header_timeout_seconds")]
-    pub standalone_web_search_response_header_timeout_seconds: u64,
-    pub stream_idle_timeout_seconds: u64,
-}
-/// One-time bootstrap source for failover before downstream response bytes.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RequestRetryConfig {
-    #[serde(default = "default_request_retry_enabled")]
-    pub enabled: bool,
-    #[serde(default = "default_request_retry_max_retries")]
-    pub max_retries: u32,
-    #[serde(default)]
-    pub retryable_status_codes: Vec<u16>,
-}
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct RuntimeConfigSettings {
     pub reload_interval_seconds: u64,
 }
@@ -358,124 +290,6 @@ pub struct RequestLoggingConfig {
     #[serde(default = "default_request_log_shutdown_drain_seconds")]
     pub shutdown_drain_seconds: u64,
 }
-/// One-time bootstrap source for database-backed passive connectivity policy.
-/// Defaults are three connection failures and a 30 second cooldown.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PassiveHealthConfig {
-    #[serde(default = "default_connection_failure_threshold")]
-    pub connection_failure_threshold: u32,
-    #[serde(default = "default_passive_health_cooldown_seconds")]
-    pub cooldown_seconds: u64,
-}
-/// Bounds explicit administrator-triggered catalog fetches. This is process
-/// configuration rather than control-plane state, so changing it requires a
-/// restart just like the database connection settings.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ModelsSyncConfig {
-    #[serde(default = "default_models_dev_api_url")]
-    pub api_url: String,
-    #[serde(default = "default_models_sync_timeout_seconds")]
-    pub request_timeout_seconds: u64,
-    #[serde(default = "default_models_sync_max_response_bytes")]
-    pub max_response_bytes: usize,
-    #[serde(default = "default_models_sync_max_metadata_bytes")]
-    pub max_model_metadata_bytes: usize,
-    #[serde(default = "default_models_sync_max_selections")]
-    pub max_selections: usize,
-}
-impl Default for ModelsSyncConfig {
-    fn default() -> Self {
-        Self {
-            api_url: default_models_dev_api_url(),
-            request_timeout_seconds: default_models_sync_timeout_seconds(),
-            max_response_bytes: default_models_sync_max_response_bytes(),
-            max_model_metadata_bytes: default_models_sync_max_metadata_bytes(),
-            max_selections: default_models_sync_max_selections(),
-        }
-    }
-}
-impl Default for PassiveHealthConfig {
-    fn default() -> Self {
-        Self {
-            connection_failure_threshold: default_connection_failure_threshold(),
-            cooldown_seconds: default_passive_health_cooldown_seconds(),
-        }
-    }
-}
-
-impl Default for RequestRetryConfig {
-    fn default() -> Self {
-        Self {
-            enabled: default_request_retry_enabled(),
-            max_retries: default_request_retry_max_retries(),
-            retryable_status_codes: Vec::new(),
-        }
-    }
-}
-
-/// One-time bootstrap source for database-backed automatic-disable policy.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AutomaticDisableConfig {
-    #[serde(default)]
-    pub enabled: bool,
-    #[serde(default)]
-    pub error_status_codes: Vec<u16>,
-    #[serde(default)]
-    pub error_message_keywords: Vec<String>,
-}
-
-/// One-time bootstrap source for database-backed periodic channel tests.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ScheduledTestingConfig {
-    #[serde(default = "default_scheduled_testing_mode")]
-    pub mode: String,
-    #[serde(default = "default_scheduled_testing_auto_recover")]
-    pub auto_recover: bool,
-    #[serde(default = "default_scheduled_testing_interval_minutes")]
-    pub interval_minutes: u64,
-    #[serde(default = "default_scheduled_testing_prompt")]
-    pub prompt: String,
-}
-
-/// One-time bootstrap source for database-backed session-affinity rules.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SessionAffinityConfig {
-    #[serde(default)]
-    pub enabled: bool,
-    #[serde(default = "default_session_affinity_max_entries")]
-    pub max_entries: usize,
-    #[serde(default = "default_session_affinity_ttl_seconds")]
-    pub default_ttl_seconds: u64,
-    #[serde(default)]
-    pub rules: Vec<SystemSessionAffinityRuleInput>,
-}
-
-impl Default for SessionAffinityConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            max_entries: default_session_affinity_max_entries(),
-            default_ttl_seconds: default_session_affinity_ttl_seconds(),
-            rules: Vec::new(),
-        }
-    }
-}
-
-impl Default for ScheduledTestingConfig {
-    fn default() -> Self {
-        Self {
-            mode: default_scheduled_testing_mode(),
-            auto_recover: default_scheduled_testing_auto_recover(),
-            interval_minutes: default_scheduled_testing_interval_minutes(),
-            prompt: default_scheduled_testing_prompt(),
-        }
-    }
-}
 impl Default for RequestLoggingConfig {
     fn default() -> Self {
         Self {
@@ -504,18 +318,9 @@ pub struct ObservabilityConfig {
     pub filter: String,
 }
 
-/// File-only request-size settings. The public proxy and authenticated Console
-/// traffic intentionally use independent limits because their payload shapes
-/// and abuse profiles differ.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RequestLimitsFileConfig {
-    #[serde(default)]
-    pub proxy_body_bytes: Option<usize>,
-    #[serde(default = "default_image_edit_body_bytes")]
-    pub image_edit_body_bytes: usize,
-    #[serde(default = "default_image_edit_file_bytes")]
-    pub image_edit_file_bytes: usize,
+pub struct RequestLimitsConfig {
     #[serde(default = "default_image_edit_memory_bytes")]
     pub image_edit_memory_bytes: usize,
     #[serde(default = "default_image_edit_spool_directory")]
@@ -525,12 +330,9 @@ pub struct RequestLimitsFileConfig {
     #[serde(default = "default_auth_body_bytes")]
     pub auth_body_bytes: usize,
 }
-impl Default for RequestLimitsFileConfig {
+impl Default for RequestLimitsConfig {
     fn default() -> Self {
         Self {
-            proxy_body_bytes: None,
-            image_edit_body_bytes: default_image_edit_body_bytes(),
-            image_edit_file_bytes: default_image_edit_file_bytes(),
             image_edit_memory_bytes: default_image_edit_memory_bytes(),
             image_edit_spool_directory: default_image_edit_spool_directory(),
             console_body_bytes: default_console_body_bytes(),
@@ -539,53 +341,19 @@ impl Default for RequestLimitsFileConfig {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct RequestLimitsConfig {
-    pub proxy_body_bytes: usize,
-    pub image_edit_body_bytes: usize,
-    pub image_edit_file_bytes: usize,
-    pub image_edit_memory_bytes: usize,
-    pub image_edit_spool_directory: PathBuf,
-    pub console_body_bytes: usize,
-    pub auth_body_bytes: usize,
-}
 impl RequestLimitsConfig {
-    pub(super) fn resolve(file: RequestLimitsFileConfig) -> Result<Self, ConfigError> {
-        let proxy_body_bytes = file
-            .proxy_body_bytes
-            .unwrap_or_else(default_proxy_body_bytes);
-        if proxy_body_bytes == 0
-            || file.image_edit_body_bytes == 0
-            || file.image_edit_file_bytes == 0
-            || file.image_edit_memory_bytes == 0
-            || file.console_body_bytes == 0
-            || file.auth_body_bytes == 0
-            || file.image_edit_spool_directory.as_os_str().is_empty()
+    pub(super) fn validate(&self) -> Result<(), ConfigError> {
+        if self.image_edit_memory_bytes == 0
+            || self.console_body_bytes == 0
+            || self.auth_body_bytes == 0
+            || self.image_edit_spool_directory.as_os_str().is_empty()
         {
             return Err(ConfigError::Compile(
                 "request body limits must be greater than zero and the Images edit spool directory must be nonempty"
                     .into(),
             ));
         }
-        if file.image_edit_memory_bytes > file.image_edit_body_bytes {
-            return Err(ConfigError::Compile(
-                "image_edit_memory_bytes must not exceed image_edit_body_bytes".into(),
-            ));
-        }
-        if file.image_edit_file_bytes > file.image_edit_body_bytes {
-            return Err(ConfigError::Compile(
-                "image_edit_file_bytes must not exceed image_edit_body_bytes".into(),
-            ));
-        }
-        Ok(Self {
-            proxy_body_bytes,
-            image_edit_body_bytes: file.image_edit_body_bytes,
-            image_edit_file_bytes: file.image_edit_file_bytes,
-            image_edit_memory_bytes: file.image_edit_memory_bytes,
-            image_edit_spool_directory: file.image_edit_spool_directory,
-            console_body_bytes: file.console_body_bytes,
-            auth_body_bytes: file.auth_body_bytes,
-        })
+        Ok(())
     }
 }
 
@@ -642,15 +410,6 @@ pub struct AuthConfig {
 pub(super) const fn default_shutdown_grace_period_seconds() -> u64 {
     60
 }
-pub(super) const fn default_proxy_body_bytes() -> usize {
-    1_048_576
-}
-pub(super) const fn default_image_edit_body_bytes() -> usize {
-    64 * 1_024 * 1_024
-}
-pub(super) const fn default_image_edit_file_bytes() -> usize {
-    50 * 1_024 * 1_024
-}
 pub(super) const fn default_image_edit_memory_bytes() -> usize {
     1_048_576
 }
@@ -702,62 +461,8 @@ pub(super) const fn default_request_log_metrics_interval_seconds() -> u64 {
 pub(super) const fn default_request_log_shutdown_drain_seconds() -> u64 {
     60
 }
-pub(super) const fn default_connection_failure_threshold() -> u32 {
-    3
-}
-pub(super) const fn default_request_retry_enabled() -> bool {
-    true
-}
-pub(super) const fn default_images_response_header_timeout_seconds() -> u64 {
-    DEFAULT_IMAGES_RESPONSE_HEADER_TIMEOUT_SECONDS
-}
-pub(super) const fn default_standalone_web_search_response_header_timeout_seconds() -> u64 {
-    DEFAULT_STANDALONE_WEB_SEARCH_RESPONSE_HEADER_TIMEOUT_SECONDS
-}
-pub(super) const fn default_request_retry_max_retries() -> u32 {
-    1
-}
-pub(super) const fn default_passive_health_cooldown_seconds() -> u64 {
-    30
-}
-pub(super) fn default_scheduled_testing_mode() -> String {
-    "global".into()
-}
-pub(super) const fn default_scheduled_testing_auto_recover() -> bool {
-    true
-}
-pub(super) const fn default_scheduled_testing_interval_minutes() -> u64 {
-    5
-}
-pub(super) fn default_scheduled_testing_prompt() -> String {
-    "reply '1'".into()
-}
-pub(super) const fn default_session_affinity_max_entries() -> usize {
-    100_000
-}
-pub(super) const fn default_session_affinity_ttl_seconds() -> u64 {
-    3_600
-}
-pub(super) fn default_models_dev_api_url() -> String {
-    "https://models.dev/api.json".into()
-}
-pub(super) const fn default_models_sync_timeout_seconds() -> u64 {
-    15
-}
-pub(super) const fn default_models_sync_max_response_bytes() -> usize {
-    10 * 1_024 * 1_024
-}
-pub(super) const fn default_models_sync_max_metadata_bytes() -> usize {
-    64 * 1_024
-}
-pub(super) const fn default_models_sync_max_selections() -> usize {
-    100
-}
 pub(super) const fn default_diagnostics_queue_capacity() -> usize {
     512
-}
-pub(super) const fn default_diagnostics_retention_days() -> u32 {
-    7
 }
 pub(super) const fn default_diagnostics_max_total_bytes() -> u64 {
     4_294_967_296

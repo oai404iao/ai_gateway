@@ -206,7 +206,7 @@ fn proxy_service_with_network_policy(
             )
             .unwrap(),
         )),
-        1_048_576,
+        Default::default(),
         Arc::new(logs),
     )
     .unwrap()

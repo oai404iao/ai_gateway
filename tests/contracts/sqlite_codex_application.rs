@@ -63,7 +63,7 @@ async fn sqlite_fixture(
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
-        diagnostics: Default::default(),
+        ..Default::default()
     })
     .await
     .unwrap();
@@ -333,7 +333,7 @@ async fn model_discovery_fetches_supported_codex_models_for_the_credential() {
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
-        diagnostics: Default::default(),
+        ..Default::default()
     })
     .await
     .unwrap();

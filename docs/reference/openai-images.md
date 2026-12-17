@@ -57,7 +57,7 @@ OpenAI 的请求参数取决于模型。核对时 GPT Image 返回 base64，默�
 | 输入图片 / mask / part | 最多 16 张 / 1 个 / 64 个 |
 | 文本字段 | 单项 64 KiB，合计 1 MiB |
 | framing | boundary 70 bytes；preamble 8 KiB；单个 part Header block 16 KiB；boundary padding 1 KiB |
-| 默认总 body / 单文件 | 64 MiB / 50 MiB，使用独立 `image_edit_*` 配置 |
+| 默认总 body / 单文件 | 128 MiB / 128 MiB，由 Console「系统设置 → 请求大小限制」配置 |
 | 默认内存阈值 | 1 MiB，超出后写受限目录中的匿名临时文件 |
 
 普通渠道在无需改模型或删 part 时回放原始 multipart，否则流式重建。edit 支持 Header 变换；配置请求 JSON 变换则返回 `image_edit_json_transform_unsupported`。图片值不写入日志、错误或审计。上传限额的设置见[配置指南](../user/production-configuration.md#监听器与请求体限制)。

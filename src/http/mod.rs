@@ -94,7 +94,7 @@ async fn responses_websocket(
     websocket: WebSocketUpgrade,
 ) -> Result<Response, ProxyError> {
     let session = proxy.prepare_responses_websocket(&headers, &uri)?;
-    let request_limit = proxy.websocket_request_limit();
+    let request_limit = session.max_message_bytes();
     let mut response = websocket
         .read_buffer_size(64 * 1024)
         .write_buffer_size(32 * 1024)
@@ -130,7 +130,7 @@ mod tests {
         let runtime = Arc::new(RuntimeConfig::new(
             compile_control_plane(Default::default()).unwrap(),
         ));
-        let proxy = ProxyService::new(runtime, 1_024).unwrap();
+        let proxy = ProxyService::new(runtime, Default::default()).unwrap();
         let response = router(proxy)
             .oneshot(Request::get("/console/v1/me").body(Body::empty()).unwrap())
             .await

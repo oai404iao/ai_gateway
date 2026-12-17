@@ -25,12 +25,7 @@ port = 3000
 shutdown_grace_period_seconds = 60
 
 [request_limits]
-# JSON OpenAI-compatible proxy request bodies, including Images generation.
-proxy_body_bytes = 1_048_576
-# Multipart Images edits spill to the dedicated volume after this in-memory
-# threshold instead of increasing the process-wide JSON allocation limit.
-image_edit_body_bytes = 67_108_864
-image_edit_file_bytes = 52_428_800
+# Configure public request and WebSocket limits in Console System settings.
 image_edit_memory_bytes = 1_048_576
 image_edit_spool_directory = "/var/lib/ai-gateway/image-edit-spool"
 # Console management payloads such as model and route updates.
@@ -57,31 +52,6 @@ password_file = "/run/ai-gateway/secrets/postgres_password"
 # plus administration/monitoring headroom.
 max_connections = 10
 connect_timeout_seconds = 5
-
-[upstream]
-# Bootstrap values for the `forwarding_policy` system-settings row. They are
-# inserted only when that database row is absent; after first startup, edit
-# these defaults through the Console System settings page instead of TOML.
-connect_timeout_seconds = 10
-response_header_timeout_seconds = 30
-# Images generation/edit often completes before the upstream sends response
-# headers, so it uses this longer format-specific default.
-images_response_header_timeout_seconds = 300
-standalone_web_search_response_header_timeout_seconds = 300
-stream_idle_timeout_seconds = 90
-
-[request_retry]
-# Bootstrap values for request failover before any downstream response bytes.
-# They are inserted only when the forwarding_policy row is first created;
-# later edits are made in the Console. Retries select an untried channel/model
-# candidate.
-enabled = true
-# Automatic retries after the initial request. A value of 1 permits one
-# automatic failover. The supported range is 1 through 10.
-max_retries = 1
-# Explicit upstream HTTP 4xx/5xx statuses eligible for failover. This is empty
-# by default because replay can duplicate provider work or charges.
-retryable_status_codes = []
 
 [runtime_config]
 # Console mutations publish immediately in the local process. This periodic
@@ -127,69 +97,6 @@ metrics_interval_seconds = 0
 # Remaining spool/ingress/settlement work stays durable when this expires.
 shutdown_drain_seconds = 60
 
-[passive_health]
-# Bootstrap values for the same database-backed `forwarding_policy`. They are
-# used only for the one-time initial insert when the system-settings row is
-# absent; later changes are made in the Console.
-# Only pre-header connection failures count. After three failures, one probe is
-# admitted after this cooldown; response headers reset the passive breaker.
-connection_failure_threshold = 3
-cooldown_seconds = 30
-
-[automatic_disable]
-# Bootstrap values for the database-backed automatic-disable system setting.
-# They are used only on the first startup that creates `forwarding_policy`;
-# later edits are made in the Console.
-enabled = false
-# Upstream HTTP status codes that disable opted-in channels.
-error_status_codes = []
-# Case-insensitive upstream error-message substrings.
-error_message_keywords = []
-
-[scheduled_testing]
-# Bootstrap values for periodic direct upstream tests. A channel needs a
-# selected `test_model` before it receives a test request.
-mode = "global" # "global" or "failure_only"
-auto_recover = true
-interval_minutes = 5
-prompt = "reply '1'"
-
-[session_affinity]
-# Bootstrap values for process-local successful-channel session affinity.
-# They are inserted only when the forwarding_policy row is first created;
-# later edits are made in the Console. Affinity is disabled by default.
-enabled = false
-# Bound untrusted, authenticated clients that send a new session key on every
-# request. Cache entries store only hashes and channel IDs in this process.
-max_entries = 100_000
-# Successful requests refresh the matched rule's TTL. A rule may override it.
-default_ttl_seconds = 3_600
-# Remove this empty list before adding one or more [[session_affinity.rules]]
-# array-of-table entries.
-rules = []
-#
-# Example Codex Responses rule:
-# [[session_affinity.rules]]
-# name = "codex-responses"
-# enabled = true
-# api_formats = ["open_ai_responses"]
-# model_regex = ["^gpt-.*$"]
-# key_sources = [
-#   { type = "json_pointer", pointer = "/prompt_cache_key" },
-#   { type = "json_pointer", pointer = "/id" },
-#   { type = "request_header", name = "session-id" },
-#   { type = "request_header", name = "thread-id" },
-# ]
-
-[models_sync]
-# Administrator-triggered models.dev catalog import. Only complete USD
-# input/output prices are eligible for preview and synchronization.
-api_url = "https://models.dev/api.json"
-request_timeout_seconds = 15
-max_response_bytes = 10_485_760
-max_model_metadata_bytes = 65_536
-max_selections = 100
-
 # The Console API is a separate listener. It is intended to sit behind an
 # HTTPS reverse proxy; JWT signing material stays in protected files, never in
 # this TOML. Administrator is a user role, not an alternate static token.
@@ -218,7 +125,7 @@ verification_key_path = "/run/ai-gateway/secrets/console_jwt_public"
 # diagnostic file persistence.
 directory = "/var/lib/ai-gateway/diagnostics"
 queue_capacity = 512
-retention_days = 7
+# Configure diagnostic retention days in Console System settings.
 max_total_bytes = 4_294_967_296
 
 [observability]
@@ -228,6 +135,6 @@ max_total_bytes = 4_294_967_296
 filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
 
 # API keys, models, routing rules, groups, channels, and upstream credentials
-# are loaded only from PostgreSQL into immutable runtime snapshots. TOML is
+# are loaded only from the database into immutable runtime snapshots. TOML is
 # bootstrap configuration only; dynamic [[api_keys]], [[channels]], and
 # [[model_rules]] tables are intentionally rejected.

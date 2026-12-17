@@ -21,7 +21,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use crate::runtime_config::DiagnosticsFileConfig;
+use crate::runtime_config::{DiagnosticsFileConfig, RuntimeConfig};
 
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
@@ -212,7 +212,10 @@ impl DiagnosticsRecorder {
     }
 
     #[must_use]
-    pub fn start(config: &DiagnosticsFileConfig) -> (Self, Option<DiagnosticsWorker>) {
+    pub fn start(
+        config: &DiagnosticsFileConfig,
+        runtime: Arc<RuntimeConfig>,
+    ) -> (Self, Option<DiagnosticsWorker>) {
         let Some(directory) = config.directory.clone() else {
             return (Self::disabled(), None);
         };
@@ -220,7 +223,6 @@ impl DiagnosticsRecorder {
         let (sender, mut receiver) = mpsc::channel::<DiagnosticRecord>(capacity);
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         let writer_dir = directory.clone();
-        let retention_days = config.retention_days;
         let max_total_bytes = config.max_total_bytes;
 
         let handle = tokio::spawn(async move {
@@ -243,6 +245,7 @@ impl DiagnosticsRecorder {
                         }
                     }
                     _ = cleanup_interval.tick() => {
+                        let retention_days = runtime.snapshot().system_settings().diagnostics().retention_days();
                         if let Err(error) = run_cleanup(
                             &writer_dir,
                             retention_days,
@@ -476,6 +479,10 @@ fn parse_date_dir_name(name: &str) -> Option<NaiveDate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        domain::{CompiledRuntimeConfig, DiagnosticsSettings, SystemRuntimeSettings},
+        runtime_config::compile_control_plane_with_system_settings,
+    };
 
     fn sample_record(
         request_id: Uuid,
@@ -537,15 +544,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worker_reads_retention_at_cleanup_after_snapshot_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = DiagnosticsFileConfig {
+            directory: Some(temp.path().to_path_buf()),
+            queue_capacity: 16,
+            max_total_bytes: 1024 * 1024,
+        };
+        let old_date = Utc::now().date_naive() - chrono::Duration::days(3);
+        let old_dir = temp.path().join(old_date.to_string());
+        fs::create_dir(&old_dir).await.unwrap();
+        let runtime = Arc::new(RuntimeConfig::new(CompiledRuntimeConfig::empty()));
+        let next = compile_control_plane_with_system_settings(
+            Default::default(),
+            SystemRuntimeSettings::default()
+                .with_diagnostics(DiagnosticsSettings::default().with_retention_days(1)),
+        )
+        .unwrap();
+
+        // Publish before yielding to the worker's first tick on this single-threaded runtime.
+        let (_recorder, worker) = DiagnosticsRecorder::start(&config, runtime.clone());
+        runtime.replace_snapshot(Arc::new(next));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while fs::try_exists(&old_dir).await.unwrap() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        worker.unwrap().shutdown().await;
+    }
+
+    #[tokio::test]
     async fn atomic_write_read_and_retention_cleanup_work() {
         let temp = tempfile::tempdir().unwrap();
         let config = DiagnosticsFileConfig {
             directory: Some(temp.path().to_path_buf()),
             queue_capacity: 16,
-            retention_days: 7,
             max_total_bytes: 1024 * 1024,
         };
-        let (recorder, worker) = DiagnosticsRecorder::start(&config);
+        let runtime = Arc::new(RuntimeConfig::new(CompiledRuntimeConfig::empty()));
+        let (recorder, worker) = DiagnosticsRecorder::start(&config, runtime);
         let id = Uuid::new_v4();
         let record = sample_record(id, Utc::now(), Some("raw-body".to_owned()));
         recorder.try_record(record);

@@ -108,10 +108,149 @@ pub(super) struct SystemGeneralSettingsPatch {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct SystemRequestLimitsSettingsPatch {
+    pub(super) proxy_body_bytes: usize,
+    pub(super) websocket_message_bytes: usize,
+    pub(super) image_edit_body_bytes: usize,
+    pub(super) image_edit_file_bytes: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemModelsSyncSettingsPatch {
+    pub(super) api_url: String,
+    pub(super) request_timeout_seconds: u64,
+    pub(super) max_response_bytes: usize,
+    pub(super) max_model_metadata_bytes: usize,
+    pub(super) max_selections: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemDiagnosticsSettingsPatch {
+    pub(super) capture_anomalies: bool,
+    pub(super) capture_upstream_response: bool,
+    pub(super) skip_image_operations: bool,
+    pub(super) max_response_body_bytes: usize,
+    pub(super) stream_tail_bytes: usize,
+    pub(super) retention_days: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemUpstreamSettingsPatch {
+    pub(super) connect_timeout_seconds: u64,
+    pub(super) response_header_timeout_seconds: u64,
+    pub(super) images_response_header_timeout_seconds: u64,
+    pub(super) standalone_web_search_response_header_timeout_seconds: u64,
+    pub(super) stream_idle_timeout_seconds: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemWebSocketSettingsPatch {
+    pub(super) max_idle_connections: usize,
+    pub(super) idle_timeout_seconds: u64,
+    pub(super) max_connection_age_seconds: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemScheduledTestingSettingsPatch {
+    pub(super) mode: String,
+    pub(super) auto_recover: bool,
+    pub(super) interval_minutes: u64,
+    pub(super) prompt: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemSessionAffinitySettingsPatch {
+    pub(super) enabled: bool,
+    pub(super) max_entries: usize,
+    pub(super) default_ttl_seconds: u64,
+    pub(super) rules: Vec<SystemSessionAffinityRulePatch>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemSessionAffinityRulePatch {
+    name: String,
+    enabled: bool,
+    api_formats: Vec<String>,
+    model_regex: Vec<String>,
+    key_sources: Vec<SystemSessionAffinityKeySourcePatch>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    value_regex: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    ttl_seconds: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum SystemSessionAffinityKeySourcePatch {
+    RequestHeader { name: String },
+    JsonPointer { pointer: String },
+}
+
+impl From<SystemSessionAffinityKeySourcePatch>
+    for crate::persistence::SystemSessionAffinityKeySourceInput
+{
+    fn from(source: SystemSessionAffinityKeySourcePatch) -> Self {
+        match source {
+            SystemSessionAffinityKeySourcePatch::RequestHeader { name } => {
+                Self::RequestHeader { name }
+            }
+            SystemSessionAffinityKeySourcePatch::JsonPointer { pointer } => {
+                Self::JsonPointer { pointer }
+            }
+        }
+    }
+}
+
+impl From<SystemSessionAffinityRulePatch> for crate::persistence::SystemSessionAffinityRuleInput {
+    fn from(rule: SystemSessionAffinityRulePatch) -> Self {
+        Self {
+            name: rule.name,
+            enabled: rule.enabled,
+            api_formats: rule.api_formats,
+            model_regex: rule.model_regex,
+            key_sources: rule.key_sources.into_iter().map(Into::into).collect(),
+            value_regex: rule.value_regex,
+            ttl_seconds: rule.ttl_seconds,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemRequestRetrySettingsPatch {
+    pub(super) enabled: bool,
+    pub(super) max_retries: u32,
+    pub(super) retryable_status_codes: Vec<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemPassiveHealthSettingsPatch {
+    pub(super) connection_failure_threshold: u32,
+    pub(super) cooldown_seconds: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SystemAutomaticDisableSettingsPatch {
+    pub(super) enabled: bool,
+    pub(super) error_status_codes: Vec<u16>,
+    pub(super) error_message_keywords: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct SystemReliabilitySettingsPatch {
-    pub(super) request_retry: crate::persistence::SystemRequestRetrySettingsInput,
-    pub(super) passive_health: crate::persistence::SystemPassiveHealthSettingsInput,
-    pub(super) automatic_disable: crate::persistence::SystemAutomaticDisableSettingsInput,
+    pub(super) request_retry: SystemRequestRetrySettingsPatch,
+    pub(super) passive_health: SystemPassiveHealthSettingsPatch,
+    pub(super) automatic_disable: SystemAutomaticDisableSettingsPatch,
 }
 
 #[derive(Serialize)]

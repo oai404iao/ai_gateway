@@ -31,6 +31,110 @@ use crate::{
 };
 use serde_json::json;
 
+#[tokio::test]
+async fn proxy_uses_published_body_limits_for_new_requests() {
+    use crate::{
+        domain::{RequestLimitsSettings, SystemRuntimeSettings},
+        persistence::{ApiKeyRecord, ControlPlaneRecords},
+        runtime_config::{RuntimeConfig, compile_control_plane_with_system_settings},
+    };
+    use axum::{body::Body, http::Request};
+    use uuid::Uuid;
+
+    let snapshot = |max_bytes| {
+        compile_control_plane_with_system_settings(
+            ControlPlaneRecords {
+                api_keys: vec![ApiKeyRecord {
+                    id: Uuid::from_u128(1),
+                    user_id: Uuid::from_u128(2),
+                    user_status: "active".into(),
+                    secret_value: "test-secret".into(),
+                    status: "active".into(),
+                    expires_at: None,
+                    permissions: vec!["proxy".into()],
+                    allowed_group_ids: vec![],
+                    allowed_channel_ids: vec![],
+                    requests_per_minute: None,
+                    max_concurrent_requests: None,
+                    quota_limit_amount: None,
+                    quota_used_amount: Decimal::ZERO,
+                }],
+                ..Default::default()
+            },
+            SystemRuntimeSettings::default()
+                .with_request_limits(RequestLimitsSettings::new(max_bytes, 1, 1, 1)),
+        )
+        .unwrap()
+    };
+    let runtime = Arc::new(RuntimeConfig::new(snapshot(1024)));
+    let proxy = super::ProxyService::new(runtime.clone(), Default::default()).unwrap();
+    runtime.replace_snapshot(Arc::new(snapshot(8)));
+    for operation in [
+        ApiOperation::ChatCompletions,
+        ApiOperation::Responses,
+        ApiOperation::ImagesGeneration,
+        ApiOperation::StandaloneWebSearch,
+    ] {
+        let request = Request::post("/")
+            .header("authorization", "Bearer test-secret")
+            .body(Body::from(r#"{"stream":true}"#))
+            .unwrap();
+        assert_eq!(
+            proxy.proxy(operation, request).await.unwrap_err().status,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+    }
+    for json in [
+        "{}".to_owned(),
+        json!({"input": "x".repeat(256)}).to_string(),
+    ] {
+        let encoded = zstd::stream::encode_all(json.as_bytes(), 3).unwrap();
+        let limit = encoded.len().max(json.len());
+        for (max_bytes, expected) in [
+            (limit - 1, StatusCode::PAYLOAD_TOO_LARGE),
+            (limit, StatusCode::BAD_REQUEST),
+        ] {
+            runtime.replace_snapshot(Arc::new(snapshot(max_bytes)));
+            let request = Request::post("/v1/responses")
+                .header("authorization", "Bearer test-secret")
+                .header("content-encoding", "zstd")
+                .body(Body::from(encoded.clone()))
+                .unwrap();
+            let error = proxy
+                .proxy(ApiOperation::Responses, request)
+                .await
+                .unwrap_err();
+            assert_eq!(error.status, expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn responses_limits_both_encoded_and_decoded_zstd_request_sizes() {
+    use super::request_parsing::{JsonRequestBodyError, read_json_request_body};
+    use axum::body::Body;
+
+    let mut headers = HeaderMap::new();
+    headers.insert("content-encoding", HeaderValue::from_static("zstd"));
+    for json in [
+        "{}".to_owned(),
+        json!({"input": "x".repeat(256)}).to_string(),
+    ] {
+        let encoded = zstd::stream::encode_all(json.as_bytes(), 3).unwrap();
+        let limit = encoded.len().max(json.len());
+        let read = |max_bytes| {
+            read_json_request_body(
+                ApiOperation::Responses,
+                &headers,
+                Body::from(encoded.clone()),
+                max_bytes,
+            )
+        };
+        assert_eq!(read(limit - 1).await, Err(JsonRequestBodyError::TooLarge));
+        assert_eq!(read(limit).await.unwrap().0, json);
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn response_adapter_errors_end_the_body_stream_on_the_next_poll() {

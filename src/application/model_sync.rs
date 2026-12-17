@@ -17,20 +17,14 @@ use super::{ControlPlaneCoordinator, ControlPlaneError, ModelSyncResult};
 pub struct ModelSyncService {
     coordinator: ControlPlaneCoordinator,
     client: ModelsDevClient,
-    max_selections: usize,
 }
 
 impl ModelSyncService {
     #[must_use]
-    pub fn new(
-        coordinator: ControlPlaneCoordinator,
-        client: ModelsDevClient,
-        max_selections: usize,
-    ) -> Self {
+    pub fn new(coordinator: ControlPlaneCoordinator, client: ModelsDevClient) -> Self {
         Self {
             coordinator,
             client,
-            max_selections,
         }
     }
 
@@ -40,7 +34,12 @@ impl ModelSyncService {
         &self,
         request: ModelSyncPreviewRequest,
     ) -> Result<ModelSyncPreview, ModelSyncError> {
-        let catalog = self.client.fetch_catalog(&request.provider_ids).await?;
+        let snapshot = self.coordinator.runtime_snapshot();
+        let settings = snapshot.system_settings().models_sync();
+        let catalog = self
+            .client
+            .fetch_catalog(settings, &request.provider_ids)
+            .await?;
         let versions = self.coordinator.model_source_versions().await?;
         Ok(preview_from_catalog(catalog, &versions))
     }
@@ -54,7 +53,9 @@ impl ModelSyncService {
         actor: Uuid,
         request: ModelImportRequest,
     ) -> Result<ModelSyncResult, ModelSyncError> {
-        if request.selections.is_empty() || request.selections.len() > self.max_selections {
+        let snapshot = self.coordinator.runtime_snapshot();
+        let settings = snapshot.system_settings().models_sync();
+        if request.selections.is_empty() || request.selections.len() > settings.max_selections() {
             return Err(ModelSyncError::InvalidSelection);
         }
         let mut model_ids = HashSet::new();
@@ -68,7 +69,7 @@ impl ModelSyncService {
             .iter()
             .map(|selection| selection.provider_id.clone())
             .collect::<Vec<_>>();
-        let catalog = self.client.fetch_catalog(&provider_ids).await?;
+        let catalog = self.client.fetch_catalog(settings, &provider_ids).await?;
         let inputs = request
             .selections
             .into_iter()
@@ -96,9 +97,11 @@ impl ModelSyncService {
         if !selection.valid() {
             return Err(ModelSyncError::InvalidSelection);
         }
+        let snapshot = self.coordinator.runtime_snapshot();
+        let settings = snapshot.system_settings().models_sync();
         let catalog = self
             .client
-            .fetch_catalog(std::slice::from_ref(&selection.provider_id))
+            .fetch_catalog(settings, std::slice::from_ref(&selection.provider_id))
             .await?;
         let model = catalog
             .find(&selection.provider_id, &selection.model_id)

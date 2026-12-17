@@ -114,7 +114,7 @@ pub(crate) fn system_settings_view(
 
 pub(crate) fn validate_system_settings_input(
     input: &SystemSettingsInput,
-) -> Result<(), RepositoryError> {
+) -> Result<reqwest::Url, RepositoryError> {
     let api_hosts = &input.api_hosts;
     let upstream = &input.upstream;
     let request_retry = &input.request_retry;
@@ -123,7 +123,34 @@ pub(crate) fn validate_system_settings_input(
     let scheduled_testing = &input.scheduled_testing;
     let session_affinity = &input.session_affinity;
     let websocket = &input.websocket;
-    if !valid_api_hosts(api_hosts)
+    let diagnostics = &input.diagnostics;
+    let limits = &input.request_limits;
+    let sync = &input.models_sync;
+    let url = reqwest::Url::parse(&sync.api_url).map_err(|_| RepositoryError::Validation)?;
+    if !(1..=64 * 1024 * 1024).contains(&diagnostics.max_response_body_bytes)
+        || !(1..=4 * 1024 * 1024).contains(&diagnostics.stream_tail_bytes)
+        || !(1..=3650).contains(&diagnostics.retention_days)
+        || [
+            limits.proxy_body_bytes,
+            limits.websocket_message_bytes,
+            limits.image_edit_body_bytes,
+            limits.image_edit_file_bytes,
+        ]
+        .iter()
+        .any(|value| !(1..=1_073_741_824).contains(value))
+        || limits.image_edit_file_bytes > limits.image_edit_body_bytes
+        || sync.api_url.trim() != sync.api_url
+        || sync.api_url.chars().count() > 2048
+        || url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || !(1..=300).contains(&sync.request_timeout_seconds)
+        || !(1..=134_217_728).contains(&sync.max_response_bytes)
+        || !(1..=16_777_216).contains(&sync.max_model_metadata_bytes)
+        || !(1..=10_000).contains(&sync.max_selections)
+        || !valid_api_hosts(api_hosts)
         || upstream.connect_timeout_seconds == 0
         || upstream.response_header_timeout_seconds <= upstream.connect_timeout_seconds
         || upstream.images_response_header_timeout_seconds <= upstream.connect_timeout_seconds
@@ -157,7 +184,7 @@ pub(crate) fn validate_system_settings_input(
     {
         return Err(RepositoryError::Validation);
     }
-    Ok(())
+    Ok(url)
 }
 
 pub(super) fn valid_retryable_status_codes(statuses: &[u16]) -> bool {
@@ -246,23 +273,24 @@ pub(super) fn valid_session_affinity_key_source(
     match source {
         SystemSessionAffinityKeySourceInput::RequestHeader { name } => {
             HeaderName::from_bytes(name.trim().as_bytes()).is_ok_and(|name| {
-                !matches!(
-                    name.as_str(),
-                    "authorization"
-                        | "proxy-authorization"
-                        | "proxy-authenticate"
-                        | "cookie"
-                        | "set-cookie"
-                        | "host"
-                        | "content-length"
-                        | "connection"
-                        | "transfer-encoding"
-                        | "keep-alive"
-                        | "te"
-                        | "trailer"
-                        | "upgrade"
-                        | "proxy-connection"
-                )
+                crate::request_policy::client_header_allowed(&name)
+                    && !matches!(
+                        name.as_str(),
+                        "authorization"
+                            | "proxy-authorization"
+                            | "proxy-authenticate"
+                            | "cookie"
+                            | "set-cookie"
+                            | "host"
+                            | "content-length"
+                            | "connection"
+                            | "transfer-encoding"
+                            | "keep-alive"
+                            | "te"
+                            | "trailer"
+                            | "upgrade"
+                            | "proxy-connection"
+                    )
             })
         }
         SystemSessionAffinityKeySourceInput::JsonPointer { pointer } => {

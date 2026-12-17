@@ -661,6 +661,7 @@ struct WebSocketControls {
     max_idle_connections: usize,
     idle_timeout: Duration,
     admitted_log_requests: usize,
+    message_bytes: usize,
 }
 
 impl Default for WebSocketControls {
@@ -679,6 +680,7 @@ impl Default for WebSocketControls {
             max_idle_connections: 128,
             idle_timeout: Duration::from_secs(5 * 60),
             admitted_log_requests: usize::MAX,
+            message_bytes: 16_777_216,
         }
     }
 }
@@ -908,7 +910,13 @@ async fn gateway_harness_with_records(
                     controls.idle_timeout,
                     Duration::from_secs(55 * 60),
                 ),
-            ),
+            )
+            .with_request_limits(ai_gateway::domain::RequestLimitsSettings::new(
+                1_048_576,
+                controls.message_bytes,
+                1_048_576,
+                1_048_576,
+            )),
         )
         .unwrap(),
     ));
@@ -917,7 +925,7 @@ async fn gateway_harness_with_records(
     let routing = RoutingRuntime::new(PassiveHealthPolicy::default());
     let proxy = ProxyService::with_dependencies_and_registry(
         Arc::clone(&runtime),
-        1_048_576,
+        Default::default(),
         Arc::clone(&registry),
         Arc::new(LimitedLogSink {
             logs: logs.clone(),
@@ -1352,6 +1360,30 @@ async fn responses_websocket_forwards_transforms_reuses_connection_and_logs_requ
 async fn responses_websocket_preserves_size_fallback_without_replay() {
     let upstream = start_mock_upstream().await;
     let gateway = gateway_harness(&upstream).await;
+    let (mut original, upgrade) = connect_async(websocket_request(
+        gateway.server.address,
+        CLIENT_KEY,
+        "original",
+    ))
+    .await
+    .unwrap();
+    assert_eq!(
+        upgrade.headers()["x-codex-websocket-max-message-bytes"],
+        "16777216"
+    );
+    let replacement = gateway_harness_with_controls(
+        &upstream,
+        None,
+        WebSocketControls {
+            message_bytes: 1_048_576,
+            ..Default::default()
+        },
+    )
+    .await;
+    gateway
+        .runtime
+        .replace_snapshot(replacement.runtime.snapshot());
+    original.close(None).await.unwrap();
     for session in ["size_local", "size_advertised", "size_close"] {
         let (mut ws, upgrade) = connect_async(websocket_request(
             gateway.server.address,

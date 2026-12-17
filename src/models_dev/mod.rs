@@ -3,7 +3,6 @@
 use std::{
     collections::{BTreeMap, HashSet},
     fmt::Write,
-    time::Duration,
 };
 
 use chrono::{DateTime, Utc};
@@ -16,43 +15,52 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{
-    domain::{AdvancedBilling, LongContextTier, ServiceTierConfig, normalize_service_tier},
-    runtime_config::ModelsSyncConfig,
+use crate::domain::{
+    AdvancedBilling, LongContextTier, ModelsSyncSettings, ServiceTierConfig, normalize_service_tier,
 };
 
 #[derive(Clone)]
 pub struct ModelsDevClient {
     client: reqwest::Client,
-    url: Url,
-    max_response_bytes: usize,
-    max_model_metadata_bytes: usize,
+    api_url_override: Option<Url>,
 }
 
 impl ModelsDevClient {
-    pub fn new(config: &ModelsSyncConfig) -> Result<Self, ModelsDevError> {
-        let url = Url::parse(&config.api_url).map_err(|_| ModelsDevError::InvalidConfiguration)?;
+    pub fn new() -> Result<Self, ModelsDevError> {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(config.request_timeout_seconds))
             .redirect(Policy::none())
             .build()
             .map_err(|_| ModelsDevError::InvalidConfiguration)?;
         Ok(Self {
             client,
-            url,
-            max_response_bytes: config.max_response_bytes,
-            max_model_metadata_bytes: config.max_model_metadata_bytes,
+            api_url_override: None,
+        })
+    }
+
+    /// Direct integration tests to a local catalog without changing persisted HTTPS policy.
+    #[doc(hidden)]
+    pub fn with_api_url_override(url: Url) -> Result<Self, ModelsDevError> {
+        Ok(Self {
+            api_url_override: Some(url),
+            ..Self::new()?
         })
     }
 
     pub async fn fetch_catalog(
         &self,
+        settings: &ModelsSyncSettings,
         provider_ids: &[String],
     ) -> Result<ModelsDevCatalog, ModelsDevError> {
         let selected_providers = provider_ids.iter().collect::<HashSet<_>>();
         let response = self
             .client
-            .get(self.url.clone())
+            .get(
+                self.api_url_override
+                    .as_ref()
+                    .unwrap_or(settings.api_url())
+                    .clone(),
+            )
+            .timeout(settings.request_timeout())
             .header("accept", "application/json")
             .send()
             .await
@@ -67,7 +75,7 @@ impl ModelsDevClient {
             if body
                 .len()
                 .checked_add(chunk.len())
-                .is_none_or(|length| length > self.max_response_bytes)
+                .is_none_or(|length| length > settings.max_response_bytes())
             {
                 return Err(ModelsDevError::ResponseTooLarge);
             }
@@ -75,7 +83,11 @@ impl ModelsDevClient {
         }
         let document: Value =
             serde_json::from_slice(&body).map_err(|_| ModelsDevError::InvalidCatalog)?;
-        parse_catalog(document, &selected_providers, self.max_model_metadata_bytes)
+        parse_catalog(
+            document,
+            &selected_providers,
+            settings.max_model_metadata_bytes(),
+        )
     }
 }
 
@@ -462,11 +474,83 @@ pub enum ModelsDevError {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use std::{collections::HashSet, time::Duration};
 
+    use axum::{Router, routing::get};
     use serde_json::json;
 
-    use super::parse_catalog;
+    use super::{ModelsDevClient, ModelsDevError, ModelsSyncSettings, parse_catalog};
+
+    #[tokio::test]
+    async fn shared_client_uses_each_requests_url_timeout_and_size_limits() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let router = Router::new()
+            .route("/empty", get(|| async { "{}" }))
+            .route(
+                "/catalog",
+                get(|| async {
+                    r#"{"provider":{"models":{"model":{"cost":{"input":1,"output":2}}}}}"#
+                }),
+            )
+            .route(
+                "/slow",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    "{}"
+                }),
+            );
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = ModelsDevClient::new().unwrap();
+        let settings = |path, timeout, response, metadata| {
+            ModelsSyncSettings::new(
+                format!("http://{address}/{path}").parse().unwrap(),
+                timeout,
+                response,
+                metadata,
+                1,
+            )
+        };
+        let timeout = Duration::from_secs(5);
+        let empty = settings("empty", timeout, 1024, 1024);
+        assert!(
+            client
+                .fetch_catalog(&empty, &[])
+                .await
+                .unwrap()
+                .models
+                .is_empty()
+        );
+        let catalog = settings("catalog", timeout, 1024, 1024);
+        assert!(
+            client
+                .fetch_catalog(&catalog, &[])
+                .await
+                .unwrap()
+                .find("provider", "model")
+                .is_some()
+        );
+        let small_response = settings("catalog", timeout, 1, 1024);
+        assert!(matches!(
+            client.fetch_catalog(&small_response, &[]).await,
+            Err(ModelsDevError::ResponseTooLarge)
+        ));
+        let small_metadata = settings("catalog", timeout, 1024, 1);
+        assert_eq!(
+            client
+                .fetch_catalog(&small_metadata, &[])
+                .await
+                .unwrap()
+                .excluded_oversized_metadata,
+            1
+        );
+        let short_timeout = settings("slow", Duration::from_secs(1), 1024, 1024);
+        assert!(matches!(
+            client.fetch_catalog(&short_timeout, &[]).await,
+            Err(ModelsDevError::Unavailable)
+        ));
+        server.abort();
+    }
 
     #[test]
     fn parser_keeps_only_complete_nonnegative_priced_models() {

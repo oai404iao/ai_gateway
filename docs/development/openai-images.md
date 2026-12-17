@@ -53,7 +53,7 @@ usage collector 只读取解码后的 JSON 流，再按下游协商重编码，�
 
 ```text
 downstream multipart
-  -> Memory(Bytes) until image_edit_memory_bytes
+  -> Memory(Bytes) until min(image_edit_memory_bytes, image_edit_body_bytes)
   -> anonymous TempFile above threshold
   -> bounded inspection: model, fields, parts, sizes
   -> exact replay or streamed equivalent rebuild
@@ -69,10 +69,12 @@ Unix 目录和文件权限分别收紧为 `0700`、`0600`；只保留匿名句�
 
 ### 独立大小限制
 
+生成请求的 `proxy_body_bytes` 和编辑请求的总量、单文件上限取自各自请求的运行时快照。编辑请求从接收、检查到插件转换沿用同一组上限。TOML `[request_limits]` 指定内存阈值和落盘目录，实际缓存阈值取配置值与本次总 body 上限的较小值。
+
 | 边界 | 当前值或来源 |
 | --- | --- |
-| 总 body | `image_edit_body_bytes`，默认 64 MiB |
-| 单个 image/mask part | `image_edit_file_bytes`，默认 50 MiB |
+| 总 body | `image_edit_body_bytes`，默认 128 MiB |
+| 单个 image/mask part | `image_edit_file_bytes`，默认 128 MiB |
 | 内存阈值 | `image_edit_memory_bytes`，默认 1 MiB |
 | 落盘目录 | `image_edit_spool_directory` |
 | part / image / mask 数 | 最多 64 / 16 / 1 |

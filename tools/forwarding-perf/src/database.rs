@@ -162,6 +162,10 @@ pub struct PersistedLogStats {
 
 fn system_settings() -> SystemSettingsInput {
     SystemSettingsInput {
+        request_limits: ai_gateway::persistence::SystemRequestLimitsSettingsInput {
+            proxy_body_bytes: 1_048_576,
+            ..Default::default()
+        },
         api_hosts: Vec::new(),
         upstream: SystemUpstreamSettingsInput {
             connect_timeout_seconds: 5,
@@ -184,7 +188,7 @@ fn system_settings() -> SystemSettingsInput {
         },
         session_affinity: Default::default(),
         websocket: Default::default(),
-        diagnostics: Default::default(),
+        ..Default::default()
     }
 }
 

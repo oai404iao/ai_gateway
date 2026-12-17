@@ -20,12 +20,7 @@ use ai_gateway::{
     http,
     models_dev::ModelsDevClient,
     observability,
-    persistence::{
-        SystemAutomaticDisableSettingsInput, SystemDiagnosticsSettingsInput,
-        SystemPassiveHealthSettingsInput, SystemRequestRetrySettingsInput,
-        SystemScheduledTestingSettingsInput, SystemSessionAffinitySettingsInput,
-        SystemSettingsInput, SystemUpstreamSettingsInput, SystemWebSocketSettingsInput,
-    },
+    persistence::SystemSettingsInput,
     routing::{PassiveHealthPolicy, RoutingRuntime},
     runtime_config::{
         AppConfig, BootstrapConfig, RuntimeConfig, compile_runtime_config_with_catalog,
@@ -170,48 +165,7 @@ async fn serve_connected(
     let mut background_tasks = JoinSet::new();
     let repository = database.control();
     repository
-        .ensure_system_settings(SystemSettingsInput {
-            api_hosts: Vec::new(),
-            upstream: SystemUpstreamSettingsInput {
-                connect_timeout_seconds: config.upstream.connect_timeout_seconds,
-                response_header_timeout_seconds: config.upstream.response_header_timeout_seconds,
-                images_response_header_timeout_seconds: config
-                    .upstream
-                    .images_response_header_timeout_seconds,
-                standalone_web_search_response_header_timeout_seconds: config
-                    .upstream
-                    .standalone_web_search_response_header_timeout_seconds,
-                stream_idle_timeout_seconds: config.upstream.stream_idle_timeout_seconds,
-            },
-            request_retry: SystemRequestRetrySettingsInput {
-                enabled: config.request_retry.enabled,
-                max_retries: config.request_retry.max_retries,
-                retryable_status_codes: config.request_retry.retryable_status_codes,
-            },
-            passive_health: SystemPassiveHealthSettingsInput {
-                connection_failure_threshold: config.passive_health.connection_failure_threshold,
-                cooldown_seconds: config.passive_health.cooldown_seconds,
-            },
-            automatic_disable: SystemAutomaticDisableSettingsInput {
-                enabled: config.automatic_disable.enabled,
-                error_status_codes: config.automatic_disable.error_status_codes,
-                error_message_keywords: config.automatic_disable.error_message_keywords,
-            },
-            scheduled_testing: SystemScheduledTestingSettingsInput {
-                mode: config.scheduled_testing.mode,
-                auto_recover: config.scheduled_testing.auto_recover,
-                interval_minutes: config.scheduled_testing.interval_minutes,
-                prompt: config.scheduled_testing.prompt,
-            },
-            session_affinity: SystemSessionAffinitySettingsInput {
-                enabled: config.session_affinity.enabled,
-                max_entries: config.session_affinity.max_entries,
-                default_ttl_seconds: config.session_affinity.default_ttl_seconds,
-                rules: config.session_affinity.rules,
-            },
-            websocket: SystemWebSocketSettingsInput::default(),
-            diagnostics: SystemDiagnosticsSettingsInput::default(),
-        })
+        .ensure_system_settings(SystemSettingsInput::default())
         .await?;
     let system_probe_identity = repository.ensure_system_probe_identity().await?;
     // Installs are not resumable: catalog startup discards staging; interrupted uploads need reuploading.
@@ -265,11 +219,11 @@ async fn serve_connected(
     .await?;
     let codex_credential_worker = CodexCredentialWorker::start(codex_connector.clone());
     let (diagnostics_recorder, diagnostics_worker) =
-        DiagnosticsRecorder::start(&config.diagnostics);
+        DiagnosticsRecorder::start(&config.diagnostics, Arc::clone(&runtime));
     let connectors = UpstreamConnectorRegistry::default().with_codex(codex_connector.clone());
     let proxy = ProxyService::with_dependencies_and_registry_and_automation(
         Arc::clone(&runtime),
-        &config.request_limits,
+        (&config.request_limits).into(),
         Arc::clone(&upstream_clients),
         Arc::clone(&request_log_sink),
         routing.clone(),
@@ -321,11 +275,7 @@ async fn serve_connected(
             Arc::clone(&runtime),
             Arc::clone(&upstream_clients),
         );
-        let model_sync = ModelSyncService::new(
-            coordinator.clone(),
-            ModelsDevClient::new(&config.models_sync)?,
-            config.models_sync.max_selections,
-        );
+        let model_sync = ModelSyncService::new(coordinator.clone(), ModelsDevClient::new()?);
         let listener = TcpListener::bind(console.address).await?;
         tracing::info!(address = %console.address, "AI gateway Console listener enabled");
         let api_router = http::console::router(http::console::ConsoleState {

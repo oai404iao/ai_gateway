@@ -18,12 +18,13 @@ use ai_gateway::{
         UpstreamTimeoutDefaults,
     },
     http,
+    persistence::SystemUpstreamSettingsInput,
     persistence::{
         ApiKeyRecord, ChannelGroupRecord, ChannelRecord, ControlPlaneRecords, ModelRuleRecord,
         ModelRuleRouteCandidate, ModelRuleRoutingTier,
     },
     routing::{PassiveHealthPolicy, RoutingRuntime},
-    runtime_config::{RuntimeConfig, UpstreamConfig, compile_control_plane_with_system_settings},
+    runtime_config::{RuntimeConfig, compile_control_plane_with_system_settings},
 };
 use axum::{
     Router,
@@ -99,7 +100,7 @@ fn proxy_fixture(
     upstream_urls: &[String],
     priorities: &[i32],
     allowed_indices: &[usize],
-    upstream: UpstreamConfig,
+    upstream: SystemUpstreamSettingsInput,
     routing: RoutingRuntime,
 ) -> ProxyFixture {
     proxy_fixture_with_retry(
@@ -116,7 +117,7 @@ fn proxy_fixture_with_retry(
     upstream_urls: &[String],
     priorities: &[i32],
     allowed_indices: &[usize],
-    upstream: UpstreamConfig,
+    upstream: SystemUpstreamSettingsInput,
     routing: RoutingRuntime,
     request_retry: RequestRetrySettings,
 ) -> ProxyFixture {
@@ -138,7 +139,7 @@ fn proxy_fixture_with_retry_and_models(
     priorities: &[i32],
     upstream_models: &[String],
     allowed_indices: &[usize],
-    upstream: UpstreamConfig,
+    upstream: SystemUpstreamSettingsInput,
     routing: RoutingRuntime,
     request_retry: RequestRetrySettings,
 ) -> ProxyFixture {
@@ -168,7 +169,7 @@ fn proxy_fixture_with_retry_and_candidates(
     upstream_urls: &[String],
     candidates: &[(usize, i32, String)],
     allowed_indices: &[usize],
-    upstream: UpstreamConfig,
+    upstream: SystemUpstreamSettingsInput,
     routing: RoutingRuntime,
     request_retry: RequestRetrySettings,
     configure_records: impl FnOnce(&mut ControlPlaneRecords),
@@ -318,7 +319,7 @@ fn proxy_fixture_with_retry_and_candidates(
     let logs = RecordingRequestLogSink::default();
     let service = ProxyService::with_log_sink_and_routing(
         Arc::clone(&runtime),
-        1_048_576,
+        Default::default(),
         Arc::new(logs.clone()),
         routing,
     )
@@ -332,8 +333,8 @@ fn proxy_fixture_with_retry_and_candidates(
     }
 }
 
-fn upstream_config(headers: u64, idle: u64) -> UpstreamConfig {
-    UpstreamConfig {
+fn upstream_config(headers: u64, idle: u64) -> SystemUpstreamSettingsInput {
+    SystemUpstreamSettingsInput {
         connect_timeout_seconds: 1,
         response_header_timeout_seconds: headers,
         images_response_header_timeout_seconds: headers,

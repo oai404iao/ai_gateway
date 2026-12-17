@@ -479,6 +479,9 @@ describe("SystemPage", () => {
     const streamTail = screen.getByLabelText("Stream tail buffer size (bytes)");
     await user.clear(streamTail);
     await user.type(streamTail, "131072");
+    const retentionDays = screen.getByLabelText("Retention days");
+    await user.clear(retentionDays);
+    await user.type(retentionDays, "14");
 
     await user.click(screen.getByRole("button", { name: "Save system settings" }));
 
@@ -491,6 +494,396 @@ describe("SystemPage", () => {
       skip_image_operations: true,
       max_response_body_bytes: 8_388_608,
       stream_tail_bytes: 131_072,
+      retention_days: 14,
     });
+  });
+
+  it("validates diagnostics retention_days bounds", async () => {
+    seedAuthenticatedSession();
+    const user = userEvent.setup();
+    renderApp("diagnostics");
+
+    const retentionDays = await screen.findByLabelText("Retention days");
+    await user.clear(retentionDays);
+    await user.type(retentionDays, "3651");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    expect(
+      await screen.findByText("Retention days must be between 1 and 3650 days."),
+    ).toBeInTheDocument();
+  });
+
+  it("validates request-limits cross-field bounds and saves via PATCH", async () => {
+    seedAuthenticatedSession();
+    let section: string | null = null;
+    let ifMatch: string | null = null;
+    let savedBody: SystemSettingsSectionPatch | null = null;
+    server.use(
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        section = String(params.section);
+        ifMatch = request.headers.get("if-match");
+        savedBody = (await request.json()) as SystemSettingsSectionPatch;
+        return HttpResponse.json({ id: "settings", correlation_id: "limits-updated" });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("request-limits");
+
+    expect(await screen.findByRole("heading", { name: "Request size limits" })).toBeInTheDocument();
+    const imageBody = await screen.findByLabelText("Image edit multipart body limit (bytes)");
+    const imageFile = screen.getByLabelText("Image edit single file limit (bytes)");
+
+    await user.clear(imageBody);
+    await user.type(imageBody, "1048576");
+    await user.clear(imageFile);
+    await user.type(imageFile, "2097152");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    expect(
+      await screen.findByText("Image edit file limit cannot exceed image edit body limit."),
+    ).toBeInTheDocument();
+    expect(savedBody).toBeNull();
+
+    await user.clear(imageFile);
+    await user.type(imageFile, "524288");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    await waitFor(() => expect(savedBody).not.toBeNull());
+    expect(section).toBe("request-limits");
+    expect(ifMatch).toBe(`"${SYSTEM_SETTINGS.updated_at}"`);
+    expect(savedBody).toEqual({
+      ...SYSTEM_SETTINGS.request_limits,
+      image_edit_body_bytes: 1_048_576,
+      image_edit_file_bytes: 524_288,
+    });
+  });
+
+  it("rejects non-HTTPS models-sync catalog URLs and saves valid HTTPS settings", async () => {
+    seedAuthenticatedSession();
+    let section: string | null = null;
+    let savedBody: SystemSettingsSectionPatch | null = null;
+    server.use(
+      http.patch("/console/v1/system/settings/:section", async ({ params, request }) => {
+        section = String(params.section);
+        savedBody = (await request.json()) as SystemSettingsSectionPatch;
+        return HttpResponse.json({ id: "settings", correlation_id: "sync-updated" });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("models-sync");
+
+    expect(await screen.findByRole("heading", { name: "Model sync" })).toBeInTheDocument();
+    const apiUrl = await screen.findByLabelText("Catalog API URL");
+    await user.clear(apiUrl);
+    await user.type(apiUrl, "http://models.dev/api.json");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    expect(
+      await screen.findByText(
+        "Catalog API URL must be a valid HTTPS URL without credentials or fragments.",
+      ),
+    ).toBeInTheDocument();
+    expect(savedBody).toBeNull();
+
+    await user.clear(apiUrl);
+    await user.type(apiUrl, "https://mirror.example.com/models.json");
+    const maxSelections = screen.getByLabelText("Max selections per import");
+    await user.clear(maxSelections);
+    await user.type(maxSelections, "250");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    await waitFor(() => expect(savedBody).not.toBeNull());
+    expect(section).toBe("models-sync");
+    expect(savedBody).toEqual({
+      ...SYSTEM_SETTINGS.models_sync,
+      api_url: "https://mirror.example.com/models.json",
+      max_selections: 250,
+    });
+  });
+
+  it("restores section defaults with If-Match and refreshes form state", async () => {
+    seedAuthenticatedSession();
+    let resetSection: string | null = null;
+    let resetIfMatch: string | null = null;
+    let resetBodyText = "";
+    let resetCompleted = false;
+    server.use(
+      http.get("/console/v1/system/settings", () =>
+        HttpResponse.json(
+          resetCompleted
+            ? {
+                ...SYSTEM_SETTINGS,
+                request_limits: {
+                  ...SYSTEM_SETTINGS.request_limits,
+                  proxy_body_bytes: 134_217_728,
+                },
+                updated_at: "2026-02-01T00:00:00.000Z",
+              }
+            : {
+                ...SYSTEM_SETTINGS,
+                request_limits: {
+                  ...SYSTEM_SETTINGS.request_limits,
+                  proxy_body_bytes: 1_048_576,
+                },
+              },
+          {
+            headers: {
+              ETag: resetCompleted ? '"limits-reset-v2"' : '"limits-v1"',
+            },
+          },
+        ),
+      ),
+      http.post("/console/v1/system/settings/:section/reset", async ({ params, request }) => {
+        resetSection = String(params.section);
+        resetIfMatch = request.headers.get("if-match");
+        resetBodyText = await request.text();
+        resetCompleted = true;
+        return HttpResponse.json({
+          id: "settings",
+          correlation_id: "corr-reset-1",
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("request-limits");
+
+    const proxyLimit = await screen.findByLabelText("Proxy JSON/SSE request body limit (bytes)");
+    expect(proxyLimit).toHaveValue(1_048_576);
+
+    await user.clear(proxyLimit);
+    await user.type(proxyLimit, "2097152");
+    expect(
+      screen.getByRole("complementary", { name: "Pending settings changes" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Restore defaults" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Restore Request size limits to defaults?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Restore defaults" }));
+
+    await waitFor(() => expect(resetSection).toBe("request-limits"));
+    expect(resetIfMatch).toBe('"limits-v1"');
+    expect(resetBodyText).toBe("");
+    await waitFor(() => expect(proxyLimit).toHaveValue(134_217_728));
+    expect(
+      screen.queryByRole("complementary", { name: "Pending settings changes" }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("Section restored to defaults (corr-reset-1)."),
+    ).toBeInTheDocument();
+  });
+
+  it("handles 409 conflicts when restoring defaults", async () => {
+    seedAuthenticatedSession();
+    server.use(
+      http.post("/console/v1/system/settings/:section/reset", () =>
+        HttpResponse.json({ error: "conflict", message: "Changed elsewhere" }, { status: 409 }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderApp("general");
+
+    expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Restore defaults" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Restore API hosts to defaults?",
+    });
+    expect(dialog).toHaveTextContent("clears all configured API hosts");
+    await user.click(within(dialog).getByRole("button", { name: "Restore defaults" }));
+
+    expect(
+      await screen.findByText("System settings changed elsewhere. Your draft was not saved."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load latest version" })).toBeInTheDocument();
+  });
+
+  it("locks fields during delayed refresh after reset and issues a single GET", async () => {
+    seedAuthenticatedSession();
+    let resetCompleted = false;
+    let getsAfterReset = 0;
+    let resolveRefresh!: () => void;
+    const refreshGate = new Promise<void>((resolve) => {
+      resolveRefresh = resolve;
+    });
+
+    server.use(
+      http.get("/console/v1/system/settings", async () => {
+        if (resetCompleted) {
+          getsAfterReset += 1;
+          await refreshGate;
+        }
+        return HttpResponse.json(
+          resetCompleted
+            ? {
+                ...SYSTEM_SETTINGS,
+                request_limits: {
+                  ...SYSTEM_SETTINGS.request_limits,
+                  proxy_body_bytes: 134_217_728,
+                },
+                updated_at: "2026-02-01T00:00:00.000Z",
+              }
+            : {
+                ...SYSTEM_SETTINGS,
+                request_limits: {
+                  ...SYSTEM_SETTINGS.request_limits,
+                  proxy_body_bytes: 1_048_576,
+                },
+              },
+          {
+            headers: {
+              ETag: resetCompleted ? '"limits-reset-v2"' : '"limits-v1"',
+            },
+          },
+        );
+      }),
+      http.post("/console/v1/system/settings/:section/reset", () => {
+        resetCompleted = true;
+        return HttpResponse.json({
+          id: "settings",
+          correlation_id: "corr-reset-delayed",
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("request-limits");
+
+    const proxyLimit = await screen.findByLabelText("Proxy JSON/SSE request body limit (bytes)");
+    expect(proxyLimit).toHaveValue(1_048_576);
+
+    await user.click(screen.getByRole("button", { name: "Restore defaults" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Restore Request size limits to defaults?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Restore defaults" }));
+
+    await waitFor(() => expect(getsAfterReset).toBe(1));
+    expect(proxyLimit).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save system settings" })).toBeDisabled();
+
+    resolveRefresh();
+
+    await waitFor(() => expect(proxyLimit).toHaveValue(134_217_728));
+    expect(proxyLimit).toBeEnabled();
+    expect(getsAfterReset).toBe(1);
+    expect(
+      await screen.findByText("Section restored to defaults (corr-reset-delayed)."),
+    ).toBeInTheDocument();
+  });
+
+  it("preserves dirty draft and navigation guard when refresh fails after reset", async () => {
+    seedAuthenticatedSession();
+    let resetCompleted = false;
+
+    server.use(
+      http.get("/console/v1/system/settings", () => {
+        if (resetCompleted) {
+          return HttpResponse.json(
+            { error: "internal", message: "Refresh failed" },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json(
+          {
+            ...SYSTEM_SETTINGS,
+            request_limits: {
+              ...SYSTEM_SETTINGS.request_limits,
+              proxy_body_bytes: 1_048_576,
+            },
+          },
+          { headers: { ETag: '"limits-v1"' } },
+        );
+      }),
+      http.post("/console/v1/system/settings/:section/reset", () => {
+        resetCompleted = true;
+        return HttpResponse.json({
+          id: "settings",
+          correlation_id: "corr-reset-fail",
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("request-limits");
+
+    const proxyLimit = await screen.findByLabelText("Proxy JSON/SSE request body limit (bytes)");
+    await user.clear(proxyLimit);
+    await user.type(proxyLimit, "2097152");
+
+    await user.click(screen.getByRole("button", { name: "Restore defaults" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Restore Request size limits to defaults?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Restore defaults" }));
+
+    expect(
+      await screen.findByText("The latest version could not be loaded. Your draft has been kept."),
+    ).toBeInTheDocument();
+    expect(proxyLimit).toHaveValue(2_097_152);
+    expect(
+      screen.getByRole("complementary", { name: "Pending settings changes" }),
+    ).toBeInTheDocument();
+
+    const menu = within(screen.getByRole("navigation", { name: "System settings navigation" }));
+    await user.click(menu.getByRole("link", { name: "API hosts" }));
+    expect(
+      await screen.findByRole("alertdialog", { name: "Discard unsaved changes?" }),
+    ).toBeInTheDocument();
+  });
+
+  it("rejects models-sync catalog URLs with a trailing empty fragment", async () => {
+    seedAuthenticatedSession();
+    let patchCalled = false;
+    server.use(
+      http.patch("/console/v1/system/settings/:section", () => {
+        patchCalled = true;
+        return HttpResponse.json({ id: "settings", correlation_id: "sync-updated" });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderApp("models-sync");
+
+    const apiUrl = await screen.findByLabelText("Catalog API URL");
+    await user.clear(apiUrl);
+    await user.type(apiUrl, "https://example.org/path#");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    expect(
+      await screen.findByText(
+        "Catalog API URL must be a valid HTTPS URL without credentials or fragments.",
+      ),
+    ).toBeInTheDocument();
+    expect(patchCalled).toBe(false);
+  });
+
+  it("translates reset section label and integer validation errors in zh-CN", async () => {
+    seedAuthenticatedSession();
+    window.localStorage.setItem("ai-gateway-console.locale", "zh-CN");
+    try {
+      const user = userEvent.setup();
+      renderApp("request-limits");
+
+      const proxyLimit = await screen.findByLabelText("代理 JSON/SSE 请求体限额（字节）");
+      await user.clear(proxyLimit);
+      await user.click(screen.getByRole("button", { name: "保存系统设置" }));
+      expect(await screen.findByText("请输入正整数。")).toBeInTheDocument();
+
+      await user.type(proxyLimit, "1.5");
+      await user.click(screen.getByRole("button", { name: "保存系统设置" }));
+      expect(await screen.findByText("请输入正整数。")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "恢复默认值" }));
+      expect(
+        await screen.findByRole("alertdialog", { name: "将 请求大小限制 恢复为默认值？" }),
+      ).toBeInTheDocument();
+    } finally {
+      window.localStorage.removeItem("ai-gateway-console.locale");
+    }
   });
 });

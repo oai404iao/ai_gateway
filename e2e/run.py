@@ -386,10 +386,6 @@ shutdown_grace_period_seconds = 5
 url = {quote(database_url)}
 max_connections = 5
 connect_timeout_seconds = 5
-[upstream]
-connect_timeout_seconds = 5
-response_header_timeout_seconds = 15
-stream_idle_timeout_seconds = 15
 [runtime_config]
 reload_interval_seconds = 30
 [console]
@@ -412,8 +408,6 @@ image_edit_spool_directory = {quote(str(resources.directory / "images"))}
 spool_directory = {quote(str(resources.directory / "spool"))}
 settlement_interval_milliseconds = 100
 shutdown_drain_seconds = 5
-[request_retry]
-enabled = false
 [observability]
 filter = "ai_gateway=info,tower_http=warn"
 """)
@@ -452,6 +446,15 @@ def seed(console, password, upstream):
 
     def api(path, method="GET", body=None, etag=None):
         return request(console, "/console/v1" + path, method, body, token, etag)
+
+    settings, headers = api("/system/settings")
+    settings["upstream"].update(connect_timeout_seconds=5, response_header_timeout_seconds=15,
+                                stream_idle_timeout_seconds=15)
+    api("/system/settings/upstream", "PATCH", settings["upstream"], headers["ETag"])
+    settings, headers = api("/system/settings")
+    settings["request_retry"]["enabled"] = False
+    reliability = {key: settings[key] for key in ("request_retry", "passive_health", "automatic_disable")}
+    api("/system/settings/reliability", "PATCH", reliability, headers["ETag"])
 
     user = login["user"]["id"]
     _, headers = api(f"/users/{user}")

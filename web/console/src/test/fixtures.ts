@@ -621,12 +621,26 @@ export const SYSTEM_SETTINGS: SystemSettings = {
     idle_timeout_seconds: 300,
     max_connection_age_seconds: 3_300,
   },
+  request_limits: {
+    proxy_body_bytes: 134_217_728,
+    websocket_message_bytes: 16_777_216,
+    image_edit_body_bytes: 134_217_728,
+    image_edit_file_bytes: 134_217_728,
+  },
   diagnostics: {
     capture_anomalies: true,
     capture_upstream_response: false,
     skip_image_operations: true,
     max_response_body_bytes: 4_194_304,
     stream_tail_bytes: 65_536,
+    retention_days: 7,
+  },
+  models_sync: {
+    api_url: "https://models.dev/api.json",
+    request_timeout_seconds: 15,
+    max_response_bytes: 10_485_760,
+    max_model_metadata_bytes: 65_536,
+    max_selections: 100,
   },
   updated_at: "2026-01-02T00:00:00.000Z",
 };

@@ -488,7 +488,6 @@ async fn write_gateway_config(
             shutdown_grace_period_seconds: 5,
         },
         request_limits: GatewayRequestLimits {
-            proxy_body_bytes: 1_048_576,
             console_body_bytes: 262_144,
             auth_body_bytes: 16_384,
         },
@@ -496,13 +495,6 @@ async fn write_gateway_config(
             url: database_url.into(),
             max_connections: 10,
             connect_timeout_seconds: 5,
-        },
-        upstream: GatewayUpstream {
-            connect_timeout_seconds: 5,
-            response_header_timeout_seconds: 30,
-            images_response_header_timeout_seconds: 300,
-            standalone_web_search_response_header_timeout_seconds: 300,
-            stream_idle_timeout_seconds: 60,
         },
         runtime_config: GatewayReload {
             reload_interval_seconds: 3_600,
@@ -519,21 +511,6 @@ async fn write_gateway_config(
             spool_compaction_threshold_bytes: 256 * 1_024 * 1_024,
             metrics_interval_seconds: 3_600,
             shutdown_drain_seconds: 60,
-        },
-        passive_health: GatewayPassiveHealth {
-            connection_failure_threshold: 3,
-            cooldown_seconds: 30,
-        },
-        automatic_disable: GatewayAutomaticDisable {
-            enabled: false,
-            error_status_codes: Vec::new(),
-            error_message_keywords: Vec::new(),
-        },
-        scheduled_testing: GatewayScheduledTesting {
-            mode: "global".into(),
-            auto_recover: true,
-            interval_minutes: 60,
-            prompt: "reply '1'".into(),
         },
         observability: GatewayObservability {
             filter: "ai_gateway=error,tower_http=error".into(),
@@ -595,12 +572,8 @@ struct GatewayConfig {
     server: GatewayServer,
     request_limits: GatewayRequestLimits,
     database: GatewayDatabase,
-    upstream: GatewayUpstream,
     runtime_config: GatewayReload,
     request_logging: GatewayRequestLogging,
-    passive_health: GatewayPassiveHealth,
-    automatic_disable: GatewayAutomaticDisable,
-    scheduled_testing: GatewayScheduledTesting,
     observability: GatewayObservability,
 }
 
@@ -613,7 +586,6 @@ struct GatewayServer {
 
 #[derive(Serialize)]
 struct GatewayRequestLimits {
-    proxy_body_bytes: usize,
     console_body_bytes: usize,
     auth_body_bytes: usize,
 }
@@ -623,15 +595,6 @@ struct GatewayDatabase {
     url: String,
     max_connections: u32,
     connect_timeout_seconds: u64,
-}
-
-#[derive(Serialize)]
-struct GatewayUpstream {
-    connect_timeout_seconds: u64,
-    response_header_timeout_seconds: u64,
-    images_response_header_timeout_seconds: u64,
-    standalone_web_search_response_header_timeout_seconds: u64,
-    stream_idle_timeout_seconds: u64,
 }
 
 #[derive(Serialize)]
@@ -652,27 +615,6 @@ struct GatewayRequestLogging {
     spool_compaction_threshold_bytes: u64,
     metrics_interval_seconds: u64,
     shutdown_drain_seconds: u64,
-}
-
-#[derive(Serialize)]
-struct GatewayPassiveHealth {
-    connection_failure_threshold: u32,
-    cooldown_seconds: u64,
-}
-
-#[derive(Serialize)]
-struct GatewayAutomaticDisable {
-    enabled: bool,
-    error_status_codes: Vec<u16>,
-    error_message_keywords: Vec<String>,
-}
-
-#[derive(Serialize)]
-struct GatewayScheduledTesting {
-    mode: String,
-    auto_recover: bool,
-    interval_minutes: u64,
-    prompt: String,
 }
 
 #[derive(Serialize)]
