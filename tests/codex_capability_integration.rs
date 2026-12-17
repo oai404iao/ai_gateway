@@ -139,6 +139,7 @@ fn request_log_event(
         requested_service_tier: Some("priority".into()),
         service_tier: Some("priority".into()),
         upstream_model: Some("upstream-v1".into()),
+        response_model: None,
         model_rule_id: None,
         channel_group_id: Some(group),
         channel_id: Some(capability),

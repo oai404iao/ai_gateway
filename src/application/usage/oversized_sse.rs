@@ -1,4 +1,4 @@
-//! Streaming projection of terminal envelopes when a Responses event exceeds the frame buffer.
+//! Streaming projection of response metadata when an SSE event exceeds the frame buffer.
 
 use super::{
     ApiFormat, MAX_ERROR_SUMMARY_BYTES, MAX_USAGE_BYTES, SseFrameObservation, observe_sse_payload,
@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 mod scalar;
 use scalar::{JsonNumber, StringEscapes};
 
-pub(super) struct ResponsesProjection {
+pub(super) struct SseProjection {
     line: Line,
     skip_space: bool,
     has_data: bool,
@@ -26,8 +26,8 @@ enum Line {
     Ignored,
 }
 
-impl Default for ResponsesProjection {
-    fn default() -> Self {
+impl SseProjection {
+    pub(super) fn new(api_format: ApiFormat) -> Self {
         Self {
             line: Line::Name(Vec::new()),
             skip_space: false,
@@ -36,12 +36,13 @@ impl Default for ResponsesProjection {
             event: Vec::new(),
             // serde_json reserves its last recursion slot before opening a container.
             parser: Parser::with_max_depth(Mode::Single, 127.try_into().unwrap()),
-            projection: Envelope::default(),
+            projection: Envelope {
+                model_only: api_format != ApiFormat::OpenAiResponses,
+                ..Default::default()
+            },
         }
     }
-}
 
-impl ResponsesProjection {
     pub(super) fn push_line_part(&mut self, part: &[u8]) {
         let ended = part.ends_with(b"\r") || part.ends_with(b"\n");
         let mut bytes = &part[..part.len() - usize::from(ended)];
@@ -116,6 +117,13 @@ impl ResponsesProjection {
         let value = (!self.projection.invalid)
             .then_some(self.projection.root)
             .flatten();
+        if self.projection.model_only {
+            return Some(SseFrameObservation {
+                metadata_only: value,
+                oversized_frame: true,
+                ..Default::default()
+            });
+        }
         let data: &[u8] = if self.done_prefix == Some(b"[DONE]".len()) {
             b"[DONE]"
         } else {
@@ -134,6 +142,7 @@ impl ResponsesProjection {
 
 #[derive(Default)]
 struct Envelope {
+    model_only: bool,
     stack: Vec<Container>,
     root: Option<Value>,
     key: &'static str,
@@ -279,7 +288,7 @@ impl Envelope {
                 if let Some(Value::String(key)) = self.end_string()
                     && let Some(parent) = self.stack.last()
                 {
-                    self.key = selected_key(parent.name, &key);
+                    self.key = selected_key(parent.name, &key, self.model_only);
                 }
             }
             Event::StringEnd {
@@ -327,10 +336,19 @@ impl Envelope {
     }
 }
 
-fn selected_key(parent: &str, key: &str) -> &'static str {
+fn selected_key(parent: &str, key: &str, model_only: bool) -> &'static str {
+    if model_only {
+        return match (parent, key) {
+            ("$", "message") => "message",
+            ("$", "response") => "response",
+            ("$" | "message" | "response", "model") => "model",
+            _ => "",
+        };
+    }
     let keys: &[&str] = match parent {
         "$" => &[
             "type",
+            "model",
             "response",
             "error",
             "code",
@@ -340,6 +358,7 @@ fn selected_key(parent: &str, key: &str) -> &'static str {
         ],
         "response" => &[
             "id",
+            "model",
             "usage",
             "end_turn",
             "usage_metadata",
@@ -347,7 +366,7 @@ fn selected_key(parent: &str, key: &str) -> &'static str {
             "incomplete_details",
             "service_tier",
         ],
-        "message" => &["usage"],
+        "message" => &["usage", "model"],
         "error" => &["code", "type", "message"],
         "incomplete_details" => &["reason"],
         "usage_metadata" => &["amount"],
@@ -380,7 +399,7 @@ mod tests {
     use crate::application::usage::SseTerminalOutcome;
 
     fn project(frame: &str, codex: bool) -> SseFrameObservation {
-        let mut projection = ResponsesProjection::default();
+        let mut projection = SseProjection::new(ApiFormat::OpenAiResponses);
         for part in frame
             .as_bytes()
             .chunks(3)

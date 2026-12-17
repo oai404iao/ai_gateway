@@ -17,6 +17,7 @@ pub struct ConsoleRequestLog {
     pub requested_service_tier: Option<String>,
     pub service_tier: Option<String>,
     pub upstream_model: Option<String>,
+    pub response_model: Option<String>,
     pub model_rule_id: Option<Uuid>,
     pub channel_group_id: Option<Uuid>,
     pub channel_group_name: Option<String>,

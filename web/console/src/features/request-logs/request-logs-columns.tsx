@@ -36,7 +36,7 @@ export function buildRequestLogColumns({
     {
       key: "model",
       header: t("Model"),
-      basis: 8,
+      basis: 12.5,
       render: (log) => (
         <div aria-current={selectedId === log.id || undefined}>
           <RequestModel log={log} compact />
@@ -59,7 +59,7 @@ export function buildRequestLogColumns({
     {
       key: "channel-group",
       header: t("Channel group"),
-      basis: 5.5,
+      basis: 4.5,
       render: (log) => <TruncatedName value={log.channel_group_name} />,
     },
     ...(isSystemView
@@ -67,13 +67,13 @@ export function buildRequestLogColumns({
           {
             key: "channel",
             header: t("Channel"),
-            basis: 4.75,
+            basis: 4.25,
             render: (log: RequestLogView) => <TruncatedName value={log.channel_name} />,
           },
           {
             key: "user",
             header: t("User"),
-            basis: 4.75,
+            basis: 4.5,
             render: (log: RequestLogView) => <TruncatedName value={log.user_name} />,
           },
         ]
@@ -81,7 +81,7 @@ export function buildRequestLogColumns({
     {
       key: "outcome",
       header: t("Outcome"),
-      basis: 5.5,
+      basis: 4,
       render: (log) => (
         <Badge variant={outcomeVariant(log.outcome)}>{outcomeLabel(log.outcome)}</Badge>
       ),
@@ -89,19 +89,19 @@ export function buildRequestLogColumns({
     {
       key: "tokens",
       header: t("Tokens"),
-      basis: 6,
+      basis: 5.5,
       render: (log) => <TokenUsage log={log} />,
     },
     {
       key: "cost",
       header: t("Cost"),
-      basis: 5,
+      basis: 4.5,
       render: (log) => <RequestCost log={log} />,
     },
     {
       key: "duration",
       header: t("Duration"),
-      basis: 4.75,
+      basis: 4.5,
       className: "text-right",
       render: (log) => <RequestDuration log={log} />,
     },

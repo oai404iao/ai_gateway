@@ -1060,6 +1060,7 @@ impl CompletionGuard {
             requested_service_tier: context.upstream_service_tier,
             service_tier: effective_tier,
             upstream_model: Some(context.upstream_model),
+            response_model: context.usage.observed_response_model().map(str::to_owned),
             model_rule_id: Some(context.model_rule_id),
             channel_group_id: Some(context.channel_group_id),
             channel_id: Some(context.channel_id),

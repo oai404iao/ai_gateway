@@ -266,7 +266,7 @@ async fn start_mock_upstream_with_script(
                             .send(Message::Text(
                                 json!({
                                     "type": "response.created",
-                                    "response": {"id": response_id}
+                                    "response": {"id": response_id, "model": format!("snapshot-{response_number}")}
                                 })
                                 .to_string()
                                 .into(),
@@ -1326,7 +1326,11 @@ async fn responses_websocket_forwards_transforms_reuses_connection_and_logs_requ
 
     let logs = gateway.logs.events();
     assert_eq!(logs.len(), 4);
-    for event in logs {
+    for (index, event) in logs.into_iter().enumerate() {
+        assert_eq!(
+            event.response_model,
+            Some(format!("snapshot-{}", index + 1))
+        );
         assert_eq!(event.response_status_code, Some(200));
         assert_eq!(event.request_protocol, RequestProtocol::WebSocket);
         assert_eq!(event.reasoning_effort.as_deref(), Some("high"));

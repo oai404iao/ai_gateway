@@ -127,22 +127,36 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
     ? `${t("Service tier")}: ${requestedServiceTier} → ${serviceTier}`
     : `${t("Service tier")}: ${serviceTier}`;
 
-  const sameModel = log.client_model === log.upstream_model;
+  const upstream = log.upstream_model ?? "—";
+  const response = log.response_model ?? "—";
+  const labelClass = compact ? "sr-only" : "text-xs text-muted-foreground";
 
   return (
-    <span className="flex min-w-0 flex-col items-start gap-0.5 wrap-anywhere">
-      <span className={cn(compact && "line-clamp-2")}>
-        <span className="text-xs text-muted-foreground">
-          {sameModel ? t("Requested & upstream") : t("Requested model")}:{" "}
-        </span>
+    <span className="flex min-w-0 max-w-full flex-col items-start gap-0.5 wrap-anywhere">
+      <span
+        className={cn(compact && "max-w-full truncate")}
+        title={compact ? `${t("Requested model")}: ${log.client_model}` : undefined}
+      >
+        <span className={labelClass}>{t("Requested model")}: </span>
         <span className="font-medium">{log.client_model}</span>
       </span>
-      {!sameModel && (
-        <span className={cn("text-xs", compact && "line-clamp-2")}>
-          <span className="text-muted-foreground">{t("Upstream model")}: </span>
-          <span>{log.upstream_model ?? t("Not recorded")}</span>
+      <span className={cn("text-xs", compact && "flex max-w-full gap-1 text-muted-foreground")}>
+        <span
+          className={cn(compact && "min-w-[1em] truncate")}
+          title={compact ? `${t("Upstream model")}: ${upstream}` : undefined}
+        >
+          <span className={labelClass}>{t("Upstream model")}: </span>
+          <span>{upstream}</span>
         </span>
-      )}
+        <span className="shrink-0"> / </span>
+        <span
+          className={cn(compact && "min-w-[1em] truncate")}
+          title={compact ? `${t("Response model")}: ${response}` : undefined}
+        >
+          <span className={labelClass}>{t("Response model")}: </span>
+          <span>{response}</span>
+        </span>
+      </span>
       {effort || showServiceTierBadge ? (
         <span className="flex max-w-full flex-wrap gap-1.5">
           {effort && (

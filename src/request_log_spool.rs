@@ -683,6 +683,7 @@ mod tests {
             requested_service_tier: None,
             service_tier: None,
             upstream_model: None,
+            response_model: None,
             model_rule_id: None,
             channel_group_id: None,
             channel_id: None,
@@ -1097,6 +1098,7 @@ mod tests {
         let mut current = event();
         current.requested_service_tier = Some("priority".into());
         current.service_tier = Some("priority".into());
+        current.response_model = Some("returned-v2".into());
         spool.append(&current).unwrap();
         spool.sync_data().unwrap();
 
@@ -1107,8 +1109,10 @@ mod tests {
         assert_eq!(decoded_legacy.id, legacy_id);
         assert_eq!(decoded_legacy.requested_service_tier, None);
         assert_eq!(decoded_legacy.service_tier, None);
+        assert_eq!(decoded_legacy.response_model, None);
         let decoded_current = batch.records[1].decode().unwrap();
         assert_eq!(decoded_current.id, current.id);
+        assert_eq!(decoded_current.response_model, current.response_model);
         assert_eq!(
             decoded_current.requested_service_tier.as_deref(),
             Some("priority")

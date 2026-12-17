@@ -20,7 +20,7 @@ const CODEX_CHANNEL: &str = "50000000-0000-0000-0000-000000000002";
 
 async fn schema() -> (tempfile::TempDir, SqliteDatabase) {
     let (directory, db) = database().await;
-    assert_eq!(db.install_schema().await.unwrap(), 5);
+    assert_eq!(db.install_schema().await.unwrap(), 6);
     (directory, db)
 }
 
@@ -827,8 +827,7 @@ async fn migration_0003_migrates_legacy_service_tier_multipliers_including_soft_
     .await
     .unwrap();
 
-    // Apply migration 0003.
-    assert_eq!(db.install_schema().await.unwrap(), 3);
+    assert_eq!(db.install_schema().await.unwrap(), 4);
     // Re-running install_schema is idempotent.
     assert_eq!(db.install_schema().await.unwrap(), 0);
 
@@ -917,7 +916,7 @@ async fn migration_0003_migrates_legacy_service_tier_multipliers_including_soft_
 }
 
 #[tokio::test]
-async fn migration_0005_preserves_codex_credentials_flows_and_bindings() {
+async fn migrations_preserve_codex_credentials_flows_bindings_and_historical_logs() {
     use sha2::{Digest, Sha256};
 
     let (_directory, db) = database().await;
@@ -960,6 +959,12 @@ async fn migration_0005_preserves_codex_credentials_flows_and_bindings() {
     let credential_id = "91000000-0000-0000-0000-000000000001";
     execute(&db, &format!(
         "INSERT INTO users(id,display_name) VALUES ('{USER}','Administrator');
+         INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions)
+         VALUES ('{KEY}','{USER}','Key','test-only-secret','active','[\"proxy\"]');
+         INSERT INTO request_logs(id,started_at,completed_at,user_id,api_key_id,
+             api_format,api_operation,client_model,upstream_model,outcome)
+         VALUES ('{REQUEST}',ag_now(),ag_now(),'{USER}','{KEY}',
+                 'open_ai_responses','responses','public-model','routed-model','succeeded');
          INSERT INTO routing_groups(id,name) VALUES ('{GROUP}','Group');
          INSERT INTO upstream_accesses(id,name,base_url,connector_kind)
          VALUES ('{ACCESS}','Existing access','https://codex.invalid','codex');
@@ -976,7 +981,11 @@ async fn migration_0005_preserves_codex_credentials_flows_and_bindings() {
                  '2080-01-01T00:00:00.000000Z');"
     )).await.unwrap();
 
-    assert_eq!(db.install_schema().await.unwrap(), 1);
+    assert_eq!(db.install_schema().await.unwrap(), 2);
+    assert_eq!(
+        scalar::<Option<String>>(&db, "SELECT response_model FROM request_logs").await,
+        None
+    );
     let mut reader = db.acquire_read().await.unwrap();
     let preserved: (String, String, i64, i64, String, String, String) = sqlx::query_as(
         "SELECT c.plugin_id, c.refresh_token, c.refresh_generation, c.primary_used_percent,

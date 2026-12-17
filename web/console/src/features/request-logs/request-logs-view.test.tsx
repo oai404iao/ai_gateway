@@ -54,7 +54,11 @@ describe("RequestLogsView", () => {
     seedAuthenticatedSession();
     const queries: URLSearchParams[] = [];
     const catalogOnlyModel = "priced/not-in-history";
-    const log = { ...REQUEST_LOG, upstream_model: "upstream-only" };
+    const log = {
+      ...REQUEST_LOG,
+      upstream_model: "upstream-only",
+      response_model: "response-only",
+    };
     const adminCatalogRequests: string[] = [];
     server.use(
       http.get(
@@ -89,7 +93,9 @@ describe("RequestLogsView", () => {
     expect(screen.getByText("Chat Completions")).toBeInTheDocument();
     const modelCell = screen.getByRole("cell", { name: /Requested model:/ });
     expect(modelCell).toHaveTextContent(`Requested model: ${log.client_model}`);
-    expect(modelCell).toHaveTextContent(`Upstream model: ${log.upstream_model}`);
+    expect(modelCell).toHaveTextContent(
+      "Upstream model: upstream-only / Response model: response-only",
+    );
     expect(screen.getByText("SSE")).toBeInTheDocument();
     expect(screen.queryByText(CHANNEL.name)).not.toBeInTheDocument();
     expect(screen.queryByText(CHANNEL.id)).not.toBeInTheDocument();
@@ -150,6 +156,7 @@ describe("RequestLogsView", () => {
             {
               ...REQUEST_LOG,
               reasoning_effort: null,
+              upstream_model: REQUEST_LOG.client_model,
               requested_service_tier: "default",
               service_tier: "default",
             },
@@ -161,9 +168,10 @@ describe("RequestLogsView", () => {
 
     await renderAppAt("/usage/request-logs");
 
-    await screen.findByText(REQUEST_LOG.client_model);
-    expect(screen.getByRole("cell", { name: /Requested & upstream:/ })).toHaveTextContent(
-      REQUEST_LOG.client_model,
+    const modelCell = await screen.findByRole("cell", { name: /Requested model:/ });
+    expect(modelCell).toHaveTextContent(`Requested model: ${REQUEST_LOG.client_model}`);
+    expect(modelCell).toHaveTextContent(
+      `Upstream model: ${REQUEST_LOG.client_model} / Response model: —`,
     );
     expect(screen.queryByLabelText(/Reasoning effort:/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Service tier:/)).not.toBeInTheDocument();
@@ -323,6 +331,7 @@ describe("RequestLogsView", () => {
       request_protocol: "websocket",
       client_model: "detail-model",
       upstream_model: "upstream-detail-model",
+      response_model: "reported-detail-model",
       model_rule_id: null,
       channel_group_id: CHANNEL_GROUP.id,
       channel_group_name: CHANNEL_GROUP.name,
@@ -367,6 +376,7 @@ describe("RequestLogsView", () => {
     ).getByText("Model", { selector: "dt" }).parentElement;
     expect(detailModel).toHaveTextContent(`Requested model: ${log.client_model}`);
     expect(detailModel).toHaveTextContent(`Upstream model: ${log.upstream_model}`);
+    expect(detailModel).toHaveTextContent("Response model: reported-detail-model");
     expect([...document.querySelectorAll("dt")].map((label) => label.textContent)).toEqual([
       "Started",
       "Model",
@@ -488,12 +498,21 @@ describe("RequestLogsView", () => {
     expect(detail.queryByText(ownLog.user_name)).not.toBeInTheDocument();
   });
 
-  it("shows the recorded upstream or its absence in compact rows and mobile details", async () => {
+  it("shows upstream and response models or placeholders in compact rows and mobile details", async () => {
     vi.stubGlobal("innerWidth", 390);
     try {
       seedUserSession();
-      const log = { ...REQUEST_LOG, upstream_model: "mobile-wire" };
-      const unknown = { ...log, id: "f1111111-2222-4333-8444-555555555555", upstream_model: null };
+      const log = {
+        ...REQUEST_LOG,
+        upstream_model: "mobile-wire",
+        response_model: "mobile-response",
+      };
+      const unknown = {
+        ...log,
+        id: "f1111111-2222-4333-8444-555555555555",
+        upstream_model: null,
+        response_model: null,
+      };
       server.use(
         http.get("/console/v1/me/request-logs", () =>
           HttpResponse.json({ items: [log, unknown], next_cursor: null }),
@@ -503,12 +522,16 @@ describe("RequestLogsView", () => {
       await renderAppAt("/usage/request-logs");
       const row = await screen.findByRole("row", { name: /mobile-wire/ });
       expect(row).toHaveTextContent(`Requested model: ${log.client_model}`);
-      expect(row).toHaveTextContent(`Upstream model: ${log.upstream_model}`);
-      await userEvent.click(screen.getByText("Not recorded"));
+      expect(row).toHaveTextContent(
+        "Upstream model: mobile-wire / Response model: mobile-response",
+      );
+      const missing = screen.getByRole("row", { name: /Response model:\s*—/ });
+      expect(missing).toHaveTextContent("Upstream model: — / Response model: —");
+      await userEvent.click(within(missing).getByRole("button", { name: "View details" }));
       const detail = within(await screen.findByRole("dialog", { name: "Request log" }));
       const model = (await detail.findByText("Model", { selector: "dt" })).parentElement;
       expect(model).toHaveTextContent(`Requested model: ${unknown.client_model}`);
-      expect(model).toHaveTextContent("Upstream model: Not recorded");
+      expect(model).toHaveTextContent("Upstream model: — / Response model: —");
     } finally {
       vi.unstubAllGlobals();
     }

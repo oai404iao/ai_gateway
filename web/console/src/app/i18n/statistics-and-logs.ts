@@ -27,8 +27,7 @@ export const statisticsAndLogsZhCN = {
   Outcome: "结果",
   "All outcomes": "所有结果",
   "Find request ID": "查找请求 ID 或前缀",
-  "Requested & upstream": "请求模型与上游模型",
-  "Not recorded": "未记录",
+  "Response model": "响应模型",
   "No matching suggestions": "没有匹配的建议项",
   "Choose a priced model or enter the exact model ID from the request.":
     "选择已定价模型，或输入请求中的完整模型 ID 进行精确匹配。",

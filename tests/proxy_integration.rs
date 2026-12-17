@@ -278,7 +278,7 @@ fn terminal_sse_then_hangs(bytes: &'static [u8]) -> Response {
 }
 
 async fn chat_done_then_hangs() -> Response {
-    terminal_sse_then_hangs(b"data: [DONE]\n\n")
+    terminal_sse_then_hangs(b"data: {\"model\":\"chat-v2\",\"choices\":[]}\n\ndata: [DONE]\n\n")
 }
 
 async fn responses_completed_then_hangs() -> Response {
@@ -2258,6 +2258,7 @@ async fn deepseek_chat_nonstream_usage_preserves_total_output_and_reasoning() {
     assert_eq!(response.bytes().await.unwrap().as_ref(), upstream_body);
     let logs = harness.logs();
     assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].response_model.as_deref(), Some("deepseek-v4-flash"));
     assert_eq!(
         logs[0].billing.as_ref().unwrap().usage,
         Some(ai_gateway::domain::RequestUsage {
@@ -3853,9 +3854,10 @@ async fn protocol_terminal_sse_events_complete_logs_before_transport_eof() {
     assert_eq!(chat.status(), StatusCode::OK);
     assert_eq!(
         chat.chunk().await.unwrap().unwrap(),
-        Bytes::from_static(b"data: [DONE]\n\n")
+        Bytes::from_static(b"data: {\"model\":\"chat-v2\",\"choices\":[]}\n\ndata: [DONE]\n\n")
     );
     assert_eq!(logs.events().len(), 1);
+    assert_eq!(logs.events()[0].response_model.as_deref(), Some("chat-v2"));
     assert_eq!(logs.events()[0].outcome.as_str(), "succeeded");
     assert_eq!(logs.events()[0].error_code, None);
     drop(chat);
@@ -3883,6 +3885,7 @@ async fn protocol_terminal_sse_events_complete_logs_before_transport_eof() {
     let events = logs.events();
     assert_eq!(events.len(), 2);
     assert_eq!(events[1].outcome.as_str(), "succeeded");
+    assert_eq!(events[1].response_model, None);
     assert_eq!(events[1].error_code, None);
     assert_eq!(
         events[1].billing.as_ref().unwrap().usage,

@@ -809,7 +809,7 @@ async fn observed_auto_service_tier_preserves_outbound_tier_billing_in_sse_and_j
     // Upstream echoes `service_tier: "auto"` in SSE response.completed -> must NOT overwrite `priority` (2x).
     let sse_auto = concat!(
         "event: response.completed\n",
-        "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_auto\",\"service_tier\":\"auto\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}\n\n"
+        "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_auto\",\"model\":\"sse-v2\",\"service_tier\":\"auto\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}\n\n"
     )
     .as_bytes()
     .to_vec();
@@ -852,10 +852,11 @@ async fn observed_auto_service_tier_preserves_outbound_tier_billing_in_sse_and_j
         events_sse[0].requested_service_tier.as_deref(),
         Some("priority")
     );
+    assert_eq!(events_sse[0].response_model.as_deref(), Some("sse-v2"));
     assert_eq!(events_sse[0].service_tier.as_deref(), Some("priority"));
 
     // Upstream echoes `service_tier: "auto"` in JSON -> must NOT overwrite `ultrafast` (6x).
-    let json_auto = br#"{"id":"cmpl_auto","service_tier":"auto","usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#.to_vec();
+    let json_auto = br#"{"id":"cmpl_auto","model":"chat-v2","service_tier":"auto","usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#.to_vec();
     let (addr_json, _) = start_mock_upstream("application/json", json_auto).await;
     let sink_json = RecordingSink::default();
     let runtime_json = Arc::new(RuntimeConfig::new(
@@ -899,13 +900,14 @@ async fn observed_auto_service_tier_preserves_outbound_tier_billing_in_sse_and_j
         events_json[0].requested_service_tier.as_deref(),
         Some("ultrafast")
     );
+    assert_eq!(events_json[0].response_model.as_deref(), Some("chat-v2"));
     assert_eq!(events_json[0].service_tier.as_deref(), Some("ultrafast"));
 }
 
 #[tokio::test]
 async fn channel_request_json_transforms_affect_billing_and_recompute_on_retry() {
     let json_auto =
-        br#"{"id":"resp_ok","service_tier":"auto","usage":{"input_tokens":10,"output_tokens":5}}"#
+        br#"{"id":"resp_ok","model":"fallback-v2","service_tier":"auto","usage":{"input_tokens":10,"output_tokens":5}}"#
             .to_vec();
     let (ok_addr, _) = start_mock_upstream("application/json", json_auto).await;
 
@@ -1066,6 +1068,10 @@ async fn channel_request_json_transforms_affect_billing_and_recompute_on_retry()
     assert_eq!(
         retry_events[0].requested_service_tier.as_deref(),
         Some("default")
+    );
+    assert_eq!(
+        retry_events[0].response_model.as_deref(),
+        Some("fallback-v2")
     );
     assert_eq!(retry_events[0].service_tier.as_deref(), Some("default"));
     assert_eq!(retry_events[0].reasoning_effort, None);

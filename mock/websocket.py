@@ -54,7 +54,7 @@ class WebSocketUpstream:
                         self.request_kinds.append("warmup")
                     previous = "resp_e2e_warmup"
                     response = {
-                        "id": previous, "object": "response", "model": CONTRACT["wire_model"],
+                        "id": previous, "object": "response", "model": CONTRACT["response_model"],
                         "status": "completed", "output": [],
                         "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
                     }

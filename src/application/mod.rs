@@ -63,4 +63,4 @@ pub use request_log::{
     RequestLogAdmissionError, RequestLogIntent, RequestLogPipelineMonitor, RequestLogSink,
 };
 pub use system_metrics::{SystemLoadReport, SystemMetricsService};
-pub(crate) use usage::{ResponseErrorDetails, ResponseUsage, UsageCollector, UsageParserConfig};
+pub(crate) use usage::{ResponseErrorDetails, UsageCollector, UsageParserConfig};
