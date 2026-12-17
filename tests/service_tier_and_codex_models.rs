@@ -406,8 +406,9 @@ async fn service_tier_validation_enforces_enabled_tiers_aliases_and_header() {
         ))
         .unwrap(),
     ));
-    let app =
-        http::router(ProxyService::with_log_sink(runtime, 1_048_576, Arc::new(sink)).unwrap());
+    let app = http::router(
+        ProxyService::with_log_sink(runtime, Default::default(), Arc::new(sink)).unwrap(),
+    );
 
     // Disabled tier -> 400 unsupported_service_tier without touching upstream.
     let disabled = app
@@ -537,7 +538,7 @@ async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_witho
         .unwrap(),
     ));
     let app1 = http::router(
-        ProxyService::with_log_sink(runtime1, 1_048_576, Arc::new(sink1.clone())).unwrap(),
+        ProxyService::with_log_sink(runtime1, Default::default(), Arc::new(sink1.clone())).unwrap(),
     );
     let resp1 = app1
         .oneshot(
@@ -582,7 +583,7 @@ async fn actual_tier_billing_uses_observed_tier_or_falls_back_to_requested_witho
         .unwrap(),
     ));
     let app2 = http::router(
-        ProxyService::with_log_sink(runtime2, 1_048_576, Arc::new(sink2.clone())).unwrap(),
+        ProxyService::with_log_sink(runtime2, Default::default(), Arc::new(sink2.clone())).unwrap(),
     );
     let resp2 = app2
         .clone()
@@ -671,7 +672,7 @@ async fn v1_models_returns_standard_openai_or_codex_format_with_etag_and_304() {
         ))
         .unwrap(),
     ));
-    let app = http::router(ProxyService::new(runtime, 1_048_576).unwrap());
+    let app = http::router(ProxyService::new(runtime, Default::default()).unwrap());
 
     // 1. Standard OpenAI client: NO `models` key.
     let standard = app

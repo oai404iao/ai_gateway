@@ -3381,7 +3381,7 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Database-backed forwarding, retry, health, automation, scheduled-test, session-affinity, and Responses WebSocket defaults.
+          description: Current database-backed system settings, including request limits, diagnostics and model sync.
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
           content:
@@ -3397,12 +3397,7 @@ paths:
       description: Updates one section of system settings while preserving all other sections. Requires `If-Match` from the preceding GET.
       security: [{ bearerAuth: [] }]
       parameters:
-        - name: section
-          in: path
-          required: true
-          schema:
-            type: string
-            enum: [general, upstream, websocket, reliability, testing, affinity, diagnostics]
+        - $ref: "#/components/parameters/SystemSettingsSection"
         - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
@@ -3412,6 +3407,27 @@ paths:
       responses:
         "200":
           description: Saved and published to future requests.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /system/settings/{section}/reset:
+    post:
+      tags: [System]
+      operationId: resetSystemSettingsSection
+      description: Restores server defaults for one section and preserves all other settings. Requires `If-Match` from the preceding GET.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/SystemSettingsSection"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "200":
+          description: Defaults saved and published.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MutationResponse" }
@@ -3449,6 +3465,14 @@ components:
       required: true
       description: OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`.
       schema: { $ref: "#/components/schemas/ConnectorKind" }
+
+    SystemSettingsSection:
+      name: section
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [general, upstream, websocket, request-limits, reliability, testing, affinity, diagnostics, models-sync]
     PluginId:
       name: id
       in: path
@@ -4082,6 +4106,7 @@ components:
 
     SystemUpstreamSettings:
       type: object
+      additionalProperties: false
       required:
         [connect_timeout_seconds, response_header_timeout_seconds,
          images_response_header_timeout_seconds,
@@ -4106,6 +4131,7 @@ components:
 
     SystemRequestRetrySettings:
       type: object
+      additionalProperties: false
       required: [enabled, max_retries, retryable_status_codes]
       properties:
         enabled:
@@ -4132,6 +4158,7 @@ components:
 
     SystemPassiveHealthSettings:
       type: object
+      additionalProperties: false
       required: [connection_failure_threshold, cooldown_seconds]
       properties:
         connection_failure_threshold: { type: integer, minimum: 1 }
@@ -4139,6 +4166,7 @@ components:
 
     SystemAutomaticDisableSettings:
       type: object
+      additionalProperties: false
       required: [enabled, error_status_codes, error_message_keywords]
       properties:
         enabled:
@@ -4159,6 +4187,7 @@ components:
 
     SystemScheduledTestingSettings:
       type: object
+      additionalProperties: false
       required: [mode, auto_recover, interval_minutes, prompt]
       properties:
         mode:
@@ -4181,6 +4210,7 @@ components:
 
     SystemSessionAffinityHeaderSource:
       type: object
+      additionalProperties: false
       required: [type, name]
       properties:
         type: { type: string, enum: [request_header] }
@@ -4192,6 +4222,7 @@ components:
 
     SystemSessionAffinityJsonPointerSource:
       type: object
+      additionalProperties: false
       required: [type, pointer]
       properties:
         type: { type: string, enum: [json_pointer] }
@@ -4204,6 +4235,7 @@ components:
 
     SystemSessionAffinityRule:
       type: object
+      additionalProperties: false
       required:
         [name, enabled, api_formats, model_regex, key_sources, value_regex, ttl_seconds]
       properties:
@@ -4242,6 +4274,7 @@ components:
 
     SystemSessionAffinitySettings:
       type: object
+      additionalProperties: false
       required: [enabled, max_entries, default_ttl_seconds, rules]
       properties:
         enabled: { type: boolean, default: false }
@@ -4263,6 +4296,7 @@ components:
 
     SystemWebSocketSettings:
       type: object
+      additionalProperties: false
       required:
         [max_idle_connections, idle_timeout_seconds, max_connection_age_seconds]
       properties:
@@ -4286,11 +4320,49 @@ components:
           default: 3300
           description: Must be greater than idle_timeout_seconds.
 
+    SystemRequestLimitsSettings:
+      type: object
+      additionalProperties: false
+      required: [proxy_body_bytes, websocket_message_bytes, image_edit_body_bytes, image_edit_file_bytes]
+      properties:
+        proxy_body_bytes:
+          type: integer
+          minimum: 1
+          maximum: 1073741824
+          description: Limits both compressed and decompressed Responses request sizes.
+        websocket_message_bytes:
+          type: integer
+          minimum: 1
+          maximum: 1073741824
+          description: Maximum message and frame size for new WebSocket connections.
+        image_edit_body_bytes: { type: integer, minimum: 1, maximum: 1073741824 }
+        image_edit_file_bytes:
+          type: integer
+          minimum: 1
+          maximum: 1073741824
+          description: Must not exceed image_edit_body_bytes.
+
+    SystemModelsSyncSettings:
+      type: object
+      additionalProperties: false
+      required: [api_url, request_timeout_seconds, max_response_bytes, max_model_metadata_bytes, max_selections]
+      properties:
+        api_url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: HTTPS catalog URL without credentials, fragments or surrounding whitespace.
+        request_timeout_seconds: { type: integer, minimum: 1, maximum: 300 }
+        max_response_bytes: { type: integer, minimum: 1, maximum: 134217728 }
+        max_model_metadata_bytes: { type: integer, minimum: 1, maximum: 16777216 }
+        max_selections: { type: integer, minimum: 1, maximum: 10000 }
+
     SystemDiagnosticsSettings:
       type: object
+      additionalProperties: false
       required:
         [capture_anomalies, capture_upstream_response, skip_image_operations,
-         max_response_body_bytes, stream_tail_bytes]
+         max_response_body_bytes, stream_tail_bytes, retention_days]
       properties:
         capture_anomalies: { type: boolean, default: true }
         capture_upstream_response: { type: boolean, default: false }
@@ -4305,6 +4377,7 @@ components:
           minimum: 1
           maximum: 4194304
           default: 65536
+        retention_days: { type: integer, minimum: 1, maximum: 3650 }
 
     DiagnosticTriggerKind:
       type: string
@@ -4358,7 +4431,7 @@ components:
       type: object
       required:
         [api_hosts, upstream, request_retry, passive_health, automatic_disable, scheduled_testing,
-         session_affinity, websocket, diagnostics]
+         session_affinity, websocket, request_limits, diagnostics, models_sync]
       properties:
         api_hosts:
           type: array
@@ -4375,7 +4448,9 @@ components:
         scheduled_testing: { $ref: "#/components/schemas/SystemScheduledTestingSettings" }
         session_affinity: { $ref: "#/components/schemas/SystemSessionAffinitySettings" }
         websocket: { $ref: "#/components/schemas/SystemWebSocketSettings" }
+        request_limits: { $ref: "#/components/schemas/SystemRequestLimitsSettings" }
         diagnostics: { $ref: "#/components/schemas/SystemDiagnosticsSettings" }
+        models_sync: { $ref: "#/components/schemas/SystemModelsSyncSettings" }
 
     SystemSettings:
       allOf:
@@ -7150,6 +7225,7 @@ components:
     SystemSettingsSectionPatch:
       oneOf:
         - type: object
+          additionalProperties: false
           required: [api_hosts]
           properties:
             api_hosts:
@@ -7158,6 +7234,7 @@ components:
         - $ref: "#/components/schemas/SystemUpstreamSettings"
         - $ref: "#/components/schemas/SystemWebSocketSettings"
         - type: object
+          additionalProperties: false
           required: [request_retry, passive_health, automatic_disable]
           properties:
             request_retry: { $ref: "#/components/schemas/SystemRequestRetrySettings" }
@@ -7166,3 +7243,5 @@ components:
         - $ref: "#/components/schemas/SystemScheduledTestingSettings"
         - $ref: "#/components/schemas/SystemSessionAffinitySettings"
         - $ref: "#/components/schemas/SystemDiagnosticsSettings"
+        - $ref: "#/components/schemas/SystemRequestLimitsSettings"
+        - $ref: "#/components/schemas/SystemModelsSyncSettings"

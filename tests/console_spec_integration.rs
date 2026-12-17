@@ -28,7 +28,7 @@ use ai_gateway::{
         run_migrations,
     },
     routing::{PassiveHealthPolicy, RoutingRuntime},
-    runtime_config::{AuthConfig, ModelsSyncConfig, RuntimeConfig, compile_runtime_config},
+    runtime_config::{AuthConfig, RuntimeConfig, compile_runtime_config},
     upstream::UpstreamClientRegistry,
 };
 use axum::{
@@ -145,7 +145,7 @@ fn bootstrap_system_settings() -> SystemSettingsInput {
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
-        diagnostics: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -177,7 +177,7 @@ async fn app_with_options(
         pool,
         proxy_test_endpoint,
         catalog,
-        &ModelsSyncConfig::default(),
+        ModelsDevClient::new().unwrap(),
     )
     .await
 }
@@ -186,7 +186,7 @@ async fn app_with_catalog_config(
     pool: PgPool,
     proxy_test_endpoint: Option<reqwest::Url>,
     catalog: Option<Arc<ai_gateway_connector_host::DirectoryPluginCatalog>>,
-    models_sync: &ModelsSyncConfig,
+    client: ModelsDevClient,
 ) -> App {
     let user_id = Uuid::new_v4();
     let password_hash = hash_console_password(test_password().to_owned())
@@ -228,11 +228,7 @@ async fn app_with_catalog_config(
     )
     .await
     .unwrap();
-    let model_sync = ModelSyncService::new(
-        coordinator.clone(),
-        ModelsDevClient::new(models_sync).unwrap(),
-        100,
-    );
+    let model_sync = ModelSyncService::new(coordinator.clone(), client);
     let auth = ConsoleAuthService::from_pem(
         AuthRepository::new(pool.clone()),
         &auth_config(),
@@ -622,6 +618,25 @@ async fn proxy_test_uses_saved_credentials_and_returns_ip_metadata() {
 }
 
 #[tokio::test]
+async fn system_settings_reject_disallowed_affinity_headers_on_initialization() {
+    let database = TestDatabase::new().await;
+    let repository = ControlPlaneRepository::new(database.pool.clone());
+    let mut input = bootstrap_system_settings();
+    input.session_affinity.enabled = true;
+    input.session_affinity.rules = serde_json::from_value(serde_json::json!([{
+        "name": "region", "enabled": true, "api_formats": ["open_ai_responses"],
+        "model_regex": ["^gpt-.*$"],
+        "key_sources": [{"type": "request_header", "name": "x-region"}]
+    }]))
+    .unwrap();
+    assert!(matches!(
+        repository.ensure_system_settings(input).await,
+        Err(ai_gateway::persistence::RepositoryError::Validation)
+    ));
+    database.cleanup().await;
+}
+
+#[tokio::test]
 async fn system_settings_bootstrap_initializes_once_without_overwriting_database_values() {
     let database = TestDatabase::new().await;
     let repository = ControlPlaneRepository::new(database.pool.clone());
@@ -644,7 +659,7 @@ async fn system_settings_bootstrap_initializes_once_without_overwriting_database
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
-        diagnostics: Default::default(),
+        ..Default::default()
     };
 
     repository
@@ -2572,10 +2587,10 @@ async fn onboard_reviewed_catalog_model_across_two_providers_and_operations() {
         database.pool.clone(),
         None,
         None,
-        &ModelsSyncConfig {
-            api_url: format!("http://{address}/api.json"),
-            ..Default::default()
-        },
+        ModelsDevClient::with_api_url_override(
+            format!("http://{address}/api.json").parse().unwrap(),
+        )
+        .unwrap(),
     )
     .await;
     let a = seed_test_topology(&app, "chat_completion").await;
@@ -4826,6 +4841,14 @@ async fn generic_oauth_backup_omits_absent_id_token() {
 #[tokio::test]
 async fn system_settings_are_versioned_audited_and_updated_via_console() {
     let database = TestDatabase::new().await;
+    use serde_json::json;
+    let repository = ControlPlaneRepository::new(database.pool.clone());
+    repository
+        .ensure_system_settings(bootstrap_system_settings())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE system_settings SET value = (value - 'request_limits' - 'models_sync') #- '{diagnostics,retention_days}' WHERE setting_key='forwarding_policy'")
+        .execute(&database.pool).await.unwrap();
     let app = app(database.pool.clone()).await;
 
     let detail = request(
@@ -4845,6 +4868,15 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
         .unwrap()
         .to_owned();
     let mut input = body_json(detail).await;
+    assert_eq!(input["request_limits"]["proxy_body_bytes"], 134_217_728);
+    assert_eq!(input["diagnostics"]["retention_days"], 7);
+    assert_eq!(
+        input["models_sync"]["api_url"],
+        "https://models.dev/api.json"
+    );
+    input["request_limits"] = json!({"proxy_body_bytes":1024,"websocket_message_bytes":2048,"image_edit_body_bytes":4096,"image_edit_file_bytes":512});
+    input["models_sync"] = json!({"api_url":"https://catalog.example.org/models","request_timeout_seconds":8,"max_response_bytes":1024,"max_model_metadata_bytes":128,"max_selections":2});
+    input["diagnostics"]["retention_days"] = json!(12);
     input["api_hosts"] = serde_json::json!(["https://gateway.example.test/v1"]);
     input["upstream"]["connect_timeout_seconds"] = serde_json::json!(2);
     input["upstream"]["response_header_timeout_seconds"] = serde_json::json!(5);
@@ -4966,6 +4998,76 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
     .await;
     assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
+    let affinity = &input["session_affinity"];
+    let mut missing_ttl = affinity.clone();
+    missing_ttl["rules"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("ttl_seconds");
+    let mut missing_regex = affinity.clone();
+    missing_regex["rules"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("value_regex");
+    let mut unknown_rule = affinity.clone();
+    unknown_rule["rules"][0]["ttl_second"] = json!(120);
+    let mut unknown_source = affinity.clone();
+    unknown_source["rules"][0]["key_sources"][0]["extra"] = json!(true);
+    let mut wrong_type = input["models_sync"].clone();
+    wrong_type["request_timeout_seconds"] = json!("30");
+    let mut missing = input["diagnostics"].clone();
+    missing.as_object_mut().unwrap().remove("retention_days");
+    let mut unknown = input["models_sync"].clone();
+    unknown["extra"] = json!(true);
+    let mut insecure = input["models_sync"].clone();
+    insecure["api_url"] = json!("http://localhost/api.json");
+    let mut invalid_limits = input["request_limits"].clone();
+    invalid_limits["image_edit_file_bytes"] = json!(4097);
+    let mut invalid_diagnostics = input["diagnostics"].clone();
+    invalid_diagnostics["retention_days"] = json!(3651);
+    for (section, body) in [
+        ("affinity", missing_ttl),
+        ("affinity", missing_regex),
+        ("affinity", unknown_rule),
+        ("affinity", unknown_source),
+        ("models-sync", wrong_type),
+        ("diagnostics", missing),
+        ("diagnostics", invalid_diagnostics),
+        ("models-sync", unknown),
+        ("models-sync", insecure),
+        ("request-limits", invalid_limits),
+    ] {
+        let response = request(
+            &app,
+            "PATCH",
+            &format!("/console/v1/system/settings/{section}"),
+            body,
+            &[("if-match", &etag)],
+        )
+        .await;
+        assert_eq!(
+            response.status(),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{section}"
+        );
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert!(body_json(response).await["error"].is_string());
+    }
+
+    let truncated = axum::http::Request::patch("/console/v1/system/settings/models-sync")
+        .header(
+            header::AUTHORIZATION,
+            format!("Bearer {}", app.access_token),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::IF_MATCH, &etag)
+        .body(Body::from(r#"{"api_url":"#))
+        .unwrap();
+    let response = app.router.clone().oneshot(truncated).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+    assert!(body_json(response).await["error"].is_string());
+
     let mut current_etag = etag.clone();
     for (section, body) in [
         (
@@ -4985,6 +5087,8 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
         ("testing", input["scheduled_testing"].clone()),
         ("affinity", input["session_affinity"].clone()),
         ("diagnostics", input["diagnostics"].clone()),
+        ("request-limits", input["request_limits"].clone()),
+        ("models-sync", input["models_sync"].clone()),
     ] {
         let updated = request(
             &app,
@@ -5046,6 +5150,16 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
         published.upstream_timeouts().images_response_header(),
         std::time::Duration::from_secs(180)
     );
+    assert_eq!(
+        published.request_limits(),
+        ai_gateway::domain::RequestLimitsSettings::new(1024, 2048, 4096, 512)
+    );
+    assert_eq!(published.diagnostics().retention_days(), 12);
+    assert_eq!(published.models_sync().max_selections(), 2);
+    assert_eq!(
+        published.models_sync().api_url().as_str(),
+        "https://catalog.example.org/models"
+    );
     assert!(!published.request_retry().enabled());
     assert_eq!(published.request_retry().max_retries(), 4);
     assert_eq!(
@@ -5091,6 +5205,68 @@ async fn system_settings_are_versioned_audited_and_updated_via_console() {
     )
     .await;
     assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    let conflict = request(
+        &app,
+        "POST",
+        "/console/v1/system/settings/general/reset",
+        json!({}),
+        &[("if-match", &etag)],
+    )
+    .await;
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    let defaults = serde_json::to_value(SystemSettingsInput::default()).unwrap();
+    for (section, keys) in [
+        ("general", &["api_hosts"][..]),
+        ("upstream", &["upstream"]),
+        ("websocket", &["websocket"]),
+        ("request-limits", &["request_limits"]),
+        (
+            "reliability",
+            &["request_retry", "passive_health", "automatic_disable"],
+        ),
+        ("testing", &["scheduled_testing"]),
+        ("affinity", &["session_affinity"]),
+        ("diagnostics", &["diagnostics"]),
+        ("models-sync", &["models_sync"]),
+    ] {
+        let response = app
+            .router
+            .clone()
+            .oneshot(
+                axum::http::Request::post(format!("/console/v1/system/settings/{section}/reset"))
+                    .header(
+                        header::AUTHORIZATION,
+                        format!("Bearer {}", app.access_token),
+                    )
+                    .header(header::IF_MATCH, &current_etag)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{section}");
+        assert!(body_json(response).await["correlation_id"].is_string());
+        for key in keys {
+            input[*key] = defaults[*key].clone();
+        }
+        let detail = request(&app, "GET", "/console/v1/system/settings", json!({}), &[]).await;
+        current_etag = detail.headers()[header::ETAG].to_str().unwrap().to_owned();
+        let mut actual = body_json(detail).await;
+        actual.as_object_mut().unwrap().remove("updated_at");
+        assert_eq!(actual, input, "{section}");
+    }
+    let audit: serde_json::Value = sqlx::query_scalar(
+        "SELECT after_redacted FROM audit_logs \
+         WHERE object_type='system_settings' ORDER BY occurred_at DESC LIMIT 1",
+    )
+    .fetch_one(&database.pool)
+    .await
+    .unwrap();
+    assert_eq!(audit["value"], defaults);
+    assert_eq!(
+        app.runtime.snapshot().system_settings().request_limits(),
+        Default::default()
+    );
     database.cleanup().await;
 }
 

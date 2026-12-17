@@ -57,7 +57,7 @@ pub use model_sync::{
 pub use proxy::{ModelsResponse, ProxyError, ProxyService};
 pub(crate) use proxy::{OutboundRequestBody, UpstreamRequestFacts, inspect_upstream_request};
 pub use proxy_test::{ProxyTestError, ProxyTestInput, ProxyTestResponse, ProxyTestService};
-pub use request_body::ProxyRequestBodyLimits;
+pub use request_body::ImageEditSpoolConfig;
 pub use request_log::{
     DurableRequestLogSink, NoopRequestLogSink, QueueRequestLogSink, RecordingRequestLogSink,
     RequestLogAdmissionError, RequestLogIntent, RequestLogPipelineMonitor, RequestLogSink,

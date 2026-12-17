@@ -2008,6 +2008,23 @@ export interface paths {
         patch: operations["patchSystemSettingsSection"];
         trace?: never;
     };
+    "/system/settings/{section}/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Restores server defaults for one section and preserves all other settings. Requires `If-Match` from the preceding GET. */
+        post: operations["resetSystemSettingsSection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/reload": {
         parameters: {
             query?: never;
@@ -2428,6 +2445,26 @@ export interface components {
              */
             max_connection_age_seconds: number;
         };
+        SystemRequestLimitsSettings: {
+            /** @description Limits both compressed and decompressed Responses request sizes. */
+            proxy_body_bytes: number;
+            /** @description Maximum message and frame size for new WebSocket connections. */
+            websocket_message_bytes: number;
+            image_edit_body_bytes: number;
+            /** @description Must not exceed image_edit_body_bytes. */
+            image_edit_file_bytes: number;
+        };
+        SystemModelsSyncSettings: {
+            /**
+             * Format: uri
+             * @description HTTPS catalog URL without credentials, fragments or surrounding whitespace.
+             */
+            api_url: string;
+            request_timeout_seconds: number;
+            max_response_bytes: number;
+            max_model_metadata_bytes: number;
+            max_selections: number;
+        };
         SystemDiagnosticsSettings: {
             /** @default true */
             capture_anomalies: boolean;
@@ -2439,6 +2476,7 @@ export interface components {
             max_response_body_bytes: number;
             /** @default 65536 */
             stream_tail_bytes: number;
+            retention_days: number;
         };
         /** @enum {string} */
         DiagnosticTriggerKind: "completed_upstream_capture" | "succeeded_without_usage" | "usage_clamped" | "upstream_http_error" | "stream_terminal_error" | "plugin_or_policy_error" | "oversized_sse_frame";
@@ -2477,7 +2515,9 @@ export interface components {
             scheduled_testing: components["schemas"]["SystemScheduledTestingSettings"];
             session_affinity: components["schemas"]["SystemSessionAffinitySettings"];
             websocket: components["schemas"]["SystemWebSocketSettings"];
+            request_limits: components["schemas"]["SystemRequestLimitsSettings"];
             diagnostics: components["schemas"]["SystemDiagnosticsSettings"];
+            models_sync: components["schemas"]["SystemModelsSyncSettings"];
         };
         SystemSettings: components["schemas"]["SystemSettingsInput"] & {
             updated_at: components["schemas"]["DateTime"];
@@ -4255,7 +4295,7 @@ export interface components {
             request_retry: components["schemas"]["SystemRequestRetrySettings"];
             passive_health: components["schemas"]["SystemPassiveHealthSettings"];
             automatic_disable: components["schemas"]["SystemAutomaticDisableSettings"];
-        } | components["schemas"]["SystemScheduledTestingSettings"] | components["schemas"]["SystemSessionAffinitySettings"] | components["schemas"]["SystemDiagnosticsSettings"];
+        } | components["schemas"]["SystemScheduledTestingSettings"] | components["schemas"]["SystemSessionAffinitySettings"] | components["schemas"]["SystemDiagnosticsSettings"] | components["schemas"]["SystemRequestLimitsSettings"] | components["schemas"]["SystemModelsSyncSettings"];
     };
     responses: {
         /** @description Malformed or unrecognized query parameter. */
@@ -4343,6 +4383,7 @@ export interface components {
     parameters: {
         /** @description OAuth credential owner. Import, authorization, and refresh require an active native connector with host-managed OAuth. Use the dedicated Codex endpoints for `codex`. */
         OAuthPluginId: components["schemas"]["ConnectorKind"];
+        SystemSettingsSection: "general" | "upstream" | "websocket" | "request-limits" | "reliability" | "testing" | "affinity" | "diagnostics" | "models-sync";
         PluginId: components["schemas"]["ConnectorKind"];
         /** @description Single-use session-bound token issued by /plugins/reauth; expires in five minutes and must never persist in browser storage. */
         PluginAuthorization: string;
@@ -8889,7 +8930,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Database-backed forwarding, retry, health, automation, scheduled-test, session-affinity, and Responses WebSocket defaults. */
+            /** @description Current database-backed system settings, including request limits, diagnostics and model sync. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -8911,7 +8952,7 @@ export interface operations {
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
-                section: "general" | "upstream" | "websocket" | "reliability" | "testing" | "affinity" | "diagnostics";
+                section: components["parameters"]["SystemSettingsSection"];
             };
             cookie?: never;
         };
@@ -8922,6 +8963,36 @@ export interface operations {
         };
         responses: {
             /** @description Saved and published to future requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    resetSystemSettingsSection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                section: components["parameters"]["SystemSettingsSection"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Defaults saved and published. */
             200: {
                 headers: {
                     [name: string]: unknown;

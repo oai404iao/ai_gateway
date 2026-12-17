@@ -34,7 +34,7 @@ use ai_gateway::{
     },
     routing::{self, PassiveHealthPolicy, RoutingRuntime},
     runtime_config::{
-        AuthConfig, ModelsSyncConfig, RequestLoggingConfig, RuntimeConfig, compile_control_plane,
+        AuthConfig, RequestLoggingConfig, RuntimeConfig, compile_control_plane,
         compile_runtime_config,
     },
     upstream::UpstreamClientRegistry,
@@ -127,7 +127,7 @@ fn system_settings() -> SystemSettingsInput {
         scheduled_testing: Default::default(),
         session_affinity: Default::default(),
         websocket: Default::default(),
-        diagnostics: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -327,7 +327,7 @@ async fn matching_proxy_status_asynchronously_auto_disables_an_opted_in_channel(
     let (automatic_disable, worker) = AutomaticDisableWorker::start(coordinator);
     let proxy = ProxyService::with_dependencies_and_registry_and_automation(
         Arc::clone(&runtime),
-        1_048_576,
+        Default::default(),
         upstream_clients,
         Arc::new(NoopRequestLogSink),
         routing,
@@ -3379,7 +3379,7 @@ async fn codex_connector_forwards_responses_and_images_with_shared_credentials()
     let logs = RecordingRequestLogSink::default();
     let proxy = ProxyService::with_dependencies_and_registry(
         Arc::clone(&runtime),
-        1_048_576,
+        Default::default(),
         upstream_clients,
         Arc::new(logs.clone()),
         routing,
@@ -5379,7 +5379,7 @@ async fn settled_usage_updates_the_live_soft_quota_before_snapshot_reload() {
     );
     let proxy = ProxyService::with_dependencies(
         runtime,
-        1_048_576,
+        Default::default(),
         Arc::new(sink),
         RoutingRuntime::new(PassiveHealthPolicy::default()),
         admission,
@@ -5463,12 +5463,7 @@ fn test_auth_config() -> AuthConfig {
 }
 
 async fn admin_app(pool: PgPool, seed: &Seed) -> (ConsoleTestApp, Arc<RuntimeConfig>) {
-    admin_app_with_models_dev(
-        pool,
-        seed,
-        ModelsDevClient::new(&ModelsSyncConfig::default()).unwrap(),
-    )
-    .await
+    admin_app_with_models_dev(pool, seed, ModelsDevClient::new().unwrap()).await
 }
 
 async fn admin_app_with_models_dev(
@@ -5495,7 +5490,7 @@ async fn admin_app_with_models_dev(
     )
     .await
     .unwrap();
-    let model_sync = ModelSyncService::new(coordinator.clone(), models_dev, 100);
+    let model_sync = ModelSyncService::new(coordinator.clone(), models_dev);
     let auth = ConsoleAuthService::from_pem(
         AuthRepository::new(pool.clone()),
         &test_auth_config(),
@@ -6049,6 +6044,74 @@ async fn managed_models_are_versioned_and_disabling_hides_attached_routes() {
     database.cleanup().await;
 }
 
+async fn patch_system_section(app: &ConsoleTestApp, section: &str, patch: serde_json::Value) {
+    let detail = admin_request(
+        app.clone(),
+        "GET",
+        "/console/v1/system/settings",
+        serde_json::json!({}),
+    )
+    .await;
+    let etag = detail.headers()["etag"].to_str().unwrap();
+    let updated = admin_request_with_headers(
+        app.clone(),
+        "PATCH",
+        &format!("/console/v1/system/settings/{section}"),
+        patch,
+        &[("if-match", etag)],
+    )
+    .await;
+    assert_eq!(updated.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn console_limits_reach_the_running_public_router() {
+    let database = TestDatabase::new().await;
+    let seed = seed(&database.pool).await;
+    let (app, runtime) = admin_app(database.pool.clone(), &seed).await;
+    let public = ai_gateway::http::router(ProxyService::new(runtime, Default::default()).unwrap());
+    patch_system_section(
+        &app,
+        "request-limits",
+        serde_json::json!({
+            "proxy_body_bytes":32,"websocket_message_bytes":1024,
+            "image_edit_body_bytes":256,"image_edit_file_bytes":2
+        }),
+    )
+    .await;
+    let compressed = zstd::stream::encode_all(&[b'x'; 256][..], 3).unwrap();
+    assert!(compressed.len() < 32);
+    let json = "application/json";
+    let multipart = "multipart/form-data; boundary=abc";
+    let file = b"--abc\r\nContent-Disposition: form-data; name=\"image\"; filename=\"a.png\"\r\n\r\nabc\r\n--abc--\r\n";
+    for (path, content_type, encoding, body) in [
+        ("/v1/responses", json, "zstd", compressed),
+        ("/v1/responses", json, "zstd", vec![0; 33]),
+        ("/v1/images/generations", json, "identity", vec![0; 33]),
+        (
+            "/v1/chat/completions",
+            json,
+            "identity",
+            br#"{"stream":true,"model":"over-limit"}"#.to_vec(),
+        ),
+        ("/v1/images/edits", multipart, "identity", vec![0; 257]),
+        ("/v1/images/edits", multipart, "identity", file.to_vec()),
+    ] {
+        let request = axum::http::Request::post(path)
+            .header(AUTHORIZATION, format!("Bearer {}", seed.secret))
+            .header("content-encoding", encoding)
+            .header("content-type", content_type)
+            .body(Body::from(body))
+            .unwrap();
+        assert_eq!(
+            public.clone().oneshot(request).await.unwrap().status(),
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "{path}"
+        );
+    }
+    database.cleanup().await;
+}
+
 #[tokio::test]
 async fn models_dev_catalog_apply_is_explicit_and_updates_selected_existing_prices() {
     let database = TestDatabase::new().await;
@@ -6062,13 +6125,11 @@ async fn models_dev_catalog_apply_is_explicit_and_updates_selected_existing_pric
         }),
     ))
     .await;
-    let models_dev = ModelsDevClient::new(&ModelsSyncConfig {
-        api_url: format!("http://{}/api.json", catalog_server.address),
-        request_timeout_seconds: 1,
-        max_response_bytes: 1_024 * 1_024,
-        max_model_metadata_bytes: 1_024,
-        max_selections: 10,
-    })
+    let models_dev = ModelsDevClient::with_api_url_override(
+        format!("http://{}/api.json", catalog_server.address)
+            .parse()
+            .unwrap(),
+    )
     .unwrap();
     let (app, _) = admin_app_with_models_dev(database.pool.clone(), &seed, models_dev).await;
 
@@ -6114,6 +6175,24 @@ async fn models_dev_catalog_apply_is_explicit_and_updates_selected_existing_pric
         })
     };
     let reviewed = selection(&preview);
+    let mut sync = system_settings().models_sync;
+    sync.max_selections = 1;
+    patch_system_section(&app, "models-sync", serde_json::json!(sync)).await;
+    let mut second = reviewed["selections"][0].clone();
+    second["model_id"] = serde_json::json!("unselected-model");
+    let oversized = serde_json::json!({"selections":[reviewed["selections"][0],second]});
+    assert_eq!(
+        admin_request(
+            app.clone(),
+            "POST",
+            "/console/v1/catalog/models/import",
+            oversized
+        )
+        .await
+        .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
     let original = catalog.lock().unwrap().clone();
     catalog.lock().unwrap()["provider-a"]["models"]["catalog-model"]["cost"]["tiers"][0]["input"] =
         serde_json::json!(20);
@@ -8230,7 +8309,8 @@ async fn soft_quota_allows_over_limit_usage_and_rejects_the_seeded_key() {
             .unwrap()
             .quota_exhausted()
     );
-    let proxy = ProxyService::new(Arc::new(RuntimeConfig::new(snapshot)), 1_048_576).unwrap();
+    let proxy =
+        ProxyService::new(Arc::new(RuntimeConfig::new(snapshot)), Default::default()).unwrap();
     let response = ai_gateway::http::router(proxy)
         .oneshot(
             axum::http::Request::builder()
@@ -8676,7 +8756,7 @@ async fn proxy_request_logs_reach_postgres_for_terminal_and_rejected_requests() 
     ));
     let (sink, worker): (QueueRequestLogSink, RequestLogWorker) =
         RequestLogWorker::start(RequestLogRepository::new(database.pool.clone()), 32);
-    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, Arc::new(sink)).unwrap();
+    let proxy = ProxyService::with_log_sink(runtime, Default::default(), Arc::new(sink)).unwrap();
     let gateway = start_server(ai_gateway::http::router(proxy)).await;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(4))
@@ -9037,7 +9117,7 @@ async fn saturated_request_log_queue_does_not_delay_proxy_responses_and_drains_a
         RequestLogWorker::start(RequestLogRepository::new(database.pool.clone()), 2);
     // Keeping this clone alive verifies shutdown closes acceptance before draining.
     let producer_clone = sink.clone();
-    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, Arc::new(sink)).unwrap();
+    let proxy = ProxyService::with_log_sink(runtime, Default::default(), Arc::new(sink)).unwrap();
     let gateway = start_server(ai_gateway::http::router(proxy)).await;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(3))

@@ -59,9 +59,7 @@ use crate::{
     upstream::UpstreamClientRegistry,
 };
 
-use super::request_body::{
-    ImageBodySpoolSnapshot, ImageEditBodyPolicy, PreparedRequestBody, ProxyRequestBodyLimits,
-};
+use super::request_body::{ImageBodySpoolSnapshot, ImageEditSpoolConfig, PreparedRequestBody};
 
 /// Data-plane use case backed by a single immutable configuration snapshot per
 /// request and a process-shared upstream client registry.
@@ -69,8 +67,7 @@ use super::request_body::{
 pub struct ProxyService {
     runtime: Arc<RuntimeConfig>,
     upstream_clients: Arc<UpstreamClientRegistry>,
-    max_request_body_bytes: usize,
-    image_edit_body: ImageEditBodyPolicy,
+    image_edit_spool: ImageEditSpoolConfig,
     request_log_sink: Arc<dyn RequestLogSink>,
     routing: RoutingRuntime,
     admission: AdmissionRuntime,
@@ -94,63 +91,51 @@ pub(crate) struct WebSocketRuntimeSnapshot {
 }
 
 impl ProxyService {
-    pub fn new<L>(
+    pub fn new(
         runtime: Arc<RuntimeConfig>,
-        request_body_limits: L,
-    ) -> Result<Self, reqwest::Error>
-    where
-        L: Into<ProxyRequestBodyLimits>,
-    {
-        Self::with_log_sink(runtime, request_body_limits, Arc::new(NoopRequestLogSink))
+        image_edit_spool: ImageEditSpoolConfig,
+    ) -> Result<Self, reqwest::Error> {
+        Self::with_log_sink(runtime, image_edit_spool, Arc::new(NoopRequestLogSink))
     }
 
-    pub fn with_log_sink<L>(
+    pub fn with_log_sink(
         runtime: Arc<RuntimeConfig>,
-        request_body_limits: L,
+        image_edit_spool: ImageEditSpoolConfig,
         request_log_sink: Arc<dyn RequestLogSink>,
-    ) -> Result<Self, reqwest::Error>
-    where
-        L: Into<ProxyRequestBodyLimits>,
-    {
+    ) -> Result<Self, reqwest::Error> {
         Self::with_log_sink_and_routing(
             runtime,
-            request_body_limits,
+            image_edit_spool,
             request_log_sink,
             RoutingRuntime::new(crate::routing::PassiveHealthPolicy::default()),
         )
     }
 
-    pub fn with_log_sink_and_routing<L>(
+    pub fn with_log_sink_and_routing(
         runtime: Arc<RuntimeConfig>,
-        request_body_limits: L,
+        image_edit_spool: ImageEditSpoolConfig,
         request_log_sink: Arc<dyn RequestLogSink>,
         routing: RoutingRuntime,
-    ) -> Result<Self, reqwest::Error>
-    where
-        L: Into<ProxyRequestBodyLimits>,
-    {
+    ) -> Result<Self, reqwest::Error> {
         Self::with_dependencies(
             runtime,
-            request_body_limits,
+            image_edit_spool,
             request_log_sink,
             routing,
             AdmissionRuntime::new(),
         )
     }
 
-    pub fn with_dependencies<L>(
+    pub fn with_dependencies(
         runtime: Arc<RuntimeConfig>,
-        request_body_limits: L,
+        image_edit_spool: ImageEditSpoolConfig,
         request_log_sink: Arc<dyn RequestLogSink>,
         routing: RoutingRuntime,
         admission: AdmissionRuntime,
-    ) -> Result<Self, reqwest::Error>
-    where
-        L: Into<ProxyRequestBodyLimits>,
-    {
+    ) -> Result<Self, reqwest::Error> {
         Self::with_dependencies_and_registry(
             runtime,
-            request_body_limits,
+            image_edit_spool,
             Arc::new(UpstreamClientRegistry::new()),
             request_log_sink,
             routing,
@@ -159,20 +144,17 @@ impl ProxyService {
     }
 
     /// Constructs a proxy with a process-shared registry supplied by the host.
-    pub fn with_dependencies_and_registry<L>(
+    pub fn with_dependencies_and_registry(
         runtime: Arc<RuntimeConfig>,
-        request_body_limits: L,
+        image_edit_spool: ImageEditSpoolConfig,
         upstream_clients: Arc<UpstreamClientRegistry>,
         request_log_sink: Arc<dyn RequestLogSink>,
         routing: RoutingRuntime,
         admission: AdmissionRuntime,
-    ) -> Result<Self, reqwest::Error>
-    where
-        L: Into<ProxyRequestBodyLimits>,
-    {
+    ) -> Result<Self, reqwest::Error> {
         Self::with_dependencies_and_registry_and_automation(
             runtime,
-            request_body_limits,
+            image_edit_spool,
             upstream_clients,
             request_log_sink,
             routing,
@@ -183,27 +165,22 @@ impl ProxyService {
 
     /// Adds asynchronous automatic-disable reporting to the proxy without
     /// allowing persistence to delay client-visible forwarding.
-    pub fn with_dependencies_and_registry_and_automation<L>(
+    pub fn with_dependencies_and_registry_and_automation(
         runtime: Arc<RuntimeConfig>,
-        request_body_limits: L,
+        image_edit_spool: ImageEditSpoolConfig,
         upstream_clients: Arc<UpstreamClientRegistry>,
         request_log_sink: Arc<dyn RequestLogSink>,
         routing: RoutingRuntime,
         admission: AdmissionRuntime,
         automatic_disable: Option<AutomaticDisableService>,
-    ) -> Result<Self, reqwest::Error>
-    where
-        L: Into<ProxyRequestBodyLimits>,
-    {
-        let request_body_limits = request_body_limits.into();
+    ) -> Result<Self, reqwest::Error> {
         let snapshot = runtime.snapshot();
         routing.reconcile(&snapshot);
         upstream_clients.configure_websockets(snapshot.system_settings().websocket());
         Ok(Self {
             runtime,
             upstream_clients,
-            max_request_body_bytes: request_body_limits.proxy_body_bytes,
-            image_edit_body: request_body_limits.image_edit().clone(),
+            image_edit_spool,
             request_log_sink,
             routing,
             admission,
@@ -227,7 +204,7 @@ impl ProxyService {
     }
 
     pub(crate) async fn image_body_spool_snapshot(&self) -> ImageBodySpoolSnapshot {
-        self.image_edit_body.spool_snapshot().await
+        self.image_edit_spool.spool_snapshot().await
     }
 
     pub async fn proxy(
@@ -315,8 +292,13 @@ impl ProxyService {
             }
         };
 
+        let limits = snapshot.system_settings().request_limits();
         let (original_body, client_body_decoded) = if api_operation == ApiOperation::ImagesEdit {
-            match self.image_edit_body.capture(&parts.headers, body).await {
+            match self
+                .image_edit_spool
+                .capture(&parts.headers, body, limits)
+                .await
+            {
                 Ok(value) => (PreparedRequestBody::ImageEdit(value), false),
                 Err(error) => {
                     trace_unlogged("invalid_image_edit_body");
@@ -328,7 +310,7 @@ impl ProxyService {
                 api_operation,
                 &parts.headers,
                 body,
-                self.max_request_body_bytes,
+                limits.proxy_body_bytes(),
             )
             .await
             {

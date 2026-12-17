@@ -514,4 +514,68 @@ export const adminSystemPluginsUsersZhCN = {
     "最大响应体大小必须在 1 至 67108864 字节之间。",
   "Stream tail buffer size must be between 1 and 4194304 bytes.":
     "流尾部缓冲大小必须在 1 至 4194304 字节之间。",
+  "Request size limits": "请求大小限制",
+  "Model sync": "模型同步",
+  "Limits apply to incoming proxy requests and take effect immediately after saving.":
+    "限额适用于入站代理请求，保存后立即生效。",
+  "Controls remote catalog fetches and selection bounds for models.dev preview and import.":
+    "控制 models.dev 预览与导入时的远程目录拉取及选择上限。",
+  "Proxy JSON/SSE request body limit (bytes)": "代理 JSON/SSE 请求体限额（字节）",
+  "WebSocket message & frame limit (bytes)": "WebSocket 消息与帧限额（字节）",
+  "Image edit multipart body limit (bytes)": "图片编辑表单请求体限额（字节）",
+  "Image edit single file limit (bytes)": "图片编辑单文件限额（字节）",
+  "Retention days": "保留天数",
+  "Catalog API URL": "目录 API URL",
+  "Request timeout (seconds)": "请求超时（秒）",
+  "Max response size (bytes)": "最大响应大小（字节）",
+  "Max model metadata size (bytes)": "单个模型元数据最大大小（字节）",
+  "Max selections per import": "单次导入最大选择数",
+  "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728). Applies to both compressed and decompressed sizes for Responses zstd requests.":
+    "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：128 MiB（134,217,728）。Responses zstd 请求会同时约束压缩前与解压后大小。",
+  "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 16 MiB (16,777,216). Applies to newly established WebSocket connections only.":
+    "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：16 MiB（16,777,216）。仅对新建立的 WebSocket 连接生效。",
+  "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728).":
+    "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：128 MiB（134,217,728）。",
+  "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728). Cannot exceed the image edit multipart body limit.":
+    "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：128 MiB（134,217,728）。不能超过图片编辑表单请求体限额。",
+  "Range: 1 – 3,650 days. Default: 7. Applied during periodic background cleanup.":
+    "范围：1 – 3,650 天。默认：7。按后台定期清理任务生效。",
+  "HTTPS URL without credentials or fragments. Default: https://models.dev/api.json.":
+    "不含凭据或片段的 HTTPS URL。默认：https://models.dev/api.json。",
+  "Range: 1 – 300 seconds. Default: 15.": "范围：1 – 300 秒。默认：15。",
+  "Range: 1 B – 128 MiB (134,217,728 bytes). Default: 10 MiB (10,485,760).":
+    "范围：1 B – 128 MiB（134,217,728 字节）。默认：10 MiB（10,485,760）。",
+  "Range: 1 B – 16 MiB (16,777,216 bytes). Default: 64 KiB (65,536).":
+    "范围：1 B – 16 MiB（16,777,216 字节）。默认：64 KiB（65,536）。",
+  "Range: 1 – 10,000 models. Default: 100.": "范围：1 – 10,000 个模型。默认：100。",
+  "Proxy request body limit must be between 1 and 1073741824 bytes.":
+    "代理请求体限额必须在 1 至 1073741824 字节之间。",
+  "WebSocket message limit must be between 1 and 1073741824 bytes.":
+    "WebSocket 消息限额必须在 1 至 1073741824 字节之间。",
+  "Image edit body limit must be between 1 and 1073741824 bytes.":
+    "图片编辑请求体限额必须在 1 至 1073741824 字节之间。",
+  "Image edit file limit must be between 1 and 1073741824 bytes.":
+    "图片编辑单文件限额必须在 1 至 1073741824 字节之间。",
+  "Image edit file limit cannot exceed image edit body limit.":
+    "图片编辑单文件限额不能超过图片编辑请求体限额。",
+  "Retention days must be between 1 and 3650 days.": "保留天数必须在 1 至 3650 天之间。",
+  "Catalog API URL cannot have leading or trailing whitespace.": "目录 API URL 不能包含首尾空白。",
+  "Catalog API URL is required.": "目录 API URL 不能为空。",
+  "Catalog API URL must be at most 2048 characters.": "目录 API URL 最多 2048 个字符。",
+  "Catalog API URL must be a valid HTTPS URL without credentials or fragments.":
+    "目录 API URL 必须是不含凭据或片段的有效 HTTPS URL。",
+  "Request timeout must be between 1 and 300 seconds.": "请求超时必须在 1 至 300 秒之间。",
+  "Max response size must be between 1 and 134217728 bytes.":
+    "最大响应大小必须在 1 至 134217728 字节之间。",
+  "Max model metadata size must be between 1 and 16777216 bytes.":
+    "单个模型元数据最大大小必须在 1 至 16777216 字节之间。",
+  "Max selections must be between 1 and 10000.": "单次导入最大选择数必须在 1 至 10000 之间。",
+  "Restore defaults": "恢复默认值",
+  "Restore {section} to defaults?": "将 {section} 恢复为默认值？",
+  "This immediately saves and applies the server code defaults for this section.":
+    "这将立即保存并应用服务端代码为该分节定义的默认值。",
+  "This immediately saves and applies the server code defaults for this section, and clears all configured API hosts.":
+    "这将立即保存并应用服务端代码为该分节定义的默认值，并清空所有已配置的 API 地址。",
+  "Section restored to defaults ({correlationId}).": "已将该分节恢复为默认值（{correlationId}）。",
+  "Restore defaults failed": "恢复默认值失败",
 } as const satisfies Record<string, string>;

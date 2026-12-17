@@ -495,6 +495,127 @@ impl Default for ResponsesWebSocketSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RequestLimitsSettings {
+    proxy_body_bytes: usize,
+    websocket_message_bytes: usize,
+    image_edit_body_bytes: usize,
+    image_edit_file_bytes: usize,
+}
+
+impl RequestLimitsSettings {
+    #[must_use]
+    pub const fn new(
+        proxy_body_bytes: usize,
+        websocket_message_bytes: usize,
+        image_edit_body_bytes: usize,
+        image_edit_file_bytes: usize,
+    ) -> Self {
+        Self {
+            proxy_body_bytes,
+            websocket_message_bytes,
+            image_edit_body_bytes,
+            image_edit_file_bytes,
+        }
+    }
+
+    #[must_use]
+    pub const fn proxy_body_bytes(&self) -> usize {
+        self.proxy_body_bytes
+    }
+
+    #[must_use]
+    pub const fn websocket_message_bytes(&self) -> usize {
+        self.websocket_message_bytes
+    }
+
+    #[must_use]
+    pub const fn image_edit_body_bytes(&self) -> usize {
+        self.image_edit_body_bytes
+    }
+
+    #[must_use]
+    pub const fn image_edit_file_bytes(&self) -> usize {
+        self.image_edit_file_bytes
+    }
+}
+
+impl Default for RequestLimitsSettings {
+    fn default() -> Self {
+        Self::new(
+            128 * 1024 * 1024,
+            16 * 1024 * 1024,
+            128 * 1024 * 1024,
+            128 * 1024 * 1024,
+        )
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ModelsSyncSettings {
+    api_url: reqwest::Url,
+    request_timeout: Duration,
+    max_response_bytes: usize,
+    max_model_metadata_bytes: usize,
+    max_selections: usize,
+}
+
+impl ModelsSyncSettings {
+    #[must_use]
+    pub const fn new(
+        api_url: reqwest::Url,
+        request_timeout: Duration,
+        max_response_bytes: usize,
+        max_model_metadata_bytes: usize,
+        max_selections: usize,
+    ) -> Self {
+        Self {
+            api_url,
+            request_timeout,
+            max_response_bytes,
+            max_model_metadata_bytes,
+            max_selections,
+        }
+    }
+
+    #[must_use]
+    pub const fn api_url(&self) -> &reqwest::Url {
+        &self.api_url
+    }
+
+    #[must_use]
+    pub const fn request_timeout(&self) -> Duration {
+        self.request_timeout
+    }
+
+    #[must_use]
+    pub const fn max_response_bytes(&self) -> usize {
+        self.max_response_bytes
+    }
+
+    #[must_use]
+    pub const fn max_model_metadata_bytes(&self) -> usize {
+        self.max_model_metadata_bytes
+    }
+
+    #[must_use]
+    pub const fn max_selections(&self) -> usize {
+        self.max_selections
+    }
+}
+
+impl Default for ModelsSyncSettings {
+    fn default() -> Self {
+        Self::new(
+            reqwest::Url::parse("https://models.dev/api.json").expect("valid catalog URL"),
+            Duration::from_secs(15),
+            10 * 1024 * 1024,
+            64 * 1024,
+            100,
+        )
+    }
+}
+
 /// Immutable process-wide diagnostics and raw upstream response capture policy.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DiagnosticsSettings {
@@ -503,9 +624,21 @@ pub struct DiagnosticsSettings {
     skip_image_operations: bool,
     max_response_body_bytes: usize,
     stream_tail_bytes: usize,
+    retention_days: u32,
 }
 
 impl DiagnosticsSettings {
+    #[must_use]
+    pub const fn retention_days(self) -> u32 {
+        self.retention_days
+    }
+
+    #[must_use]
+    pub const fn with_retention_days(mut self, retention_days: u32) -> Self {
+        self.retention_days = retention_days;
+        self
+    }
+
     #[must_use]
     pub const fn new(
         capture_anomalies: bool,
@@ -520,6 +653,7 @@ impl DiagnosticsSettings {
             skip_image_operations,
             max_response_body_bytes,
             stream_tail_bytes,
+            retention_days: 7,
         }
     }
 
@@ -558,6 +692,9 @@ impl Default for DiagnosticsSettings {
 /// Immutable global runtime policy published with each configuration snapshot.
 #[derive(Clone, Debug)]
 pub struct SystemRuntimeSettings {
+    request_limits: RequestLimitsSettings,
+    models_sync: ModelsSyncSettings,
+
     upstream_timeouts: UpstreamTimeoutDefaults,
     request_retry: RequestRetrySettings,
     passive_health: PassiveHealthSettings,
@@ -569,6 +706,28 @@ pub struct SystemRuntimeSettings {
 }
 
 impl SystemRuntimeSettings {
+    #[must_use]
+    pub const fn request_limits(&self) -> RequestLimitsSettings {
+        self.request_limits
+    }
+
+    #[must_use]
+    pub fn with_request_limits(mut self, request_limits: RequestLimitsSettings) -> Self {
+        self.request_limits = request_limits;
+        self
+    }
+
+    #[must_use]
+    pub const fn models_sync(&self) -> &ModelsSyncSettings {
+        &self.models_sync
+    }
+
+    #[must_use]
+    pub fn with_models_sync(mut self, models_sync: ModelsSyncSettings) -> Self {
+        self.models_sync = models_sync;
+        self
+    }
+
     #[must_use]
     pub fn new(
         upstream_timeouts: UpstreamTimeoutDefaults,
@@ -583,6 +742,8 @@ impl SystemRuntimeSettings {
             session_affinity: SessionAffinitySettings::default(),
             websocket: ResponsesWebSocketSettings::default(),
             diagnostics: DiagnosticsSettings::default(),
+            request_limits: RequestLimitsSettings::default(),
+            models_sync: ModelsSyncSettings::default(),
         }
     }
 
@@ -606,6 +767,8 @@ impl SystemRuntimeSettings {
             session_affinity,
             websocket,
             diagnostics: DiagnosticsSettings::default(),
+            request_limits: RequestLimitsSettings::default(),
+            models_sync: ModelsSyncSettings::default(),
         }
     }
 

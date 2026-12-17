@@ -873,7 +873,7 @@ impl SqliteControlPlaneRepository {
         })
     }
 
-    /// Inserts the first database-backed system policy from bootstrap TOML.
+    /// Inserts the first database-backed system policy using the defaults defined in code.
     /// Existing rows are never overwritten.
     pub async fn ensure_system_settings(
         &self,

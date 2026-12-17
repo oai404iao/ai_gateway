@@ -336,31 +336,46 @@ fn compiler_rejects_scheduled_test_models_for_images_channels() {
 
 #[test]
 fn bootstrap_rejects_dynamic_toml() {
-    let value = "[server]\nhost='x'\nport=1\nshutdown_grace_period_seconds=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nqueue_capacity=1\n[observability]\nfilter='info'\n[[api_keys]]\nid='bad'";
+    let value = "[server]\nhost='x'\nport=1\nshutdown_grace_period_seconds=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nqueue_capacity=1\n[observability]\nfilter='info'\n[[api_keys]]\nid='bad'";
     assert!(toml::from_str::<AppConfig>(value).is_err());
 }
 
 #[test]
 fn bootstrap_rejects_removed_server_body_limit() {
-    let value = "[server]\nhost='x'\nport=1\nmax_request_body_bytes=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[observability]\nfilter='info'";
+    let value = "[server]\nhost='x'\nport=1\nmax_request_body_bytes=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[observability]\nfilter='info'";
     assert!(toml::from_str::<AppConfig>(value).is_err());
 }
 
 #[test]
-fn bootstrap_defaults_long_running_response_header_timeouts_for_older_toml() {
-    let value = "[server]\nhost='x'\nport=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[observability]\nfilter='info'";
-    let config = toml::from_str::<AppConfig>(value).unwrap();
-
-    assert_eq!(
-        config.upstream.images_response_header_timeout_seconds,
-        DEFAULT_IMAGES_RESPONSE_HEADER_TIMEOUT_SECONDS
-    );
+fn database_defaults_cover_forwarding_and_public_request_limits() {
+    let config = SystemSettingsInput::default();
+    assert_eq!(config.upstream.images_response_header_timeout_seconds, 300);
     assert_eq!(
         config
             .upstream
             .standalone_web_search_response_header_timeout_seconds,
-        DEFAULT_STANDALONE_WEB_SEARCH_RESPONSE_HEADER_TIMEOUT_SECONDS
+        300
     );
+    assert!(config.request_retry.enabled);
+    assert_eq!(config.request_retry.max_retries, 1);
+    assert_eq!(config.passive_health.connection_failure_threshold, 3);
+    assert_eq!(config.passive_health.cooldown_seconds, 30);
+    assert!(!config.automatic_disable.enabled);
+    assert!(config.automatic_disable.error_status_codes.is_empty());
+    assert!(config.automatic_disable.error_message_keywords.is_empty());
+    assert_eq!(config.scheduled_testing.mode, "global");
+    assert!(config.scheduled_testing.auto_recover);
+    assert_eq!(config.scheduled_testing.interval_minutes, 5);
+    assert_eq!(config.scheduled_testing.prompt, "reply '1'");
+    assert!(!config.session_affinity.enabled);
+    assert_eq!(config.session_affinity.max_entries, 100_000);
+    assert_eq!(config.session_affinity.default_ttl_seconds, 3_600);
+    assert!(config.session_affinity.rules.is_empty());
+    assert_eq!(config.request_limits.proxy_body_bytes, 134_217_728);
+    assert_eq!(config.request_limits.websocket_message_bytes, 16_777_216);
+    assert_eq!(config.request_limits.image_edit_body_bytes, 134_217_728);
+    assert_eq!(config.request_limits.image_edit_file_bytes, 134_217_728);
+    assert_eq!(config.diagnostics.retention_days, 7);
 }
 
 #[test]
@@ -372,64 +387,30 @@ fn production_example_configuration_parses_and_validates() {
 }
 
 #[test]
-fn commented_session_affinity_examples_are_usable_responses_rules() {
-    #[derive(Deserialize)]
-    struct Example {
-        session_affinity: SessionAffinityConfig,
-    }
-
-    for (path, template) in [
-        (
-            "config.example.toml",
-            include_str!("../../config.example.toml"),
-        ),
-        (
-            "deploy/compose/config.example.toml",
-            include_str!("../../deploy/compose/config.example.toml"),
-        ),
+fn bootstrap_rejects_database_settings_at_their_toml_location() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    for (removed, expected_column) in [
+        ("[upstream]", 2),
+        ("[request_retry]", 2),
+        ("[passive_health]", 2),
+        ("[automatic_disable]", 2),
+        ("[scheduled_testing]", 2),
+        ("[session_affinity]", 2),
+        ("[models_sync]", 2),
+        ("[request_limits]\nproxy_body_bytes = 1", 1),
+        ("[request_limits]\nwebsocket_message_bytes = 1", 1),
+        ("[request_limits]\nimage_edit_body_bytes = 1", 1),
+        ("[request_limits]\nimage_edit_file_bytes = 1", 1),
+        ("[diagnostics]\nretention_days = 7", 1),
     ] {
-        let example = template
-            .lines()
-            .map(|line| line.trim_start().strip_prefix('#'))
-            .skip_while(|line| {
-                line.and_then(|line| line.trim().strip_prefix("[["))
-                    .and_then(|header| header.strip_suffix("]]"))
-                    .is_none_or(|table| table.trim() != "session_affinity.rules")
-            })
-            .map_while(|line| line)
-            .collect::<Vec<_>>()
-            .join("\n");
-        let config = toml::from_str::<Example>(&example)
-            .unwrap_or_else(|error| panic!("{path}: {error}"))
-            .session_affinity;
-        validate_session_affinity_config(&config).unwrap_or_else(|error| panic!("{path}: {error}"));
-        let [rule] = config.rules.as_slice() else {
-            panic!("{path}: expected one example rule");
+        let contents = format!("{MINIMAL_CONFIG}\n{removed}");
+        fs::write(&path, &contents).unwrap();
+        let Err(ConfigError::Parse { line, column, .. }) = AppConfig::load(&path) else {
+            panic!("expected a parse error for {removed}");
         };
-        assert!(rule.enabled, "{path}");
-        assert_eq!(rule.api_formats, ["open_ai_responses"], "{path}");
-        let sources = rule
-            .key_sources
-            .iter()
-            .map(|source| match source {
-                SystemSessionAffinityKeySourceInput::JsonPointer { pointer } => {
-                    ("json_pointer", pointer.as_str())
-                }
-                SystemSessionAffinityKeySourceInput::RequestHeader { name } => {
-                    ("request_header", name.as_str())
-                }
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            sources,
-            [
-                ("json_pointer", "/prompt_cache_key"),
-                ("json_pointer", "/id"),
-                ("request_header", "session-id"),
-                ("request_header", "thread-id"),
-            ],
-            "{path}"
-        );
+        assert_eq!(line, Some(contents.lines().count()), "{removed}");
+        assert_eq!(column, Some(expected_column), "{removed}");
     }
 }
 
@@ -542,7 +523,7 @@ fn compiler_uses_database_backed_forwarding_settings() {
                 },
                 session_affinity: Default::default(),
                 websocket: Default::default(),
-                diagnostics: Default::default(),
+                ..Default::default()
             })
             .unwrap(),
             updated_at: chrono::Utc::now(),
@@ -630,7 +611,7 @@ fn compiler_prevalidates_session_affinity_rules() {
             }],
         },
         websocket: Default::default(),
-        diagnostics: Default::default(),
+        ..Default::default()
     })
     .unwrap();
 
@@ -739,7 +720,7 @@ fn malformed_toml_error_never_retains_or_formats_raw_config() {
 
 #[test]
 fn bootstrap_rejects_zero_shutdown_grace_period() {
-    let value = "[server]\nhost='x'\nport=1\nshutdown_grace_period_seconds=0\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nqueue_capacity=1\n[observability]\nfilter='info'";
+    let value = "[server]\nhost='x'\nport=1\nshutdown_grace_period_seconds=0\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nqueue_capacity=1\n[observability]\nfilter='info'";
     assert!(
         toml::from_str::<AppConfig>(value)
             .unwrap()
@@ -748,10 +729,22 @@ fn bootstrap_rejects_zero_shutdown_grace_period() {
     );
 }
 
+const MINIMAL_CONFIG: &str = "
+[server]
+host = '127.0.0.1'
+port = 3000
+[database]
+url = 'postgres://x'
+max_connections = 1
+connect_timeout_seconds = 1
+[runtime_config]
+reload_interval_seconds = 1
+[observability]
+filter = 'info'";
+
 #[test]
-fn bootstrap_defaults_stage_two_settings_when_absent() {
-    let value = "[server]\nhost='x'\nport=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[observability]\nfilter='info'";
-    let config = toml::from_str::<AppConfig>(value)
+fn bootstrap_defaults_optional_settings_for_minimal_config() {
+    let config = toml::from_str::<AppConfig>(MINIMAL_CONFIG)
         .unwrap()
         .validate()
         .unwrap();
@@ -773,30 +766,8 @@ fn bootstrap_defaults_stage_two_settings_when_absent() {
     assert_eq!(config.request_logging.metrics_interval_seconds, 0);
     assert_eq!(config.request_logging.spool_max_bytes, 1_073_741_824);
     assert_eq!(config.request_logging.spool_min_free_bytes, 67_108_864);
-    assert!(config.request_retry.enabled);
-    assert_eq!(config.request_retry.max_retries, 1);
-    assert_eq!(config.passive_health.connection_failure_threshold, 3);
-    assert_eq!(config.passive_health.cooldown_seconds, 30);
-    assert!(!config.automatic_disable.enabled);
-    assert!(config.automatic_disable.error_status_codes.is_empty());
-    assert!(config.automatic_disable.error_message_keywords.is_empty());
-    assert_eq!(config.scheduled_testing.mode, "global");
-    assert!(config.scheduled_testing.auto_recover);
-    assert_eq!(config.scheduled_testing.interval_minutes, 5);
-    assert_eq!(config.scheduled_testing.prompt, "reply '1'");
-    assert!(!config.session_affinity.enabled);
-    assert_eq!(config.session_affinity.max_entries, 100_000);
-    assert_eq!(config.session_affinity.default_ttl_seconds, 3_600);
-    assert!(config.session_affinity.rules.is_empty());
-    assert_eq!(config.request_limits.proxy_body_bytes, 1_048_576);
-    assert_eq!(
-        config.request_limits.image_edit_body_bytes,
-        64 * 1_024 * 1_024
-    );
-    assert_eq!(
-        config.request_limits.image_edit_file_bytes,
-        50 * 1_024 * 1_024
-    );
+    assert_eq!(config.diagnostics.queue_capacity, 512);
+    assert_eq!(config.diagnostics.max_total_bytes, 4_294_967_296);
     assert_eq!(config.request_limits.image_edit_memory_bytes, 1_048_576);
     assert_eq!(
         config.request_limits.image_edit_spool_directory,
@@ -808,7 +779,7 @@ fn bootstrap_defaults_stage_two_settings_when_absent() {
 
 #[test]
 fn bootstrap_rejects_sub_ten_second_request_log_metrics_heartbeat() {
-    let value = "[server]\nhost='x'\nport=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nmetrics_interval_seconds=9\n[observability]\nfilter='info'";
+    let value = "[server]\nhost='x'\nport=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nmetrics_interval_seconds=9\n[observability]\nfilter='info'";
     assert!(
         toml::from_str::<AppConfig>(value)
             .unwrap()
@@ -836,33 +807,24 @@ fn bootstrap_rejects_incoherent_spool_capacity() {
 }
 
 #[test]
-fn bootstrap_rejects_incoherent_image_edit_body_limits() {
-    let invalid_memory = RequestLimitsFileConfig {
-        image_edit_body_bytes: 1_024,
-        image_edit_file_bytes: 1_024,
-        image_edit_memory_bytes: 2_048,
-        ..Default::default()
-    };
-    assert!(RequestLimitsConfig::resolve(invalid_memory).is_err());
-
-    let invalid_file = RequestLimitsFileConfig {
-        image_edit_body_bytes: 1_024,
-        image_edit_file_bytes: 2_048,
-        image_edit_memory_bytes: 1_024,
-        ..Default::default()
-    };
-    assert!(RequestLimitsConfig::resolve(invalid_file).is_err());
-
-    let empty_directory = RequestLimitsFileConfig {
-        image_edit_spool_directory: PathBuf::new(),
-        ..Default::default()
-    };
-    assert!(RequestLimitsConfig::resolve(empty_directory).is_err());
+fn bootstrap_rejects_invalid_storage_and_console_limits() {
+    for invalid in [
+        "[request_limits]\nimage_edit_memory_bytes = 0",
+        "[request_limits]\nimage_edit_spool_directory = ''",
+        "[request_limits]\nconsole_body_bytes = 0",
+        "[request_limits]\nauth_body_bytes = 0",
+        "[diagnostics]\ndirectory = ''",
+        "[diagnostics]\nqueue_capacity = 0",
+        "[diagnostics]\nmax_total_bytes = 0",
+    ] {
+        let config = toml::from_str::<AppConfig>(&format!("{MINIMAL_CONFIG}\n{invalid}")).unwrap();
+        assert!(config.validate().is_err(), "{invalid}");
+    }
 }
 
 #[test]
 fn bootstrap_preserves_ipv6_console_socket_address() {
-    let value = "[server]\nhost='127.0.0.1'\nport=1\nshutdown_grace_period_seconds=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[observability]\nfilter='info'\n[console]\nenabled=true\nhost='::1'\nport=9443\nallowed_origins=['https://console.example.test']\n[auth]\nissuer='ai-gateway'\naudience='ai-gateway-console'\naccess_token_ttl_seconds=900\nrefresh_token_ttl_seconds=3600\nkey_id='test'\nsigning_key_path='/tmp/private.pem'\nverification_key_path='/tmp/public.pem'";
+    let value = "[server]\nhost='127.0.0.1'\nport=1\nshutdown_grace_period_seconds=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[observability]\nfilter='info'\n[console]\nenabled=true\nhost='::1'\nport=9443\nallowed_origins=['https://console.example.test']\n[auth]\nissuer='ai-gateway'\naudience='ai-gateway-console'\naccess_token_ttl_seconds=900\nrefresh_token_ttl_seconds=3600\nkey_id='test'\nsigning_key_path='/tmp/private.pem'\nverification_key_path='/tmp/public.pem'";
     let config = toml::from_str::<AppConfig>(value)
         .unwrap()
         .validate()
@@ -876,7 +838,7 @@ fn bootstrap_preserves_ipv6_console_socket_address() {
 
 #[test]
 fn bootstrap_rejects_zero_request_log_queue_capacity() {
-    let value = "[server]\nhost='x'\nport=1\nshutdown_grace_period_seconds=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[upstream]\nconnect_timeout_seconds=1\nresponse_header_timeout_seconds=2\nstream_idle_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nqueue_capacity=0\n[observability]\nfilter='info'";
+    let value = "[server]\nhost='x'\nport=1\nshutdown_grace_period_seconds=1\n[database]\nurl='postgres://x'\nmax_connections=1\nconnect_timeout_seconds=1\n[runtime_config]\nreload_interval_seconds=1\n[request_logging]\nqueue_capacity=0\n[observability]\nfilter='info'";
     assert!(
         toml::from_str::<AppConfig>(value)
             .unwrap()

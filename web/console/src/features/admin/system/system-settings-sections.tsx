@@ -688,6 +688,151 @@ export function SystemSettingsFormSections({
         </div>
       ) : null}
 
+      {section === "request-limits" ? (
+        <Card variant="section">
+          <CardHeader>
+            <CardDescription>
+              {t(
+                "Limits apply to incoming proxy requests and take effect immediately after saving.",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup>
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field
+                  data-invalid={Boolean(form.formState.errors.request_limits?.proxy_body_bytes)}
+                >
+                  <FieldLabel htmlFor="request_limits_proxy_body_bytes">
+                    {t(settingsLabels["request_limits.proxy_body_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="request_limits_proxy_body_bytes"
+                    type="number"
+                    min={1}
+                    max={1_073_741_824}
+                    aria-invalid={Boolean(form.formState.errors.request_limits?.proxy_body_bytes)}
+                    {...form.register("request_limits.proxy_body_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t(
+                      "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728). Applies to both compressed and decompressed sizes for Responses zstd requests.",
+                    )}
+                  </FieldDescription>
+                  {form.formState.errors.request_limits?.proxy_body_bytes ? (
+                    <FieldError>
+                      {errorMessage(form.formState.errors.request_limits.proxy_body_bytes.message)}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field
+                  data-invalid={Boolean(
+                    form.formState.errors.request_limits?.websocket_message_bytes,
+                  )}
+                >
+                  <FieldLabel htmlFor="request_limits_websocket_message_bytes">
+                    {t(settingsLabels["request_limits.websocket_message_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="request_limits_websocket_message_bytes"
+                    type="number"
+                    min={1}
+                    max={1_073_741_824}
+                    aria-invalid={Boolean(
+                      form.formState.errors.request_limits?.websocket_message_bytes,
+                    )}
+                    {...form.register("request_limits.websocket_message_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t(
+                      "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 16 MiB (16,777,216). Applies to newly established WebSocket connections only.",
+                    )}
+                  </FieldDescription>
+                  {form.formState.errors.request_limits?.websocket_message_bytes ? (
+                    <FieldError>
+                      {errorMessage(
+                        form.formState.errors.request_limits.websocket_message_bytes.message,
+                      )}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field
+                  data-invalid={Boolean(
+                    form.formState.errors.request_limits?.image_edit_body_bytes,
+                  )}
+                >
+                  <FieldLabel htmlFor="request_limits_image_edit_body_bytes">
+                    {t(settingsLabels["request_limits.image_edit_body_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="request_limits_image_edit_body_bytes"
+                    type="number"
+                    min={1}
+                    max={1_073_741_824}
+                    aria-invalid={Boolean(
+                      form.formState.errors.request_limits?.image_edit_body_bytes,
+                    )}
+                    {...form.register("request_limits.image_edit_body_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t("Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728).")}
+                  </FieldDescription>
+                  {form.formState.errors.request_limits?.image_edit_body_bytes ? (
+                    <FieldError>
+                      {errorMessage(
+                        form.formState.errors.request_limits.image_edit_body_bytes.message,
+                      )}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field
+                  data-invalid={Boolean(
+                    form.formState.errors.request_limits?.image_edit_file_bytes,
+                  )}
+                >
+                  <FieldLabel htmlFor="request_limits_image_edit_file_bytes">
+                    {t(settingsLabels["request_limits.image_edit_file_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="request_limits_image_edit_file_bytes"
+                    type="number"
+                    min={1}
+                    max={1_073_741_824}
+                    aria-invalid={Boolean(
+                      form.formState.errors.request_limits?.image_edit_file_bytes,
+                    )}
+                    {...form.register("request_limits.image_edit_file_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t(
+                      "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728). Cannot exceed the image edit multipart body limit.",
+                    )}
+                  </FieldDescription>
+                  {form.formState.errors.request_limits?.image_edit_file_bytes ? (
+                    <FieldError>
+                      {errorMessage(
+                        form.formState.errors.request_limits.image_edit_file_bytes.message,
+                      )}
+                    </FieldError>
+                  ) : null}
+                </Field>
+              </div>
+            </FieldGroup>
+          </CardContent>
+        </Card>
+      ) : null}
+
       {section === "affinity" ? (
         <div>
           <SessionAffinityCard
@@ -846,6 +991,182 @@ export function SystemSettingsFormSections({
                   {form.formState.errors.diagnostics?.stream_tail_bytes ? (
                     <FieldError>
                       {errorMessage(form.formState.errors.diagnostics.stream_tail_bytes.message)}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field data-invalid={Boolean(form.formState.errors.diagnostics?.retention_days)}>
+                  <FieldLabel htmlFor="diagnostics_retention_days">
+                    {t(settingsLabels["diagnostics.retention_days"])}
+                  </FieldLabel>
+                  <Input
+                    id="diagnostics_retention_days"
+                    type="number"
+                    min={1}
+                    max={3_650}
+                    aria-invalid={Boolean(form.formState.errors.diagnostics?.retention_days)}
+                    {...form.register("diagnostics.retention_days", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t(
+                      "Range: 1 – 3,650 days. Default: 7. Applied during periodic background cleanup.",
+                    )}
+                  </FieldDescription>
+                  {form.formState.errors.diagnostics?.retention_days ? (
+                    <FieldError>
+                      {errorMessage(form.formState.errors.diagnostics.retention_days.message)}
+                    </FieldError>
+                  ) : null}
+                </Field>
+              </div>
+            </FieldGroup>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {section === "models-sync" ? (
+        <Card variant="section">
+          <CardHeader>
+            <CardDescription>
+              {t(
+                "Controls remote catalog fetches and selection bounds for models.dev preview and import.",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup>
+              <Field data-invalid={Boolean(form.formState.errors.models_sync?.api_url)}>
+                <FieldLabel htmlFor="models_sync_api_url">
+                  {t(settingsLabels["models_sync.api_url"])}
+                </FieldLabel>
+                <Input
+                  id="models_sync_api_url"
+                  type="url"
+                  placeholder="https://models.dev/api.json"
+                  aria-invalid={Boolean(form.formState.errors.models_sync?.api_url)}
+                  {...form.register("models_sync.api_url")}
+                />
+                <FieldDescription>
+                  {t(
+                    "HTTPS URL without credentials or fragments. Default: https://models.dev/api.json.",
+                  )}
+                </FieldDescription>
+                {form.formState.errors.models_sync?.api_url ? (
+                  <FieldError>
+                    {errorMessage(form.formState.errors.models_sync.api_url.message)}
+                  </FieldError>
+                ) : null}
+              </Field>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field
+                  data-invalid={Boolean(form.formState.errors.models_sync?.request_timeout_seconds)}
+                >
+                  <FieldLabel htmlFor="models_sync_request_timeout_seconds">
+                    {t(settingsLabels["models_sync.request_timeout_seconds"])}
+                  </FieldLabel>
+                  <Input
+                    id="models_sync_request_timeout_seconds"
+                    type="number"
+                    min={1}
+                    max={300}
+                    aria-invalid={Boolean(
+                      form.formState.errors.models_sync?.request_timeout_seconds,
+                    )}
+                    {...form.register("models_sync.request_timeout_seconds", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>{t("Range: 1 – 300 seconds. Default: 15.")}</FieldDescription>
+                  {form.formState.errors.models_sync?.request_timeout_seconds ? (
+                    <FieldError>
+                      {errorMessage(
+                        form.formState.errors.models_sync.request_timeout_seconds.message,
+                      )}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field
+                  data-invalid={Boolean(form.formState.errors.models_sync?.max_response_bytes)}
+                >
+                  <FieldLabel htmlFor="models_sync_max_response_bytes">
+                    {t(settingsLabels["models_sync.max_response_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="models_sync_max_response_bytes"
+                    type="number"
+                    min={1}
+                    max={134_217_728}
+                    aria-invalid={Boolean(form.formState.errors.models_sync?.max_response_bytes)}
+                    {...form.register("models_sync.max_response_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t("Range: 1 B – 128 MiB (134,217,728 bytes). Default: 10 MiB (10,485,760).")}
+                  </FieldDescription>
+                  {form.formState.errors.models_sync?.max_response_bytes ? (
+                    <FieldError>
+                      {errorMessage(form.formState.errors.models_sync.max_response_bytes.message)}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field
+                  data-invalid={Boolean(
+                    form.formState.errors.models_sync?.max_model_metadata_bytes,
+                  )}
+                >
+                  <FieldLabel htmlFor="models_sync_max_model_metadata_bytes">
+                    {t(settingsLabels["models_sync.max_model_metadata_bytes"])}
+                  </FieldLabel>
+                  <Input
+                    id="models_sync_max_model_metadata_bytes"
+                    type="number"
+                    min={1}
+                    max={16_777_216}
+                    aria-invalid={Boolean(
+                      form.formState.errors.models_sync?.max_model_metadata_bytes,
+                    )}
+                    {...form.register("models_sync.max_model_metadata_bytes", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t("Range: 1 B – 16 MiB (16,777,216 bytes). Default: 64 KiB (65,536).")}
+                  </FieldDescription>
+                  {form.formState.errors.models_sync?.max_model_metadata_bytes ? (
+                    <FieldError>
+                      {errorMessage(
+                        form.formState.errors.models_sync.max_model_metadata_bytes.message,
+                      )}
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field data-invalid={Boolean(form.formState.errors.models_sync?.max_selections)}>
+                  <FieldLabel htmlFor="models_sync_max_selections">
+                    {t(settingsLabels["models_sync.max_selections"])}
+                  </FieldLabel>
+                  <Input
+                    id="models_sync_max_selections"
+                    type="number"
+                    min={1}
+                    max={10_000}
+                    aria-invalid={Boolean(form.formState.errors.models_sync?.max_selections)}
+                    {...form.register("models_sync.max_selections", {
+                      valueAsNumber: true,
+                    })}
+                  />
+                  <FieldDescription>
+                    {t("Range: 1 – 10,000 models. Default: 100.")}
+                  </FieldDescription>
+                  {form.formState.errors.models_sync?.max_selections ? (
+                    <FieldError>
+                      {errorMessage(form.formState.errors.models_sync.max_selections.message)}
                     </FieldError>
                   ) : null}
                 </Field>

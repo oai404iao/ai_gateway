@@ -16,11 +16,12 @@ use ai_gateway::{
         SessionAffinitySettings, SystemRuntimeSettings, UpstreamTimeoutDefaults,
     },
     http,
+    persistence::SystemUpstreamSettingsInput,
     persistence::{
         ApiKeyRecord, ChannelGroupRecord, ChannelRecord, ConfigTemplateRecord, ControlPlaneRecords,
         ModelRuleRecord, ModelRuleRouteCandidate, ModelRuleRoutingTier, ProxyRecord,
     },
-    runtime_config::{RuntimeConfig, UpstreamConfig, compile_control_plane_with_system_settings},
+    runtime_config::{RuntimeConfig, compile_control_plane_with_system_settings},
 };
 use async_compression::tokio::{
     bufread::{BrotliDecoder, GzipDecoder, ZlibDecoder, ZstdDecoder},
@@ -628,7 +629,7 @@ async fn harness_with_transforms(transforms: TransformDocuments) -> Harness {
         None,
         Default::default(),
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -713,7 +714,7 @@ fn proxy_service_with_policy(
         quota_limit_amount,
         quota_used_amount,
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -732,7 +733,7 @@ fn configured_proxy_with_policy(
     quota_limit_amount: Option<rust_decimal::Decimal>,
     quota_used_amount: rust_decimal::Decimal,
     client_key_id: Option<Uuid>,
-    upstream_config: UpstreamConfig,
+    upstream_config: SystemUpstreamSettingsInput,
 ) -> ConfiguredProxy {
     configured_proxy_with_policy_and_transforms(
         upstream_url,
@@ -752,7 +753,7 @@ fn configured_proxy_with_policy(
 fn configured_proxy_with_outbound_policy(
     upstream_url: &str,
     logs: RecordingRequestLogSink,
-    upstream_config: UpstreamConfig,
+    upstream_config: SystemUpstreamSettingsInput,
     outbound: OutboundTestPolicy,
 ) -> ConfiguredProxy {
     configured_proxy_with_policy_and_transforms(
@@ -779,7 +780,7 @@ fn configured_proxy_with_policy_and_transforms(
     quota_limit_amount: Option<rust_decimal::Decimal>,
     quota_used_amount: rust_decimal::Decimal,
     client_key_id: Option<Uuid>,
-    upstream_config: UpstreamConfig,
+    upstream_config: SystemUpstreamSettingsInput,
     transforms: TransformDocuments,
     outbound: OutboundTestPolicy,
     chat_channel_enabled: bool,
@@ -1169,6 +1170,7 @@ fn configured_proxy_with_policy_and_transforms(
             system_settings: ai_gateway::persistence::SystemSettingsRecord {
                 setting_key: ai_gateway::persistence::FORWARDING_SETTINGS_KEY.into(),
                 value: serde_json::json!({
+                    "request_limits":{"proxy_body_bytes":1_048_576,"image_edit_body_bytes":1_048_576,"image_edit_file_bytes":1_048_576},
                     "upstream": {
                         "connect_timeout_seconds": upstream_config.connect_timeout_seconds,
                         "response_header_timeout_seconds": upstream_config.response_header_timeout_seconds,
@@ -1186,7 +1188,8 @@ fn configured_proxy_with_policy_and_transforms(
     ).unwrap();
     let runtime = Arc::new(RuntimeConfig::new(snapshot));
     let proxy =
-        ProxyService::with_log_sink(Arc::clone(&runtime), 1_048_576, Arc::new(logs)).unwrap();
+        ProxyService::with_log_sink(Arc::clone(&runtime), Default::default(), Arc::new(logs))
+            .unwrap();
     ConfiguredProxy {
         proxy,
         runtime,
@@ -1343,8 +1346,12 @@ async fn log_admission_denies_all_http_operations_before_dispatch() {
         None,
         Decimal::ZERO,
     );
-    let proxy = ProxyService::with_log_sink(configured.runtime, 1_048_576, Arc::new(DeniedLogSink))
-        .unwrap();
+    let proxy = ProxyService::with_log_sink(
+        configured.runtime,
+        Default::default(),
+        Arc::new(DeniedLogSink),
+    )
+    .unwrap();
     let app = http::router(proxy);
     for (path, model, stream) in [
         ("/v1/chat/completions", "same-model", false),
@@ -1525,7 +1532,7 @@ fn session_affinity_proxy(first_upstream_url: &str, second_upstream_url: &str) -
         Arc::new(RuntimeConfig::new(
             compile_control_plane_with_system_settings(records, system_settings).unwrap(),
         )),
-        1_048_576,
+        Default::default(),
         Arc::new(RecordingRequestLogSink::default()),
     )
     .unwrap()
@@ -1699,7 +1706,7 @@ async fn configured_model_with_only_disabled_channels_returns_service_unavailabl
         None,
         Default::default(),
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -2679,7 +2686,7 @@ async fn images_generation_uses_the_longer_images_response_header_timeout() {
         None,
         Default::default(),
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 3,
@@ -2728,7 +2735,7 @@ async fn standalone_web_search_uses_its_longer_response_header_timeout() {
         None,
         Default::default(),
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 3,
@@ -3511,7 +3518,7 @@ async fn response_adapter_harness(
         None,
         Default::default(),
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -4472,7 +4479,7 @@ async fn admission_keeps_streaming_work_across_snapshot_replacement_and_consumes
         None,
         Default::default(),
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -4488,7 +4495,7 @@ async fn admission_keeps_streaming_work_across_snapshot_replacement_and_consumes
         None,
         Default::default(),
         Some(current.client_key_id),
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -4616,7 +4623,7 @@ async fn admission_releases_capacity_after_response_header_timeout() {
         None,
         Default::default(),
         None,
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -4652,7 +4659,7 @@ async fn invalid_effective_timeout_policy_never_contacts_upstream_or_cools_the_c
     let configured = configured_proxy_with_outbound_policy(
         &format!("http://{}", upstream.address),
         RecordingRequestLogSink::default(),
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -4694,7 +4701,7 @@ async fn http_proxy_routes_nonmatching_targets_and_explicit_no_proxy_hosts_bypas
     .await;
     let (http_proxy, captures) = start_http_proxy().await;
     let upstream_url = format!("http://{}", upstream.address);
-    let defaults = UpstreamConfig {
+    let defaults = SystemUpstreamSettingsInput {
         connect_timeout_seconds: 1,
         response_header_timeout_seconds: 2,
         images_response_header_timeout_seconds: 2,
@@ -4806,7 +4813,7 @@ async fn dead_configured_proxy_returns_safe_bad_gateway_without_direct_upstream_
     let configured = configured_proxy_with_outbound_policy(
         &format!("http://{}", upstream.address),
         logs.clone(),
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -4860,7 +4867,7 @@ async fn socks5_proxy_connects_and_keeps_credentials_out_of_upstream_and_logs() 
     let configured = configured_proxy_with_outbound_policy(
         &format!("http://{}", upstream.address),
         logs.clone(),
-        UpstreamConfig {
+        SystemUpstreamSettingsInput {
             connect_timeout_seconds: 1,
             response_header_timeout_seconds: 2,
             images_response_header_timeout_seconds: 2,
@@ -4960,7 +4967,7 @@ async fn snapshot_replacement_uses_new_proxy_policy_after_cancelling_an_existing
     .await;
     let (http_proxy, captures) = start_http_proxy().await;
     let upstream_url = format!("http://{}", upstream.address);
-    let defaults = UpstreamConfig {
+    let defaults = SystemUpstreamSettingsInput {
         connect_timeout_seconds: 1,
         response_header_timeout_seconds: 2,
         images_response_header_timeout_seconds: 2,

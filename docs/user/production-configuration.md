@@ -8,22 +8,50 @@
 
 | 设置 | 修改位置与生效方式 |
 | --- | --- |
-| 监听端口、数据库、插件目录、请求体上限、日志 spool/批次、诊断存储、观测 | 进程 TOML，重启生效。默认读取当前工作目录的 `./config/config.toml`，可传 `ai-gateway /absolute/config.toml`。相对秘密文件和 spool 路径也按工作目录解析。 |
-| 上游超时、重试、被动健康、自动禁用、定时测试、Session 亲和、诊断开关 | TOML 只在数据库尚无 `forwarding_policy` 时初始化。之后改 Console「系统设置」。当前实例保存后发布，其他实例周期重载。 |
+| 监听端口、数据库、插件目录、Console 与认证请求上限、图片编辑缓存、日志 spool/批次、诊断存储、观测 | 进程 TOML，重启生效。默认读取当前工作目录的 `./config/config.toml`，可传 `ai-gateway /absolute/config.toml`。相对秘密文件和 spool 路径也按工作目录解析。 |
+| 上游超时、重试、被动健康、自动禁用、定时测试、Session 亲和、WebSocket、公共请求上限、诊断策略、模型同步 | 在 Console「系统设置」修改。保存后当前实例发布新快照，其他实例周期重载。 |
 | 凭证、接入、渠道、能力、路由、价格和 Key | 在 Console 或其 API 修改数据库配置，随运行时快照生效。 |
 | Codex 客户端身份、合成工作区 | Console「插件管理」中编辑[插件设置](connector-plugins.md#3-调整插件设置)。 |
 | `AI_GATEWAY_*` 部署变量 | 由 Compose 在创建容器时展开，不是二进制配置。长期设置保存在部署系统或受保护的 Compose env 文件中。 |
 
+TOML 必须包含 `[server]`、`[database]`、`[runtime_config]` 和 `[observability]`。数据库缺少 `forwarding_policy` 时，网关用程序默认值创建这条系统设置记录。「恢复默认值」经确认后立即保存并发布当前分节的默认值。恢复 API 地址分节会清空地址列表。
+
+### 升级前清理旧配置
+
+升级前备份当前 TOML，回退旧版本时需同时恢复旧配置。若原先保留诊断文件超过 7 天，先妥善保存仍需排查的文件。新版首次启动就可能按默认的 7 天期限清理文件。
+
+记录自定义值，再从新版使用的 TOML 删除以下内容。残留任一项都会导致启动失败，错误信息给出文件和行列位置。
+
+- 整节删除 `[upstream]`、`[request_retry]`、`[passive_health]`、`[automatic_disable]`、`[scheduled_testing]`、`[session_affinity]` 和 `[models_sync]`。
+- 从 `[request_limits]` 删除 `proxy_body_bytes`、`websocket_message_bytes`、`image_edit_body_bytes` 和 `image_edit_file_bytes`。
+- 从 `[diagnostics]` 删除 `retention_days`。
+
+本次配置调整无需修改 PostgreSQL 或 SQLite 表结构。网关保留库中已有设置，缺失字段使用程序默认值。旧 TOML 中的公共请求上限、模型同步参数和诊断保留天数不会自动导入。
+
+启动后先不要接入流量。在「系统设置」重新应用自定义值，刷新页面确认保存成功。若使用全新数据库，还需核对上游超时、重试、健康检查、自动禁用、定时测试和会话亲和策略。多实例部署时，等各实例加载新快照后再接入流量。
+
 ## 监听器与请求体限制
 
-数据面默认监听 `127.0.0.1:3000`。Console 使用独立监听器和 JWT 密钥，生产浏览器经 HTTPS 反向代理访问；来源配置见[部署指南](production-deployment.md)。在 TOML `[request_limits]` 按用途设置大小：
+数据面默认监听 `127.0.0.1:3000`。Console 使用独立监听器和 JWT 密钥，生产浏览器经 HTTPS 反向代理访问；来源配置见[部署指南](production-deployment.md)。
 
-| 参数 | 模板值与用途 |
+在「系统设置 → 请求大小限制」调整公共请求上限。各项范围为 1 字节至 1 GiB，单文件上限不能超过图片编辑总上限。保存后对下一次 HTTP 请求和新建 WebSocket 连接生效，已有连接沿用握手时的值。
+
+| 参数 | 默认值与用途 |
 | --- | --- |
-| `proxy_body_bytes` | `1 MiB`，限制 JSON 代理请求，包括 Images generation。 |
-| `image_edit_body_bytes`、`image_edit_file_bytes` | `64 MiB` 总 body、`50 MiB` 单个 image/mask；调整图片上限无需调高所有 JSON 请求的内存上限。 |
+| `proxy_body_bytes` | `128 MiB`，适用于 HTTP JSON 请求（含 SSE 流式请求和图片生成）。Responses 使用 zstd 时，压缩前后的请求体各自受此限制。 |
+| `websocket_message_bytes` | `16 MiB`，限制客户端发来的 WebSocket 单条消息和单帧。 |
+| `image_edit_body_bytes`、`image_edit_file_bytes` | 图片编辑的 multipart 总请求和单个 image/mask 各限 `128 MiB`。总大小包括所有字段、分隔符和各部分的请求头。 |
+
+在 TOML `[request_limits]` 设置本地图片缓存和 Console 请求上限：
+
+| 参数 | 默认值与用途 |
+| --- | --- |
 | `image_edit_memory_bytes`、`image_edit_spool_directory` | 超过 `1 MiB` 写入本地匿名临时文件；Unix 目录 `0700`、文件 `0600`。 |
 | `console_body_bytes`、`auth_body_bytes` | `256 KiB` 管理请求，`16 KiB` 认证请求；插件包上传有自己的限制。 |
+
+## 模型同步
+
+在「系统设置 → 模型同步」配置目录地址（默认 `https://models.dev/api.json`，要求 HTTPS，禁止嵌入凭证或片段）。默认请求超时 15 秒，响应最多 10 MiB，单个模型元数据最多 64 KiB，每次同步最多选择 100 个模型。下次预览、应用或导入时读取最新设置。
 
 ## 上游超时
 
@@ -55,9 +83,9 @@
 TOML `[diagnostics]` 控制管理员排障抓包的本地持久化（省略 `directory` 即关闭落盘）：
 
 - `directory`：抓包目录（容器模板为 `/var/lib/ai-gateway/diagnostics`，模式 `0700`）。
-- `queue_capacity`（默认 `512`）、`retention_days`（默认 `7`）、`max_total_bytes`（默认 `4 GiB`）：有界异步写入队列及自动清理上限。
+- `queue_capacity`（默认 `512`）、`max_total_bytes`（默认 `4 GiB`）：异步写入队列容量和磁盘总量上限。
 
-原始上游响应的热开关位于 Console「系统设置 → 诊断（`/admin/system/diagnostics`）」，写入 `system_settings.forwarding_policy`。诊断文件不做脱敏，见[安全注意事项](security.md#保护配置与凭证)。
+诊断保留天数（`retention_days`，默认 7 天）和原始上游响应抓包开关位于 Console「系统设置 → 诊断（`/admin/system/diagnostics`）」，写入 `system_settings.forwarding_policy`。诊断文件不做脱敏，见[安全注意事项](security.md#保护配置与凭证)。
 
 ### 日志级别
 

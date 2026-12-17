@@ -30,6 +30,7 @@ use tokio::{
 };
 
 use crate::{
+    domain::RequestLimitsSettings,
     request_policy::{
         FieldDisposition, RequestInterface, RequestPolicyError, apply_json_body_policy,
         body_field_disposition,
@@ -56,81 +57,39 @@ const SPOOL_CAPACITY_WARNING_BODY_MULTIPLIER: u64 = 3;
 
 type ReplayStream = Pin<Box<dyn Stream<Item = Result<Bytes, io::Error>> + Send>>;
 
-/// Request-body limits used by the public proxy.
-///
-/// Converting from a plain byte limit preserves the historical constructor
-/// surface for tests and embedders. Production startup converts the complete
-/// TOML-backed `RequestLimitsConfig` instead.
+/// Process-local storage shared across Images edit requests.
 #[derive(Clone)]
-pub struct ProxyRequestBodyLimits {
-    pub(crate) proxy_body_bytes: usize,
-    image_edit: ImageEditBodyPolicy,
-}
-
-impl From<usize> for ProxyRequestBodyLimits {
-    fn from(proxy_body_bytes: usize) -> Self {
-        let image_edit_body_bytes = proxy_body_bytes.max(1);
-        Self {
-            proxy_body_bytes,
-            image_edit: ImageEditBodyPolicy::new(
-                image_edit_body_bytes,
-                image_edit_body_bytes,
-                image_edit_body_bytes.min(64 * 1_024),
-                std::env::temp_dir().join(format!(
-                    "ai-gateway-image-edit-spool-{}",
-                    std::process::id()
-                )),
-            ),
-        }
-    }
-}
-
-impl From<RequestLimitsConfig> for ProxyRequestBodyLimits {
-    fn from(value: RequestLimitsConfig) -> Self {
-        Self {
-            proxy_body_bytes: value.proxy_body_bytes,
-            image_edit: ImageEditBodyPolicy::new(
-                value.image_edit_body_bytes,
-                value.image_edit_file_bytes,
-                value.image_edit_memory_bytes,
-                value.image_edit_spool_directory,
-            ),
-        }
-    }
-}
-
-impl From<&RequestLimitsConfig> for ProxyRequestBodyLimits {
-    fn from(value: &RequestLimitsConfig) -> Self {
-        value.clone().into()
-    }
-}
-
-impl ProxyRequestBodyLimits {
-    pub(crate) fn image_edit(&self) -> &ImageEditBodyPolicy {
-        &self.image_edit
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct ImageEditBodyPolicy {
-    max_body_bytes: usize,
-    max_file_bytes: usize,
+pub struct ImageEditSpoolConfig {
     memory_bytes: usize,
     store: ImageBodyStore,
 }
 
-impl ImageEditBodyPolicy {
-    fn new(
-        max_body_bytes: usize,
-        max_file_bytes: usize,
-        memory_bytes: usize,
-        spool_directory: PathBuf,
-    ) -> Self {
+impl Default for ImageEditSpoolConfig {
+    fn default() -> Self {
+        Self::new(
+            64 * 1_024,
+            std::env::temp_dir().join(format!(
+                "ai-gateway-image-edit-spool-{}",
+                std::process::id()
+            )),
+        )
+    }
+}
+
+impl From<&RequestLimitsConfig> for ImageEditSpoolConfig {
+    fn from(value: &RequestLimitsConfig) -> Self {
+        Self::new(
+            value.image_edit_memory_bytes,
+            value.image_edit_spool_directory.clone(),
+        )
+    }
+}
+
+impl ImageEditSpoolConfig {
+    pub fn new(memory_bytes: usize, spool_directory: PathBuf) -> Self {
         Self {
-            max_body_bytes,
-            max_file_bytes,
             memory_bytes,
-            store: ImageBodyStore::new(spool_directory, max_body_bytes),
+            store: ImageBodyStore::new(spool_directory),
         }
     }
 
@@ -138,8 +97,11 @@ impl ImageEditBodyPolicy {
         &self,
         headers: &HeaderMap,
         body: Body,
+        limits: RequestLimitsSettings,
     ) -> Result<ImageEditRequestBody, ImageEditBodyError> {
         reject_encoded_body(headers)?;
+        let max_body_bytes = limits.image_edit_body_bytes();
+        let max_file_bytes = limits.image_edit_file_bytes();
         let mut content_types = headers.get_all(CONTENT_TYPE).iter();
         let content_type = content_types
             .next()
@@ -155,20 +117,19 @@ impl ImageEditBodyPolicy {
             .get(CONTENT_LENGTH)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.parse::<u64>().ok())
-            .is_some_and(|length| length > self.max_body_bytes as u64)
+            .is_some_and(|length| length > max_body_bytes as u64)
         {
             return Err(ImageEditBodyError::BodyTooLarge);
         }
 
-        let mut writer =
-            ReplayableBodyWriter::new(self.store.clone(), self.memory_bytes, self.max_body_bytes);
+        let mut writer = ReplayableBodyWriter::new(self, max_body_bytes, max_body_bytes);
         let mut stream = body.into_data_stream();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.map_err(|_| ImageEditBodyError::Unreadable)?;
             writer.write(&chunk).await?;
         }
         let body = writer.finish().await?;
-        let inspection = inspect_multipart(&body, &boundary, self.max_file_bytes).await?;
+        let inspection = inspect_multipart(&body, &boundary, max_file_bytes).await?;
         let model: Arc<str> = inspection.model.into();
         Ok(ImageEditRequestBody {
             body,
@@ -181,7 +142,9 @@ impl ImageEditBodyPolicy {
             image_count: inspection.image_count,
             image_bytes: inspection.image_bytes,
             mask_count: inspection.mask_count,
-            policy: self.clone(),
+            spool: self.clone(),
+            max_body_bytes,
+            max_file_bytes,
         })
     }
 
@@ -254,7 +217,9 @@ pub(crate) struct ImageEditRequestBody {
     image_count: usize,
     image_bytes: usize,
     mask_count: usize,
-    policy: ImageEditBodyPolicy,
+    spool: ImageEditSpoolConfig,
+    max_body_bytes: usize,
+    max_file_bytes: usize,
 }
 
 impl ImageEditRequestBody {
@@ -377,11 +342,7 @@ impl ImageEditRequestBody {
             .len()
             .saturating_add(upstream_model.len())
             .saturating_add(REBUILT_BODY_OVERHEAD_BYTES);
-        let mut writer = ReplayableBodyWriter::new(
-            self.policy.store.clone(),
-            self.policy.memory_bytes,
-            max_bytes,
-        );
+        let mut writer = ReplayableBodyWriter::new(&self.spool, self.max_body_bytes, max_bytes);
         let mut multipart = trusted_multipart(&self.body, &self.boundary).await?;
         let mut replaced = false;
         while let Some(mut field) = multipart
@@ -504,11 +465,7 @@ impl ImageEditRequestBody {
         let max_bytes = base64_encoded_len(self.image_bytes)
             .saturating_add(text_bytes.saturating_mul(6))
             .saturating_add(REBUILT_BODY_OVERHEAD_BYTES);
-        let mut writer = ReplayableBodyWriter::new(
-            self.policy.store.clone(),
-            self.policy.memory_bytes,
-            max_bytes,
-        );
+        let mut writer = ReplayableBodyWriter::new(&self.spool, self.max_body_bytes, max_bytes);
         writer.write(prefix).await?;
         let mut skeleton = prefix.to_vec();
         let mut multipart = trusted_multipart(&self.body, &self.boundary).await?;
@@ -547,7 +504,7 @@ impl ImageEditRequestBody {
                     .metadata;
                 write_plan_literal(&mut writer, &part_plan, "prefix").await?;
                 skeleton.extend_from_slice(plan_literal(&part_plan, "prefix")?);
-                write_base64_field(&mut field, &mut writer, self.policy.max_file_bytes).await?;
+                write_base64_field(&mut field, &mut writer, self.max_file_bytes).await?;
                 write_plan_literal(&mut writer, &part_plan, "suffix").await?;
                 skeleton.extend_from_slice(plan_literal(&part_plan, "suffix")?);
                 image_index = image_index.saturating_add(1);
@@ -1169,6 +1126,7 @@ enum WriterStorage {
 }
 
 struct ReplayableBodyWriter {
+    warning_floor_bytes: u64,
     store: ImageBodyStore,
     storage: WriterStorage,
     length: usize,
@@ -1177,9 +1135,12 @@ struct ReplayableBodyWriter {
 }
 
 impl ReplayableBodyWriter {
-    fn new(store: ImageBodyStore, memory_bytes: usize, max_bytes: usize) -> Self {
+    fn new(spool: &ImageEditSpoolConfig, max_body_bytes: usize, max_bytes: usize) -> Self {
+        let memory_bytes = spool.memory_bytes.min(max_body_bytes);
         Self {
-            store,
+            warning_floor_bytes: (max_body_bytes as u64)
+                .saturating_mul(SPOOL_CAPACITY_WARNING_BODY_MULTIPLIER),
+            store: spool.store.clone(),
             storage: WriterStorage::Memory(BytesMut::with_capacity(memory_bytes.min(64 * 1_024))),
             length: 0,
             memory_bytes,
@@ -1256,8 +1217,8 @@ impl ReplayableBodyWriter {
                     .spooled_bytes_total
                     .fetch_add(length, Ordering::Relaxed);
                 let available_bytes = self.store.available_space().await;
-                let low_capacity = available_bytes
-                    .is_some_and(|available| available < self.store.warning_floor_bytes);
+                let low_capacity =
+                    available_bytes.is_some_and(|available| available < self.warning_floor_bytes);
                 if low_capacity {
                     tracing::warn!(
                         target: "ai_gateway::image_body_spool",
@@ -1291,17 +1252,13 @@ impl ReplayableBodyWriter {
 struct ImageBodyStore {
     directory: Arc<PathBuf>,
     metrics: Arc<ImageBodySpoolMetrics>,
-    warning_floor_bytes: u64,
 }
 
 impl ImageBodyStore {
-    fn new(directory: PathBuf, max_body_bytes: usize) -> Self {
+    fn new(directory: PathBuf) -> Self {
         Self {
             directory: Arc::new(directory),
             metrics: Arc::new(ImageBodySpoolMetrics::default()),
-            warning_floor_bytes: u64::try_from(max_body_bytes)
-                .unwrap_or(u64::MAX)
-                .saturating_mul(SPOOL_CAPACITY_WARNING_BODY_MULTIPLIER),
         }
     }
 
@@ -1559,15 +1516,21 @@ mod tests {
         headers
     }
 
-    fn policy(memory_bytes: usize, body_bytes: usize) -> (tempfile::TempDir, ImageEditBodyPolicy) {
+    fn policy(
+        memory_bytes: usize,
+        body_bytes: usize,
+    ) -> (
+        tempfile::TempDir,
+        ImageEditSpoolConfig,
+        RequestLimitsSettings,
+    ) {
         let directory = tempfile::tempdir().unwrap();
-        let policy = ImageEditBodyPolicy::new(
-            body_bytes,
-            body_bytes,
-            memory_bytes,
-            directory.path().join("spool"),
-        );
-        (directory, policy)
+        let spool = ImageEditSpoolConfig::new(memory_bytes, directory.path().join("spool"));
+        (
+            directory,
+            spool,
+            RequestLimitsSettings::new(1, 1, body_bytes, body_bytes),
+        )
     }
 
     async fn replay(body: &ReplayableRequestBody) -> Bytes {
@@ -1584,6 +1547,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn shared_spool_uses_each_requests_body_and_file_limits() {
+        let boundary = "dynamic-limits";
+        let bytes = multipart_body(
+            boundary,
+            "gpt-image-2",
+            &[("prompt", "test")],
+            &[("image/png", b"12345")],
+            None,
+        );
+        let length = bytes.len();
+        let (_directory, spool, limits) = policy(length * 2, length);
+        let mut headers = headers(boundary, length);
+        let edit = spool
+            .capture(&headers, Body::from(bytes.clone()), limits)
+            .await
+            .unwrap();
+        let smaller = RequestLimitsSettings::new(1, 1, length - 1, 5);
+        for with_length in [true, false] {
+            if !with_length {
+                headers.remove(CONTENT_LENGTH);
+            }
+            let error = spool
+                .capture(&headers, Body::from(bytes.clone()), smaller)
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(error, ImageEditBodyError::BodyTooLarge);
+        }
+        let smaller_file = RequestLimitsSettings::new(1, 1, length, 4);
+        let error = spool
+            .capture(&headers, Body::from(bytes), smaller_file)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error, ImageEditBodyError::FileTooLarge);
+        assert_eq!(edit.max_file_bytes, length);
+        let writer = ReplayableBodyWriter::new(&spool, smaller.image_edit_body_bytes(), length);
+        assert_eq!(writer.memory_bytes, length - 1);
+        assert_eq!(writer.warning_floor_bytes, (length - 1) as u64 * 3);
+    }
+
+    #[tokio::test]
     async fn small_multipart_edit_stays_in_memory_and_preserves_bytes() {
         let boundary = "small-boundary";
         let bytes = multipart_body(
@@ -1593,9 +1598,13 @@ mod tests {
             &[("image/png", b"image-bytes")],
             None,
         );
-        let (_directory, policy) = policy(1_024 * 1_024, 2 * 1_024 * 1_024);
+        let (_directory, policy, limits) = policy(1_024 * 1_024, 2 * 1_024 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes.clone()))
+            .capture(
+                &headers(boundary, bytes.len()),
+                Body::from(bytes.clone()),
+                limits,
+            )
             .await
             .unwrap();
 
@@ -1617,9 +1626,13 @@ mod tests {
             &[("image/png", b"image-payload")],
             Some(b"mask-payload"),
         );
-        let (_directory, policy) = policy(64, 128 * 1_024);
+        let (_directory, policy, limits) = policy(64, 128 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes.clone()))
+            .capture(
+                &headers(boundary, bytes.len()),
+                Body::from(bytes.clone()),
+                limits,
+            )
             .await
             .unwrap();
         let plugin = crate::application::connector::tests::fixture_with_mode(false, 0)
@@ -1667,9 +1680,9 @@ mod tests {
         .to_vec();
         let prompt = bytes.iter().position(|byte| *byte == b'~').unwrap();
         bytes[prompt] = 0xff;
-        let (_directory, policy) = policy(1_024, 128 * 1_024);
+        let (_directory, policy, limits) = policy(1_024, 128 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         let plugin = crate::application::connector::tests::fixture_with_mode(false, 0)
@@ -1706,9 +1719,9 @@ mod tests {
                     .unwrap();
             let mut request_headers = headers(boundary, bytes.len());
             request_headers.insert(CONTENT_TYPE, original_content_type.clone());
-            let (_directory, policy) = policy(64, 128 * 1_024);
+            let (_directory, policy, limits) = policy(64, 128 * 1_024);
             let edit = policy
-                .capture(&request_headers, Body::from(bytes.clone()))
+                .capture(&request_headers, Body::from(bytes.clone()), limits)
                 .await
                 .unwrap();
             let (body, content_type) = edit.to_plugin_body(&plugin).await.unwrap();
@@ -1726,7 +1739,7 @@ mod tests {
             let mut rebuilt_headers = headers(boundary, rebuilt.len());
             rebuilt_headers.insert(CONTENT_TYPE, content_type);
             let captured = policy
-                .capture(&rebuilt_headers, Body::from(rebuilt))
+                .capture(&rebuilt_headers, Body::from(rebuilt), limits)
                 .await
                 .unwrap();
             assert_eq!(captured.model(), "selected-model");
@@ -1745,7 +1758,7 @@ mod tests {
             &[("image/png", b"image")],
             None,
         );
-        let (_directory, policy) = policy(1_024, 128 * 1_024);
+        let (_directory, policy, limits) = policy(1_024, 128 * 1_024);
 
         let mut chunked_validator = MultipartStructureValidator::new(boundary);
         for chunk in valid.chunks(3) {
@@ -1758,6 +1771,7 @@ mod tests {
             .capture(
                 &headers(&long_boundary, valid.len()),
                 Body::from(valid.clone()),
+                limits,
             )
             .await
             .err()
@@ -1770,6 +1784,7 @@ mod tests {
             .capture(
                 &headers(boundary, long_preamble.len()),
                 Body::from(long_preamble),
+                limits,
             )
             .await
             .err()
@@ -1784,6 +1799,7 @@ mod tests {
             .capture(
                 &headers(boundary, long_header.len()),
                 Body::from(long_header),
+                limits,
             )
             .await
             .err()
@@ -1802,10 +1818,14 @@ mod tests {
             None,
         );
         let directory = tempfile::tempdir().unwrap();
-        let policy =
-            ImageEditBodyPolicy::new(128 * 1_024, 4, 1_024, directory.path().join("spool"));
+        let policy = ImageEditSpoolConfig::new(1_024, directory.path().join("spool"));
+        let limits = RequestLimitsSettings::new(1, 1, 128 * 1_024, 4);
         let error = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes.clone()))
+            .capture(
+                &headers(boundary, bytes.len()),
+                Body::from(bytes.clone()),
+                limits,
+            )
             .await
             .err()
             .expect("an oversized image part must fail");
@@ -1814,7 +1834,7 @@ mod tests {
         let mut encoded_headers = headers(boundary, bytes.len());
         encoded_headers.insert(CONTENT_ENCODING, "gzip".parse().unwrap());
         let error = policy
-            .capture(&encoded_headers, Body::from(bytes))
+            .capture(&encoded_headers, Body::from(bytes), limits)
             .await
             .err()
             .expect("encoded multipart bodies must fail");
@@ -1841,9 +1861,13 @@ mod tests {
              private-text-payload\r\n\
              --{boundary}--\r\n"
         ));
-        let (directory, policy) = policy(16, 128 * 1_024);
+        let (directory, policy, limits) = policy(16, 128 * 1_024);
         let captured = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes.clone()))
+            .capture(
+                &headers(boundary, bytes.len()),
+                Body::from(bytes.clone()),
+                limits,
+            )
             .await
             .unwrap();
         let (filtered, changed) = captured
@@ -1862,10 +1886,10 @@ mod tests {
         assert!(!wire.contains("future"));
         assert!(!wire.contains("private"));
 
-        let limited =
-            ImageEditBodyPolicy::new(128 * 1_024, 5, 16, directory.path().join("limited"));
+        let limited = ImageEditSpoolConfig::new(16, directory.path().join("limited"));
+        let limits = RequestLimitsSettings::new(1, 1, 128 * 1_024, 5);
         let error = limited
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .err()
             .expect("ignored file fields are subject to the file limit");
@@ -1883,9 +1907,13 @@ mod tests {
             &[("image/png", &image)],
             None,
         );
-        let (_directory, policy) = policy(1_024, 512 * 1_024);
+        let (_directory, policy, limits) = policy(1_024, 512 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes.clone()))
+            .capture(
+                &headers(boundary, bytes.len()),
+                Body::from(bytes.clone()),
+                limits,
+            )
             .await
             .unwrap();
 
@@ -1930,7 +1958,7 @@ mod tests {
             .await
             .unwrap();
         let recreated = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         assert!(matches!(
@@ -1941,9 +1969,8 @@ mod tests {
 
     #[tokio::test]
     async fn in_progress_spill_is_accounted_and_released_on_drop() {
-        let (_directory, policy) = policy(8, 1_024);
-        let mut writer =
-            ReplayableBodyWriter::new(policy.store.clone(), policy.memory_bytes, 1_024);
+        let (_directory, policy, limits) = policy(8, 1_024);
+        let mut writer = ReplayableBodyWriter::new(&policy, limits.image_edit_body_bytes(), 1_024);
 
         writer.write(&[1_u8; 32]).await.unwrap();
         let active = policy.spool_snapshot().await;
@@ -1960,10 +1987,9 @@ mod tests {
 
     #[tokio::test]
     async fn replay_stream_retains_accounting_after_the_body_handle_is_dropped() {
-        let (_directory, policy) = policy(8, 1_024);
+        let (_directory, policy, limits) = policy(8, 1_024);
         let expected = Bytes::from_static(b"request body held by the stream");
-        let mut writer =
-            ReplayableBodyWriter::new(policy.store.clone(), policy.memory_bytes, 1_024);
+        let mut writer = ReplayableBodyWriter::new(&policy, limits.image_edit_body_bytes(), 1_024);
         writer.write(&expected).await.unwrap();
         let body = writer.finish().await.unwrap();
         let stream = body.stream().await.unwrap();
@@ -1990,7 +2016,8 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let invalid_directory = directory.path().join("not-a-directory");
         tokio::fs::write(&invalid_directory, b"file").await.unwrap();
-        let policy = ImageEditBodyPolicy::new(4_096, 4_096, 1, invalid_directory);
+        let policy = ImageEditSpoolConfig::new(1, invalid_directory);
+        let limits = RequestLimitsSettings::new(1, 1, 4_096, 4_096);
 
         let probed = policy.spool_snapshot().await;
         assert_eq!(probed.available_bytes, None);
@@ -2005,7 +2032,7 @@ mod tests {
             None,
         );
         let error = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .err()
             .expect("spilling into a file path must fail");
@@ -2025,9 +2052,9 @@ mod tests {
             &[("image/png", &image)],
             None,
         );
-        let (_directory, policy) = policy(1_024, 512 * 1_024);
+        let (_directory, policy, limits) = policy(1_024, 512 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap()
             .rewrite_model("upstream-image")
@@ -2064,9 +2091,9 @@ mod tests {
             &[("image/png", b"first"), ("image/jpeg", b"second-image")],
             None,
         );
-        let (_directory, policy) = policy(16, 512 * 1_024);
+        let (_directory, policy, limits) = policy(16, 512 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         let adapted = plugin_json(&edit).await.unwrap();
@@ -2107,9 +2134,9 @@ mod tests {
             &[("image/png", b"image")],
             None,
         );
-        let (_directory, policy) = policy(16, 128 * 1_024);
+        let (_directory, policy, limits) = policy(16, 128 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         let (body, client_changed) = PreparedRequestBody::ImageEdit(edit)
@@ -2150,9 +2177,9 @@ mod tests {
             &[("image/png", b"image")],
             None,
         );
-        let (_directory, policy) = policy(16, 128 * 1_024);
+        let (_directory, policy, limits) = policy(16, 128 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         let adapted = plugin_json(&edit).await.unwrap();
@@ -2174,9 +2201,9 @@ mod tests {
             &images,
             None,
         );
-        let (_directory, policy) = policy(1_024, 512 * 1_024);
+        let (_directory, policy, limits) = policy(1_024, 512 * 1_024);
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         assert_eq!(
@@ -2192,7 +2219,7 @@ mod tests {
             Some(b"mask"),
         );
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         let error = plugin_json(&edit).await.unwrap_err();
@@ -2209,7 +2236,7 @@ mod tests {
             None,
         );
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         assert_eq!(
@@ -2225,7 +2252,7 @@ mod tests {
             None,
         );
         let edit = policy
-            .capture(&headers(boundary, bytes.len()), Body::from(bytes))
+            .capture(&headers(boundary, bytes.len()), Body::from(bytes), limits)
             .await
             .unwrap();
         assert_eq!(

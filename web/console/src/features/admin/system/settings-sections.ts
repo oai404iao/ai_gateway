@@ -2,6 +2,7 @@ export const transportSections = [
   { id: "general", label: "API hosts" },
   { id: "upstream", label: "Upstream timeouts" },
   { id: "websocket", label: "Responses WebSocket" },
+  { id: "request-limits", label: "Request size limits" },
 ] as const;
 
 export const healthSections = [
@@ -12,5 +13,9 @@ export const healthSections = [
 ] as const;
 
 export const maintenance = { id: "maintenance", label: "Runtime maintenance" } as const;
-export const SETTINGS_SECTIONS = [...transportSections, ...healthSections, maintenance];
+export const maintenanceSections = [
+  { id: "models-sync", label: "Model sync" },
+  maintenance,
+] as const;
+export const SETTINGS_SECTIONS = [...transportSections, ...healthSections, ...maintenanceSections];
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];

@@ -203,6 +203,56 @@ fn settings() -> SystemSettingsInput {
 }
 
 #[tokio::test]
+async fn legacy_settings_are_completed_on_read_and_persisted_on_update() {
+    let (_directory, database, repository) = repository().await;
+    seed_admin_and_user(&database).await;
+    repository.ensure_system_settings(settings()).await.unwrap();
+    execute(
+        &database,
+        "UPDATE system_settings SET updated_at=ag_now(), value=json_remove(value,\
+        '$.request_limits','$.models_sync','$.diagnostics.retention_days') \
+         WHERE setting_key='forwarding_policy'",
+    )
+    .await;
+    repository
+        .ensure_system_settings(SystemSettingsInput::default())
+        .await
+        .unwrap();
+    let snapshot = compile_runtime_config(repository.load_runtime().await.unwrap()).unwrap();
+    assert_eq!(snapshot.system_settings().diagnostics().retention_days(), 7);
+    let mut view = repository.system_settings().await.unwrap();
+    assert_eq!(view.settings.upstream.stream_idle_timeout_seconds, 60);
+    assert_eq!(
+        view.settings.request_limits.websocket_message_bytes,
+        16_777_216
+    );
+    assert_eq!(view.settings.models_sync.max_selections, 100);
+    view.settings.api_hosts.clear();
+    let change = repository
+        .prepare_mutation(
+            ADMIN,
+            ControlPlaneMutation::UpdateSystemSettings {
+                input: view.settings,
+                expected_updated_at: view.updated_at,
+            },
+        )
+        .await
+        .unwrap();
+    change.commit().await.unwrap();
+    let mut expected = settings();
+    expected.api_hosts.clear();
+    assert_eq!(
+        repository
+            .load_runtime()
+            .await
+            .unwrap()
+            .system_settings
+            .value,
+        json!(expected)
+    );
+}
+
+#[tokio::test]
 async fn runtime_snapshot_is_coherent_and_includes_codex_state() {
     let (_directory, database, repository) = repository().await;
     seed_admin_and_user(&database).await;

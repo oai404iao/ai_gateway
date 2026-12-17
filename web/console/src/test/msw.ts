@@ -308,6 +308,12 @@ export const handlers = [
       correlation_id: "11111111-0000-0000-0000-000000000000",
     }),
   ),
+  http.post("/console/v1/system/settings/:section/reset", () =>
+    HttpResponse.json({
+      id: "00000000-0000-0000-0000-0000000000f1",
+      correlation_id: "11111111-0000-0000-0000-000000000001",
+    }),
+  ),
   http.get("/console/v1/request-logs/:id/diagnostics", () =>
     HttpResponse.json({ error: "not_found" }, { status: 404 }),
   ),

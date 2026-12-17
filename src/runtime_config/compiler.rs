@@ -434,43 +434,10 @@ pub fn compile_system_settings_input(
     let session_affinity = compile_session_affinity_settings(&input.session_affinity)?;
     let websocket = &input.websocket;
     let diagnostics = &input.diagnostics;
-    if !valid_api_hosts(&input.api_hosts)
-        || upstream.connect_timeout_seconds == 0
-        || upstream.response_header_timeout_seconds <= upstream.connect_timeout_seconds
-        || upstream.images_response_header_timeout_seconds <= upstream.connect_timeout_seconds
-        || upstream.standalone_web_search_response_header_timeout_seconds
-            <= upstream.connect_timeout_seconds
-        || upstream.stream_idle_timeout_seconds == 0
-        || request_retry.max_retries == 0
-        || request_retry.max_retries > MAX_REQUEST_RETRIES
-        || !valid_retryable_status_codes(&request_retry.retryable_status_codes)
-        || passive_health.connection_failure_threshold == 0
-        || passive_health.cooldown_seconds == 0
-        || automatic_disable
-            .error_status_codes
-            .iter()
-            .any(|status| !(100..=599).contains(status))
-        || automatic_disable
-            .error_message_keywords
-            .iter()
-            .any(|keyword| keyword.trim().is_empty() || keyword.chars().count() > 200)
-        || scheduled_testing.interval_minutes == 0
-        || scheduled_testing.prompt.trim().is_empty()
-        || scheduled_testing.prompt.chars().count() > 4_000
-        || !matches!(scheduled_testing.mode.as_str(), "global" | "failure_only")
-        || websocket.max_idle_connections > 4_096
-        || websocket.idle_timeout_seconds == 0
-        || websocket.idle_timeout_seconds > 3_600
-        || websocket.max_connection_age_seconds < 60
-        || websocket.max_connection_age_seconds > 3_600
-        || websocket.idle_timeout_seconds >= websocket.max_connection_age_seconds
-        || diagnostics.max_response_body_bytes == 0
-        || diagnostics.max_response_body_bytes > 64 * 1_024 * 1_024
-        || diagnostics.stream_tail_bytes == 0
-        || diagnostics.stream_tail_bytes > 4 * 1_024 * 1_024
-    {
-        return Err(ConfigError::Compile("invalid system settings".into()));
-    }
+    let limits = &input.request_limits;
+    let sync = &input.models_sync;
+    let url = crate::persistence::validate_system_settings_input(input)
+        .map_err(|_| ConfigError::Compile("invalid system settings".into()))?;
     let mut retryable_status_codes = request_retry.retryable_status_codes.clone();
     retryable_status_codes.sort_unstable();
     retryable_status_codes.dedup();
@@ -532,13 +499,29 @@ pub fn compile_system_settings_input(
             std::time::Duration::from_secs(websocket.max_connection_age_seconds),
         ),
     )
-    .with_diagnostics(DiagnosticsSettings::new(
-        diagnostics.capture_anomalies,
-        diagnostics.capture_upstream_response,
-        diagnostics.skip_image_operations,
-        diagnostics.max_response_body_bytes,
-        diagnostics.stream_tail_bytes,
-    )))
+    .with_request_limits(crate::domain::RequestLimitsSettings::new(
+        limits.proxy_body_bytes,
+        limits.websocket_message_bytes,
+        limits.image_edit_body_bytes,
+        limits.image_edit_file_bytes,
+    ))
+    .with_models_sync(crate::domain::ModelsSyncSettings::new(
+        url,
+        std::time::Duration::from_secs(sync.request_timeout_seconds),
+        sync.max_response_bytes,
+        sync.max_model_metadata_bytes,
+        sync.max_selections,
+    ))
+    .with_diagnostics(
+        DiagnosticsSettings::new(
+            diagnostics.capture_anomalies,
+            diagnostics.capture_upstream_response,
+            diagnostics.skip_image_operations,
+            diagnostics.max_response_body_bytes,
+            diagnostics.stream_tail_bytes,
+        )
+        .with_retention_days(diagnostics.retention_days),
+    ))
 }
 
 pub(super) const MAX_SESSION_AFFINITY_ENTRIES: usize = 1_000_000;

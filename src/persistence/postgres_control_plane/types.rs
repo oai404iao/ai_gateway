@@ -48,123 +48,144 @@ pub struct SystemSettingsRecord {
 }
 
 /// JSON value persisted under [`FORWARDING_SETTINGS_KEY`].
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemSettingsInput {
     /// User-facing HTTP(S) base URLs for the OpenAI-compatible data plane.
-    #[serde(default)]
     pub api_hosts: Vec<String>,
     pub upstream: SystemUpstreamSettingsInput,
-    #[serde(default)]
     pub request_retry: SystemRequestRetrySettingsInput,
     pub passive_health: SystemPassiveHealthSettingsInput,
-    #[serde(default)]
     pub automatic_disable: SystemAutomaticDisableSettingsInput,
-    #[serde(default)]
     pub scheduled_testing: SystemScheduledTestingSettingsInput,
     pub session_affinity: SystemSessionAffinitySettingsInput,
-    #[serde(default)]
     pub websocket: SystemWebSocketSettingsInput,
-    #[serde(default)]
     pub diagnostics: SystemDiagnosticsSettingsInput,
+    pub request_limits: SystemRequestLimitsSettingsInput,
+    pub models_sync: SystemModelsSyncSettingsInput,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemDiagnosticsSettingsInput {
-    #[serde(default = "default_diagnostics_capture_anomalies")]
     pub capture_anomalies: bool,
-    #[serde(default)]
     pub capture_upstream_response: bool,
-    #[serde(default = "default_diagnostics_skip_image_operations")]
     pub skip_image_operations: bool,
-    #[serde(default = "default_diagnostics_max_response_body_bytes")]
     pub max_response_body_bytes: usize,
-    #[serde(default = "default_diagnostics_stream_tail_bytes")]
     pub stream_tail_bytes: usize,
+    pub retention_days: u32,
 }
 
 impl Default for SystemDiagnosticsSettingsInput {
     fn default() -> Self {
+        let settings = crate::domain::DiagnosticsSettings::default();
         Self {
-            capture_anomalies: default_diagnostics_capture_anomalies(),
-            capture_upstream_response: false,
-            skip_image_operations: default_diagnostics_skip_image_operations(),
-            max_response_body_bytes: default_diagnostics_max_response_body_bytes(),
-            stream_tail_bytes: default_diagnostics_stream_tail_bytes(),
+            capture_anomalies: settings.capture_anomalies(),
+            capture_upstream_response: settings.capture_upstream_response(),
+            skip_image_operations: settings.skip_image_operations(),
+            max_response_body_bytes: settings.max_response_body_bytes(),
+            stream_tail_bytes: settings.stream_tail_bytes(),
+            retention_days: settings.retention_days(),
         }
     }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemUpstreamSettingsInput {
     pub connect_timeout_seconds: u64,
     pub response_header_timeout_seconds: u64,
-    #[serde(default = "default_images_response_header_timeout_seconds")]
     pub images_response_header_timeout_seconds: u64,
-    #[serde(default = "default_standalone_web_search_response_header_timeout_seconds")]
     pub standalone_web_search_response_header_timeout_seconds: u64,
     pub stream_idle_timeout_seconds: u64,
 }
 
+impl Default for SystemUpstreamSettingsInput {
+    fn default() -> Self {
+        let settings = crate::domain::UpstreamTimeoutDefaults::default();
+        Self {
+            connect_timeout_seconds: settings.connect().as_secs(),
+            response_header_timeout_seconds: settings.response_header().as_secs(),
+            images_response_header_timeout_seconds: settings.images_response_header().as_secs(),
+            standalone_web_search_response_header_timeout_seconds: settings
+                .standalone_web_search_response_header()
+                .as_secs(),
+            stream_idle_timeout_seconds: settings.stream_idle().as_secs(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemRequestRetrySettingsInput {
-    #[serde(default = "default_request_retry_enabled")]
     pub enabled: bool,
-    #[serde(default = "default_request_retry_max_retries")]
     pub max_retries: u32,
-    #[serde(default)]
     pub retryable_status_codes: Vec<u16>,
 }
 
 impl Default for SystemRequestRetrySettingsInput {
     fn default() -> Self {
+        let settings = crate::domain::RequestRetrySettings::default();
         Self {
-            enabled: default_request_retry_enabled(),
-            max_retries: default_request_retry_max_retries(),
-            retryable_status_codes: Vec::new(),
+            enabled: settings.enabled(),
+            max_retries: settings.max_retries(),
+            retryable_status_codes: settings.retryable_status_codes().to_vec(),
         }
     }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemPassiveHealthSettingsInput {
     pub connection_failure_threshold: u32,
     pub cooldown_seconds: u64,
 }
 
+impl Default for SystemPassiveHealthSettingsInput {
+    fn default() -> Self {
+        let settings = crate::domain::PassiveHealthSettings::default();
+        Self {
+            connection_failure_threshold: settings.connection_failure_threshold(),
+            cooldown_seconds: settings.cooldown().as_secs(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemAutomaticDisableSettingsInput {
-    #[serde(default)]
     pub enabled: bool,
-    #[serde(default)]
     pub error_status_codes: Vec<u16>,
-    #[serde(default)]
     pub error_message_keywords: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemScheduledTestingSettingsInput {
-    #[serde(default = "default_scheduled_testing_mode")]
     pub mode: String,
-    #[serde(default = "default_scheduled_testing_auto_recover")]
     pub auto_recover: bool,
-    #[serde(default = "default_scheduled_testing_interval_minutes")]
     pub interval_minutes: u64,
-    #[serde(default = "default_scheduled_testing_prompt")]
     pub prompt: String,
 }
 
 impl Default for SystemScheduledTestingSettingsInput {
     fn default() -> Self {
+        let settings = crate::domain::ScheduledTestingSettings::default();
         Self {
-            mode: default_scheduled_testing_mode(),
-            auto_recover: default_scheduled_testing_auto_recover(),
-            interval_minutes: default_scheduled_testing_interval_minutes(),
-            prompt: default_scheduled_testing_prompt(),
+            mode: match settings.mode() {
+                crate::domain::ScheduledTestingMode::Global => "global",
+                crate::domain::ScheduledTestingMode::FailureOnly => "failure_only",
+            }
+            .into(),
+            auto_recover: settings.auto_recover(),
+            interval_minutes: settings.interval().as_secs() / 60,
+            prompt: settings.prompt().to_owned(),
         }
     }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemSessionAffinitySettingsInput {
     pub enabled: bool,
     pub max_entries: usize,
@@ -174,31 +195,75 @@ pub struct SystemSessionAffinitySettingsInput {
 
 impl Default for SystemSessionAffinitySettingsInput {
     fn default() -> Self {
+        let settings = crate::domain::SessionAffinitySettings::default();
         Self {
-            enabled: false,
-            max_entries: 100_000,
-            default_ttl_seconds: 3_600,
+            enabled: settings.enabled(),
+            max_entries: settings.max_entries(),
+            default_ttl_seconds: settings.default_ttl().as_secs(),
             rules: Vec::new(),
         }
     }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct SystemWebSocketSettingsInput {
-    #[serde(default = "default_websocket_max_idle_connections")]
     pub max_idle_connections: usize,
-    #[serde(default = "default_websocket_idle_timeout_seconds")]
     pub idle_timeout_seconds: u64,
-    #[serde(default = "default_websocket_max_connection_age_seconds")]
     pub max_connection_age_seconds: u64,
 }
 
 impl Default for SystemWebSocketSettingsInput {
     fn default() -> Self {
+        let settings = crate::domain::ResponsesWebSocketSettings::default();
         Self {
-            max_idle_connections: default_websocket_max_idle_connections(),
-            idle_timeout_seconds: default_websocket_idle_timeout_seconds(),
-            max_connection_age_seconds: default_websocket_max_connection_age_seconds(),
+            max_idle_connections: settings.max_idle_connections(),
+            idle_timeout_seconds: settings.idle_timeout().as_secs(),
+            max_connection_age_seconds: settings.max_connection_age().as_secs(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct SystemRequestLimitsSettingsInput {
+    pub proxy_body_bytes: usize,
+    pub websocket_message_bytes: usize,
+    pub image_edit_body_bytes: usize,
+    pub image_edit_file_bytes: usize,
+}
+
+impl Default for SystemRequestLimitsSettingsInput {
+    fn default() -> Self {
+        let settings = crate::domain::RequestLimitsSettings::default();
+        Self {
+            proxy_body_bytes: settings.proxy_body_bytes(),
+            websocket_message_bytes: settings.websocket_message_bytes(),
+            image_edit_body_bytes: settings.image_edit_body_bytes(),
+            image_edit_file_bytes: settings.image_edit_file_bytes(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct SystemModelsSyncSettingsInput {
+    pub api_url: String,
+    pub request_timeout_seconds: u64,
+    pub max_response_bytes: usize,
+    pub max_model_metadata_bytes: usize,
+    pub max_selections: usize,
+}
+
+impl Default for SystemModelsSyncSettingsInput {
+    fn default() -> Self {
+        let settings = crate::domain::ModelsSyncSettings::default();
+        Self {
+            api_url: settings.api_url().to_string(),
+            request_timeout_seconds: settings.request_timeout().as_secs(),
+            max_response_bytes: settings.max_response_bytes(),
+            max_model_metadata_bytes: settings.max_model_metadata_bytes(),
+            max_selections: settings.max_selections(),
         }
     }
 }
@@ -219,65 +284,6 @@ pub struct SystemSessionAffinityRuleInput {
 pub enum SystemSessionAffinityKeySourceInput {
     RequestHeader { name: String },
     JsonPointer { pointer: String },
-}
-
-pub(super) fn default_scheduled_testing_mode() -> String {
-    "global".into()
-}
-
-pub(super) const fn default_request_retry_enabled() -> bool {
-    true
-}
-
-pub(super) const fn default_images_response_header_timeout_seconds() -> u64 {
-    DEFAULT_IMAGES_RESPONSE_HEADER_TIMEOUT_SECONDS
-}
-pub(super) const fn default_standalone_web_search_response_header_timeout_seconds() -> u64 {
-    DEFAULT_STANDALONE_WEB_SEARCH_RESPONSE_HEADER_TIMEOUT_SECONDS
-}
-
-pub(super) const fn default_request_retry_max_retries() -> u32 {
-    1
-}
-
-pub(super) const fn default_scheduled_testing_auto_recover() -> bool {
-    true
-}
-
-pub(super) const fn default_scheduled_testing_interval_minutes() -> u64 {
-    5
-}
-
-pub(super) fn default_scheduled_testing_prompt() -> String {
-    "reply '1'".into()
-}
-
-pub(super) const fn default_websocket_max_idle_connections() -> usize {
-    128
-}
-
-pub(super) const fn default_websocket_idle_timeout_seconds() -> u64 {
-    5 * 60
-}
-
-pub(super) const fn default_websocket_max_connection_age_seconds() -> u64 {
-    55 * 60
-}
-
-pub(super) const fn default_diagnostics_capture_anomalies() -> bool {
-    true
-}
-
-pub(super) const fn default_diagnostics_skip_image_operations() -> bool {
-    true
-}
-
-pub(super) const fn default_diagnostics_max_response_body_bytes() -> usize {
-    4 * 1_024 * 1_024
-}
-
-pub(super) const fn default_diagnostics_stream_tail_bytes() -> usize {
-    64 * 1_024
 }
 
 #[derive(Clone, Debug, Serialize)]

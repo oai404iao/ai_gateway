@@ -7,6 +7,11 @@ Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking configuration change:** [Remove obsolete TOML settings before upgrading](docs/user/production-configuration.md#升级前清理旧配置). The gateway rejects those keys at startup. Existing database settings are preserved, but custom request limits, model sync settings and diagnostic retention in TOML are not imported. Reapply them in Console before serving traffic.
+- HTTP JSON requests and image edit bodies and files now default to 128 MiB each. WebSocket messages and frames default to 16 MiB. Administrators can change these limits and restore defaults per section in Console.
+
 ## [0.15.2] - 2026-12-09
 
 ### Added

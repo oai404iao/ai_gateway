@@ -20,10 +20,7 @@ use uuid::Uuid;
 
 use crate::{
     domain::{
-        ApiFormat, ApiOperation, AutomaticDisableTrigger,
-        DEFAULT_IMAGES_RESPONSE_HEADER_TIMEOUT_SECONDS,
-        DEFAULT_STANDALONE_WEB_SEARCH_RESPONSE_HEADER_TIMEOUT_SECONDS, MAX_REQUEST_RETRIES,
-        RequestLogEvent,
+        ApiFormat, ApiOperation, AutomaticDisableTrigger, MAX_REQUEST_RETRIES, RequestLogEvent,
     },
     models_dev::ModelsDevModel,
     request_log_journal::EncodedRequestLog,

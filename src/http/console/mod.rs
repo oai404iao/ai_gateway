@@ -380,6 +380,18 @@ pub fn router(state: ConsoleState) -> Router {
             axum::routing::patch(patch_system_settings_diagnostics),
         )
         .route(
+            "/console/v1/system/settings/request-limits",
+            axum::routing::patch(patch_system_settings_request_limits),
+        )
+        .route(
+            "/console/v1/system/settings/models-sync",
+            axum::routing::patch(patch_system_settings_models_sync),
+        )
+        .route(
+            "/console/v1/system/settings/{section}/reset",
+            post(reset_system_settings_section),
+        )
+        .route(
             "/console/v1/system/session-affinity/cache",
             get(get_session_affinity_cache).delete(clear_session_affinity_cache),
         )
@@ -619,12 +631,16 @@ mod diagnostics_endpoint_tests {
     #[tokio::test]
     async fn diagnostics_endpoint_enforces_admin_role_and_strict_uuid() {
         let temp = tempfile::tempdir().unwrap();
-        let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
-            directory: Some(temp.path().to_path_buf()),
-            queue_capacity: 8,
-            retention_days: 7,
-            max_total_bytes: 1024 * 1024,
-        });
+        let (recorder, worker) = DiagnosticsRecorder::start(
+            &DiagnosticsFileConfig {
+                directory: Some(temp.path().to_path_buf()),
+                queue_capacity: 8,
+                max_total_bytes: 1024 * 1024,
+            },
+            std::sync::Arc::new(crate::runtime_config::RuntimeConfig::new(
+                crate::runtime_config::compile_control_plane(Default::default()).unwrap(),
+            )),
+        );
         let id = Uuid::new_v4();
         recorder.try_record(DiagnosticRecord {
             request_id: id,

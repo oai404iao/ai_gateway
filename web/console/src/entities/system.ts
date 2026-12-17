@@ -75,6 +75,15 @@ export function usePatchSystemSettingsSection() {
   });
 }
 
+export function useResetSystemSettingsSection() {
+  return useMutation({
+    mutationFn: ({ section, ifMatch }: { section: string; ifMatch: string }) =>
+      apiSend<MutationResponse>(`/system/settings/${section}/reset`, "POST", undefined, {
+        ifMatch,
+      }),
+  });
+}
+
 export function sessionAffinityCacheQueryOptions() {
   return queryOptions({
     queryKey: systemKeys.sessionAffinityCache,

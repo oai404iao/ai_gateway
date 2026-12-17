@@ -380,18 +380,20 @@ async fn completed_upstream_capture_and_skip_image_operations_work() {
     .await;
 
     let temp = tempfile::tempdir().unwrap();
-    let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
-        directory: Some(temp.path().to_path_buf()),
-        queue_capacity: 32,
-        retention_days: 7,
-        max_total_bytes: 10 * 1024 * 1024,
-    });
     let sink = Arc::new(RecordingRequestLogSink::default());
     let runtime = build_runtime(
         &format!("http://{}", upstream.addr),
         DiagnosticsSettings::new(true, true, true, 4 * 1024 * 1024, 64 * 1024),
     );
-    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, sink.clone())
+    let (recorder, worker) = DiagnosticsRecorder::start(
+        &DiagnosticsFileConfig {
+            directory: Some(temp.path().to_path_buf()),
+            queue_capacity: 32,
+            max_total_bytes: 10 * 1024 * 1024,
+        },
+        Arc::clone(&runtime),
+    );
+    let proxy = ProxyService::with_log_sink(runtime, Default::default(), sink.clone())
         .unwrap()
         .with_diagnostics(recorder.clone());
     let app = http::router(proxy);
@@ -487,19 +489,21 @@ async fn anomalies_capture_succeeded_without_usage_usage_clamped_http_error_and_
     .await;
 
     let temp = tempfile::tempdir().unwrap();
-    let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
-        directory: Some(temp.path().to_path_buf()),
-        queue_capacity: 32,
-        retention_days: 7,
-        max_total_bytes: 10 * 1024 * 1024,
-    });
     let sink = Arc::new(RecordingRequestLogSink::default());
     // capture_anomalies=true, capture_upstream_response=false, tight max_response_body_bytes=24
     let runtime = build_runtime(
         &format!("http://{}", upstream.addr),
         DiagnosticsSettings::new(true, false, true, 24, 128),
     );
-    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, sink.clone())
+    let (recorder, worker) = DiagnosticsRecorder::start(
+        &DiagnosticsFileConfig {
+            directory: Some(temp.path().to_path_buf()),
+            queue_capacity: 32,
+            max_total_bytes: 10 * 1024 * 1024,
+        },
+        Arc::clone(&runtime),
+    );
+    let proxy = ProxyService::with_log_sink(runtime, Default::default(), sink.clone())
         .unwrap()
         .with_diagnostics(recorder.clone());
     let app = http::router(proxy);
@@ -616,18 +620,20 @@ async fn responses_large_usage_attribution_is_billed_and_stripped_from_sse_and_j
     .await;
 
     let temp = tempfile::tempdir().unwrap();
-    let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
-        directory: Some(temp.path().to_path_buf()),
-        queue_capacity: 32,
-        retention_days: 7,
-        max_total_bytes: 10 * 1024 * 1024,
-    });
     let sink = Arc::new(RecordingRequestLogSink::default());
     let runtime = build_runtime(
         &format!("http://{}", upstream.addr),
         DiagnosticsSettings::new(true, false, true, 64 * 1024, 32 * 1024),
     );
-    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, sink.clone())
+    let (recorder, worker) = DiagnosticsRecorder::start(
+        &DiagnosticsFileConfig {
+            directory: Some(temp.path().to_path_buf()),
+            queue_capacity: 32,
+            max_total_bytes: 10 * 1024 * 1024,
+        },
+        Arc::clone(&runtime),
+    );
+    let proxy = ProxyService::with_log_sink(runtime, Default::default(), sink.clone())
         .unwrap()
         .with_diagnostics(recorder.clone());
     let app = http::router(proxy);
@@ -703,18 +709,20 @@ async fn standalone_web_search_does_not_emit_succeeded_without_usage_diagnostic(
     .await;
 
     let temp = tempfile::tempdir().unwrap();
-    let (recorder, worker) = DiagnosticsRecorder::start(&DiagnosticsFileConfig {
-        directory: Some(temp.path().to_path_buf()),
-        queue_capacity: 32,
-        retention_days: 7,
-        max_total_bytes: 10 * 1024 * 1024,
-    });
     let sink = Arc::new(RecordingRequestLogSink::default());
     let runtime = build_runtime(
         &format!("http://{}", upstream.addr),
         DiagnosticsSettings::new(true, false, true, 64 * 1024, 32 * 1024),
     );
-    let proxy = ProxyService::with_log_sink(runtime, 1_048_576, sink.clone())
+    let (recorder, worker) = DiagnosticsRecorder::start(
+        &DiagnosticsFileConfig {
+            directory: Some(temp.path().to_path_buf()),
+            queue_capacity: 32,
+            max_total_bytes: 10 * 1024 * 1024,
+        },
+        Arc::clone(&runtime),
+    );
+    let proxy = ProxyService::with_log_sink(runtime, Default::default(), sink.clone())
         .unwrap()
         .with_diagnostics(recorder.clone());
     let app = http::router(proxy);

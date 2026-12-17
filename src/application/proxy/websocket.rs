@@ -64,6 +64,7 @@ const PREVIOUS_RESPONSE_NOT_FOUND_MESSAGE: &str =
 /// Authenticated downstream WebSocket setup captured before HTTP upgrade.
 pub(crate) struct ResponsesWebSocketSession {
     proxy: ProxyService,
+    max_message_bytes: usize,
     client_secret: Zeroizing<String>,
     request_headers: HeaderMap,
     request_uri: Uri,
@@ -113,17 +114,16 @@ impl ProxyService {
         request_headers.remove(PROXY_AUTHORIZATION);
         Ok(ResponsesWebSocketSession {
             proxy: self.clone(),
+            max_message_bytes: snapshot
+                .system_settings()
+                .request_limits()
+                .websocket_message_bytes(),
             client_secret: Zeroizing::new(secret.to_owned()),
             request_headers,
             request_uri: uri.clone(),
             client_identity: WebSocketClientIdentity::new(uri, &identity_headers),
             _lifecycle_guard: lifecycle_guard,
         })
-    }
-
-    #[must_use]
-    pub(crate) fn websocket_request_limit(&self) -> usize {
-        self.max_request_body_bytes
     }
 
     /// Stops new upgrades and asks idle Responses WebSockets to close after
@@ -174,6 +174,10 @@ impl ProxyService {
 }
 
 impl ResponsesWebSocketSession {
+    pub(crate) fn max_message_bytes(&self) -> usize {
+        self.max_message_bytes
+    }
+
     pub(crate) async fn run(self, mut client: WebSocket) {
         let mut next_text = None;
         let mut just_completed = None;

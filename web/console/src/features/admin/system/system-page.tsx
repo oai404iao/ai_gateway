@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { z } from "zod";
 import { toast } from "sonner";
-import { RefreshCw, Save } from "lucide-react";
+import { RefreshCw, RotateCcw, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,13 +16,18 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageHeader } from "@/components/shared/page-header";
 import { DetailField } from "@/components/shared/detail-field";
 import { ApiError } from "@/api/errors";
-import { usePatchSystemSettingsSection, useReload, useSystemSettings } from "@/features/admin/api";
+import {
+  usePatchSystemSettingsSection,
+  useReload,
+  useResetSystemSettingsSection,
+  useSystemSettings,
+} from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
 import { cn } from "@/lib/utils";
 import type { SystemSettingsSectionPatch } from "@/api/types";
 import {
   healthSections,
-  maintenance,
+  maintenanceSections,
   transportSections,
   type SettingsSection,
 } from "./settings-sections";
@@ -30,6 +35,7 @@ import {
   defaultValues,
   parseStatusCodes,
   sectionSettingsSchema,
+  settingsToFormValues,
   type SystemSettingsValues,
   type SystemSettingsVersion,
 } from "./system-settings-schema";
@@ -38,7 +44,7 @@ import { SettingsChanges, SystemSettingsFormSections } from "./system-settings-s
 const SETTINGS_NAV_GROUPS = [
   { label: "Connections and protocols", items: transportSections },
   { label: "Routing and health", items: healthSections },
-  { label: "Maintenance", items: [maintenance] },
+  { label: "Maintenance", items: maintenanceSections },
 ] as const;
 
 function buildSectionPatch(
@@ -52,6 +58,8 @@ function buildSectionPatch(
       return values.upstream;
     case "websocket":
       return values.websocket;
+    case "request-limits":
+      return values.request_limits;
     case "reliability":
       return {
         request_retry: {
@@ -72,6 +80,8 @@ function buildSectionPatch(
       return values.session_affinity;
     case "diagnostics":
       return values.diagnostics;
+    case "models-sync":
+      return values.models_sync;
   }
 }
 
@@ -80,10 +90,12 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   const { t } = useI18n();
   const settings = useSystemSettings();
   const patchSection = usePatchSystemSettingsSection();
+  const resetSection = useResetSystemSettingsSection();
   const reload = useReload();
   const [correlation, setCorrelation] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [reloadingLatest, setReloadingLatest] = useState(false);
   const activeBaselineRef = useRef<SystemSettingsVersion | undefined>(undefined);
   const form = useForm<SystemSettingsValues>({
@@ -99,31 +111,18 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   } = form;
   const hasSettings = Boolean(settings.data);
   const reloadRequired = conflict || Boolean(hasSettings && settings.error);
-  const fieldsLocked = isSubmitting || reloadingLatest;
+  const fieldsLocked = isSubmitting || reloadingLatest || resetSection.isPending;
   const writeBlocked =
-    reloadRequired || settings.isPending || patchSection.isPending || reloadingLatest;
+    reloadRequired ||
+    settings.isPending ||
+    patchSection.isPending ||
+    resetSection.isPending ||
+    reloadingLatest;
   const draft = useConfigurationDraft(fieldsLocked, isDirty);
 
   const applyFormVersion = useCallback(
     (version: SystemSettingsVersion) => {
-      const data = version.data;
-      reset({
-        api_hosts: data.api_hosts,
-        upstream: data.upstream,
-        request_retry: {
-          ...data.request_retry,
-          retryable_status_codes: data.request_retry.retryable_status_codes.join(", "),
-        },
-        passive_health: data.passive_health,
-        automatic_disable: {
-          ...data.automatic_disable,
-          error_status_codes: data.automatic_disable.error_status_codes.join(", "),
-        },
-        scheduled_testing: data.scheduled_testing,
-        session_affinity: data.session_affinity,
-        websocket: data.websocket,
-        diagnostics: data.diagnostics,
-      });
+      reset(settingsToFormValues(version.data));
     },
     [reset],
   );
@@ -136,7 +135,8 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
       !conflict &&
       !reloadingLatest &&
       !isSubmitting &&
-      !patchSection.isPending
+      !patchSection.isPending &&
+      !resetSection.isPending
     ) {
       activeBaselineRef.current = settings.data;
       applyFormVersion(settings.data);
@@ -148,6 +148,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     reloadingLatest,
     isSubmitting,
     patchSection.isPending,
+    resetSection.isPending,
     applyFormVersion,
   ]);
 
@@ -188,6 +189,46 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
       } else {
         toast.error(error instanceof Error ? error.message : t("Save failed"));
       }
+    }
+  };
+
+  const confirmReset = async () => {
+    const activeBaseline = activeBaselineRef.current ?? settings.data;
+    if (section === "maintenance" || !activeBaseline || writeBlocked) return;
+    setReloadingLatest(true);
+    try {
+      const result = await resetSection.mutateAsync({
+        section,
+        ifMatch: activeBaseline.etag,
+      });
+      setResetOpen(false);
+      const refreshed = await settings.refetch();
+      if (refreshed.isSuccess) {
+        activeBaselineRef.current = refreshed.data;
+        applyFormVersion(refreshed.data);
+        setConflict(false);
+        draft.markSaved();
+        toast.success(
+          t("Section restored to defaults ({correlationId}).", {
+            correlationId: result.correlation_id,
+          }),
+        );
+      } else {
+        toast.error(
+          refreshed.error instanceof Error
+            ? refreshed.error.message
+            : t("The latest version could not be loaded. Your draft has been kept."),
+        );
+      }
+    } catch (error) {
+      setResetOpen(false);
+      if (error instanceof ApiError && error.isConflict) {
+        setConflict(true);
+      } else {
+        toast.error(error instanceof Error ? error.message : t("Restore defaults failed"));
+      }
+    } finally {
+      setReloadingLatest(false);
     }
   };
 
@@ -257,6 +298,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
             {hasSettings && section !== "maintenance" ? (
               <form
                 id={formId}
+                noValidate
                 data-slot="system-settings-columns"
                 onSubmit={(event) => {
                   void form.handleSubmit(save)(event);
@@ -299,6 +341,21 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
                     />
                   </FieldSet>
                   {isDirty && <SettingsChanges control={form.control} />}
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={fieldsLocked || writeBlocked}
+                    onClick={() => setResetOpen(true)}
+                  >
+                    {resetSection.isPending ? (
+                      <Spinner data-icon="inline-start" />
+                    ) : (
+                      <RotateCcw data-icon="inline-start" />
+                    )}
+                    {t("Restore defaults")}
+                  </Button>
                 </div>
               </form>
             ) : null}
@@ -354,6 +411,22 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
         confirmLabel={t("Discard changes")}
         destructive
         onConfirm={() => void reloadLatest()}
+      />
+
+      <ConfirmDialog
+        open={resetOpen}
+        onOpenChange={setResetOpen}
+        title={t("Restore {section} to defaults?", { section: t(label) })}
+        description={
+          section === "general"
+            ? t(
+                "This immediately saves and applies the server code defaults for this section, and clears all configured API hosts.",
+              )
+            : t("This immediately saves and applies the server code defaults for this section.")
+        }
+        confirmLabel={t("Restore defaults")}
+        destructive
+        onConfirm={() => void confirmReset()}
       />
     </div>
   );

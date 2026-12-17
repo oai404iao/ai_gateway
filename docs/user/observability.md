@@ -37,7 +37,9 @@
 
 ## 诊断抓包与原始响应排查
 
-当 TOML 配置了 `[diagnostics].directory`（含 `queue_capacity`、`retention_days`、`max_total_bytes`）时，网关会将异常上下文异步落盘，管理员可通过 `GET /console/v1/request-logs/{id}/diagnostics`（或在全局请求日志详情中）查看关联抓包。其中 `diagnostics.request_body` 记录经过渠道 transform 与连接器适配后、实际发往上游的最终请求体（重试切换候选时会同步覆盖为最新尝试的出站请求体）。
+当 TOML 配置了 `[diagnostics].directory` 时，网关会将异常上下文异步落盘，管理员可通过 `GET /console/v1/request-logs/{id}/diagnostics`（或在全局请求日志详情中）查看关联抓包。其中 `diagnostics.request_body` 记录经过渠道 transform 与连接器适配后、实际发往上游的最终请求体（重试切换候选时会同步覆盖为最新尝试的出站请求体）。
+
+TOML 的 `queue_capacity` 和 `max_total_bytes` 控制队列容量和磁盘总量。在「系统设置 → 诊断」调整 `retention_days`（1–3650 天，默认 7 天）。网关启动时清理一次，之后每 10 分钟清理一次。缩短保留期后，下次清理将删除超过新期限的文件。
 
 如需临时排查上游原始响应，管理员可在「系统设置 → 诊断（`/admin/system/diagnostics`）」热开关全量原始上游响应抓包（持久化在 `forwarding_policy` 中，无需重启）。**安全警告：诊断文件在磁盘上不做任何脱敏处理（zero-redaction），可能包含完整上游响应正文、工具输出或敏感上下文**；仅在有界排障期间开启，确认目录权限为 `0700`，不要将其纳入常规备份或对外分享，排查完成后立即关闭。
 

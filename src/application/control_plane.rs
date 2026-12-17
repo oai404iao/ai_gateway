@@ -75,6 +75,11 @@ fn built_in_connector() -> ConnectorPluginView {
 }
 
 impl ControlPlaneCoordinator {
+    #[must_use]
+    pub fn runtime_snapshot(&self) -> Arc<crate::domain::CompiledRuntimeConfig> {
+        self.runtime.snapshot()
+    }
+
     pub fn connector_plugins(&self) -> Vec<ConnectorPluginView> {
         let plugins = self.runtime.plugins();
         let mut connectors = vec![built_in_connector()];

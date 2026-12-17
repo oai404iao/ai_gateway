@@ -225,6 +225,37 @@ const websocketSchema = z
     }
   });
 
+const POSITIVE_INTEGER_MESSAGE = "Enter a positive integer.";
+
+function requiredPositiveInteger() {
+  return z.number(POSITIVE_INTEGER_MESSAGE).int(POSITIVE_INTEGER_MESSAGE);
+}
+
+const requestLimitsSchema = z
+  .object({
+    proxy_body_bytes: requiredPositiveInteger()
+      .min(1, "Proxy request body limit must be between 1 and 1073741824 bytes.")
+      .max(1_073_741_824, "Proxy request body limit must be between 1 and 1073741824 bytes."),
+    websocket_message_bytes: requiredPositiveInteger()
+      .min(1, "WebSocket message limit must be between 1 and 1073741824 bytes.")
+      .max(1_073_741_824, "WebSocket message limit must be between 1 and 1073741824 bytes."),
+    image_edit_body_bytes: requiredPositiveInteger()
+      .min(1, "Image edit body limit must be between 1 and 1073741824 bytes.")
+      .max(1_073_741_824, "Image edit body limit must be between 1 and 1073741824 bytes."),
+    image_edit_file_bytes: requiredPositiveInteger()
+      .min(1, "Image edit file limit must be between 1 and 1073741824 bytes.")
+      .max(1_073_741_824, "Image edit file limit must be between 1 and 1073741824 bytes."),
+  })
+  .superRefine((limits, context) => {
+    if (limits.image_edit_file_bytes > limits.image_edit_body_bytes) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["image_edit_file_bytes"],
+        message: "Image edit file limit cannot exceed image edit body limit.",
+      });
+    }
+  });
+
 const diagnosticsSchema = z.object({
   capture_anomalies: z.boolean(),
   capture_upstream_response: z.boolean(),
@@ -239,6 +270,47 @@ const diagnosticsSchema = z.object({
     .int()
     .min(1, "Stream tail buffer size must be between 1 and 4194304 bytes.")
     .max(4_194_304, "Stream tail buffer size must be between 1 and 4194304 bytes."),
+  retention_days: requiredPositiveInteger()
+    .min(1, "Retention days must be between 1 and 3650 days.")
+    .max(3_650, "Retention days must be between 1 and 3650 days."),
+});
+
+const modelsSyncSchema = z.object({
+  api_url: z
+    .string()
+    .refine(
+      (value) => value === value.trim(),
+      "Catalog API URL cannot have leading or trailing whitespace.",
+    )
+    .min(1, "Catalog API URL is required.")
+    .max(2048, "Catalog API URL must be at most 2048 characters.")
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return (
+          url.protocol === "https:" &&
+          Boolean(url.hostname) &&
+          !url.username &&
+          !url.password &&
+          !url.hash &&
+          !value.includes("#")
+        );
+      } catch {
+        return false;
+      }
+    }, "Catalog API URL must be a valid HTTPS URL without credentials or fragments."),
+  request_timeout_seconds: requiredPositiveInteger()
+    .min(1, "Request timeout must be between 1 and 300 seconds.")
+    .max(300, "Request timeout must be between 1 and 300 seconds."),
+  max_response_bytes: requiredPositiveInteger()
+    .min(1, "Max response size must be between 1 and 134217728 bytes.")
+    .max(134_217_728, "Max response size must be between 1 and 134217728 bytes."),
+  max_model_metadata_bytes: requiredPositiveInteger()
+    .min(1, "Max model metadata size must be between 1 and 16777216 bytes.")
+    .max(16_777_216, "Max model metadata size must be between 1 and 16777216 bytes."),
+  max_selections: requiredPositiveInteger()
+    .min(1, "Max selections must be between 1 and 10000.")
+    .max(10_000, "Max selections must be between 1 and 10000."),
 });
 
 const systemSettingsSchema = z.object({
@@ -250,7 +322,9 @@ const systemSettingsSchema = z.object({
   scheduled_testing: scheduledTestingSchema,
   session_affinity: sessionAffinitySchema,
   websocket: websocketSchema,
+  request_limits: requestLimitsSchema,
   diagnostics: diagnosticsSchema,
+  models_sync: modelsSyncSchema,
 });
 
 const passthroughSystemShape = {
@@ -262,7 +336,9 @@ const passthroughSystemShape = {
   scheduled_testing: z.any(),
   session_affinity: z.any(),
   websocket: z.any(),
+  request_limits: z.any(),
   diagnostics: z.any(),
+  models_sync: z.any(),
 };
 
 export function sectionSettingsSchema(section: SettingsSection) {
@@ -282,10 +358,14 @@ export function sectionSettingsSchema(section: SettingsSection) {
       return z.object({ ...passthroughSystemShape, scheduled_testing: scheduledTestingSchema });
     case "websocket":
       return z.object({ ...passthroughSystemShape, websocket: websocketSchema });
+    case "request-limits":
+      return z.object({ ...passthroughSystemShape, request_limits: requestLimitsSchema });
     case "affinity":
       return z.object({ ...passthroughSystemShape, session_affinity: sessionAffinitySchema });
     case "diagnostics":
       return z.object({ ...passthroughSystemShape, diagnostics: diagnosticsSchema });
+    case "models-sync":
+      return z.object({ ...passthroughSystemShape, models_sync: modelsSyncSchema });
     case "maintenance":
       return z.object(passthroughSystemShape);
   }
@@ -294,6 +374,28 @@ export function sectionSettingsSchema(section: SettingsSection) {
 export type SystemSettingsValues = z.infer<typeof systemSettingsSchema>;
 
 export type SystemSettingsVersion = { data: SystemSettings; etag: string };
+
+export function settingsToFormValues(data: SystemSettings): SystemSettingsValues {
+  return {
+    api_hosts: data.api_hosts,
+    upstream: data.upstream,
+    request_retry: {
+      ...data.request_retry,
+      retryable_status_codes: data.request_retry.retryable_status_codes.join(", "),
+    },
+    passive_health: data.passive_health,
+    automatic_disable: {
+      ...data.automatic_disable,
+      error_status_codes: data.automatic_disable.error_status_codes.join(", "),
+    },
+    scheduled_testing: data.scheduled_testing,
+    session_affinity: data.session_affinity,
+    websocket: data.websocket,
+    request_limits: data.request_limits,
+    diagnostics: data.diagnostics,
+    models_sync: data.models_sync,
+  };
+}
 
 export const defaultValues: SystemSettingsValues = {
   api_hosts: [],
@@ -335,11 +437,25 @@ export const defaultValues: SystemSettingsValues = {
     idle_timeout_seconds: 300,
     max_connection_age_seconds: 3300,
   },
+  request_limits: {
+    proxy_body_bytes: 134_217_728,
+    websocket_message_bytes: 16_777_216,
+    image_edit_body_bytes: 134_217_728,
+    image_edit_file_bytes: 134_217_728,
+  },
   diagnostics: {
     capture_anomalies: true,
     capture_upstream_response: false,
     skip_image_operations: true,
     max_response_body_bytes: 4_194_304,
     stream_tail_bytes: 65_536,
+    retention_days: 7,
+  },
+  models_sync: {
+    api_url: "https://models.dev/api.json",
+    request_timeout_seconds: 15,
+    max_response_bytes: 10_485_760,
+    max_model_metadata_bytes: 65_536,
+    max_selections: 100,
   },
 };

@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import {
   healthSections,
-  maintenance,
+  maintenanceSections,
   transportSections,
   type SettingsSection,
 } from "@/features/admin/system/settings-sections";
@@ -74,7 +74,7 @@ const systemSettingsFinderGroup: NavGroup = {
   items: [
     { label: "Connections and protocols", items: transportSections.map(settingsLink) },
     { label: "Routing and health", items: healthSections.map(settingsLink) },
-    settingsLink(maintenance),
+    { label: "Maintenance", items: maintenanceSections.map(settingsLink) },
   ],
 };
 

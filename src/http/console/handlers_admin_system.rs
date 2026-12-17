@@ -472,6 +472,22 @@ pub(super) async fn search_console_entities(
     Ok(Json(ConsoleSearchResponse { items }))
 }
 
+pub(super) struct SettingsPatch<T>(T);
+
+impl<T: serde::de::DeserializeOwned> axum::extract::FromRequest<ConsoleState> for SettingsPatch<T> {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &ConsoleState) -> Result<Self, Self::Rejection> {
+        match Json::<T>::from_request(request, state).await {
+            Ok(Json(patch)) => Ok(Self(patch)),
+            Err(JsonRejection::JsonDataError(_) | JsonRejection::JsonSyntaxError(_)) => {
+                Err(ConsoleError::Validation.into_response())
+            }
+            Err(other) => Err(other.into_response()),
+        }
+    }
+}
+
 async fn apply_system_settings_patch<F>(
     state: ConsoleState,
     principal: ConsolePrincipal,
@@ -499,7 +515,7 @@ pub(super) async fn patch_system_settings_general(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
     headers: HeaderMap,
-    Json(patch): Json<SystemGeneralSettingsPatch>,
+    SettingsPatch(patch): SettingsPatch<SystemGeneralSettingsPatch>,
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
         input.api_hosts = patch.api_hosts;
@@ -511,10 +527,17 @@ pub(super) async fn patch_system_settings_upstream(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
     headers: HeaderMap,
-    Json(upstream): Json<crate::persistence::SystemUpstreamSettingsInput>,
+    SettingsPatch(patch): SettingsPatch<SystemUpstreamSettingsPatch>,
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
-        input.upstream = upstream;
+        input.upstream = crate::persistence::SystemUpstreamSettingsInput {
+            connect_timeout_seconds: patch.connect_timeout_seconds,
+            response_header_timeout_seconds: patch.response_header_timeout_seconds,
+            images_response_header_timeout_seconds: patch.images_response_header_timeout_seconds,
+            standalone_web_search_response_header_timeout_seconds: patch
+                .standalone_web_search_response_header_timeout_seconds,
+            stream_idle_timeout_seconds: patch.stream_idle_timeout_seconds,
+        };
     })
     .await
 }
@@ -523,10 +546,14 @@ pub(super) async fn patch_system_settings_websocket(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
     headers: HeaderMap,
-    Json(websocket): Json<crate::persistence::SystemWebSocketSettingsInput>,
+    SettingsPatch(patch): SettingsPatch<SystemWebSocketSettingsPatch>,
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
-        input.websocket = websocket;
+        input.websocket = crate::persistence::SystemWebSocketSettingsInput {
+            max_idle_connections: patch.max_idle_connections,
+            idle_timeout_seconds: patch.idle_timeout_seconds,
+            max_connection_age_seconds: patch.max_connection_age_seconds,
+        };
     })
     .await
 }
@@ -535,12 +562,23 @@ pub(super) async fn patch_system_settings_reliability(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
     headers: HeaderMap,
-    Json(patch): Json<SystemReliabilitySettingsPatch>,
+    SettingsPatch(patch): SettingsPatch<SystemReliabilitySettingsPatch>,
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
-        input.request_retry = patch.request_retry;
-        input.passive_health = patch.passive_health;
-        input.automatic_disable = patch.automatic_disable;
+        input.request_retry = crate::persistence::SystemRequestRetrySettingsInput {
+            enabled: patch.request_retry.enabled,
+            max_retries: patch.request_retry.max_retries,
+            retryable_status_codes: patch.request_retry.retryable_status_codes,
+        };
+        input.passive_health = crate::persistence::SystemPassiveHealthSettingsInput {
+            connection_failure_threshold: patch.passive_health.connection_failure_threshold,
+            cooldown_seconds: patch.passive_health.cooldown_seconds,
+        };
+        input.automatic_disable = crate::persistence::SystemAutomaticDisableSettingsInput {
+            enabled: patch.automatic_disable.enabled,
+            error_status_codes: patch.automatic_disable.error_status_codes,
+            error_message_keywords: patch.automatic_disable.error_message_keywords,
+        };
     })
     .await
 }
@@ -549,10 +587,15 @@ pub(super) async fn patch_system_settings_testing(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
     headers: HeaderMap,
-    Json(scheduled_testing): Json<crate::persistence::SystemScheduledTestingSettingsInput>,
+    SettingsPatch(patch): SettingsPatch<SystemScheduledTestingSettingsPatch>,
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
-        input.scheduled_testing = scheduled_testing;
+        input.scheduled_testing = crate::persistence::SystemScheduledTestingSettingsInput {
+            mode: patch.mode,
+            auto_recover: patch.auto_recover,
+            interval_minutes: patch.interval_minutes,
+            prompt: patch.prompt,
+        };
     })
     .await
 }
@@ -561,10 +604,15 @@ pub(super) async fn patch_system_settings_affinity(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
     headers: HeaderMap,
-    Json(session_affinity): Json<crate::persistence::SystemSessionAffinitySettingsInput>,
+    SettingsPatch(patch): SettingsPatch<SystemSessionAffinitySettingsPatch>,
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
-        input.session_affinity = session_affinity;
+        input.session_affinity = crate::persistence::SystemSessionAffinitySettingsInput {
+            enabled: patch.enabled,
+            max_entries: patch.max_entries,
+            default_ttl_seconds: patch.default_ttl_seconds,
+            rules: patch.rules.into_iter().map(Into::into).collect(),
+        };
     })
     .await
 }
@@ -573,12 +621,79 @@ pub(super) async fn patch_system_settings_diagnostics(
     State(state): State<ConsoleState>,
     Extension(principal): Extension<ConsolePrincipal>,
     headers: HeaderMap,
-    Json(diagnostics): Json<crate::persistence::SystemDiagnosticsSettingsInput>,
+    SettingsPatch(patch): SettingsPatch<SystemDiagnosticsSettingsPatch>,
 ) -> Result<Json<MutationResponse>, ConsoleError> {
     apply_system_settings_patch(state, principal, headers, |input| {
-        input.diagnostics = diagnostics;
+        input.diagnostics = crate::persistence::SystemDiagnosticsSettingsInput {
+            capture_anomalies: patch.capture_anomalies,
+            capture_upstream_response: patch.capture_upstream_response,
+            skip_image_operations: patch.skip_image_operations,
+            max_response_body_bytes: patch.max_response_body_bytes,
+            stream_tail_bytes: patch.stream_tail_bytes,
+            retention_days: patch.retention_days,
+        };
     })
     .await
+}
+
+pub(super) async fn patch_system_settings_request_limits(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    SettingsPatch(patch): SettingsPatch<SystemRequestLimitsSettingsPatch>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.request_limits = crate::persistence::SystemRequestLimitsSettingsInput {
+            proxy_body_bytes: patch.proxy_body_bytes,
+            websocket_message_bytes: patch.websocket_message_bytes,
+            image_edit_body_bytes: patch.image_edit_body_bytes,
+            image_edit_file_bytes: patch.image_edit_file_bytes,
+        };
+    })
+    .await
+}
+
+pub(super) async fn patch_system_settings_models_sync(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    headers: HeaderMap,
+    SettingsPatch(patch): SettingsPatch<SystemModelsSyncSettingsPatch>,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    apply_system_settings_patch(state, principal, headers, |input| {
+        input.models_sync = crate::persistence::SystemModelsSyncSettingsInput {
+            api_url: patch.api_url,
+            request_timeout_seconds: patch.request_timeout_seconds,
+            max_response_bytes: patch.max_response_bytes,
+            max_model_metadata_bytes: patch.max_model_metadata_bytes,
+            max_selections: patch.max_selections,
+        };
+    })
+    .await
+}
+
+pub(super) async fn reset_system_settings_section(
+    State(state): State<ConsoleState>,
+    Extension(principal): Extension<ConsolePrincipal>,
+    Path(section): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<MutationResponse>, ConsoleError> {
+    let reset: fn(&mut SystemSettingsInput) = match section.as_str() {
+        "general" => |input| input.api_hosts = Default::default(),
+        "upstream" => |input| input.upstream = Default::default(),
+        "websocket" => |input| input.websocket = Default::default(),
+        "request-limits" => |input| input.request_limits = Default::default(),
+        "reliability" => |input| {
+            input.request_retry = Default::default();
+            input.passive_health = Default::default();
+            input.automatic_disable = Default::default();
+        },
+        "testing" => |input| input.scheduled_testing = Default::default(),
+        "affinity" => |input| input.session_affinity = Default::default(),
+        "diagnostics" => |input| input.diagnostics = Default::default(),
+        "models-sync" => |input| input.models_sync = Default::default(),
+        _ => return Err(ConsoleError::NotFound),
+    };
+    apply_system_settings_patch(state, principal, headers, reset).await
 }
 
 pub(super) async fn reload(
