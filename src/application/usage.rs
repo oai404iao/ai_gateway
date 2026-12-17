@@ -2,7 +2,7 @@
 //! extraction.
 //!
 //! The collector never buffers an ordinary response body. For JSON it retains
-//! only the top-level `usage` object, plus a bounded prefix when error-body
+//! only the `usage` object and bounded metadata, plus a prefix when error-body
 //! capture is explicitly enabled. For SSE it retains one event frame at a time
 //! and inspects its event name and `data:` JSON payload.
 
@@ -21,7 +21,7 @@ use serde_json::Value;
 use crate::domain::{ApiFormat, ApiOperation, ConnectorKind, normalize_observed_service_tier};
 
 mod oversized_sse;
-use oversized_sse::ResponsesProjection;
+use oversized_sse::SseProjection;
 
 const MAX_USAGE_OBJECT_BYTES: usize = 2 * 1_024 * 1_024;
 const MAX_SSE_FRAME_BYTES: usize = 8 * 1_024 * 1_024;
@@ -254,7 +254,7 @@ pub struct UsageCollector {
     sse_terminal_outcome: Option<SseTerminalOutcome>,
     response_error: Option<ResponseErrorDetails>,
     error_body: Option<ErrorBodyCapture>,
-    observed_service_tier: Option<String>,
+    metadata: ResponseMetadata,
 }
 
 enum CollectorMode {
@@ -335,7 +335,7 @@ impl UsageCollector {
             sse_terminal_outcome: None,
             response_error: None,
             error_body: None,
-            observed_service_tier: None,
+            metadata: ResponseMetadata::default(),
         }
     }
 
@@ -372,10 +372,7 @@ impl UsageCollector {
             error_body.push(bytes);
         }
         if let CollectorMode::Json(scanner) = &mut self.mode {
-            let values = scanner.push(bytes);
-            if let Some(tier) = scanner.take_observed_service_tier() {
-                self.observed_service_tier = Some(tier);
-            }
+            let values = scanner.push(bytes, &mut self.metadata);
             self.record(values, true, false);
             return;
         }
@@ -389,8 +386,8 @@ impl UsageCollector {
                 if observation.oversized_frame {
                     self.oversized_sse_frame = true;
                 }
-                if let Some(tier) = observation.observed_service_tier {
-                    self.observed_service_tier = Some(tier);
+                if let Some(value) = observation.metadata_only {
+                    self.metadata.observe_event(&value);
                 }
                 self.response_error = observation.error;
                 self.sse_terminal_outcome = observation.terminal_outcome;
@@ -433,10 +430,8 @@ impl UsageCollector {
         };
         let kind = probe.kind?;
         if matches!(kind, "response.created" | "response.in_progress") {
-            if let Ok(value) = serde_json::from_slice::<Value>(bytes)
-                && let Some(tier) = extract_observed_service_tier(&value)
-            {
-                self.observed_service_tier = Some(tier);
+            if let Ok(value) = serde_json::from_slice::<Value>(bytes) {
+                self.metadata.observe_event(&value);
             }
             return None;
         }
@@ -479,15 +474,12 @@ impl UsageCollector {
         match &mut self.mode {
             CollectorMode::Json(scanner) => {
                 let values = scanner.finalize();
-                if let Some(tier) = scanner.take_observed_service_tier() {
-                    self.observed_service_tier = Some(tier);
-                }
                 self.record(values, true, false);
             }
             CollectorMode::Sse(scanner) => {
                 let observation = scanner.finalize(api_format, self.codex_responses);
-                if let Some(tier) = observation.observed_service_tier {
-                    self.observed_service_tier = Some(tier);
+                if let Some(value) = observation.metadata_only {
+                    self.metadata.observe_event(&value);
                 }
                 self.sse_terminal_outcome = observation.terminal_outcome;
                 self.response_error = observation.error;
@@ -510,16 +502,14 @@ impl UsageCollector {
 
     fn record_value(&mut self, value: &Value, usage_objects: bool, terminal: bool) {
         if !usage_objects {
-            if let Some(tier) = extract_observed_service_tier(value) {
-                self.observed_service_tier = Some(tier);
-            }
-        } else if self.observed_service_tier.is_none()
+            self.metadata.observe_event(value);
+        } else if self.metadata.service_tier.is_none()
             && let Some(tier) = value
                 .get("service_tier")
                 .and_then(Value::as_str)
                 .and_then(normalize_observed_service_tier)
         {
-            self.observed_service_tier = Some(tier);
+            self.metadata.service_tier = Some(tier);
         }
         let Some(source) = (if usage_objects {
             Some(value)
@@ -578,7 +568,12 @@ impl UsageCollector {
 
     #[must_use]
     pub fn observed_service_tier(&self) -> Option<&str> {
-        self.observed_service_tier.as_deref()
+        self.metadata.service_tier.as_deref()
+    }
+
+    #[must_use]
+    pub fn observed_response_model(&self) -> Option<&str> {
+        self.metadata.model.as_deref()
     }
 
     /// Returns the first application-level SSE terminal event observed.
@@ -667,6 +662,64 @@ fn is_terminal_usage_event(api_format: ApiFormat, value: &Value) -> bool {
 }
 
 const MAX_SERVICE_TIER_JSON_STRING_BYTES: usize = 64;
+const MAX_MODEL_CHARS: usize = 300;
+
+#[derive(Default)]
+struct ResponseMetadata {
+    service_tier: Option<String>,
+    model: Option<String>,
+}
+
+impl ResponseMetadata {
+    fn observe_string(&mut self, field: StringField, raw: &[u8]) {
+        let Ok(parsed) = serde_json::from_slice::<String>(raw) else {
+            return;
+        };
+        match field {
+            StringField::ServiceTier => {
+                if let Some(tier) = normalize_observed_service_tier(&parsed) {
+                    self.service_tier = Some(tier);
+                }
+            }
+            StringField::Model => {
+                if let Some(model) = valid_response_model(&parsed) {
+                    self.model = Some(model.to_owned());
+                }
+            }
+        }
+    }
+
+    fn observe_event(&mut self, value: &Value) {
+        if let Some(tier) = extract_observed_service_tier(value) {
+            self.service_tier = Some(tier);
+        }
+        let model = [
+            value.get("response").and_then(|v| v.get("model")),
+            value.get("model"),
+            value.get("message").and_then(|v| v.get("model")),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find_map(valid_response_model);
+        if let Some(model) = model
+            && self.model.as_deref() != Some(model)
+        {
+            self.model = Some(model.to_owned());
+        }
+    }
+}
+
+fn valid_response_model(raw: &str) -> Option<&str> {
+    if raw.len() > MAX_MODEL_CHARS * 4
+        || raw.chars().count() > MAX_MODEL_CHARS
+        || raw.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let model = raw.trim();
+    (!model.is_empty()).then_some(model)
+}
 
 fn extract_observed_service_tier(value: &Value) -> Option<String> {
     [
@@ -684,7 +737,14 @@ fn extract_observed_service_tier(value: &Value) -> Option<String> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TopLevelField {
     Usage,
+    Envelope,
+    String(StringField),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StringField {
     ServiceTier,
+    Model,
 }
 
 #[derive(Default)]
@@ -693,22 +753,18 @@ struct TopLevelUsageScanner {
     in_string: bool,
     escaped: bool,
     key: Vec<u8>,
-    reading_top_level_key: bool,
+    reading_key: bool,
+    in_envelope: bool,
     pending_field: Option<TopLevelField>,
     expecting_colon: bool,
     expecting_value: bool,
     capture: Option<JsonObjectCapture>,
     string_capture: Option<JsonStringCapture>,
-    observed_service_tier: Option<String>,
     disabled: bool,
 }
 
 impl TopLevelUsageScanner {
-    fn take_observed_service_tier(&mut self) -> Option<String> {
-        self.observed_service_tier.take()
-    }
-
-    fn push(&mut self, bytes: &Bytes) -> Vec<Value> {
+    fn push(&mut self, bytes: &Bytes, metadata: &mut ResponseMetadata) -> Vec<Value> {
         let mut values = Vec::new();
         if self.disabled {
             return values;
@@ -731,12 +787,8 @@ impl TopLevelUsageScanner {
                 match string_capture.push(*byte) {
                     StringCaptureStep::InProgress => continue,
                     StringCaptureStep::Complete(raw) => {
+                        metadata.observe_string(string_capture.field, &raw);
                         self.string_capture = None;
-                        if let Ok(parsed) = serde_json::from_slice::<String>(&raw)
-                            && let Some(tier) = normalize_observed_service_tier(&parsed)
-                        {
-                            self.observed_service_tier = Some(tier);
-                        }
                         continue;
                     }
                     StringCaptureStep::Overflow => {
@@ -772,17 +824,18 @@ impl TopLevelUsageScanner {
                         }
                         values.push(Value::Null);
                     }
-                    Some(TopLevelField::ServiceTier) if *byte == b'"' => {
-                        self.string_capture = Some(JsonStringCapture::new(*byte));
+                    Some(TopLevelField::String(field)) if *byte == b'"' => {
+                        self.string_capture = Some(JsonStringCapture::new(field));
                         continue;
                     }
-                    Some(TopLevelField::ServiceTier) | None => {}
+                    Some(TopLevelField::Envelope) => self.in_envelope = *byte == b'{',
+                    _ => {}
                 }
             }
             if self.in_string {
                 if self.escaped {
                     self.escaped = false;
-                    if self.reading_top_level_key {
+                    if self.reading_key {
                         self.push_key(*byte);
                     }
                     continue;
@@ -791,28 +844,36 @@ impl TopLevelUsageScanner {
                     b'\\' => self.escaped = true,
                     b'"' => {
                         self.in_string = false;
-                        if self.reading_top_level_key {
-                            if self.key == b"usage" {
-                                self.pending_field = Some(TopLevelField::Usage);
-                                self.expecting_colon = true;
-                            } else if self.key == b"service_tier" {
-                                self.pending_field = Some(TopLevelField::ServiceTier);
-                                self.expecting_colon = true;
-                            }
+                        if self.reading_key {
+                            self.pending_field = match (self.depth, self.key.as_slice()) {
+                                (1, b"usage") => Some(TopLevelField::Usage),
+                                (1, b"response" | b"message") => Some(TopLevelField::Envelope),
+                                (1, b"service_tier") => {
+                                    Some(TopLevelField::String(StringField::ServiceTier))
+                                }
+                                (_, b"model") => Some(TopLevelField::String(StringField::Model)),
+                                _ => None,
+                            };
+                            self.expecting_colon = self.pending_field.is_some();
                         }
-                        self.reading_top_level_key = false;
+                        self.reading_key = false;
                     }
-                    _ if self.reading_top_level_key => self.push_key(*byte),
+                    _ if self.reading_key => self.push_key(*byte),
                     _ => {}
                 }
                 continue;
             }
             match *byte {
                 b'{' | b'[' => self.depth = self.depth.saturating_add(1),
-                b'}' | b']' => self.depth = self.depth.saturating_sub(1),
+                b'}' | b']' => {
+                    self.depth = self.depth.saturating_sub(1);
+                    if self.depth < 2 {
+                        self.in_envelope = false;
+                    }
+                }
                 b'"' => {
                     self.in_string = true;
-                    self.reading_top_level_key = self.depth == 1;
+                    self.reading_key = self.depth == 1 || (self.in_envelope && self.depth == 2);
                     self.key.clear();
                 }
                 _ => {}
@@ -825,7 +886,7 @@ impl TopLevelUsageScanner {
         if self.key.len() < b"service_tier".len() {
             self.key.push(byte);
         } else {
-            self.reading_top_level_key = false;
+            self.reading_key = false;
         }
     }
 
@@ -850,20 +911,26 @@ enum StringCaptureStep {
 }
 
 struct JsonStringCapture {
+    field: StringField,
     bytes: Vec<u8>,
     escaped: bool,
 }
 
 impl JsonStringCapture {
-    fn new(first: u8) -> Self {
+    fn new(field: StringField) -> Self {
         Self {
-            bytes: vec![first],
+            field,
+            bytes: vec![b'"'],
             escaped: false,
         }
     }
 
     fn push(&mut self, byte: u8) -> StringCaptureStep {
-        if self.bytes.len() >= MAX_SERVICE_TIER_JSON_STRING_BYTES {
+        let limit = match self.field {
+            StringField::ServiceTier => MAX_SERVICE_TIER_JSON_STRING_BYTES,
+            StringField::Model => 2 + MAX_MODEL_CHARS * 12,
+        };
+        if self.bytes.len() >= limit {
             return StringCaptureStep::Overflow;
         }
         self.bytes.push(byte);
@@ -930,7 +997,7 @@ impl JsonObjectCapture {
 struct SseUsageScanner {
     bytes: Vec<u8>,
     oversized: bool,
-    projection: Option<Box<ResponsesProjection>>,
+    projection: Option<Box<SseProjection>>,
     line_has_data: bool,
     after_cr: bool,
 }
@@ -954,16 +1021,14 @@ impl SseUsageScanner {
             if self.bytes.len().saturating_add(part.len()) <= MAX_SSE_FRAME_BYTES {
                 self.bytes.extend_from_slice(part);
             } else {
-                if api_format == ApiFormat::OpenAiResponses {
-                    let mut projection = Box::<ResponsesProjection>::default();
-                    for buffered in self
-                        .bytes
-                        .split_inclusive(|byte| matches!(byte, b'\r' | b'\n'))
-                    {
-                        projection.push_line_part(buffered);
-                    }
-                    self.projection = Some(projection);
+                let mut projection = Box::new(SseProjection::new(api_format));
+                for buffered in self
+                    .bytes
+                    .split_inclusive(|byte| matches!(byte, b'\r' | b'\n'))
+                {
+                    projection.push_line_part(buffered);
                 }
+                self.projection = Some(projection);
                 self.bytes.clear();
                 self.oversized = true;
                 observation = Some(SseFrameObservation {
@@ -1012,7 +1077,7 @@ struct SseFrameObservation {
     error: Option<ResponseErrorDetails>,
     raw_frame: Option<String>,
     oversized_frame: bool,
-    observed_service_tier: Option<String>,
+    metadata_only: Option<Value>,
 }
 
 fn observe_sse_frame(
@@ -1130,11 +1195,9 @@ fn observe_responses_json(
     let kind = value.get("type").and_then(Value::as_str);
     let Some(terminal) = kind.and_then(|kind| responses_terminal(kind, &value, codex, transport))
     else {
-        let observed_service_tier = kind
-            .filter(|kind| matches!(*kind, "response.created" | "response.in_progress"))
-            .and_then(|_| extract_observed_service_tier(&value));
         return SseFrameObservation {
-            observed_service_tier,
+            metadata_only: matches!(kind, Some("response.created" | "response.in_progress"))
+                .then_some(value),
             ..Default::default()
         };
     };
@@ -2591,6 +2654,23 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
     }
 
     #[test]
+    fn oversized_responses_event_projects_the_model_after_output() {
+        let mut collector = UsageCollector::new(ApiFormat::OpenAiResponses, true);
+        collector.observe(&Bytes::from_static(
+            br#"data: {"type":"response.completed","response":{"output":[{"text":""#,
+        ));
+        collector.observe(&Bytes::from(vec![b'x'; super::MAX_SSE_FRAME_BYTES]));
+        collector.observe(&Bytes::from_static(br#""}],"model":"snapshot"}}"#));
+        collector.finalize();
+        assert!(collector.oversized_sse_frame());
+        assert_eq!(collector.observed_response_model(), Some("snapshot"));
+        assert_eq!(
+            collector.sse_terminal_outcome(),
+            Some(SseTerminalOutcome::Completed)
+        );
+    }
+
+    #[test]
     fn oversized_non_responses_sse_frame_does_not_wipe_captured_usage() {
         let mut collector = UsageCollector::new(ApiFormat::OpenAiChatCompletions, true);
         collector.observe(&Bytes::from_static(
@@ -2600,11 +2680,13 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
         assert_eq!(collector.latest().unwrap().output_tokens, 17);
 
         let oversized = Bytes::from(format!(
-            "data: {{\"id\":\"cmpl_1\",\"choices\":[{{\"delta\":{{\"content\":\"{}\"}}}}]}}\n\n",
+            "data: {{\"id\":\"cmpl_1\",\"choices\":[{{\"delta\":{{\"content\":\"{}\"}}}}],\"model\":\"chat-snapshot\",\"service_tier\":\"priority\",\"usage\":null}}\n\n",
             "x".repeat(super::MAX_SSE_FRAME_BYTES)
         ));
         collector.observe(&oversized);
         assert!(collector.oversized_sse_frame());
+        assert_eq!(collector.observed_response_model(), Some("chat-snapshot"));
+        assert_eq!(collector.observed_service_tier(), None);
         assert_eq!(collector.latest().unwrap().input_tokens, 42);
         assert_eq!(collector.latest().unwrap().output_tokens, 17);
     }
@@ -2733,6 +2815,85 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
     }
 
     #[test]
+    fn response_model_survives_json_chunk_boundaries_and_ignores_payload_decoys() {
+        for (format, json, expected) in [
+            (
+                ApiFormat::OpenAiChatCompletions,
+                r#"{"model":"Vendor\/Model-\u0031","choices":[{"message":{"model":"decoy"}}]}"#,
+                "Vendor/Model-1",
+            ),
+            (
+                ApiFormat::OpenAiResponses,
+                r#"{"response":{"model":"二号"},"metadata":{"model":"decoy"}}"#,
+                "二号",
+            ),
+            (
+                ApiFormat::OpenAiImages,
+                r#"{"data":[{"model":"decoy"}],"model":"image-1"}"#,
+                "image-1",
+            ),
+        ] {
+            let mut collector = UsageCollector::new(format, false);
+            for byte in json.as_bytes().chunks(1) {
+                collector.observe(&Bytes::copy_from_slice(byte));
+            }
+            collector.finalize();
+            assert_eq!(collector.observed_response_model(), Some(expected));
+            collector.reset(false);
+            assert_eq!(collector.observed_response_model(), None);
+        }
+    }
+
+    #[test]
+    fn invalid_response_models_do_not_affect_usage_or_service_tier() {
+        use serde_json::json;
+        for model in [
+            json!(null),
+            json!(123),
+            json!("  "),
+            json!("x\n"),
+            json!("\0"),
+            json!("界".repeat(301)),
+            json!("x".repeat(10_000)),
+        ] {
+            let body = json!({"model":model,"service_tier":"priority","usage":{"model":"decoy","input_tokens":1,"output_tokens":2}});
+            for sse in [false, true] {
+                let mut collector = UsageCollector::new(ApiFormat::OpenAiResponses, sse);
+                collector.observe(&Bytes::from(if sse {
+                    format!("data: {body}\n\n")
+                } else {
+                    body.to_string()
+                }));
+                assert_eq!(collector.observed_response_model(), None);
+                assert_eq!(collector.observed_service_tier(), Some("priority"));
+                assert_eq!(collector.latest().unwrap().output_tokens, 2);
+            }
+        }
+        let mut collector = UsageCollector::new(ApiFormat::OpenAiResponses, false);
+        collector.observe(&Bytes::from(format!(
+            r#"{{"model":"{}"}}"#,
+            r"\uD83D\uDE00".repeat(300)
+        )));
+        assert_eq!(
+            collector.observed_response_model(),
+            Some("😀".repeat(300).as_str())
+        );
+    }
+
+    #[test]
+    fn sse_records_model_without_usage_and_keeps_it_through_done_or_eof() {
+        let mut chat = UsageCollector::new(ApiFormat::OpenAiChatCompletions, true);
+        chat.observe(&Bytes::from_static(b"data: {\"model\":\"provider-1\"}\n\ndata: {\"model\":null}\n\ndata: [DONE]\n\ndata: {\"model\":\"late\"}\n\n"));
+        assert_eq!(chat.observed_response_model(), Some("provider-1"));
+        let mut messages = UsageCollector::new(ApiFormat::OpenAiResponses, true);
+        messages.observe(&Bytes::from_static(
+            br#"data: {"type":"message_start","message":{"model":"msg-1"}}"#,
+        ));
+        messages.finalize();
+        assert_eq!(messages.observed_response_model(), Some("msg-1"));
+    }
+
+    #[test]
     fn observes_service_tier_across_json_sse_and_websocket_events() {
         let mut json_collector = UsageCollector::new(ApiFormat::OpenAiChatCompletions, false);
         json_collector.observe(&Bytes::from_static(
@@ -2743,8 +2904,9 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
 
         let mut sse_collector = UsageCollector::new(ApiFormat::OpenAiResponses, true);
         sse_collector.observe(&Bytes::from_static(
-            b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"service_tier\":\"default\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3}}}\n\n",
+            b"event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"model\":\"resp-model\",\"service_tier\":\"default\",\"usage\":{\"input_tokens\":5,\"output_tokens\":3}}}\n\n",
         ));
+        assert_eq!(sse_collector.observed_response_model(), Some("resp-model"));
         assert_eq!(sse_collector.observed_service_tier(), Some("default"));
         assert_eq!(sse_collector.latest().unwrap().input_tokens, 5);
 
@@ -2805,16 +2967,34 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
     }
 
     #[test]
-    fn codex_sse_and_websocket_extract_nonterminal_service_tier_and_allow_terminal_override() {
+    fn codex_sse_and_websocket_extract_early_metadata_and_allow_terminal_override() {
         use crate::domain::{ApiOperation, ConnectorKind};
 
-        for (websocket, nonterminal_kind, completed_tier, expected_tier) in [
-            (false, "response.created", None, "priority"),
-            (false, "response.in_progress", Some("auto"), "priority"),
-            (false, "response.created", Some("default"), "default"),
-            (true, "response.created", None, "priority"),
-            (true, "response.in_progress", Some("auto"), "priority"),
-            (true, "response.created", Some("ultrafast"), "ultrafast"),
+        for (websocket, nonterminal_kind, completed_tier, expected_tier, final_model) in [
+            (false, "response.created", None, "priority", None),
+            (
+                false,
+                "response.in_progress",
+                Some("auto"),
+                "priority",
+                Some("snapshot-A"),
+            ),
+            (false, "response.created", Some("default"), "default", None),
+            (
+                true,
+                "response.created",
+                None,
+                "priority",
+                Some("snapshot-B"),
+            ),
+            (true, "response.in_progress", Some("auto"), "priority", None),
+            (
+                true,
+                "response.created",
+                Some("ultrafast"),
+                "ultrafast",
+                None,
+            ),
         ] {
             let operation = if websocket {
                 ApiOperation::ResponsesWebSocket
@@ -2828,6 +3008,7 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
                 "type": nonterminal_kind,
                 "response": {
                     "id": "resp_1",
+                    "model": "created-model",
                     "service_tier": "priority",
                     "usage": {"input_tokens": 999, "output_tokens": 999}
                 }
@@ -2842,6 +3023,7 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
                 assert_eq!(collector.sse_terminal_outcome(), None);
             }
             assert_eq!(collector.observed_service_tier(), Some("priority"));
+            assert_eq!(collector.observed_response_model(), Some("created-model"));
             assert_eq!(collector.latest(), None);
             assert_eq!(collector.error_details(), None);
 
@@ -2851,6 +3033,9 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
             });
             if let Some(tier) = completed_tier {
                 completed_response["service_tier"] = serde_json::json!(tier);
+            }
+            if let Some(model) = final_model {
+                completed_response["model"] = serde_json::json!(model);
             }
             let completed = serde_json::json!({
                 "type": "response.completed",
@@ -2869,6 +3054,10 @@ data: {"object":"chat.completion.chunk","choices":[],"usage":{"prompt_tokens":11
                 );
             }
             assert_eq!(collector.observed_service_tier(), Some(expected_tier));
+            assert_eq!(
+                collector.observed_response_model(),
+                Some(final_model.unwrap_or("created-model"))
+            );
             assert_eq!(collector.latest().unwrap().input_tokens, 10);
             assert_eq!(collector.latest().unwrap().output_tokens, 4);
         }

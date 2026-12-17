@@ -1,6 +1,7 @@
 {
   "version": 1,
   "wire_model": "e2e-wire",
+  "response_model": "e2e-snapshot",
   "usage": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7},
   "scenarios": {
     "responses-text": {"final_text": "E2E_TEXT_OK", "requests": 1},

@@ -604,6 +604,7 @@ const E2E_PERSONAL_REQUEST_LOG = {
   requested_service_tier: "priority",
   service_tier: "priority",
   upstream_model: "upstream-e2e-model",
+  response_model: null,
   model_rule_id: "00000000-0000-0000-0000-0000000000f2",
   channel_group_id: "00000000-0000-0000-0000-000000000021",
   channel_group_name: "chat-primary",

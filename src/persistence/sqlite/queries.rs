@@ -381,7 +381,7 @@ const CONSOLE_REQUEST_LOG_SELECT: &str = "SELECT log.id,log.started_at,log.compl
      request_user.display_name AS user_name,log.api_key_id,log.request_source,log.api_format AS api_format,\
      log.api_operation,log.request_protocol,log.client_model,log.reasoning_effort,\
      log.requested_service_tier,log.service_tier,\
-     log.upstream_model,log.model_rule_id,log.channel_group_id,\
+     log.upstream_model,log.response_model,log.model_rule_id,log.channel_group_id,\
      channel_group.label AS channel_group_name,log.channel_id,channel.label AS channel_name,log.outcome,\
      log.response_status_code,log.ttft_ms,log.total_duration_ms,\
      log.output_tokens_per_second,log.input_tokens,log.cached_input_tokens,log.cache_write_tokens,\
@@ -410,6 +410,7 @@ struct ConsoleRequestLogRow {
     requested_service_tier: Option<String>,
     service_tier: Option<String>,
     upstream_model: Option<String>,
+    response_model: Option<String>,
     model_rule_id: Option<SqliteUuid>,
     channel_group_id: Option<SqliteUuid>,
     channel_group_name: Option<String>,
@@ -450,6 +451,7 @@ impl ConsoleRequestLogRow {
             requested_service_tier: self.requested_service_tier,
             service_tier: self.service_tier,
             upstream_model: self.upstream_model,
+            response_model: self.response_model,
             model_rule_id: self.model_rule_id.map(|value| value.0),
             channel_group_id: self.channel_group_id.map(|value| value.0),
             channel_group_name: self.channel_group_name,

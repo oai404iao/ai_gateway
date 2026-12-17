@@ -276,7 +276,7 @@ class HarnessTests(unittest.TestCase):
         log = {
             "id": "generation", "billed_at": "2026-09-16T00:00:00Z", "outcome": "succeeded",
             "response_status_code": 200, "client_model": "e2e-client",
-            "upstream_model": "e2e-wire", "channel_id": "channel",
+            "upstream_model": "e2e-wire", "response_model": "e2e-snapshot", "channel_id": "channel",
             "request_protocol": "sse", "api_operation": "responses",
             "input_tokens": 5, "output_tokens": 2, "cost_amount": "0.000009",
         }
@@ -297,7 +297,7 @@ class HarnessTests(unittest.TestCase):
     def test_settlement_matches_warmup_to_upstream_observed_request_not_zero_usage(self):
         base = {
             "billed_at": "2026-09-16T00:00:01Z", "outcome": "succeeded", "response_status_code": 200,
-            "client_model": "e2e-client", "upstream_model": "e2e-wire", "channel_id": "socket-channel",
+            "client_model": "e2e-client", "upstream_model": "e2e-wire", "response_model": "e2e-snapshot", "channel_id": "socket-channel",
             "api_operation": "responses-ws", "request_protocol": "websocket", "input_tokens": 5,
             "output_tokens": 2, "cost_amount": "0.000009",
         }

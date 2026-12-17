@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { E2E_SYSTEM_REQUEST_LOG, E2E_USER, mockConsoleApi } from "./mock-api";
 
@@ -211,6 +212,27 @@ test.describe("mobile request logs", () => {
   }
 });
 
+test("request log CSV treats response models as text without changing JSONL", async ({ page }) => {
+  await login(page);
+  const log = { ...E2E_SYSTEM_REQUEST_LOG, response_model: "=SUM(1,2)" };
+  await page.route(
+    (url) => url.pathname === "/console/v1/request-logs",
+    (route) => route.fulfill({ json: { items: [log], next_cursor: null } }),
+  );
+  await page.goto("/admin/request-logs");
+  await expect(page.getByText(log.response_model, { exact: true })).toBeVisible();
+  async function exportLog(format: string) {
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("menuitem", { name: `Export ${format}` }).click();
+    return readFile(await (await download).path(), "utf8");
+  }
+  const csv = await exportLog("CSV");
+  expect(csv).toContain("client_model,upstream_model,response_model,");
+  expect(csv).toContain(`gateway-e2e-model,upstream-e2e-model,"'=SUM(1,2)",`);
+  expect(JSON.parse(await exportLog("JSONL")).response_model).toBe(log.response_model);
+});
+
 test("desktop request logs retain the comparison table without growing for long identifiers", async ({
   page,
 }) => {
@@ -365,6 +387,7 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({
               ...E2E_SYSTEM_REQUEST_LOG,
               client_model: "gpt-5.6-terra",
               upstream_model: "gpt-5.6-terra",
+              response_model: "gpt-5.6-terra-2026-05-10",
               channel_name: "JP_1",
               user_name: "系统管理员",
               channel_group_name: "测试 plus",
@@ -378,6 +401,17 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({
   const table = page.getByRole("table");
   await expect(table.getByRole("button", { name: "查看详情" })).toBeVisible();
   expect(await tableLayout(table)).toMatchObject({ overflow: 0, actionAtEdge: true });
+  const model = table.getByRole("cell", { name: /响应模型: gpt-5.6-terra-2026-05-10/ });
+  await expect(model).toBeVisible();
+  const requested = await model.getByTitle("请求模型: gpt-5.6-terra").boundingBox();
+  const upstream = await model.getByTitle("上游模型: gpt-5.6-terra").boundingBox();
+  const response = await model.getByTitle("响应模型: gpt-5.6-terra-2026-05-10").boundingBox();
+  expect(upstream!.y).toBeGreaterThan(requested!.y);
+  expect(response!.y).toBe(upstream!.y);
+  expect(response!.x).toBeGreaterThan(upstream!.x);
+  for (const label of await model.locator("[title]").all()) {
+    expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  }
   const path = testInfo.outputPath("system-logs.png");
   await table.screenshot({ path });
   await testInfo.attach("System log table", { path, contentType: "image/png" });

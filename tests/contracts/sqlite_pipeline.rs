@@ -60,7 +60,7 @@ struct Pipeline {
 impl Pipeline {
     async fn new() -> Self {
         let (directory, database) = database().await;
-        assert_eq!(database.install_schema().await.unwrap(), 5);
+        assert_eq!(database.install_schema().await.unwrap(), 6);
         let database = Arc::new(database);
         let logs = SqliteRequestLogRepository::new(Arc::clone(&database));
         Self {
@@ -397,6 +397,7 @@ fn event(outcome: RequestLogOutcome) -> RequestLogEvent {
         requested_service_tier: Some("priority".into()),
         service_tier: Some("priority".into()),
         upstream_model: Some("pipeline-model".into()),
+        response_model: Some("pipeline-response".into()),
         model_rule_id: Some(RULE),
         channel_group_id: Some(GROUP),
         channel_id: Some(CAPABILITY),
@@ -644,11 +645,13 @@ async fn projection_is_independent_of_settlement_and_keeps_diagnostic_conflicts(
         pipeline.logs.insert(&event).await.unwrap(),
         RequestLogInsertOutcome::Inserted
     );
+    let mut missing_model = event.clone();
+    missing_model.response_model = None;
     let mut diagnostic = event.clone();
     diagnostic.error_summary = Some("different diagnostic".into());
     let results = pipeline
         .logs
-        .insert_batch(&[diagnostic, event.clone()])
+        .insert_batch(&[diagnostic, event.clone(), missing_model])
         .await
         .unwrap();
     assert_eq!(
@@ -658,6 +661,16 @@ async fn projection_is_independent_of_settlement_and_keeps_diagnostic_conflicts(
     assert_eq!(
         results[1].outcome,
         RequestLogBatchInsertOutcome::ExactDuplicate
+    );
+    assert_eq!(
+        results[2].outcome,
+        RequestLogBatchInsertOutcome::DuplicateConflict
+    );
+    assert_eq!(
+        pipeline
+            .scalar::<String>("SELECT response_model FROM request_logs")
+            .await,
+        "pipeline-response"
     );
     assert_eq!(pipeline.accounts().await, (-cost, cost));
     assert_eq!(

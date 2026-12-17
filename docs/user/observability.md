@@ -28,7 +28,8 @@
 
 | 列 | 如何解释 |
 | --- | --- |
-| 模型 | 思考等级来自最终发往上游请求的 `reasoning.effort` 或 `reasoning_effort`；当最终计费的 `service_tier` 存在且不为 `default` 时显示对应 `service_tier` 徽章（如 `priority`、`ultrafast`、`flex`）。若 `requested_service_tier` 与 `service_tier` 不一致（例如上游降级 `priority → default` 或覆写），会在徽章提示与详情中同时展示。 |
+| 模型 | 第一行显示请求模型，第二行显示「上游模型 / 响应模型」。上游模型是网关选定的模型，响应模型是最终尝试中上游返回的 `model`。未观察到时显示 `—`，不会用请求模型或上游模型补齐。响应模型仅用于排障，不参与路由或计费。 |
+| 模型徽章 | 思考等级来自最终发往上游请求的 `reasoning.effort` 或 `reasoning_effort`；当最终计费的 `service_tier` 存在且不为 `default` 时显示对应 `service_tier` 徽章（如 `priority`、`ultrafast`、`flex`）。若 `requested_service_tier` 与 `service_tier` 不一致（例如上游降级 `priority → default` 或覆写），会在徽章提示与详情中同时展示。 |
 | Tokens | 主数字是未缓存输入和输出总量，缓存命中与 reasoning 单列。reasoning 属于输出，不要重复相加。 |
 | 耗时 | TTFT 是首 Token 耗时；输出 TPS 为 `output_tokens / ((total_duration_ms - ttft_ms) / 1000)`。证据不足时不显示。 |
 | 成本 | 使用请求时价格；`Peak` 表示请求开始时命中的 UTC 时段倍率大于 1。未计价不同于已知零费用。 |

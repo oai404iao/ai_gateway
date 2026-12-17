@@ -77,9 +77,10 @@ const TIME_RANGE_PRESETS = [
   { key: "7d", label: "7d", ariaLabel: "Last 7d", ms: 7 * 24 * 60 * 60_000 },
 ] as const;
 
-function csvEscape(value: unknown): string {
+function csvEscape(key: keyof RequestLogView, value: RequestLogView[keyof RequestLogView]): string {
   if (value === null || value === undefined) return "";
-  const text = String(value);
+  const raw = String(value);
+  const text = key === "response_model" && /^\s*[=+@-]/.test(raw) ? `'${raw}` : raw;
   if (/[",\n\r]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
   return text;
 }
@@ -104,6 +105,7 @@ function exportRowsAsCsv(rows: RequestLogView[], isSystemView: boolean) {
     "completed_at",
     "client_model",
     "upstream_model",
+    "response_model",
     "requested_service_tier",
     "service_tier",
     "api_format",
@@ -127,7 +129,7 @@ function exportRowsAsCsv(rows: RequestLogView[], isSystemView: boolean) {
 
   const lines = [
     headers.join(","),
-    ...rows.map((row) => headers.map((key) => csvEscape(row[key])).join(",")),
+    ...rows.map((row) => headers.map((key) => csvEscape(key, row[key])).join(",")),
   ];
   triggerDownload(lines.join("\n"), "text/csv;charset=utf-8", "csv");
 }

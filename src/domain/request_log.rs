@@ -35,6 +35,8 @@ pub struct RequestLogEvent {
     #[serde(default)]
     pub service_tier: Option<String>,
     pub upstream_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_model: Option<String>,
     pub model_rule_id: Option<Uuid>,
     pub channel_group_id: Option<Uuid>,
     pub channel_id: Option<Uuid>,

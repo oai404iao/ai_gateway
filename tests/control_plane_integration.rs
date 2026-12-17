@@ -449,6 +449,7 @@ async fn system_probe_identity_is_an_internal_active_administrator() {
         requested_service_tier: None,
         service_tier: None,
         upstream_model: Some("scheduled-test-model".into()),
+        response_model: None,
         model_rule_id: None,
         channel_group_id: None,
         channel_id: None,
@@ -1046,6 +1047,7 @@ struct PersistedLog {
     requested_service_tier: Option<String>,
     service_tier: Option<String>,
     upstream_model: Option<String>,
+    response_model: Option<String>,
     model_rule_id: Option<Uuid>,
     channel_group_id: Option<Uuid>,
     channel_id: Option<Uuid>,
@@ -1109,7 +1111,7 @@ fn assert_log_timing(log: &PersistedLog) {
 async fn wait_for_log(pool: &PgPool, api_key_id: Uuid, client_model: &str) -> PersistedLog {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
-        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, requested_service_tier, service_tier, upstream_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2")
+        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, requested_service_tier, service_tier, upstream_model, response_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2")
             .bind(api_key_id)
             .bind(client_model)
             .fetch_all(pool)
@@ -1137,7 +1139,7 @@ async fn wait_for_terminal_log(
 ) -> PersistedLog {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
-        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, requested_service_tier, service_tier, upstream_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2 AND outcome = $3 AND error_code IS NOT DISTINCT FROM $4")
+        let rows = sqlx::query_as::<_, PersistedLog>("SELECT started_at, completed_at, user_id, api_key_id, api_format::text AS api_format, request_protocol, client_model, reasoning_effort, requested_service_tier, service_tier, upstream_model, response_model, model_rule_id, channel_group_id, channel_id, model_id, outcome, response_status_code, ttft_ms, total_duration_ms, error_code, error_summary FROM request_logs WHERE api_key_id = $1 AND client_model = $2 AND outcome = $3 AND error_code IS NOT DISTINCT FROM $4")
             .bind(api_key_id)
             .bind(client_model)
             .bind(outcome)
@@ -1601,6 +1603,7 @@ fn request_log_event(seed: &Seed, outcome: RequestLogOutcome) -> RequestLogEvent
         requested_service_tier: Some("priority".into()),
         service_tier: Some("priority".into()),
         upstream_model: Some("upstream-v1".into()),
+        response_model: Some("returned-v2".into()),
         model_rule_id: Some(seed.rule),
         channel_group_id: Some(seed.group),
         channel_id: Some(seed.channel),
@@ -4712,8 +4715,8 @@ async fn request_log_insert_is_idempotent_and_worker_continues_after_failure() {
     assert_eq!(persisted_modes.0.as_deref(), Some("high"));
     assert_eq!(persisted_modes.1.as_deref(), Some("priority"));
     assert_eq!(persisted_modes.2.as_deref(), Some("priority"));
-    let persisted_protocol: (String, String, String) = sqlx::query_as(
-        "SELECT api_format::text,api_operation,request_protocol \
+    let persisted_protocol: (String, String, String, Option<String>) = sqlx::query_as(
+        "SELECT api_format::text,api_operation,request_protocol,response_model \
          FROM request_logs WHERE id=$1",
     )
     .bind(event.id)
@@ -4726,6 +4729,7 @@ async fn request_log_insert_is_idempotent_and_worker_continues_after_failure() {
             "open_ai_chat_completions".into(),
             "chat_completion".into(),
             "sse".into(),
+            Some("returned-v2".into()),
         )
     );
 
@@ -4759,6 +4763,12 @@ async fn request_log_insert_is_idempotent_and_worker_continues_after_failure() {
     conflicting_summary.error_summary = Some("different upstream detail".into());
     assert!(matches!(
         repository.insert(&conflicting_summary).await,
+        Err(ai_gateway::persistence::RepositoryError::DuplicateConflict { .. })
+    ));
+    let mut conflicting_model = event.clone();
+    conflicting_model.response_model = None;
+    assert!(matches!(
+        repository.insert(&conflicting_model).await,
         Err(ai_gateway::persistence::RepositoryError::DuplicateConflict { .. })
     ));
     let mut conflicting_service_tier = event.clone();
@@ -8924,6 +8934,7 @@ async fn proxy_request_logs_reach_postgres_for_terminal_and_rejected_requests() 
     assert_eq!(rejected.requested_service_tier.as_deref(), Some("priority"));
     assert_eq!(rejected.service_tier, None);
     assert_eq!(rejected.upstream_model, None);
+    assert_eq!(rejected.response_model, None);
     assert_eq!(rejected.model_rule_id, None);
     assert_eq!(rejected.channel_id, None);
 

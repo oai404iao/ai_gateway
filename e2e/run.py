@@ -689,6 +689,7 @@ def verify_settlement(data, protocols, warmup_id=None):
     for log in settled:
         check(log["outcome"] == "succeeded" and log["response_status_code"] == 200, "request failed")
         check(log["client_model"] == "e2e-client" and log["upstream_model"] == "e2e-wire", "log model mismatch")
+        check(log["response_model"] == "e2e-snapshot", "upstream response model mismatch")
         websocket = log["request_protocol"] == "websocket"
         check(log["channel_id"] == data["websocket_channel_id" if websocket else "channel_id"], "log channel mismatch")
         check(log["api_operation"] == ("responses-ws" if websocket else "responses"), "log operation mismatch")

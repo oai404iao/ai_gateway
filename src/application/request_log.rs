@@ -341,6 +341,7 @@ mod tests {
             requested_service_tier: None,
             service_tier: None,
             upstream_model: None,
+            response_model: None,
             model_rule_id: None,
             channel_group_id: None,
             channel_id: None,

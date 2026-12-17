@@ -21,8 +21,8 @@ use crate::application::UsageParserConfig;
 use crate::{
     application::{
         AutomaticDisableService, ControlPlaneCoordinator, ErrorKeywordMatcher, OutboundRequestBody,
-        RequestBillingFactors, RequestLogSink, ResponseErrorDetails, ResponseUsage,
-        UpstreamRequestFacts, UsageCollector, inspect_upstream_request, request_billing,
+        RequestBillingFactors, RequestLogSink, ResponseErrorDetails, UpstreamRequestFacts,
+        UsageCollector, inspect_upstream_request, request_billing,
         sanitize_outbound_request_headers,
     },
     domain::{
@@ -227,7 +227,6 @@ async fn probe_channel(
                     "Scheduled test request body could not be built.",
                 ),
                 None,
-                None,
             );
         }
     };
@@ -245,7 +244,6 @@ async fn probe_channel(
                     error_code,
                     "Scheduled test request JSON transform could not be applied.",
                 ),
-                None,
                 None,
             );
         }
@@ -265,7 +263,6 @@ async fn probe_channel(
                 error_code,
                 "Scheduled test request headers or upstream authentication could not be prepared.",
             ),
-            None,
             None,
         );
     }
@@ -289,7 +286,6 @@ async fn probe_channel(
                     error_code,
                     "Scheduled test request body compression failed.",
                 ),
-                None,
                 None,
             );
         }
@@ -315,7 +311,6 @@ async fn probe_channel(
                 error_code,
                 error_summary(error_code, "Scheduled test upstream URL is invalid."),
                 None,
-                None,
             );
         }
     };
@@ -334,7 +329,6 @@ async fn probe_channel(
                         "Scheduled test upstream timeout or proxy policy is invalid.",
                     ),
                     None,
-                    None,
                 );
             }
         };
@@ -351,7 +345,6 @@ async fn probe_channel(
                     error_code,
                     "Scheduled test upstream client could not be created.",
                 ),
-                None,
                 None,
             );
         }
@@ -380,7 +373,6 @@ async fn probe_channel(
                     "The scheduled test upstream did not return response headers in time.",
                 ),
                 None,
-                None,
             );
         }
         Ok(Err(error)) => {
@@ -396,7 +388,6 @@ async fn probe_channel(
                 ttft_ms,
                 error_code,
                 error_summary(error_code, &error.to_string()),
-                None,
                 None,
             );
         }
@@ -446,8 +437,7 @@ async fn probe_channel(
                         ttft_ms,
                         error_code,
                         usage.error_details().and_then(|error| error.summary),
-                        usage.latest(),
-                        usage.observed_service_tier(),
+                        Some(&usage),
                     );
                 }
             }
@@ -464,8 +454,7 @@ async fn probe_channel(
                             .summary
                             .or_else(|| error_summary(error_code, &error.to_string()))
                     }),
-                    usage.latest(),
-                    usage.observed_service_tier(),
+                    Some(&usage),
                 );
             }
             Ok(None) => {
@@ -483,8 +472,7 @@ async fn probe_channel(
                     ttft_ms,
                     error_code,
                     usage.error_details().and_then(|error| error.summary),
-                    usage.latest(),
-                    usage.observed_service_tier(),
+                    Some(&usage),
                 );
             }
             Err(_) => {
@@ -501,15 +489,13 @@ async fn probe_channel(
                             "The scheduled test upstream response stream was idle for too long.",
                         )
                     }),
-                    usage.latest(),
-                    usage.observed_service_tier(),
+                    Some(&usage),
                 );
             }
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn finished_probe(
     context: &ProbeContext<'_>,
     outcome: RequestLogOutcome,
@@ -517,8 +503,7 @@ fn finished_probe(
     ttft_ms: Option<i32>,
     error_code: Option<&'static str>,
     error_summary: Option<String>,
-    usage: Option<ResponseUsage>,
-    observed_service_tier: Option<&str>,
+    observation: Option<&UsageCollector>,
 ) -> ProbeResult {
     let succeeded = outcome == RequestLogOutcome::Succeeded;
     let model = context
@@ -527,7 +512,7 @@ fn finished_probe(
         .expect("selected scheduled test channels always have a test model");
     let total_duration_ms = clamp_duration_ms(context.started.elapsed());
     let effective_tier = effective_service_tier(
-        observed_service_tier,
+        observation.and_then(UsageCollector::observed_service_tier),
         context.upstream_facts.service_tier.as_deref(),
     );
     let service_tier_multiplier = context
@@ -543,7 +528,7 @@ fn finished_probe(
             context.upstream_facts.request_billing_multiplier,
         )
         .with_service_tier_multiplier(service_tier_multiplier),
-        usage,
+        observation.and_then(UsageCollector::latest),
         total_duration_ms,
         ttft_ms,
         outcome,
@@ -575,6 +560,9 @@ fn finished_probe(
             requested_service_tier: context.upstream_facts.service_tier.clone(),
             service_tier: effective_tier,
             upstream_model: Some(model.to_owned()),
+            response_model: observation
+                .and_then(UsageCollector::observed_response_model)
+                .map(str::to_owned),
             model_rule_id: None,
             channel_group_id: Some(context.channel.group_id()),
             channel_id: Some(context.channel.id()),

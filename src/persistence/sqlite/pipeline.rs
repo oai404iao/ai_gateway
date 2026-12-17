@@ -86,7 +86,7 @@ const FACT_FIELDS: [&str; 31] = [
     "peak_pricing",
 ];
 
-const LOG_FIELDS: [&str; 39] = [
+const LOG_FIELDS: [&str; 40] = [
     "id",
     "started_at",
     "completed_at",
@@ -98,6 +98,7 @@ const LOG_FIELDS: [&str; 39] = [
     "request_protocol",
     "client_model",
     "upstream_model",
+    "response_model",
     "model_rule_id",
     "channel_group_id",
     "channel_id",
@@ -403,7 +404,7 @@ impl SqliteRequestLogRepository {
                 let ids = needs_existing.iter().copied().collect::<Vec<_>>();
                 let stored = sqlx::query_as::<_, RequestLogRow>(
                     "SELECT id,started_at,completed_at,user_id,api_key_id,request_source,api_format,\
-                            api_operation,request_protocol,client_model,upstream_model,model_rule_id,\
+                            api_operation,request_protocol,client_model,upstream_model,response_model,model_rule_id,\
                             channel_group_id,channel_id,outcome,response_status_code,ttft_ms,\
                             total_duration_ms,output_tokens_per_second,input_tokens,cached_input_tokens,\
                             cache_write_tokens,output_tokens,reasoning_tokens,model_id,currency,\
@@ -1323,6 +1324,7 @@ fn log_object(
     );
     entry.insert("client_model".into(), json!(event.client_model));
     entry.insert("upstream_model".into(), json!(event.upstream_model));
+    entry.insert("response_model".into(), json!(event.response_model));
     entry.insert(
         "model_rule_id".into(),
         json!(uuid_text(event.model_rule_id)),
@@ -1519,6 +1521,7 @@ struct RequestLogRow {
     request_protocol: String,
     client_model: String,
     upstream_model: Option<String>,
+    response_model: Option<String>,
     model_rule_id: Option<SqliteUuid>,
     channel_group_id: Option<SqliteUuid>,
     channel_id: Option<SqliteUuid>,
@@ -1564,6 +1567,7 @@ impl RequestLogRow {
             && self.request_protocol == event.request_protocol.as_str()
             && self.client_model == event.client_model
             && self.upstream_model == event.upstream_model
+            && self.response_model == event.response_model
             && self.model_rule_id.map(|value| value.0) == event.model_rule_id
             && self.channel_group_id.map(|value| value.0) == event.channel_group_id
             && self.channel_id.map(|value| value.0) == event.channel_id
@@ -1634,7 +1638,7 @@ mod tests {
             let database = SqliteDatabase::open(&directory.path().join("gateway.sqlite"))
                 .await
                 .unwrap();
-            assert_eq!(database.install_schema().await.unwrap(), 5);
+            assert_eq!(database.install_schema().await.unwrap(), 6);
             let database = Arc::new(database);
             let logs = SqliteRequestLogRepository::new(Arc::clone(&database));
             Self {
@@ -1709,6 +1713,7 @@ mod tests {
             requested_service_tier: None,
             service_tier: None,
             upstream_model: Some("pipeline-model".into()),
+            response_model: Some("pipeline-response".into()),
             model_rule_id: Some(RULE),
             channel_group_id: Some(GROUP),
             channel_id: Some(CHANNEL),
@@ -1847,7 +1852,9 @@ mod tests {
         let pending = fixture.metering().load_pending(100).await.unwrap();
         assert_eq!(pending.len(), 6);
         assert!(pending.iter().all(|row| row.attempt_count == 0));
-        assert_eq!(pending[0].encoded().decode().unwrap().id, events[0].id);
+        let decoded = pending[0].encoded().decode().unwrap();
+        assert_eq!(decoded.id, events[0].id);
+        assert_eq!(decoded.response_model.as_deref(), Some("pipeline-response"));
 
         // Only the metered duplicates publish; the unmetered ones remain.
         let metered = &pending[..3];

@@ -126,6 +126,7 @@ pub(super) struct RequestLogInsertBatch {
     pub(super) request_protocols: Vec<String>,
     pub(super) client_models: Vec<String>,
     pub(super) upstream_models: Vec<Option<String>>,
+    pub(super) response_models: Vec<Option<String>>,
     pub(super) model_rule_ids: Vec<Option<Uuid>>,
     pub(super) channel_group_ids: Vec<Option<Uuid>>,
     pub(super) channel_ids: Vec<Option<Uuid>>,
@@ -170,6 +171,7 @@ impl RequestLogInsertBatch {
             request_protocols: Vec::with_capacity(capacity),
             client_models: Vec::with_capacity(capacity),
             upstream_models: Vec::with_capacity(capacity),
+            response_models: Vec::with_capacity(capacity),
             model_rule_ids: Vec::with_capacity(capacity),
             channel_group_ids: Vec::with_capacity(capacity),
             channel_ids: Vec::with_capacity(capacity),
@@ -220,6 +222,7 @@ impl RequestLogInsertBatch {
             .push(event.request_protocol.as_str().into());
         self.client_models.push(event.client_model.clone());
         self.upstream_models.push(event.upstream_model.clone());
+        self.response_models.push(event.response_model.clone());
         self.model_rule_ids.push(event.model_rule_id);
         self.channel_group_ids.push(event.channel_group_id);
         self.channel_ids.push(event.channel_id);
@@ -288,6 +291,7 @@ pub(super) struct StoredRequestLog {
     pub(super) request_protocol: String,
     pub(super) client_model: String,
     pub(super) upstream_model: Option<String>,
+    pub(super) response_model: Option<String>,
     pub(super) model_rule_id: Option<Uuid>,
     pub(super) channel_group_id: Option<Uuid>,
     pub(super) channel_id: Option<Uuid>,
@@ -336,6 +340,7 @@ impl StoredRequestLog {
             && self.request_protocol == event.request_protocol.as_str()
             && self.client_model == event.client_model
             && self.upstream_model == event.upstream_model
+            && self.response_model == event.response_model
             && self.model_rule_id == event.model_rule_id
             && self.channel_group_id == event.channel_group_id
             && self.channel_id == event.channel_id

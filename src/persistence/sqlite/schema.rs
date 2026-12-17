@@ -16,6 +16,8 @@ const REPLACE_FAST_MODE_WITH_SERVICE_TIER: &str =
     include_str!("../../../migrations/sqlite/0004_replace_fast_mode_with_service_tier.sql");
 const HOST_OAUTH_CREDENTIALS: &str =
     include_str!("../../../migrations/sqlite/0005_host_oauth_credentials.sql");
+const REQUEST_LOG_RESPONSE_MODEL: &str =
+    include_str!("../../../migrations/sqlite/0006_request_log_response_model.sql");
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, BASELINE_DESCRIPTION, BASELINE),
     (
@@ -34,6 +36,7 @@ const MIGRATIONS: &[(i64, &str, &str)] = &[
         REPLACE_FAST_MODE_WITH_SERVICE_TIER,
     ),
     (5, "host oauth credentials", HOST_OAUTH_CREDENTIALS),
+    (6, "request log response model", REQUEST_LOG_RESPONSE_MODEL),
 ];
 
 const APPLICATION_ID: i64 = 0x41494757;

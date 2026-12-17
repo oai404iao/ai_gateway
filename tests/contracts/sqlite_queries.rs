@@ -55,7 +55,7 @@ struct Queries {
 impl Queries {
     async fn new() -> Self {
         let (directory, database) = database().await;
-        assert_eq!(database.install_schema().await.unwrap(), 5);
+        assert_eq!(database.install_schema().await.unwrap(), 6);
         let database = Arc::new(database);
         let request_logs =
             ai_gateway::persistence::sqlite::SqliteRequestLogQueries::new(Arc::clone(&database));
@@ -290,11 +290,11 @@ async fn insert_log(queries: &Queries, fact: &Fact<'_>) {
               output_tokens,reasoning_tokens,currency,price_unit_tokens,price_effective_at,
               input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,
               cost_amount,error_code,error_summary,reasoning_effort,requested_service_tier,
-              service_tier,peak_pricing)
+              service_tier,peak_pricing,response_model)
              VALUES ('{id}','{started_at}','{started_at}','{user}','{key}','client','{api_format}',
                      '{operation}','non_stream','{client}','{upstream}','{rule}',{group},{channel},
                      {model_id},'{outcome}',200,{ttft},1,{tps},{input},0,0,{output},NULL,
-                     {price},{cost_amount},NULL,NULL,'high','priority','priority',0)",
+                     {price},{cost_amount},NULL,NULL,'high','priority','priority',0,'query-model-snapshot')",
             id = fact.id,
             started_at = fact.started_at,
             user = fact.user_id,
@@ -377,6 +377,10 @@ async fn request_log_views_apply_owner_scope_redaction_and_receipt_billing() {
     assert!(all[2].billed_at.is_some());
     // The administrator view keeps channel attribution and the owner name.
     assert_eq!(all[2].channel_id, Some(CHANNEL));
+    assert_eq!(
+        all[2].response_model.as_deref(),
+        Some("query-model-snapshot")
+    );
     assert_eq!(all[2].channel_name.as_deref(), Some("Query channel"));
     assert_eq!(all[2].user_name.as_deref(), Some("Query user"));
 
@@ -423,6 +427,10 @@ async fn request_log_views_apply_owner_scope_redaction_and_receipt_billing() {
     assert_eq!(
         own.iter().map(|log| log.id).collect::<Vec<_>>(),
         vec![unsettled, mine]
+    );
+    assert_eq!(
+        own[1].response_model.as_deref(),
+        Some("query-model-snapshot")
     );
     assert!(own.iter().all(|log| {
         log.user_name.is_none() && log.channel_id.is_none() && log.channel_name.is_none()

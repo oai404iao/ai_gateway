@@ -18,7 +18,7 @@ def require_bearer(headers, secret):
 
 def response_events(response_id, item):
     response = {
-        "id": response_id, "object": "response", "model": CONTRACT["wire_model"],
+        "id": response_id, "object": "response", "model": CONTRACT["response_model"],
         "status": "completed", "output": [item], "usage": CONTRACT["usage"],
     }
     part = item.get("content", [{}])[0]

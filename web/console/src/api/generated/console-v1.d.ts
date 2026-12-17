@@ -3491,6 +3491,8 @@ export interface components {
             /** @description Effective service tier used for billing after upstream response observation. */
             service_tier: string | null;
             upstream_model: string | null;
+            /** @description Model reported by the final upstream response, or null if not recorded. */
+            response_model: string | null;
             /** Format: uuid */
             model_rule_id: string | null;
             /** Format: uuid */

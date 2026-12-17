@@ -999,7 +999,8 @@
       "api_operation",
       "peak_pricing",
       "requested_service_tier",
-      "service_tier"
+      "service_tier",
+      "response_model"
     ],
     "constraints": [
       "request_logs_api_key_id_fkey",
@@ -1043,6 +1044,7 @@
       "request_protocol": "text",
       "request_source": "text",
       "requested_service_tier": "varchar",
+      "response_model": "varchar",
       "response_status_code": "int2",
       "service_tier": "varchar",
       "started_at": "timestamptz",
