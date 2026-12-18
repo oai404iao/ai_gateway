@@ -7,9 +7,19 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-18
+
+### Upgrade notice
+
+- **Breaking configuration change (#301):** [Remove obsolete TOML settings before upgrading](https://github.com/oai404iao/ai_gateway/blob/v0.15.3/docs/user/production-configuration.md#升级前清理旧配置). The gateway rejects those keys at startup. Existing database settings are preserved, but custom request limits, model sync settings and diagnostic retention in TOML are not imported. Reapply them in Console before serving traffic. Back up diagnostic files you need before starting the new version, which defaults to seven days of retention.
+
+### Added
+
+- Request logs show the requested model above the upstream and response models. The gateway reads the reported model from JSON, SSE and WebSocket responses without changing billing. Historical logs have no response model (#302).
+- Native connectors can declare host-managed OAuth, request context headers and retry capabilities. The host now supports OAuth credentials and authorization flows for plugins beyond Codex (#291).
+
 ### Changed
 
-- **Breaking configuration change:** [Remove obsolete TOML settings before upgrading](docs/user/production-configuration.md#升级前清理旧配置). The gateway rejects those keys at startup. Existing database settings are preserved, but custom request limits, model sync settings and diagnostic retention in TOML are not imported. Reapply them in Console before serving traffic.
 - HTTP JSON requests and image edit bodies and files now default to 128 MiB each. WebSocket messages and frames default to 16 MiB. Administrators can change these limits and restore defaults per section in Console.
 
 ## [0.15.2] - 2026-12-09
