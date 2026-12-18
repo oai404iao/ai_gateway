@@ -32,7 +32,7 @@ hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["server-auto", "server-graceful", "service", "tokio"] }
 http-body-util = "0.1"
 jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto", "use_pem"] }
-json-patch = "4.2"
+json-patch = "6.0"
 libc = "0.2"
 multer = "3.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "socks", "stream"] }
