@@ -18,6 +18,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
 	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/upstream"
 )
 
 func must(t *testing.T, err error) {
@@ -58,6 +59,7 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	svc.Register(m)
 	s, err := New(dir, 4096, 0)
 	must(t, err)
+	defer s.Close()
 	s.Register(m, svc)
 	call := func(method, path, token, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -69,7 +71,7 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 		}
 		w := httptest.NewRecorder()
 		m.ServeHTTP(w, r)
-		if w.Code != status || strings.Contains(w.Body.String(), "SENSITIVE") || w.Header().Get("Cache-Control") != "no-store" {
+		if w.Code != status || status != 200 && strings.Contains(w.Body.String(), "SENSITIVE") || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("%s %s: status %d, want %d", method, path, w.Code, status)
 		}
 		return w
@@ -85,7 +87,10 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	admin, member := login("owner"), login("user")
 	id := uuid.NewString()
 	e := ledger.Event{ID: id, Operation: "responses", Protocol: "sse", Outcome: "failed", StatusCode: 502, ErrorCode: "upstream_body_error", ErrorSummary: "Bearer SENSITIVE\r\nprompt", ClientModel: "SENSITIVE"}
-	must(t, s.Record(e))
+	c := s.Begin(Settings{Capture: true, MaxBody: 1024, Tail: 128}, e.Operation)
+	c.Response(200, http.Header{"X-Trace": {"SENSITIVE"}}, true)
+	c.Push([]byte("data: SENSITIVE\n\n"))
+	must(t, s.Record(e, c, []byte(`{"input":"SENSITIVE"}`), upstream.Facts{TerminalFrame: "data: SENSITIVE"}))
 	path := "request-logs/" + id + "/diagnostics"
 	call("GET", path, "", "", 401)
 	call("GET", path, member, "", 403)
@@ -93,7 +98,7 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	w := call("GET", path, admin, "", 200)
 	var v map[string]any
 	must(t, json.Unmarshal(w.Body.Bytes(), &v))
-	if v["request_id"] != id || v["trigger_kind"] != "stream_terminal_error" || v["request_body"] != nil || v["upstream_body"] != nil || v["upstream_headers"] != nil || v["client_model"] != nil || len(v) != 7 || v["usage_diagnostic"].(map[string]any)["redacted"] != true || v["usage_diagnostic"].(map[string]any)["error_summary"] != "Bad Gateway" {
-		t.Fatal("bad diagnostic response")
+	if v["request_id"] != id || v["trigger_kind"] != "stream_terminal_error" || v["request_body"] != `{"input":"SENSITIVE"}` || v["stream_tail"] != "data: SENSITIVE\n\n" || v["terminal_frame"] != "data: SENSITIVE" || v["client_model"] != "SENSITIVE" || v["upstream_headers"].([]any)[0].([]any)[1] != "SENSITIVE" {
+		t.Fatal("missing raw diagnostics")
 	}
 }

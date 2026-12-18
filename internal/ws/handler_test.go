@@ -55,14 +55,14 @@ func start(t *testing.T, maxIdle int, script func(context.Context, *websocket.Co
 		}
 	}))
 	t.Cleanup(up.Close)
-	h := ws.New(ws.Config{MaxIdle: maxIdle, Authenticate: func(r *http.Request) (string, error) {
+	h := ws.New(ws.Config{MaxIdle: maxIdle, Authenticate: func(r *http.Request, _ bool) (string, error) {
 		key := r.Header.Get("X-Key")
 		if key == "" || f.revoked.Load() {
 			return "", &ws.Error{Status: 401, Code: "invalid_api_key"}
 		}
 		return key, nil
-	}, Prepare: func(ctx context.Context, r *http.Request, msg []byte, preferred string) (ws.Attempt, error) {
-		return ws.Attempt{RouteID: "route", URL: "ws" + strings.TrimPrefix(up.URL, "http"), Identity: fmt.Sprint(f.revision.Load()), Finish: func(result ws.Result) { f.results <- result }}, nil
+	}, Prepare: func(ctx context.Context, r *http.Request, msg []byte, preferred ws.Route) (ws.Attempt, error) {
+		return ws.Attempt{Route: ws.Route{ID: "route"}, URL: "ws" + strings.TrimPrefix(up.URL, "http"), Identity: fmt.Sprint(f.revision.Load()), Finish: func(result ws.Result) { f.results <- result }}, nil
 	}})
 	f.handler = h
 	gateway := httptest.NewServer(h)
@@ -259,11 +259,11 @@ func TestConnectorBeginsEveryCreateAndInvalidatesGeneration(t *testing.T) {
 	defer cancel()
 	f := &fixture{ctx: ctx, results: make(chan ws.Result, 4)}
 	ipc := &connector{replies: make(chan []byte)}
-	h := ws.New(ws.Config{MaxIdle: 1, Authenticate: func(*http.Request) (string, error) { return "id", nil }, Prepare: func(ctx context.Context, r *http.Request, b []byte, preferred string) (ws.Attempt, error) {
-		if bytes.Equal(b, []byte(next)) && preferred != "original" {
+	h := ws.New(ws.Config{MaxIdle: 1, Authenticate: func(*http.Request, bool) (string, error) { return "id", nil }, Prepare: func(ctx context.Context, r *http.Request, b []byte, preferred ws.Route) (ws.Attempt, error) {
+		if bytes.Equal(b, []byte(next)) && preferred.ID != "original" {
 			t.Errorf("continuation routed to %q", preferred)
 		}
-		return ws.Attempt{RouteID: "original", Identity: fmt.Sprint(f.revision.Load()), Dial: func(context.Context) (ws.Upstream, error) { f.dials.Add(1); return ipc, nil }, Begin: func(ctx context.Context, u ws.Upstream) error { u.(*connector).begins.Add(1); return nil }, Finish: func(r ws.Result) { f.results <- r }}, nil
+		return ws.Attempt{Route: ws.Route{ID: "original"}, Identity: fmt.Sprint(f.revision.Load()), Dial: func(context.Context) (ws.Upstream, error) { f.dials.Add(1); return ipc, nil }, Begin: func(ctx context.Context, u ws.Upstream) error { u.(*connector).begins.Add(1); return nil }, Finish: func(r ws.Result) { f.results <- r }}, nil
 	}})
 	srv := httptest.NewServer(h)
 	defer srv.Close()

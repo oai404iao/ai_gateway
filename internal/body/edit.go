@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -19,10 +20,22 @@ import (
 )
 
 var (
-	ErrStorage     = errors.New("image spool unavailable")
-	ErrInvalid     = errors.New("invalid image edit multipart request")
-	ErrTooLarge    = errors.New("image edit request exceeds limit")
-	ErrUnsupported = errors.New("unsupported image edit content type or encoding")
+	ErrFileTooLarge   = fmt.Errorf("%w: file", ErrTooLarge)
+	ErrFieldTooLarge  = fmt.Errorf("%w: text", ErrTooLarge)
+	ErrEncoding       = fmt.Errorf("%w: encoding", ErrUnsupported)
+	ErrTooManyFields  = errors.New("too many fields")
+	ErrLongName       = errors.New("field name too long")
+	ErrLongFilename   = errors.New("filename too long")
+	ErrFileField      = errors.New("unexpected file field")
+	ErrTooManyImages  = errors.New("too many images")
+	ErrTooManyMasks   = errors.New("too many masks")
+	ErrMissingImage   = errors.New("missing image")
+	ErrDuplicateModel = errors.New("duplicate model")
+	ErrModeration     = errors.New("unsupported moderation value")
+	ErrStorage        = errors.New("image spool unavailable")
+	ErrInvalid        = errors.New("invalid image edit multipart request")
+	ErrTooLarge       = errors.New("image edit request exceeds limit")
+	ErrUnsupported    = errors.New("unsupported image edit content type or encoding")
 )
 
 const (
@@ -55,7 +68,7 @@ func (s *Spool) Edit(r *http.Request, dir string, memory, total, file int64) (*M
 	for _, v := range r.Header.Values("Content-Encoding") {
 		for coding := range strings.SplitSeq(v, ",") {
 			if !strings.EqualFold(strings.TrimSpace(coding), "identity") {
-				return nil, ErrUnsupported
+				return nil, ErrEncoding
 			}
 		}
 	}
@@ -235,7 +248,7 @@ func (m *Multipart) inspect(fileLimit int64) error {
 	var textBytes int64
 	for count := 0; !last; count++ {
 		if count >= 64 {
-			return ErrTooLarge
+			return ErrTooManyFields
 		}
 		h, err := s.headers()
 		if err != nil {
@@ -248,8 +261,14 @@ func (m *Multipart) inspect(fileLimit int64) error {
 		disposition, p, err := mime.ParseMediaType(raw)
 		name := p["name"]
 		_, filename := p["filename"]
-		if err != nil || disposition != "form-data" || name == "" || len(name) > 128 || len(p["filename"]) > 255 || strings.ContainsAny(name+p["filename"], "\r\n\x00") {
+		if err != nil || disposition != "form-data" || name == "" || strings.ContainsAny(name+p["filename"], "\r\n\x00") {
 			return ErrInvalid
+		}
+		if len(name) > 128 {
+			return ErrLongName
+		}
+		if len(p["filename"]) > 255 {
+			return ErrLongFilename
 		}
 		offset := s.pos
 		end, final, err := s.delimiter(false)
@@ -266,7 +285,7 @@ func (m *Multipart) inspect(fileLimit int64) error {
 		switch {
 		case name == "image" || name == "image[]" || name == "mask" || filename:
 			if n > fileLimit {
-				return ErrTooLarge
+				return ErrFileTooLarge
 			}
 			switch name {
 			case "image", "image[]":
@@ -274,17 +293,23 @@ func (m *Multipart) inspect(fileLimit int64) error {
 			case "mask":
 				masks++
 			default:
-				if keep || name == "moderation" {
-					return ErrInvalid
+				if name == "moderation" {
+					return ErrModeration
+				}
+				if keep {
+					return ErrFileField
 				}
 			}
-			if images > 16 || masks > 1 {
-				return ErrTooLarge
+			if images > 16 {
+				return ErrTooManyImages
+			}
+			if masks > 1 {
+				return ErrTooManyMasks
 			}
 		default:
 			textBytes += n
 			if n > 64<<10 || textBytes > 1<<20 {
-				return ErrTooLarge
+				return ErrFieldTooLarge
 			}
 			if name == "model" || name == "stream" || name == "moderation" {
 				data := make([]byte, n)
@@ -294,8 +319,17 @@ func (m *Multipart) inspect(fileLimit int64) error {
 				value := string(data)
 				switch name {
 				case "model":
-					if m.Model != "" || !validModel(value) {
-						return ErrInvalid
+					if m.Model != "" {
+						return ErrDuplicateModel
+					}
+					if strings.TrimSpace(value) == "" {
+						return policy.ErrEmptyModel
+					}
+					if utf8.RuneCountInString(value) > 300 {
+						return policy.ErrLongModel
+					}
+					if !validModel(value) {
+						return policy.ErrModel
 					}
 					m.Model = value
 					for _, key := range []string{"Content-Length", "Content-Md5", "Digest", "Content-Digest", "Repr-Digest", "Etag", "Last-Modified"} {
@@ -309,12 +343,15 @@ func (m *Multipart) inspect(fileLimit int64) error {
 					part.modelHeader = b.String() + "\r\n"
 				case "stream":
 					v := strings.TrimSpace(value)
+					if strings.EqualFold(v, "true") || v == "1" {
+						return policy.ErrImageStream
+					}
 					if !strings.EqualFold(v, "false") && v != "0" {
 						return ErrInvalid
 					}
 				case "moderation":
 					if value != "auto" {
-						return ErrInvalid
+						return ErrModeration
 					}
 				}
 			}
@@ -326,8 +363,11 @@ func (m *Multipart) inspect(fileLimit int64) error {
 		}
 		start, last = end, final
 	}
-	if images == 0 || m.Model == "" {
-		return ErrInvalid
+	if images == 0 {
+		return ErrMissingImage
+	}
+	if m.Model == "" {
+		return policy.ErrModel
 	}
 	return nil
 }

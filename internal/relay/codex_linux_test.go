@@ -35,11 +35,19 @@ func check(t *testing.T, err error) {
 
 func codexRelay(t *testing.T, ctx context.Context, bin, base string) (*relay.Service, string) {
 	t.Helper()
-	b, err := os.ReadFile(bin)
-	check(t, err)
-	child, err := connector.New(ctx, bin, fmt.Sprintf("%x", sha256.Sum256(b)))
-	check(t, err)
-	t.Cleanup(child.Close)
+	return relayFixture(t, ctx, bin, base, nil)
+}
+
+func relayFixture(t *testing.T, ctx context.Context, bin, base string, setup func(*routing.Snapshot)) (*relay.Service, string) {
+	t.Helper()
+	var child *connector.Client
+	if bin != "" {
+		b, err := os.ReadFile(bin)
+		check(t, err)
+		child, err = connector.New(ctx, bin, fmt.Sprintf("%x", sha256.Sum256(b)))
+		check(t, err)
+		t.Cleanup(child.Close)
+	}
 	dir := t.TempDir()
 	check(t, os.Chmod(dir, 0700))
 	db, err := store.Open(ctx, "sqlite://"+filepath.Join(dir, "test.sqlite"))
@@ -85,6 +93,9 @@ func codexRelay(t *testing.T, ctx context.Context, bin, base string) (*relay.Ser
 	check(t, j.BindDatabase(identity))
 	s := &relay.Service{DB: db, SQLite: true, Runtime: &routing.Runtime{}, Journal: j, Connector: child}
 	check(t, s.Runtime.Reload(ctx, db, true))
+	if setup != nil {
+		setup(s.Runtime.Current())
+	}
 	server := httptest.NewServer(s.Handler())
 	t.Cleanup(server.Close)
 	t.Cleanup(s.Close)

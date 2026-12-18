@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRequestLog, useRequestLogDiagnostics } from "@/features/request-logs/api";
 import { formatDateTime } from "@/lib/dates";
-import { formatDurationMs } from "@/lib/formatters";
+import { formatBytes, formatDurationMs, formatInteger } from "@/lib/formatters";
 import { apiOperationLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
 import {
@@ -54,6 +54,24 @@ function RequestLogDiagnosticsPanel({
 }) {
   const { t } = useI18n();
   const query = useRequestLogDiagnostics(requestId, enabled);
+  const [copiedBody, setCopiedBody] = useState(false);
+
+  useEffect(() => {
+    if (!copiedBody) return;
+    const timer = window.setTimeout(() => setCopiedBody(false), 1_500);
+    return () => window.clearTimeout(timer);
+  }, [copiedBody]);
+
+  const copyBody = async (text: string) => {
+    try {
+      if (!navigator.clipboard) return;
+      await navigator.clipboard.writeText(text);
+      setCopiedBody(true);
+    } catch {
+      // Clipboard may be unavailable in non-secure contexts.
+    }
+  };
+
   return (
     <AsyncResource
       isLoading={query.isLoading}
@@ -66,35 +84,154 @@ function RequestLogDiagnosticsPanel({
       }
     >
       {query.data === null || query.data === undefined ? (
-        <EmptyState title={t("No diagnostics were recorded for this request.")} />
+        <EmptyState
+          title={t("No raw response or anomaly diagnostics were recorded for this request.")}
+        />
       ) : (
         <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline" className="font-mono text-xs">
+                {query.data.trigger_kind}
+              </Badge>
+              {query.data.upstream_body_truncated ? (
+                <Badge variant="destructive">{t("Truncated")}</Badge>
+              ) : null}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {query.data.upstream_body ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void copyBody(query.data!.upstream_body!)}
+                >
+                  {copiedBody ? (
+                    <Check className="size-3.5 text-emerald-500" data-icon="inline-start" />
+                  ) : (
+                    <Copy className="size-3.5" data-icon="inline-start" />
+                  )}
+                  {copiedBody ? t("Copied") : t("Copy body")}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => downloadDiagnosticsJson(query.data!)}
+              >
+                <Download className="size-3.5" data-icon="inline-start" />
+                {t("Download JSON")}
+              </Button>
+            </div>
+          </div>
+
           <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-lg border bg-muted/20 p-3">
             <DetailField label={t("Trigger kind")} value={query.data.trigger_kind} mono />
             <DetailField label={t("Captured at")} value={formatDateTime(query.data.captured_at)} />
-            <DetailField label={t("Operation")} value={query.data.api_operation} mono />
-            <DetailField label={t("Protocol")} value={query.data.request_protocol} mono />
             <DetailField
-              label={t("Error code")}
-              value={query.data.usage_diagnostic.error_code ?? "—"}
+              label={t("Upstream status")}
+              value={query.data.upstream_status ?? "—"}
               mono
             />
             <DetailField
-              label={t("Error detail")}
-              value={query.data.usage_diagnostic.error_summary ?? "—"}
+              label={t("Response size")}
+              value={`${formatBytes(query.data.upstream_body_bytes)} (${formatInteger(query.data.upstream_body_bytes)} B)`}
+              mono
             />
           </dl>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => downloadDiagnosticsJson(query.data!)}
-            >
-              <Download data-icon="inline-start" />
-              {t("Download JSON")}
-            </Button>
-          </div>
+
+          <section className="flex flex-col gap-1.5">
+            <h3 className="text-xs font-medium text-muted-foreground">{t("Upstream headers")}</h3>
+            {query.data.upstream_headers.length > 0 ? (
+              <div className="max-h-48 overflow-auto rounded-md border">
+                <table className="w-full border-collapse text-xs">
+                  <thead className="sticky top-0 bg-muted/80 text-left">
+                    <tr className="border-b">
+                      <th className="px-2.5 py-1.5 font-medium">{t("Header")}</th>
+                      <th className="px-2.5 py-1.5 font-medium">{t("Value")}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y font-mono">
+                    {query.data.upstream_headers.map(([name, value], idx) => (
+                      <tr key={`${name}-${idx}`}>
+                        <td className="px-2.5 py-1 align-top whitespace-nowrap text-muted-foreground">
+                          {name}
+                        </td>
+                        <td className="px-2.5 py-1 align-top break-all">{value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t("No upstream headers captured.")}</p>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-medium text-muted-foreground">{t("Upstream body")}</h3>
+              {query.data.upstream_body_encoding === "base64" ? (
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  base64
+                </Badge>
+              ) : null}
+            </div>
+            {query.data.upstream_body ? (
+              <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                {query.data.upstream_body}
+              </pre>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t("No upstream body captured.")}</p>
+            )}
+          </section>
+
+          {query.data.terminal_frame ? (
+            <section className="flex flex-col gap-1.5">
+              <h3 className="text-xs font-medium text-muted-foreground">{t("Terminal frame")}</h3>
+              <pre className="max-h-48 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                {query.data.terminal_frame}
+              </pre>
+            </section>
+          ) : null}
+
+          {query.data.stream_tail ? (
+            <section className="flex flex-col gap-1.5">
+              <h3 className="text-xs font-medium text-muted-foreground">{t("Stream tail")}</h3>
+              <pre className="max-h-48 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                {query.data.stream_tail}
+              </pre>
+            </section>
+          ) : null}
+
+          {query.data.usage_diagnostic ? (
+            <section className="flex flex-col gap-1.5">
+              <h3 className="text-xs font-medium text-muted-foreground">{t("Usage diagnostic")}</h3>
+              <pre className="max-h-48 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                {JSON.stringify(query.data.usage_diagnostic, null, 2)}
+              </pre>
+            </section>
+          ) : null}
+
+          {query.data.request_body ? (
+            <section className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xs font-medium text-muted-foreground">{t("Request body")}</h3>
+                {query.data.request_body_bytes != null ? (
+                  <span className="text-xs text-muted-foreground">
+                    {formatBytes(query.data.request_body_bytes)}
+                  </span>
+                ) : null}
+                {query.data.request_body_truncated ? (
+                  <Badge variant="destructive">{t("Request truncated")}</Badge>
+                ) : null}
+              </div>
+              <pre className="max-h-48 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                {query.data.request_body}
+              </pre>
+            </section>
+          ) : null}
         </div>
       )}
     </AsyncResource>
@@ -362,7 +499,7 @@ export function LogInspectorDrawer({
               {t("Overview")}
             </TabsTrigger>
             <TabsTrigger value="diagnostics" className="flex-1">
-              {t("Diagnostics")}
+              {t("Raw response / Diagnostics")}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="overview">{overviewContent}</TabsContent>

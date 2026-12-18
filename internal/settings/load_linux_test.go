@@ -108,7 +108,7 @@ func TestLoadDuringRequestAndDrain(t *testing.T) {
 			t.Errorf("%s: %v", k, active)
 		}
 	}
-	if active["tracked_channels"] != float64(2) || active["half_open_channels"] != nil || got["websocket"]["pool_capacity"] != float64(128) || got["request_log"]["spool_pending_bytes"].(float64) <= 0 {
+	if active["tracked_channels"] != float64(2) || active["half_open_channels"] != float64(0) || got["websocket"]["pool_capacity"] != float64(128) || got["request_log"]["spool_pending_bytes"].(float64) <= 0 {
 		t.Fatal(got)
 	}
 	close(finish)
@@ -120,8 +120,54 @@ func TestLoadDuringRequestAndDrain(t *testing.T) {
 	if logs["recorded_total"] != float64(1) || logs["spooled_total"] != float64(1) || logs["spool_append_failures_total"] != float64(0) || got["queues"]["request_log_notifications"].(object)["depth"] != float64(1) || got["runtime"]["in_flight_requests"] != float64(0) {
 		t.Fatal(got)
 	}
+	totals := func(projected, settled, ingressErrors, projectionErrors, settlementErrors int) {
+		t.Helper()
+		l := readLoad()
+		for field, want := range map[string]int{"projected_rows_total": projected, "settled_rows_total": settled, "ingress_failures_total": ingressErrors, "projection_failures_total": projectionErrors, "projection_deferred_total": projectionErrors, "settlement_failures_total": settlementErrors} {
+			if got := l["request_log"][field]; got != float64(want) {
+				t.Errorf("%s = %v, want %v", field, got, want)
+			}
+		}
+		if l["queues"]["request_log_projection"].(object)["depth"] != nil {
+			t.Fatal("no separate projection queue exists")
+		}
+	}
+	totals(0, 0, 0, 0, 0)
+	exec := func(query string) { t.Helper(); _, err := db.Exec(query); must(err) }
+	exec(`CREATE TRIGGER reject_ingress BEFORE INSERT ON request_log_ingest BEGIN SELECT RAISE(ABORT,'ingress unavailable'); END`)
+	if err := svc.Drain(t.Context()); err == nil {
+		t.Fatal("ignored ingress failure")
+	}
+	totals(0, 0, 1, 0, 0)
+	exec(`DROP TRIGGER reject_ingress`)
+	exec(`CREATE TRIGGER reject_projection BEFORE INSERT ON request_logs BEGIN SELECT RAISE(ABORT,'projection unavailable'); END`)
+	exec(`CREATE TRIGGER reject_settlement BEFORE UPDATE ON api_keys BEGIN SELECT RAISE(ABORT,'settlement rollback'); END`)
+	if err := svc.Drain(t.Context()); err == nil {
+		t.Fatal("ignored projection and settlement failures")
+	}
+	totals(0, 0, 1, 1, 1)
+	exec(`DROP TRIGGER reject_settlement`)
+	if err := svc.Drain(t.Context()); err == nil {
+		t.Fatal("ignored projection failure")
+	}
+	totals(0, 1, 1, 2, 1)
+	exec(`DROP TRIGGER reject_projection`)
 	must(svc.Drain(t.Context()))
+	totals(1, 1, 1, 2, 1)
 	if readLoad()["request_log"]["spool_pending_bytes"] != float64(0) {
 		t.Fatal("journal still pending")
 	}
+
+	must(j.Admit("invalid", []byte("intent")))
+	must(j.Finish("invalid", []byte("not json")))
+	if err := svc.Drain(t.Context()); err == nil {
+		t.Fatal("accepted malformed event")
+	}
+	totals(1, 1, 2, 2, 1)
+	slot := filepath.Join(dir, "journal", "invalid.slot")
+	must(os.Rename(slot, slot+".lost"))
+	if err := svc.Drain(t.Context()); !os.IsNotExist(err) {
+		t.Fatalf("expected a missing journal slot, got %v", err)
+	}
+	totals(1, 1, 3, 2, 1)
 }

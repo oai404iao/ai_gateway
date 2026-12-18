@@ -614,7 +614,10 @@ export const SYSTEM_SETTINGS: SystemSettings = {
   },
   diagnostics: {
     capture_anomalies: true,
+    capture_upstream_response: false,
     skip_image_operations: true,
+    max_response_body_bytes: 4_194_304,
+    stream_tail_bytes: 65_536,
     retention_days: 7,
   },
   models_sync: {

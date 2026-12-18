@@ -56,16 +56,23 @@ type Journal struct {
 	used, limit, free                 uint64
 	fault                             error
 	recorded, spooled, appendFailures uint64
+	replayFailures                    uint64
 }
 
 type Stats struct {
-	PendingBytes, Recorded, Spooled, AppendFailures uint64
+	PendingBytes, Recorded, Spooled, AppendFailures, ReplayFailures uint64
 }
 
 func (j *Journal) Stats() Stats {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return Stats{PendingBytes: j.used, Recorded: j.recorded, Spooled: j.spooled, AppendFailures: j.appendFailures}
+	return Stats{PendingBytes: j.used, Recorded: j.recorded, Spooled: j.spooled, AppendFailures: j.appendFailures, ReplayFailures: j.replayFailures}
+}
+
+func (j *Journal) replayFailure() {
+	j.mu.Lock()
+	j.replayFailures++
+	j.mu.Unlock()
 }
 
 func Open(dir string) (*Journal, error) { return OpenWithLimits(dir, 1<<30, 64<<20) }
@@ -449,7 +456,9 @@ func (j *Journal) ReplayWithWorkers(workers int, commit func(string, []byte) err
 				for i := worker; i < n; i += workers {
 					id := batch[i]
 					event, err := j.load(id)
-					if err == nil {
+					if err != nil {
+						j.replayFailure()
+					} else {
 						err = commit(id, event)
 					}
 					results[i] = err
@@ -467,6 +476,7 @@ func (j *Journal) ReplayWithWorkers(workers int, commit func(string, []byte) err
 				continue
 			}
 			if err := syscall.Unlinkat(int(j.dir.Fd()), id+".slot"); err != nil {
+				j.replayFailure()
 				fsErr = err
 				break
 			}
@@ -477,7 +487,10 @@ func (j *Journal) ReplayWithWorkers(workers int, commit func(string, []byte) err
 			j.mu.Unlock()
 		}
 		if removed > 0 {
-			fsErr = errors.Join(fsErr, j.dir.Sync())
+			if err := j.dir.Sync(); err != nil {
+				j.replayFailure()
+				fsErr = errors.Join(fsErr, err)
+			}
 		}
 		if fsErr != nil {
 			j.mu.Lock()

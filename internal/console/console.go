@@ -7,7 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
-	"slices"
+	"net/url"
 	"strings"
 
 	"github.com/oai404iao/ai_gateway/internal/account"
@@ -37,6 +37,16 @@ import (
 )
 
 func Handler(db *sql.DB, sqlite bool, c config.Config, client *connector.Client, reload func(context.Context) error, service *relay.Service) (http.Handler, error) {
+	origins := make(map[string]bool, len(c.Console.Origins))
+	for _, raw := range c.Console.Origins {
+		origin := strings.TrimSuffix(raw, "/")
+		u, err := url.Parse(origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || origin != u.Scheme+"://"+u.Host || origins[origin] {
+			return nil, errors.New("console allowed_origins must be distinct HTTP(S) origins without credentials or paths")
+		}
+		origins[origin] = true
+	}
+	csrf := http.NewCrossOriginProtection()
 	svc, e := auth.New(db, sqlite, c.Auth)
 	if e != nil {
 		return nil, e
@@ -122,21 +132,28 @@ func Handler(db *sql.DB, sqlite bool, c config.Config, client *connector.Client,
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:")
-		if origin := r.Header.Get("Origin"); origin != "" {
-			if !slices.Contains(c.Console.Origins, origin) {
-				http.Error(w, "origin not allowed", 403)
-				return
-			}
-			w.Header().Set("Vary", "Origin")
+		w.Header().Add("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers")
+		origin := r.Header.Get("Origin")
+		if len(r.Header.Values("Origin")) > 1 {
+			http.Error(w, "invalid origin", http.StatusForbidden)
+			return
+		}
+		if origins[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
-			w.Header().Set("Access-Control-Expose-Headers", "ETag, Retry-After")
 			if r.Method == "OPTIONS" {
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, X-Plugin-Authorization")
-				w.WriteHeader(204)
-				return
+			} else {
+				w.Header().Set("Access-Control-Expose-Headers", "ETag, Retry-After")
 			}
+		} else if csrf.Check(r) != nil {
+			http.Error(w, "origin not allowed", http.StatusForbidden)
+			return
+		}
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, c.Limits.Console)
 		m.ServeHTTP(w, r)

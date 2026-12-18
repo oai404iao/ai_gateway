@@ -61,12 +61,19 @@ func Header(h http.Header) http.Header {
 	return out
 }
 
-var ErrBody = errors.New("invalid request body")
+var (
+	ErrBody        = errors.New("invalid request body")
+	ErrModel       = errors.New("invalid model")
+	ErrEmptyModel  = errors.New("empty model")
+	ErrLongModel   = errors.New("model too long")
+	ErrImageStream = errors.New("image streaming unsupported")
+	ErrTier        = errors.New("invalid service tier")
+)
 
 type Request struct {
-	Model, Tier, ReasoningEffort string
-	Stream                       bool
-	Body                         []byte
+	Model, Tier, ReasoningEffort, Previous string
+	Stream                                 bool
+	Body                                   []byte
 }
 
 func Allowed(op, field string) bool {
@@ -112,6 +119,9 @@ func Parse(op string, b []byte, h http.Header) (Request, error) {
 			continue
 		}
 		if _, duplicate := fields[name]; duplicate {
+			if name == "model" {
+				return r, ErrModel
+			}
 			return r, ErrBody
 		}
 		fields[name] = v
@@ -122,23 +132,41 @@ func Parse(op string, b []byte, h http.Header) (Request, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return r, ErrBody
 	}
-	if json.Unmarshal(fields["model"], &r.Model) != nil || strings.TrimSpace(r.Model) == "" || utf8.RuneCountInString(r.Model) > 300 {
-		return r, ErrBody
+	if json.Unmarshal(fields["model"], &r.Model) != nil || string(fields["model"]) == "null" || strings.ContainsRune(r.Model, 0) {
+		return r, ErrModel
 	}
-	if v := fields["stream"]; v != nil && (json.Unmarshal(v, &r.Stream) != nil || string(v) == "null" || r.Stream && strings.HasPrefix(op, "images_")) {
-		return r, ErrBody
+	if strings.TrimSpace(r.Model) == "" {
+		return r, ErrEmptyModel
+	}
+	if utf8.RuneCountInString(r.Model) > 300 {
+		return r, ErrLongModel
+	}
+	if op == "responses-ws" {
+		r.Model = strings.TrimSpace(r.Model)
+		if v := fields["previous_response_id"]; v != nil && json.Unmarshal(v, &r.Previous) != nil {
+			return r, ErrBody
+		}
+	}
+	if v := fields["stream"]; v != nil {
+		if json.Unmarshal(v, &r.Stream) != nil || string(v) == "null" {
+			return r, ErrBody
+		}
+		if r.Stream && strings.HasPrefix(op, "images_") {
+			return r, ErrImageStream
+		}
 	}
 	if op == "responses" || op == "chat_completion" || op == "responses-ws" {
 		if v := fields["service_tier"]; v != nil && string(v) != "null" {
 			if json.Unmarshal(v, &r.Tier) != nil || strings.TrimSpace(r.Tier) == "" {
-				return r, ErrBody
+				return r, ErrTier
 			}
 		} else if values := h.Values("OpenAI-Service-Tier"); len(values) > 0 {
 			if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
-				return r, ErrBody
+				return r, ErrTier
 			}
 			r.Tier = values[0]
 		}
+		r.Tier = strings.TrimSpace(r.Tier)
 	}
 	r.ReasoningEffort = reasoningEffort(op, fields)
 	r.Body = b

@@ -9,7 +9,12 @@ import (
 	"time"
 )
 
-func settle(ctx context.Context, db *sql.DB, sqlite bool, id string) error {
+func (p *Pipeline) settle(ctx context.Context, db *sql.DB, sqlite bool, id string) (err error) {
+	defer func() {
+		if err != nil {
+			p.settlementFailures.Add(1)
+		}
+	}()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -27,7 +32,8 @@ func settle(ctx context.Context, db *sql.DB, sqlite bool, id string) error {
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("claim: %w", err)
 	}
-	if err == nil {
+	claimed := err == nil
+	if claimed {
 		var user, key string
 		err = tx.QueryRowContext(ctx, `SELECT CAST(f.user_id AS TEXT),CAST(f.api_key_id AS TEXT) FROM request_metering_facts f JOIN api_keys k ON k.id=f.api_key_id AND k.user_id=f.user_id WHERE f.id=$1`, id).Scan(&user, &key)
 		if err != nil {
@@ -62,7 +68,10 @@ func settle(ctx context.Context, db *sql.DB, sqlite bool, id string) error {
 	if _, err = tx.ExecContext(ctx, `DELETE FROM request_settlement_pending WHERE request_id=$1`, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err == nil && claimed {
+		p.settled.Add(1)
+	}
+	return err
 }
 
 func updateOne(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
@@ -82,6 +91,10 @@ func updateOne(ctx context.Context, tx *sql.Tx, query string, args ...any) error
 
 // Recover drains committed work after a crash between metering, projection and settlement.
 func Recover(ctx context.Context, db *sql.DB, sqlite bool) error {
+	return new(Pipeline).Recover(ctx, db, sqlite)
+}
+
+func (p *Pipeline) Recover(ctx context.Context, db *sql.DB, sqlite bool) error {
 	for {
 		var id string
 		err := db.QueryRowContext(ctx, `SELECT CAST(request_id AS TEXT) FROM request_settlement_pending ORDER BY completed_at,request_id LIMIT 1`).Scan(&id)
@@ -91,7 +104,7 @@ func Recover(ctx context.Context, db *sql.DB, sqlite bool) error {
 		if err != nil {
 			return err
 		}
-		if err = settle(ctx, db, sqlite, id); err != nil {
+		if err = p.settle(ctx, db, sqlite, id); err != nil {
 			return err
 		}
 	}
@@ -114,7 +127,7 @@ func Recover(ctx context.Context, db *sql.DB, sqlite bool) error {
 		if err = e.normalize(); err != nil {
 			return err
 		}
-		if err = project(ctx, db, e, payload); err != nil {
+		if err = p.project(ctx, db, e, payload, true); err != nil {
 			return err
 		}
 	}

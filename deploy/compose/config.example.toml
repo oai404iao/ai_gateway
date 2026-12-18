@@ -22,6 +22,10 @@ connect_timeout_seconds = 5
 [runtime_config]
 reload_interval_seconds = 30
 
+[observability]
+# Set the proxy target to info for request completions and retries, debug for admissions.
+filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
+
 [request_logging]
 # One private (0700) journal per process. Before migration, fully drain and
 # archive the old Rust spool separately. The Go journal rejects foreign files.

@@ -2,10 +2,12 @@ package probe
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -430,6 +432,22 @@ func (a *attempt) send(parent context.Context) (upstream.Facts, error) {
 
 func (a *attempt) complete(f upstream.Facts) error {
 	e := &a.event
+	switch e.ErrorCode {
+	case "scheduled_test_upstream_unavailable":
+		e.ErrorSummary = "The scheduled probe could not reach the upstream."
+	case "scheduled_test_response_too_large":
+		e.ErrorSummary = "The scheduled probe response exceeded 1 MiB."
+	case "scheduled_test_response_body_error":
+		e.ErrorSummary = "The scheduled probe could not read the upstream response."
+	case "scheduled_test_http_error":
+		e.ErrorSummary = fmt.Sprintf("The upstream returned HTTP %d.", e.StatusCode)
+	case "scheduled_test_response_error":
+		e.ErrorSummary = "The scheduled probe did not receive a valid completed response."
+	}
+	if e.Outcome != "succeeded" {
+		e.ErrorCode = cmp.Or(f.ErrorCode, e.ErrorCode)
+		e.ErrorSummary = cmp.Or(f.ErrorSummary, e.ErrorSummary)
+	}
 	e.TotalDurationMS = int(time.Since(e.StartedAt).Milliseconds())
 	e.CompletedAt = time.Now().UTC()
 	e.ResponseModel = f.Model

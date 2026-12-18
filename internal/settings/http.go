@@ -140,11 +140,6 @@ func read(row *sql.Row) (object, string, error) {
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		return nil, "", err
 	}
-	if d, ok := stored["diagnostics"].(object); ok {
-		delete(d, "capture_upstream_response")
-		delete(d, "max_response_body_bytes")
-		delete(d, "stream_tail_bytes")
-	}
 	values := defaultValues()
 	for k, old := range stored {
 		if _, ok := values[k]; !ok {

@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -22,6 +23,9 @@ type Listener struct {
 func (l Listener) Address() string { return net.JoinHostPort(l.Host, strconv.Itoa(int(l.Port))) }
 
 type Config struct {
+	Observability struct {
+		Filter LogLevels `toml:"filter"`
+	} `toml:"observability"`
 	Server struct {
 		Listener
 		Grace int `toml:"shutdown_grace_period_seconds"`
@@ -66,6 +70,7 @@ type Config struct {
 
 func Load(path string) (Config, error) {
 	var c Config
+	c.Observability.Filter.Proxy = slog.LevelWarn
 	c.Server.Listener = Listener{"127.0.0.1", 3000}
 	c.Server.Grace = 60
 	c.Log.Dir = "./data/go-request-log"

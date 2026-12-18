@@ -92,6 +92,7 @@ func checkPersistence(t *testing.T, url string, sqlite bool) {
 	}
 	defer db.Close()
 	e := seedTerminal(t, db, sqlite)
+	var writer Pipeline
 	check := func(query, want string, args ...any) {
 		t.Helper()
 		var actual string
@@ -101,13 +102,13 @@ func checkPersistence(t *testing.T, url string, sqlite bool) {
 	}
 	persist := func(ev Event) {
 		t.Helper()
-		if err := Persist(ctx, db, sqlite, ev); err != nil {
+		if err := writer.Persist(ctx, db, sqlite, ev); err != nil {
 			t.Fatal(err)
 		}
 	}
 	results := make(chan error, 8)
 	for range cap(results) {
-		go func(ev Event) { results <- Persist(ctx, db, sqlite, ev) }(e)
+		go func(ev Event) { results <- writer.Persist(ctx, db, sqlite, ev) }(e)
 	}
 	for range cap(results) {
 		if err := <-results; err != nil {
@@ -115,18 +116,21 @@ func checkPersistence(t *testing.T, url string, sqlite bool) {
 		}
 	}
 	persist(e)
+	if stats := writer.Stats(); stats != (Stats{Ingress: 1, Projected: 1, Settled: 1}) {
+		t.Fatalf("concurrent replays: %+v", stats)
+	}
 	check(`SELECT CAST(balance_amount AS TEXT) FROM users WHERE id=$1`, "9999999999999999.89999998", e.UserID)
 	check(`SELECT CAST(quota_used_amount AS TEXT) FROM api_keys WHERE id=$1`, "0.10000001", e.APIKeyID)
 	check(`SELECT response_model||':'||requested_service_tier||':'||service_tier FROM request_logs WHERE id=$1`, "actual:default:priority", e.ID)
 	check(`SELECT count(*) FROM request_settlements WHERE request_id=$1`, "1", e.ID)
 	changed := e
 	changed.CostAmount = "1"
-	if err = Persist(ctx, db, sqlite, changed); !errors.Is(err, ErrConflict) {
+	if err = writer.Persist(ctx, db, sqlite, changed); !errors.Is(err, ErrConflict) {
 		t.Fatalf("fact conflict: %v", err)
 	}
 	changed = e
 	changed.ResponseModel = "altered"
-	if err = Persist(ctx, db, sqlite, changed); !errors.Is(err, ErrConflict) {
+	if err = writer.Persist(ctx, db, sqlite, changed); !errors.Is(err, ErrConflict) {
 		t.Fatalf("projection conflict: %v", err)
 	}
 	unknown := e
@@ -152,23 +156,26 @@ func checkPersistence(t *testing.T, url string, sqlite bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = stage(ctx, db, sqlite, e, payload); err != nil {
+	if _, err = writer.stage(ctx, db, sqlite, e, payload); err != nil {
 		t.Fatal(err)
 	}
 	changed = e
 	changed.ResponseModel = "changed-before-projection"
-	if err = Persist(ctx, db, sqlite, changed); !errors.Is(err, ErrConflict) {
+	if err = writer.Persist(ctx, db, sqlite, changed); !errors.Is(err, ErrConflict) {
 		t.Fatalf("staged conflict: %v", err)
 	}
 	check(`SELECT count(*) FROM request_log_ingest WHERE request_log_id=$1`, "1", e.ID)
 	check(`SELECT count(*) FROM request_settlement_pending WHERE request_id=$1`, "1", e.ID)
-	if err = Recover(ctx, db, sqlite); err != nil {
+	if err = writer.Recover(ctx, db, sqlite); err != nil {
 		t.Fatal(err)
 	}
 	persist(e)
 	check(`SELECT count(*) FROM request_log_ingest WHERE request_log_id=$1`, "0", e.ID)
 	check(`SELECT count(*) FROM request_settlement_pending WHERE request_id=$1`, "0", e.ID)
 	check(`SELECT CAST(quota_used_amount AS TEXT) FROM api_keys WHERE id=$1`, "0.20000002", e.APIKeyID)
+	if stats := writer.Stats(); stats != (Stats{Ingress: 4, Projected: 4, Settled: 3, IngressFailures: 2, ProjectionFailures: 1}) {
+		t.Fatalf("replay, conflicts and recovery: %+v", stats)
+	}
 	if sqlite {
 		checkRollback(t, db, e)
 		e.ID = uuid.NewString()

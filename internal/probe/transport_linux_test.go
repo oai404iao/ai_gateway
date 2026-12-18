@@ -47,12 +47,18 @@ func TestProbePostgres(t *testing.T) {
 func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direct *atomic.Int32) {
 	ctx := t.Context()
 	var general, codex atomic.Int32
+	var failProbe atomic.Bool
 	via := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if !r.URL.IsAbs() || r.Header.Get("Proxy-Authorization") == "" {
 			t.Error("missing proxy request or authentication")
 		}
 		switch r.URL.Path {
 		case "/v1/responses":
+			if failProbe.Swap(false) {
+				rw.WriteHeader(429)
+				io.WriteString(rw, `{"error":{"code":"provider_limit","message":"Rate limit exceeded.","extra":"probe-detail"}}`)
+				return
+			}
 			general.Add(1)
 			io.WriteString(rw, `{"model":"wire","usage":{"input_tokens":2,"output_tokens":3}}`)
 		case "/api/responses":
@@ -99,6 +105,20 @@ func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direc
 	replay(t, "wire", "0.00000500", "")
 	if general.Load() != 1 || direct.Load() != 1 {
 		t.Fatal("probe bypassed configured proxy")
+	}
+	failProbe.Store(true)
+	must(t, w.probe(ctx, id, cfg))
+	must(t, w.j.Replay(func(key string, b []byte) error {
+		var e ledger.Event
+		if bytes.Contains(b, []byte("SECRET")) || json.Unmarshal(b, &e) != nil || e.ErrorCode != "provider_limit" {
+			return fmt.Errorf("invalid probe failure record")
+		}
+		return ledger.Persist(ctx, w.db, w.sqlite, e)
+	}))
+	var summary string
+	must(t, w.db.QueryRowContext(ctx, `SELECT error_summary FROM request_logs WHERE error_code='provider_limit'`).Scan(&summary))
+	if !strings.HasPrefix(summary, "Rate limit exceeded.\n\n{") || !strings.Contains(summary, "probe-detail") {
+		t.Fatalf("unexpected probe summary: %q", summary)
 	}
 	exec(t, `UPDATE proxies SET no_proxy_hosts=`+bypass+`,updated_at=@now WHERE id='@id'`)
 	must(t, w.probe(ctx, id, cfg))

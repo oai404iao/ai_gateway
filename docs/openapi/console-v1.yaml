@@ -2609,8 +2609,8 @@ paths:
       tags: [System, RequestLogs]
       operationId: getRequestLogDiagnostics
       description: |
-        Administrator-only redacted anomaly metadata for a request log entry.
-        Diagnostics never include headers or bodies. Returns 404 when no
+        Administrator-only zero-redaction raw upstream response and anomaly
+        diagnostics record for a request log entry. Returns 404 when no
         diagnostic record was captured or diagnostic persistence is disabled.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -3979,21 +3979,29 @@ components:
     SystemDiagnosticsSettings:
       type: object
       additionalProperties: false
-      required: [capture_anomalies, skip_image_operations, retention_days]
+      required:
+        [capture_anomalies, capture_upstream_response, skip_image_operations,
+         max_response_body_bytes, stream_tail_bytes, retention_days]
       properties:
-        capture_anomalies:
-          description: Save redacted anomaly metadata when the gateway has a diagnostics directory.
-          type: boolean
-          default: true
-        skip_image_operations:
-          description: Exclude image generation and editing from diagnostics.
-          type: boolean
-          default: true
-        retention_days: { type: integer, minimum: 1, maximum: 3650, default: 7 }
+        capture_anomalies: { type: boolean, default: true }
+        capture_upstream_response: { type: boolean, default: false }
+        skip_image_operations: { type: boolean, default: true }
+        max_response_body_bytes:
+          type: integer
+          minimum: 1
+          maximum: 67108864
+          default: 4194304
+        stream_tail_bytes:
+          type: integer
+          minimum: 1
+          maximum: 4194304
+          default: 65536
+        retention_days: { type: integer, minimum: 1, maximum: 3650 }
 
     DiagnosticTriggerKind:
       type: string
       enum:
+        - completed_upstream_capture
         - succeeded_without_usage
         - usage_clamped
         - upstream_http_error
@@ -4003,26 +4011,42 @@ components:
 
     RequestLogDiagnostics:
       type: object
-      additionalProperties: false
       required:
-        [request_id, captured_at, trigger_kind, api_operation, request_protocol, outcome, usage_diagnostic]
+        [request_id, captured_at, trigger_kind, client_model, api_operation,
+         request_protocol, outcome, upstream_headers, upstream_body_encoding,
+         upstream_body_bytes, upstream_body_truncated]
       properties:
         request_id: { type: string, format: uuid }
         captured_at: { $ref: "#/components/schemas/DateTime" }
         trigger_kind: { $ref: "#/components/schemas/DiagnosticTriggerKind" }
+        client_model: { type: string }
+        upstream_model: { type: string, nullable: true }
         api_operation: { type: string }
         request_protocol: { type: string }
         outcome: { type: string }
+        upstream_status: { type: integer, nullable: true }
+        upstream_headers:
+          type: array
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: string }
+        upstream_body: { type: string, nullable: true }
+        upstream_body_encoding:
+          type: string
+          enum: [utf8, base64]
+        upstream_body_bytes: { type: integer, format: int64, minimum: 0 }
+        upstream_body_truncated: { type: boolean }
+        terminal_frame: { type: string, nullable: true }
+        stream_tail: { type: string, nullable: true }
         usage_diagnostic:
           type: object
-          additionalProperties: false
-          required: [redacted]
-          properties:
-            redacted: { type: boolean, enum: [true] }
-            error_code: { type: string }
-            error_summary:
-              type: string
-              description: Standard HTTP status text, never a provider message.
+          additionalProperties: true
+          nullable: true
+        request_body: { type: string, nullable: true }
+        request_body_bytes: { type: integer, format: int64, minimum: 0 }
+        request_body_truncated: { type: boolean }
 
     SystemSettingsInput:
       type: object

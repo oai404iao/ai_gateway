@@ -59,6 +59,10 @@ connect_timeout_seconds = 5
 # reload is the cross-process/manual-database-change convergence fallback.
 reload_interval_seconds = 30
 
+[observability]
+# Set the proxy target to info for request completions and retries, debug for admissions.
+filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
+
 [request_logging]
 # Never reuse a Rust spool. Drain it with the old binary before switching.
 # One private directory per process, bound to the database identity.
@@ -90,7 +94,7 @@ enabled = false
 # verification_key_path = "./config/console-jwt-public.pem"
 
 [diagnostics]
-# Admin-only anomaly metadata. No raw bodies, tokens or headers.
-# Omit directory to disable storage. Retention days are set in the Console.
+# Admin-only raw captures may contain prompts, response headers and secrets.
+# Omit directory to disable. Check saved capture settings before enabling.
 directory = "./data/diagnostics"
 max_total_bytes = 4_294_967_296

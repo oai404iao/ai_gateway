@@ -48,7 +48,7 @@ connect_timeout_seconds = 5
 
 ## 使用容器
 
-`docker-compose.sqlite.yaml` 为数据库、request spool、Images 临时目录和可选脱敏诊断提供独立卷。按[生产部署](production-deployment.md)生成 JWT 密钥，复制 `deploy/compose/config.example.toml` 到 `config/config.sqlite.toml`，修改 Console 的 `allowed_origins`，把数据库段换为：
+`docker-compose.sqlite.yaml` 为数据库、request spool、Images 临时目录和可选原始诊断提供独立卷。按[生产部署](production-deployment.md)生成 JWT 密钥，复制 `deploy/compose/config.example.toml` 到 `config/config.sqlite.toml`，修改 Console 的 `allowed_origins`，把数据库段换为：
 
 ```toml
 [database]
@@ -92,6 +92,14 @@ docker compose -f docker-compose.sqlite.yaml up -d --no-build --pull never
 2. 复制主库、身份文件与 journal 的 `.identity` 和 `.slot` 文件，保留未决请求。
 3. 写入版本 2 的 `manifest.json`，记录数据库 UUID、相对路径、大小和 SHA-256。同步文件和目录后发布快照。
 4. 恢复时检查清单、文件集合、摘要、数据库和 journal 身份。程序先发布 spool，再发布数据库。命令失败时目标可能不完整，不要启动它，也不要覆盖原件。
+
+恢复后先离线校验。将下例中的 UUID 换成备份清单中的数据库 UUID：
+
+```sh
+ai-gateway verify-sqlite-restore new-instance/database/gateway.sqlite "$DATABASE_UUID"
+```
+
+校验会独占数据库，核对身份文件、迁移、完整性与外键，并执行 WAL checkpoint。成功时无输出，失败时返回非零退出码。该命令不能代替对配套 spool 和备份摘要的检查。
 
 恢复后配置：
 

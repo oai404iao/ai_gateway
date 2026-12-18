@@ -47,7 +47,7 @@ chmod 644 ./config/console-jwt-public.pem
 - Images edit 临时 body 位于独立本地卷
   `/var/lib/ai-gateway/image-edit-spool`；该卷不需要备份，但必须有足够容量且不能改成 RAM-backed
   `/tmp`。
-- 如需持久化脱敏诊断，将 `[diagnostics].directory` 设为独立本地卷 `/var/lib/ai-gateway/diagnostics`；该卷仅存脱敏异常元数据，不需要财务备份，删除 `directory` 项即可关闭磁盘持久化。
+- 如需保存原始诊断，将 `[diagnostics].directory` 设为独立本地卷 `/var/lib/ai-gateway/diagnostics`；该卷可能含未脱敏的提示词、上游响应和凭证，限制访问并单独管理，删除 `directory` 项即可关闭磁盘持久化。
 - 将 `[console].allowed_origins` 中的示例地址改为浏览器访问 Console 的实际 HTTPS 来源，含非默认端口，不要使用 `*`。
 
 应用不会读取 `.env`。`compose.prd.env` 只由 Docker Compose 展开，
@@ -119,7 +119,7 @@ docker compose \
 | `gateway-go-spool` | `/var/lib/ai-gateway/request-log-spool` | 持久财务入口，保留完整目录，与数据库恢复点配套 |
 | `gateway-plugins` | `/var/lib/ai-gateway/plugins` | 旧版 Rust 插件库存，只读保留，单独备份；Go 不从这里加载连接器 |
 | `gateway-image-edit-spool` | `/var/lib/ai-gateway/image-edit-spool` | 匿名短生命周期 scratch，不备份在途请求 |
-| `gateway-diagnostics` | `/var/lib/ai-gateway/diagnostics` | 可选的脱敏异常元数据，不纳入财务备份 |
+| `gateway-diagnostics` | `/var/lib/ai-gateway/diagnostics` | 可选的未脱敏诊断，不纳入财务备份 |
 
 entrypoint 以 root 读取只读挂载，将配置与秘密复制到私有 tmpfs，准备卷所有权，再降权为 UID/GID `10001`。遇到权限问题，先检查挂载和运行 UID，而不是扩大容器权限。根文件系统保持只读。
 

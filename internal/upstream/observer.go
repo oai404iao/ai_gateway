@@ -10,16 +10,18 @@ import (
 )
 
 type Facts struct {
-	Usage             *Usage `json:"usage,omitempty"`
-	Model             string `json:"model,omitempty"`
-	ServiceTier       string `json:"service_tier,omitempty"`
-	Terminal          string `json:"terminal,omitempty"`
-	ErrorCode         string `json:"error_code,omitempty"`
-	ErrorSummary      string `json:"error_summary,omitempty"`
-	UsageClamped      bool   `json:"usage_clamped"`
-	UsageInvalid      bool   `json:"usage_invalid"`
-	OversizedSSEFrame bool   `json:"oversized_sse_frame"`
-	MissingTerminal   bool   `json:"missing_terminal"`
+	TerminalFrame     string          `json:"terminal_frame,omitempty"`
+	RawUsage          json.RawMessage `json:"raw_usage,omitempty"`
+	Usage             *Usage          `json:"usage,omitempty"`
+	Model             string          `json:"model,omitempty"`
+	ServiceTier       string          `json:"service_tier,omitempty"`
+	Terminal          string          `json:"terminal,omitempty"`
+	ErrorCode         string          `json:"error_code,omitempty"`
+	ErrorSummary      string          `json:"error_summary,omitempty"`
+	UsageClamped      bool            `json:"usage_clamped"`
+	UsageInvalid      bool            `json:"usage_invalid"`
+	OversizedSSEFrame bool            `json:"oversized_sse_frame"`
+	MissingTerminal   bool            `json:"missing_terminal"`
 }
 
 type format uint8
@@ -36,6 +38,7 @@ const (
 type Observer struct {
 	format                              format
 	sse, success, finished, summarySeen bool
+	capture                             bool
 	facts                               Facts
 	cumulative                          Usage
 	json                                projection
@@ -56,6 +59,8 @@ func NewObserver(operation string, sse bool) *Observer {
 	}
 	return o
 }
+
+func (o *Observer) CaptureDiagnostics() { o.capture = true }
 
 func (o *Observer) SetStatus(status int) { o.success = status >= 200 && status < 300 }
 
@@ -80,6 +85,9 @@ func (o *Observer) Push(b []byte) {
 	}
 	for _, c := range b {
 		skip := o.afterCR && c == '\n'
+		if o.capture && (!skip || len(o.frame.raw) > 0) && len(o.frame.raw) <= 64<<10 {
+			o.frame.raw = append(o.frame.raw, c)
+		}
 		o.afterCR = c == '\r'
 		if skip {
 			continue
@@ -129,12 +137,12 @@ func (o *Observer) Finish() Facts {
 }
 
 type event struct {
-	size, column  int
-	field         [6]byte
-	mode          byte
-	trim, hasData bool
-	name, data    []byte
-	projected     *projection
+	size, column    int
+	field           [6]byte
+	mode            byte
+	trim, hasData   bool
+	name, data, raw []byte
+	projected       *projection
 }
 
 func (e *event) start() {
@@ -217,11 +225,14 @@ func (o *Observer) dispatch() {
 	if e.hasData || len(e.name) > 0 {
 		o.observe(m, string(e.name), bytes.Equal(e.data, []byte("[DONE]")), e.size > maxFrame)
 	}
+	if o.capture && o.facts.Terminal != "" && len(e.raw) <= 64<<10 {
+		o.facts.TerminalFrame = string(bytes.TrimRight(e.raw, "\r\n"))
+	}
 	data := e.data
 	if cap(data) > 64<<10 {
 		data = nil
 	}
-	*e = event{data: data[:0], name: e.name[:0]}
+	*e = event{data: data[:0], name: e.name[:0], raw: e.raw[:0]}
 }
 
 var tierPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
@@ -286,6 +297,12 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 	present := false
 	for _, src := range []object{m, response, message} {
 		if value, ok := src["usage"]; ok {
+			if o.capture {
+				o.facts.RawUsage = nil
+				if raw, err := json.Marshal(value); err == nil && len(raw) <= 64<<10 {
+					o.facts.RawUsage = raw
+				}
+			}
 			present = true
 			if value != nil {
 				o.recordUsage(value, terminal)

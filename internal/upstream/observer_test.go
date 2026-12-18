@@ -163,3 +163,24 @@ func TestOversizedEvents(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 }
+
+func TestDiagnosticTerminalBoundaries(t *testing.T) {
+	const frame = "event: response.completed\r\ndata: {\"response\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":2}}}"
+	const stream = "data: {}\r\n\r\n" + frame + "\r\n\r\n"
+	for i := 0; i <= len(stream); i++ {
+		o := NewObserver("responses", true)
+		o.CaptureDiagnostics()
+		o.Push([]byte(stream[:i]))
+		o.Push([]byte(stream[i:]))
+		f := o.Finish()
+		if f.TerminalFrame != frame || string(f.RawUsage) != `{"input_tokens":1,"output_tokens":2}` {
+			t.Fatalf("split %d: %+v", i, f)
+		}
+	}
+	o := NewObserver("responses", true)
+	o.Push([]byte(stream))
+	f := o.Finish()
+	if f.TerminalFrame != "" || f.RawUsage != nil {
+		t.Fatal("diagnostics captured without opt-in")
+	}
+}

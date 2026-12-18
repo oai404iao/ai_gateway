@@ -64,7 +64,7 @@ func TestChildFrameOutcomes(t *testing.T) {
 			}))
 			defer mock.Close()
 			f := &fixture{ctx: ctx, results: make(chan ws.Result, 1)}
-			h := ws.New(ws.Config{Authenticate: func(*http.Request) (string, error) { return "key", nil }, Prepare: func(context.Context, *http.Request, []byte, string) (ws.Attempt, error) {
+			h := ws.New(ws.Config{Authenticate: func(*http.Request, bool) (string, error) { return "key", nil }, Prepare: func(context.Context, *http.Request, []byte, ws.Route) (ws.Attempt, error) {
 				return ws.Attempt{Dial: func(ctx context.Context) (ws.Upstream, error) { return child.Socket(ctx, 1<<20) }, Begin: func(_ context.Context, u ws.Upstream) error {
 					s := u.(*ipc.Socket)
 					s.Begin(ipc.Request{ID: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", Attempt: 1, Operation: "responses-ws", Base: mock.URL, Token: "synthetic", Metadata: map[string]any{"credential_id": "bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb", "affinity_hash": s.Session()}})

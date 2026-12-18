@@ -67,7 +67,7 @@ func temporaryPostgres(t *testing.T) (string, func(string, string) string) {
 	}
 }
 
-func startGateway(t *testing.T, client *http.Client, bin, dir, url string) func() {
+func startGateway(t *testing.T, client *http.Client, bin, dir, url string) func() string {
 	t.Helper()
 	cmd := exec.Command(bin, filepath.Join(dir, "gateway.toml"))
 	cmd.Dir = dir
@@ -105,7 +105,7 @@ func startGateway(t *testing.T, client *http.Client, bin, dir, url string) func(
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == 204 {
-				return stop
+				return func() string { stop(); return logs.String() }
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -259,6 +259,12 @@ spool_directory=%q
 	t.Cleanup(client.CloseIdleConnections)
 	firstBin := bin
 	firstConfig := conf
+	filter := "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
+	verbose := strings.HasPrefix(dsn, "sqlite:")
+	if verbose {
+		filter = "ai_gateway::application::proxy=debug,ai_gateway=error,ai_gateway::request_log_metrics=info"
+	}
+	conf += fmt.Sprintf("[observability]\nfilter=%q\n", filter)
 	if old := os.Getenv("GATEWAY_HANDOFF_FROM"); old != "" {
 		if !filepath.IsAbs(old) {
 			t.Fatal("old gateway executable must be absolute")
@@ -269,6 +275,8 @@ spool_directory=%q
 			t.Fatal(err)
 		}
 		firstConfig += fmt.Sprintf("[plugins]\ndirectory=%q\n[observability]\nfilter=\"error\"\n", plugins)
+	} else {
+		firstConfig = conf
 	}
 	if err = os.WriteFile(filepath.Join(dir, "gateway.toml"), []byte(firstConfig), 0600); err != nil {
 		t.Fatal(err)
@@ -323,7 +331,16 @@ spool_directory=%q
 			t.Errorf("%s: status=%d body=%q err=%v", tc.path, resp.StatusCode, out, err)
 		}
 	}
-	stop()
+	logs := stop()
+	for event, want := range map[string]bool{
+		"gateway ready": !verbose, "request log recovery complete": true,
+		"proxy_request_admitted": verbose, "proxy_request_completed": verbose,
+		"local-parity-only": false, "local-mock-only": false, "hello": false,
+	} {
+		if strings.Contains(logs, event) != want {
+			t.Errorf("unexpected runtime log for %q with filter %q: %s", event, filter, logs)
+		}
+	}
 	if n := calls.Load(); n != 2 {
 		t.Fatalf("mock received %d calls, want 2", n)
 	}

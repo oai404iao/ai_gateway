@@ -9,9 +9,11 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -51,28 +53,41 @@ func (s *Service) client(c *routing.Candidate) *http.Client {
 	v, _ := s.clients.LoadOrStore(key, &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 	return v.(*http.Client)
 }
-func readJSON(r *http.Request, max int64) ([]byte, *ws.Error) {
-	var source io.Reader = &io.LimitedReader{R: r.Body, N: max + 1}
-	switch strings.ToLower(strings.Join(r.Header.Values("Content-Encoding"), ",")) {
-	case "", "identity":
-	case "zstd":
-		z, e := zstd.NewReader(source, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(uint64(max)+1<<20))
-		if e != nil {
-			return nil, problem(400, "invalid_encoding")
+func readJSON(r *http.Request, op string, max int64) ([]byte, *ws.Error) {
+	coding := "identity"
+	if values := r.Header.Values("Content-Encoding"); len(values) > 0 {
+		coding = strings.TrimSpace(strings.Join(values, ","))
+	}
+	if coding != "identity" && (op != "responses" || coding != "zstd") {
+		return nil, failure(415, "request_content_encoding_unsupported", "content_encoding", "Request body content encoding is unsupported. POST /v1/responses accepts identity or zstd; other JSON endpoints accept identity only.")
+	}
+	if r.ContentLength > max {
+		return nil, problem("request_too_large")
+	}
+	encoded := &io.LimitedReader{R: r.Body, N: max + 1}
+	var source io.Reader = encoded
+	if coding == "zstd" {
+		z, err := zstd.NewReader(encoded, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(uint64(max)+1<<20))
+		if err != nil {
+			return nil, invalidEncoding()
 		}
 		defer z.Close()
 		source = z
-	default:
-		return nil, problem(415, "unsupported_content_encoding")
 	}
-	b, e := io.ReadAll(io.LimitReader(source, max+1))
-	if int64(len(b)) > max {
-		return nil, problem(413, "request_too_large")
+	b, err := io.ReadAll(io.LimitReader(source, max+1))
+	if int64(len(b)) > max || encoded.N == 0 {
+		return nil, problem("request_too_large")
 	}
-	if e != nil {
-		return nil, problem(400, "invalid_body")
+	if err != nil {
+		if coding == "zstd" {
+			return nil, invalidEncoding()
+		}
+		return nil, failure(400, "invalid_request", "body", "Request body could not be read.")
 	}
 	return b, nil
+}
+func invalidEncoding() *ws.Error {
+	return failure(400, "request_content_encoding_invalid", "body", "The zstd-compressed Responses request body could not be decoded.")
 }
 func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 	start := time.Now().UTC()
@@ -82,9 +97,9 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 		reject(w, e)
 		return
 	}
-	release, code := s.State.Admit(key)
-	if code != "" {
-		reject(w, problem(429, code))
+	release, e := s.admit(key)
+	if e != nil {
+		reject(w, e)
 		return
 	}
 	defer release()
@@ -95,48 +110,38 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 	if op == "images_edit" {
 		edit, err = s.ImageSpool.Edit(r, s.ImageDir, s.ImageMemory, limits.Edit, limits.File)
 		if err != nil {
-			if errors.Is(err, body.ErrStorage) {
-				reject(w, problem(503, "image_spool_unavailable"))
-				return
-			}
-			status := 400
-			if errors.Is(err, body.ErrTooLarge) {
-				status = 413
-			} else if errors.Is(err, body.ErrUnsupported) {
-				status = 415
-			}
-			reject(w, problem(status, "invalid_image_edit"))
+			reject(w, imageError(err))
 			return
 		}
 		defer edit.Close()
 		in.Model = edit.Model
 	} else {
-		b, p := readJSON(r, limits.Body)
+		b, p := readJSON(r, op, limits.Body)
 		if p != nil {
 			reject(w, p)
 			return
 		}
 		in, err = policy.Parse(op, b, r.Header)
-		if err != nil {
-			reject(w, problem(400, "invalid_body"))
+		if err == policy.ErrTier {
+			in.Tier = "<invalid>"
+		} else if err != nil {
+			reject(w, invalidRequest(err))
 			return
 		}
 	}
-	q, e := s.prepare(snap, key, op, in, r.Header, "", start)
+	q, e := s.prepare(snap, key, op, in, r.Header, routing.Identity{}, start)
 	if e != nil {
 		reject(w, e)
 		return
 	}
 	q.edit = edit
 	defer s.finish(q)
-	retry := snap.Settings.Retry
-	exclude := map[string]bool{}
-	for attempt := 1; ; attempt++ {
+	retry := retryPlan{service: s, q: q, cfg: &snap.Settings}
+	for {
 		c := q.candidate
-		exclude[c.ID] = true
 		ctx, cancel := context.WithCancel(r.Context())
 		timer := time.AfterFunc(c.Head, cancel)
-		res, err := s.dispatch(ctx, r, q, attempt)
+		res, err := s.dispatch(ctx, r, q, 1+retry.retries)
 		timer.Stop()
 		if r.Context().Err() != nil {
 			cancel()
@@ -146,34 +151,34 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 			q.ev.Outcome = "cancelled"
 			return
 		}
-		var dialErr *net.OpError
-		canRetry := errors.As(err, &dialErr) && dialErr.Op == "dial"
-		if canRetry {
-			s.State.Report(c.ID, false, snap.Settings)
+		prepareFailed := errors.Is(err, connector.ErrUnavailable)
+		connectionFailed := errors.Is(err, connector.ErrConnect)
+		if connectionFailed {
+			c.ConnectionFailed(&snap.Settings)
+		} else if err != nil && !prepareFailed {
+			c.ProbeFailed(&snap.Settings)
 		}
+		retryStatus := false
 		if err == nil {
-			canRetry = slices.Contains(retry.Status, res.StatusCode)
-			s.State.Report(c.ID, true, snap.Settings)
+			retryStatus = res.StatusCode >= 400 && slices.Contains(snap.Settings.Retry.Status, res.StatusCode)
+			c.Headers()
 		}
-		if canRetry && retry.Enabled && attempt <= retry.Max && !strings.HasPrefix(op, "images_") && c.Connector == "general" {
-			if next := s.State.Pick(q.route, key, exclude, ""); next != nil {
-				cancel()
-				if res != nil {
-					if s.ReportFailure != nil {
-						s.ReportFailure(c.ID, res.StatusCode, nil)
-					}
-					res.Body.Close()
+		if (prepareFailed || connectionFailed || retryStatus) && retry.next(prepareFailed) {
+			cancel()
+			if res != nil {
+				if s.ReportFailure != nil {
+					s.ReportFailure(c.ID, res.StatusCode, nil)
 				}
-				q.candidate = next
-				continue
+				res.Body.Close()
 			}
+			continue
 		}
 		defer cancel()
 		if err != nil {
 			q.uncertain = errors.Is(err, connector.ErrUncertain) || errors.Is(err, connector.ErrProtocol)
-			q.ev.ErrorCode = "upstream_unavailable"
-			q.ev.StatusCode = 502
-			reject(w, problem(502, q.ev.ErrorCode))
+			p := dispatchError(err, ctx.Err() != nil)
+			q.ev.ErrorCode, q.ev.StatusCode = p.Code, p.Status
+			reject(w, p)
 			return
 		}
 		defer res.Body.Close()
@@ -209,6 +214,9 @@ func (q *request) command(r *http.Request, attempt int, h http.Header) connector
 	if c.Proxy != nil {
 		v.Proxy = c.Proxy
 	}
+	if q.capture != nil {
+		v.Metadata["capture_diagnostics"] = true
+	}
 	v.Metadata["compression"] = c.Compression
 	v.Metadata["connect_ms"] = c.Connect.Milliseconds()
 	v.Metadata["header_ms"] = c.Head.Milliseconds()
@@ -231,7 +239,7 @@ func (s *Service) dispatch(ctx context.Context, r *http.Request, q *request, att
 	c := q.candidate
 	h := q.headers(r)
 	if h == nil {
-		return nil, errors.New("invalid request headers")
+		return nil, failure(400, "invalid_request", "body", "Request transform could not be applied.")
 	}
 	var reader io.Reader
 	if q.edit != nil {
@@ -257,7 +265,7 @@ func (s *Service) dispatch(ctx context.Context, r *http.Request, q *request, att
 			q.out, err = c.Plan.RequestJSON(q.out)
 		}
 		if err != nil {
-			return nil, err
+			return nil, failure(400, "invalid_request", "body", "Request transform could not be applied.")
 		}
 		if c.Connector == "codex" {
 			if s.Connector == nil {
@@ -284,10 +292,20 @@ func (s *Service) dispatch(ctx context.Context, r *http.Request, q *request, att
 		}
 		return nil, e
 	}
-	h.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+	if h.Get("Range") != "" {
+		h.Set("Accept-Encoding", "identity")
+	} else {
+		h.Set("Accept-Encoding", "gzip, deflate, br, zstd")
+	}
 	req.GetBody = nil
 	req.Header = h
-	return s.client(c).Do(req)
+	var acquired atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { acquired.Store(true) }}
+	res, err := s.client(c.Candidate).Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
+	if err != nil && !acquired.Load() {
+		return nil, errors.Join(connector.ErrConnect, err)
+	}
+	return res, err
 }
 
 type streamWriter struct {
@@ -315,16 +333,17 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 	}
 	idle := time.AfterFunc(q.candidate.Idle, cancel)
 	defer idle.Stop()
+	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	sse := media == "text/event-stream" || success && q.candidate.Connector == "codex" && q.ev.Operation == "responses"
+	q.capture.Response(status, res.Header, sse)
 	source, closeDecoders, decodeErr := decodeResponse(res.Body, res.Header)
 	defer closeDecoders()
 	if decodeErr != nil {
 		q.ev.StatusCode = 502
-		q.ev.ErrorCode = "unsupported_upstream_content_encoding"
-		reject(w, problem(502, q.ev.ErrorCode))
+		q.ev.ErrorCode = "upstream_content_encoding_unsupported"
+		reject(w, problem(q.ev.ErrorCode))
 		return
 	}
-	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	sse := media == "text/event-stream" || success && q.candidate.Connector == "codex" && q.ev.Operation == "responses"
 	for _, line := range res.Header.Values("Connection") {
 		for _, n := range strings.Split(line, ",") {
 			res.Header.Del(strings.TrimSpace(n))
@@ -334,7 +353,8 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		res.Header.Del(k)
 	}
 	if err := q.candidate.Plan.ResponseHeaders(res.Header); err != nil {
-		reject(w, problem(502, "response_transform_failed"))
+		q.ev.ErrorCode, q.ev.StatusCode = "response_transform_failed", 502
+		reject(w, problem(q.ev.ErrorCode))
 		return
 	}
 	for k, v := range res.Header {
@@ -346,6 +366,9 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 	if !external {
 		obs = upstream.NewObserver(q.ev.Operation, sse)
 		obs.SetStatus(status)
+		if q.capture != nil {
+			obs.CaptureDiagnostics()
+		}
 	}
 	var out io.Writer = streamWriter{w, sse, q.candidate.Idle}
 	defer http.NewResponseController(w).SetWriteDeadline(time.Time{})
@@ -367,6 +390,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		n, err := source.Read(buf)
 		if n > 0 {
 			idle.Reset(q.candidate.Idle)
+			q.capture.Push(buf[:n])
 			if !success && s.ReportFailure != nil && len(sample) < 64<<10 {
 				sample = append(sample, buf[:min(n, (64<<10)-len(sample))]...)
 			}

@@ -258,6 +258,28 @@ func BackupSQLite(ctx context.Context, dsn, spool, destination string) error {
 	return publish(tmp, target)
 }
 
+func VerifySQLiteRestore(ctx context.Context, path, expected string) error {
+	if !validUUID(expected) {
+		return errIdentity
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	db, err := openSQLitePath(ctx, abs, true)
+	if err != nil {
+		return err
+	}
+	actual, err := verifySQLite(ctx, db)
+	if err = errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	if actual != expected {
+		return errIdentity
+	}
+	return nil
+}
+
 func RestoreSQLite(ctx context.Context, source, dsn, spool string) error {
 	path, err := sqlitePath(dsn)
 	if err != nil {
@@ -341,17 +363,8 @@ func RestoreSQLite(ctx context.Context, source, dsn, spool string) error {
 			return errSnapshot
 		}
 	}
-	db, err := openSQLitePath(ctx, tmpDB, true)
-	if err != nil {
+	if err = VerifySQLiteRestore(ctx, tmpDB, m.ID); err != nil {
 		return err
-	}
-	actual, err := verifySQLite(ctx, db)
-	closeErr := db.Close()
-	if err != nil || actual != m.ID {
-		return errSnapshot
-	}
-	if closeErr != nil {
-		return closeErr
 	}
 	j, err := journal.Open(spoolStage)
 	if err != nil {

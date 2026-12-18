@@ -124,6 +124,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 	idle := time.NewTimer(timeout)
 	defer idle.Stop()
 	var created string
+	var committed bool
 	interrupt := none
 	for {
 		select {
@@ -154,6 +155,9 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 			interrupt = pending
 		case f, ok := <-u.frames:
 			if !ok || f.err != nil {
+				if !committed && (f.err == connector.ErrUnavailable || f.err == connector.ErrConnect || f.err == connector.ErrHandshake) {
+					result.setupErr = f.err
+				}
 				result.Uncertain = uncertain(f.err)
 				if websocket.CloseStatus(f.err) == websocket.StatusMessageTooBig {
 					result.Status = 413
@@ -205,6 +209,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				result.Code = "invalid_interrupt_event"
 				return false, false
 			}
+			committed = true
 			result.Observation = f.obs
 			if a.Observe != nil {
 				a.Observe(f.data)

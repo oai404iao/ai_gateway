@@ -20,7 +20,11 @@ func TestBootstrapBoundary(t *testing.T) {
 		{"[plugins]\nexecutable='relative'\nsha256='" + strings.Repeat("a", 64) + "'", false},
 		{"[plugins]\nsha256='" + strings.Repeat("a", 64) + "'", false},
 		{"[request_logging]\nqueue_capacity=0", false},
-		{"[observability]\nfilter='info'", false},
+		{"[observability]\nfilter='info'", true},
+		{"[observability]\nfilter='ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn'", true},
+		{"[observability]\nfilter='ai_gateway=verbose'", false},
+		{"[observability]\nfilter='ai_gateway::typo=debug'", false},
+		{"[observability]\nfilter=''", false},
 		{"max_connections=0", false},
 	} {
 		if err := os.WriteFile(path, []byte("[database]\nurl='postgres://test@127.0.0.1/test'\n"+tc.extra), 0600); err != nil {

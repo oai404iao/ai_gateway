@@ -24,7 +24,6 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/console"
 	"github.com/oai404iao/ai_gateway/internal/diagnostics"
 	"github.com/oai404iao/ai_gateway/internal/journal"
-	"github.com/oai404iao/ai_gateway/internal/ledger"
 	"github.com/oai404iao/ai_gateway/internal/oauth"
 	"github.com/oai404iao/ai_gateway/internal/probe"
 	"github.com/oai404iao/ai_gateway/internal/rankings"
@@ -41,7 +40,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer cancel()
 	if err := run(ctx, os.Args[1:], os.Stdin); err != nil {
-		slog.Error("gateway command failed", "reason", err)
+		fmt.Fprintln(os.Stderr, "gateway command failed:", err)
 		os.Exit(1)
 	}
 }
@@ -56,6 +55,11 @@ func run(ctx context.Context, args []string, in io.Reader) error {
 	cmd := "serve"
 	if len(args) > 0 {
 		switch args[0] {
+		case "verify-sqlite-restore":
+			if len(args) != 3 {
+				return errors.New("usage: verify-sqlite-restore <database path> <database UUID>")
+			}
+			return store.VerifySQLiteRestore(ctx, args[1], args[2])
 		case "--version", "version", "-V":
 			if len(args) != 1 {
 				return errors.New("unexpected version arguments")
@@ -92,6 +96,7 @@ func run(ctx context.Context, args []string, in io.Reader) error {
 	if e != nil {
 		return e
 	}
+	slog.SetDefault(logger(cfg.Observability.Filter.Gateway))
 	sqlite := strings.HasPrefix(cfg.Database.URL, "sqlite:")
 	if cmd == "backup-sqlite" {
 		if *dest == "" || !sqlite {
@@ -131,7 +136,13 @@ func run(ctx context.Context, args []string, in io.Reader) error {
 	}
 	return serve(ctx, cfg, db, sqlite)
 }
+func logger(level slog.Level) *slog.Logger {
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+}
+
 func serve(ctx context.Context, c config.Config, db *sql.DB, sqlite bool) error {
+	levels := c.Observability.Filter
+	slog.Debug("gateway initialization", "version", version, "sqlite", sqlite, "console", c.Console.Enabled, "connector", c.Plugin.Path != "")
 	if err := oauth.CheckLegacyOperations(ctx, db, sqlite); err != nil {
 		return err
 	}
@@ -162,11 +173,14 @@ func serve(ctx context.Context, c config.Config, db *sql.DB, sqlite bool) error 
 		return errors.New("invalid runtime snapshot")
 	}
 	s := &relay.Service{Runtime: rt, DB: db, SQLite: sqlite, Journal: j, ImageDir: c.Limits.ImageDir, ImageMemory: c.Limits.ImageMemory}
+	s.ProxyLog = logger(levels.Proxy)
+	s.MetricsLog = logger(levels.Metrics)
 	if c.Diagnostics.Directory != "" {
 		s.Diagnostics, e = diagnostics.New(c.Diagnostics.Directory, c.Diagnostics.Max, rt.Current().Settings.Diagnostics.Days)
 		if e != nil {
 			return e
 		}
+		defer s.Diagnostics.Close()
 	}
 	if c.Plugin.Path != "" {
 		s.Connector, e = connector.New(ctx, c.Plugin.Path, c.Plugin.Digest)
@@ -175,7 +189,7 @@ func serve(ctx context.Context, c config.Config, db *sql.DB, sqlite bool) error 
 		}
 		defer s.Connector.Close()
 	}
-	if e = ledger.Recover(ctx, db, sqlite); e != nil {
+	if e = s.Ledger.Recover(ctx, db, sqlite); e != nil {
 		return errors.New("pending database records require reconciliation")
 	}
 	probes := probe.New(db, sqlite, rt, s.Connector, j)
@@ -185,6 +199,7 @@ func serve(ctx context.Context, c config.Config, db *sql.DB, sqlite bool) error 
 	if e = s.Drain(ctx); e != nil {
 		return errors.New("journal replay failed")
 	}
+	s.MetricsLog.Info("request log recovery complete", "pending_bytes", j.Stats().PendingBytes)
 	if e = rt.Reload(ctx, db, sqlite); e != nil {
 		return errors.New("post-recovery snapshot rejected")
 	}
@@ -203,6 +218,7 @@ func serve(ctx context.Context, c config.Config, db *sql.DB, sqlite bool) error 
 		}
 		defer ln.Close()
 		listeners = append(listeners, ln)
+		srv.ErrorLog = slog.NewLogLogger(logger(levels.HTTP).Handler(), slog.LevelError)
 		srv.ReadHeaderTimeout = 10 * time.Second
 		srv.IdleTimeout = 90 * time.Second
 		srv.MaxHeaderBytes = 64 << 10
@@ -210,6 +226,7 @@ func serve(ctx context.Context, c config.Config, db *sql.DB, sqlite bool) error 
 		srv.Protocols.SetHTTP1(true)
 		srv.Protocols.SetUnencryptedHTTP2(true)
 	}
+	slog.Info("gateway ready", "version", version, "address", c.Server.Address(), "console", c.Console.Enabled)
 	work, stop := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Go(func() { probes.Run(work) })
@@ -228,6 +245,7 @@ func serve(ctx context.Context, c config.Config, db *sql.DB, sqlite bool) error 
 	case <-ctx.Done():
 	case e = <-failures:
 	}
+	slog.Info("gateway draining")
 	grace, end := context.WithTimeout(context.Background(), time.Duration(c.Server.Grace)*time.Second)
 	defer end()
 	s.Close()

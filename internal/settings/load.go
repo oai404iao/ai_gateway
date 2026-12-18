@@ -150,6 +150,7 @@ func (s *service) load(ctx context.Context) object {
 		runtimeLoad["routing_in_flight_requests"] = l.Routed
 		runtimeLoad["tracked_channels"] = l.Routing.TrackedChannels
 		runtimeLoad["cooling_down_channels"] = l.Routing.Cooling
+		runtimeLoad["half_open_channels"] = l.Routing.HalfOpen
 		runtimeLoad["session_affinity_entries"] = l.Affinity
 		w := l.WebSocket
 		ws["active_downstream_sessions"] = w.Sessions
@@ -170,6 +171,12 @@ func (s *service) load(ctx context.Context) object {
 		logs["recorded_total"] = l.Journal.Recorded
 		logs["spooled_total"] = l.Journal.Spooled
 		logs["spool_append_failures_total"] = l.Journal.AppendFailures
+		logs["projected_rows_total"] = l.Ledger.Projected
+		logs["settled_rows_total"] = l.Ledger.Settled
+		logs["ingress_failures_total"] = l.Ledger.IngressFailures
+		logs["projection_failures_total"] = l.Ledger.ProjectionFailures
+		logs["projection_deferred_total"] = l.Ledger.Deferred
+		logs["settlement_failures_total"] = l.Ledger.SettlementFailures
 	} else if v, _, err := read(s.db.QueryRowContext(ctx, getSettings)); err == nil {
 		cfg := v["websocket"].(object)
 		ws["pool_capacity"], ws["idle_timeout_seconds"], ws["max_connection_age_seconds"] = cfg["max_idle_connections"], cfg["idle_timeout_seconds"], cfg["max_connection_age_seconds"]

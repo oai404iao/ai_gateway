@@ -244,11 +244,18 @@ func number(n json.Number) string {
 }
 
 type Match struct {
-	Name             string
-	Digest, CacheKey [32]byte
-	TTL              time.Duration
+	Name                     string
+	Digest, CacheKey, RuleID [32]byte
+	TTL                      time.Duration
 }
 
+func (p Policy) RuleIDs() map[[32]byte]bool {
+	ids := make(map[[32]byte]bool, len(p.rules))
+	for _, r := range p.rules {
+		ids[r.fingerprint] = true
+	}
+	return ids
+}
 func (p Policy) Names() []string {
 	names := make([]string, 0, len(p.rules))
 	for _, r := range p.rules {
@@ -305,7 +312,7 @@ func (p Policy) Resolve(op, model string, h http.Header, body []byte) (Match, bo
 				continue
 			}
 			key := sha256.Sum256([]byte(value))
-			return Match{Name: r.name, TTL: r.ttl, Digest: key, CacheKey: sha256.Sum256(append(r.fingerprint[:], key[:]...))}, true
+			return Match{Name: r.name, RuleID: r.fingerprint, TTL: r.ttl, Digest: key, CacheKey: sha256.Sum256(append(r.fingerprint[:], key[:]...))}, true
 		}
 	}
 	return Match{}, false

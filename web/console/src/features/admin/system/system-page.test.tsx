@@ -469,11 +469,16 @@ describe("SystemPage", () => {
     const user = userEvent.setup();
     renderApp("diagnostics");
 
-    const skipImages = await screen.findByRole("switch", { name: "Skip image operations" });
-    expect(screen.getByRole("switch", { name: "Save anomaly metadata" })).toBeChecked();
-    expect(screen.getAllByRole("switch")).toHaveLength(2);
-    expect(screen.getAllByRole("spinbutton")).toHaveLength(1);
-    await user.click(skipImages);
+    const captureUpstream = await screen.findByRole("switch", {
+      name: "Capture raw upstream response headers and body",
+    });
+    await user.click(captureUpstream);
+    const maxBody = screen.getByLabelText("Max response body size (bytes)");
+    await user.clear(maxBody);
+    await user.type(maxBody, "8388608");
+    const streamTail = screen.getByLabelText("Stream tail buffer size (bytes)");
+    await user.clear(streamTail);
+    await user.type(streamTail, "131072");
     const retentionDays = screen.getByLabelText("Retention days");
     await user.clear(retentionDays);
     await user.type(retentionDays, "14");
@@ -485,7 +490,10 @@ describe("SystemPage", () => {
     expect(ifMatch).toBe('"diag-v1"');
     expect(savedBody).toEqual({
       capture_anomalies: true,
-      skip_image_operations: false,
+      capture_upstream_response: true,
+      skip_image_operations: true,
+      max_response_body_bytes: 8_388_608,
+      stream_tail_bytes: 131_072,
       retention_days: 14,
     });
   });

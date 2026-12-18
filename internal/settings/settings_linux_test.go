@@ -78,7 +78,7 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 	var policy struct {
 		Diagnostics object `json:"diagnostics"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &policy); err != nil || len(policy.Diagnostics) != 3 || policy.Diagnostics["capture_anomalies"] != false || policy.Diagnostics["skip_image_operations"] != false || policy.Diagnostics["retention_days"] != float64(21) {
+	if err := json.Unmarshal(w.Body.Bytes(), &policy); err != nil || len(policy.Diagnostics) != 6 || policy.Diagnostics["capture_upstream_response"] != true || policy.Diagnostics["max_response_body_bytes"] != float64(123456) || policy.Diagnostics["stream_tail_bytes"] != float64(7890) || policy.Diagnostics["capture_anomalies"] != false || policy.Diagnostics["skip_image_operations"] != false || policy.Diagnostics["retention_days"] != float64(21) {
 		t.Fatalf("unexpected diagnostic settings: %v %v", policy.Diagnostics, err)
 	}
 	var stored string
@@ -86,8 +86,11 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 		t.Fatalf("settings read changed stored policy: %v", err)
 	}
 	tag := w.Header().Get("ETag")
-	call("PATCH", "settings/diagnostics", tag, legacy, 422)
-	call("PATCH", "settings/diagnostics", tag, `{"capture_anomalies":true,"skip_image_operations":true,"retention_days":3651}`, 422)
+	for _, invalid := range []string{
+		strings.Replace(legacy, "123456", "67108865", 1), strings.Replace(legacy, "123456", "0", 1), strings.Replace(legacy, "7890", "4194305", 1), strings.Replace(legacy, "7890", "0", 1), strings.Replace(legacy, "21}", "3651}", 1),
+	} {
+		call("PATCH", "settings/diagnostics", tag, invalid, 422)
+	}
 	if tag == "" {
 		t.Fatal("no ETag")
 	}
@@ -117,12 +120,12 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 	if err = db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_user_id=$1`, p.UserID).Scan(&count); err != nil || count != 3 || published != 3 {
 		t.Fatal(count, published, err)
 	}
-	call("PATCH", "settings/diagnostics", get(), `{"capture_anomalies":true,"skip_image_operations":true,"retention_days":14}`, 200)
-	if d := rt.Current().Settings.Diagnostics; !d.Capture || !d.SkipImages || d.Days != 14 {
+	call("PATCH", "settings/diagnostics", get(), `{"capture_anomalies":true,"capture_upstream_response":true,"skip_image_operations":true,"max_response_body_bytes":67108864,"stream_tail_bytes":4194304,"retention_days":14}`, 200)
+	if d := rt.Current().Settings.Diagnostics; !d.Capture || !d.Full || !d.SkipImages || d.Days != 14 || d.MaxBody != 64<<20 || d.Tail != 4<<20 {
 		t.Fatal("diagnostics were not published")
 	}
-	if err := db.QueryRow(`SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&stored); err != nil || strings.Contains(stored, "capture_upstream_response") {
-		t.Fatalf("obsolete setting persisted: %v", err)
+	if err := db.QueryRow(`SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&stored); err != nil || !strings.Contains(stored, "capture_upstream_response") {
+		t.Fatalf("diagnostic settings not persisted: %v", err)
 	}
 	if sqlite {
 		old := get()

@@ -258,7 +258,18 @@ const requestLimitsSchema = z
 
 const diagnosticsSchema = z.object({
   capture_anomalies: z.boolean(),
+  capture_upstream_response: z.boolean(),
   skip_image_operations: z.boolean(),
+  max_response_body_bytes: z
+    .number()
+    .int()
+    .min(1, "Max response body size must be between 1 and 67108864 bytes.")
+    .max(67_108_864, "Max response body size must be between 1 and 67108864 bytes."),
+  stream_tail_bytes: z
+    .number()
+    .int()
+    .min(1, "Stream tail buffer size must be between 1 and 4194304 bytes.")
+    .max(4_194_304, "Stream tail buffer size must be between 1 and 4194304 bytes."),
   retention_days: requiredPositiveInteger()
     .min(1, "Retention days must be between 1 and 3650 days.")
     .max(3_650, "Retention days must be between 1 and 3650 days."),
@@ -434,7 +445,10 @@ export const defaultValues: SystemSettingsValues = {
   },
   diagnostics: {
     capture_anomalies: true,
+    capture_upstream_response: false,
     skip_image_operations: true,
+    max_response_body_bytes: 4_194_304,
+    stream_tail_bytes: 65_536,
     retention_days: 7,
   },
   models_sync: {

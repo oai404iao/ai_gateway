@@ -42,7 +42,6 @@ type SocketObservation struct {
 		StateError                             string  `json:"state_error"`
 		ResponseID                             *string `json:"response_id"`
 	} `json:"websocket"`
-	Error struct{ Code, Summary string }
 }
 
 func parseSocket(v []byte) (*SocketObservation, error) {
@@ -75,11 +74,6 @@ func parseSocket(v []byte) (*SocketObservation, error) {
 	if roles > 1 || f.Terminal != "" && (e.Created || e.MetadataOnly || e.Control != nil) {
 		return nil, ErrProtocol
 	}
-	if len(o.Error.Code) > 100 || len(o.Error.Summary) > 16<<10 || strings.IndexFunc(o.Error.Summary, func(r rune) bool { return unicode.IsControl(r) && r != '\t' && r != '\n' }) >= 0 || strings.IndexFunc(o.Error.Code, unicode.IsControl) >= 0 {
-		return nil, ErrProtocol
-	}
-	f.ErrorCode = o.Error.Code
-	f.ErrorSummary = o.Error.Summary
 	o.Facts = f
 	return &o, nil
 }
@@ -112,6 +106,9 @@ func (s *Socket) Read(ctx context.Context) ([]byte, *SocketObservation, error) {
 	for {
 		k, v, err := read(s.conn)
 		if err != nil {
+			if s.active || len(b) > 0 || obs != nil {
+				return nil, nil, ErrUncertain
+			}
 			return nil, nil, err
 		}
 		if s.terminal && k != end {
@@ -195,6 +192,9 @@ func (c *Client) ControlProxy(ctx context.Context, command string, metadata any,
 		return e
 	}
 	k, b, e := read(conn)
+	if e == ErrConnect || e == errInvalidAttempt {
+		return ErrUnavailable
+	}
 	if e != nil {
 		return e
 	}

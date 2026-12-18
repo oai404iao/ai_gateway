@@ -114,7 +114,7 @@ func valid(v object) bool {
 				return false
 			}
 		case "diagnostics":
-			if n("retention_days") > 3650 {
+			if n("retention_days") > 3650 || n("max_response_body_bytes") > 64<<20 || n("stream_tail_bytes") > 4<<20 {
 				return false
 			}
 		case "request_retry":

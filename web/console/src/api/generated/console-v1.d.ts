@@ -1403,8 +1403,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Administrator-only redacted anomaly metadata for a request log entry.
-         *     Diagnostics never include headers or bodies. Returns 404 when no
+         * @description Administrator-only zero-redaction raw upstream response and anomaly
+         *     diagnostics record for a request log entry. Returns 404 when no
          *     diagnostic record was captured or diagnostic persistence is disabled.
          */
         get: operations["getRequestLogDiagnostics"];
@@ -2209,36 +2209,47 @@ export interface components {
             max_selections: number;
         };
         SystemDiagnosticsSettings: {
-            /**
-             * @description Save redacted anomaly metadata when the gateway has a diagnostics directory.
-             * @default true
-             */
+            /** @default true */
             capture_anomalies: boolean;
-            /**
-             * @description Exclude image generation and editing from diagnostics.
-             * @default true
-             */
+            /** @default false */
+            capture_upstream_response: boolean;
+            /** @default true */
             skip_image_operations: boolean;
-            /** @default 7 */
+            /** @default 4194304 */
+            max_response_body_bytes: number;
+            /** @default 65536 */
+            stream_tail_bytes: number;
             retention_days: number;
         };
         /** @enum {string} */
-        DiagnosticTriggerKind: "succeeded_without_usage" | "usage_clamped" | "upstream_http_error" | "stream_terminal_error" | "plugin_or_policy_error" | "oversized_sse_frame";
+        DiagnosticTriggerKind: "completed_upstream_capture" | "succeeded_without_usage" | "usage_clamped" | "upstream_http_error" | "stream_terminal_error" | "plugin_or_policy_error" | "oversized_sse_frame";
         RequestLogDiagnostics: {
             /** Format: uuid */
             request_id: string;
             captured_at: components["schemas"]["DateTime"];
             trigger_kind: components["schemas"]["DiagnosticTriggerKind"];
+            client_model: string;
+            upstream_model?: string | null;
             api_operation: string;
             request_protocol: string;
             outcome: string;
-            usage_diagnostic: {
-                /** @enum {boolean} */
-                redacted: true;
-                error_code?: string;
-                /** @description Standard HTTP status text, never a provider message. */
-                error_summary?: string;
-            };
+            upstream_status?: number | null;
+            upstream_headers: string[][];
+            upstream_body?: string | null;
+            /** @enum {string} */
+            upstream_body_encoding: "utf8" | "base64";
+            /** Format: int64 */
+            upstream_body_bytes: number;
+            upstream_body_truncated: boolean;
+            terminal_frame?: string | null;
+            stream_tail?: string | null;
+            usage_diagnostic?: {
+                [key: string]: unknown;
+            } | null;
+            request_body?: string | null;
+            /** Format: int64 */
+            request_body_bytes?: number;
+            request_body_truncated?: boolean;
         };
         SystemSettingsInput: {
             /** @description User-visible HTTP(S) base URLs for the OpenAI-compatible data plane. */

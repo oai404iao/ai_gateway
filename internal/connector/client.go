@@ -18,6 +18,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/oai404iao/ai_gateway/internal/upstream"
 	"golang.org/x/sys/unix"
@@ -40,6 +41,9 @@ const (
 
 var ErrProtocol = errors.New("invalid connector response")
 var ErrUnavailable = errors.New("connector unavailable")
+var errInvalidAttempt = errors.New("connector rejected attempt")
+var ErrConnect = errors.New("connector upstream connection failed")
+var ErrHandshake = errors.New("upstream rejected WebSocket handshake")
 var ErrUncertain = errors.New("connector dispatch uncertain")
 
 func write(w io.Writer, k byte, p []byte) error {
@@ -73,9 +77,23 @@ func read(r io.Reader) (byte, []byte, error) {
 		return 0, nil, ErrUncertain
 	}
 	if k == failure {
-		var f struct{ Phase string }
-		if json.Unmarshal(v, &f) == nil && (f.Phase == "prepare" || f.Phase == "connect") {
-			return 0, nil, ErrUnavailable
+		var f struct{ Phase, Code string }
+		if json.Unmarshal(v, &f) == nil {
+			switch f.Phase {
+			case "prepare":
+				switch f.Code {
+				case "invalid_credential", "invalid_context", "invalid_settings":
+					return 0, nil, ErrUnavailable
+				}
+				return 0, nil, errInvalidAttempt
+			case "connect":
+				switch f.Code {
+				case "connect_failed":
+					return 0, nil, ErrConnect
+				case "ws_handshake_rejected", "ws_unauthorized":
+					return 0, nil, ErrHandshake
+				}
+			}
 		}
 		return 0, nil, ErrUncertain
 	}
@@ -313,8 +331,25 @@ func (c *Client) Do(ctx context.Context, r Request) (*http.Response, error) {
 	return &http.Response{StatusCode: h.Status, Header: headers, Body: s}, nil
 }
 func parse(v []byte) (upstream.Facts, error) {
-	var f upstream.Facts
-	if json.Unmarshal(v, &f) != nil || f.MissingTerminal && f.Terminal != "" || f.UsageInvalid && f.Usage != nil || len(f.Model) > 1200 || len(f.ServiceTier) > 32 {
+	var wire struct {
+		upstream.Facts
+		Error struct{ Code, Summary string }
+	}
+	if json.Unmarshal(v, &wire) != nil {
+		return upstream.Facts{}, ErrProtocol
+	}
+	f := wire.Facts
+	if len(f.TerminalFrame) > 64<<10 {
+		f.TerminalFrame = ""
+	}
+	if len(f.RawUsage) > 64<<10 {
+		f.RawUsage = nil
+	}
+	f.ErrorCode, f.ErrorSummary = wire.Error.Code, wire.Error.Summary
+	if len(f.ErrorCode) > 100 || len(f.ErrorSummary) > 16<<10 || strings.IndexFunc(f.ErrorCode, unicode.IsControl) >= 0 || strings.IndexFunc(f.ErrorSummary, func(r rune) bool { return unicode.IsControl(r) && r != '\t' && r != '\n' }) >= 0 {
+		return upstream.Facts{}, ErrProtocol
+	}
+	if f.MissingTerminal && f.Terminal != "" || f.UsageInvalid && f.Usage != nil || len(f.Model) > 1200 || len(f.ServiceTier) > 32 {
 		return f, ErrProtocol
 	}
 	switch f.Terminal {

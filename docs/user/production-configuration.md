@@ -76,13 +76,22 @@ Go 版共用数据库连接池，PostgreSQL 默认 `database.max_connections = 1
 
 `request_logging.spool_directory` 指向本实例专用根目录。本基线首次启动时使用独立空目录；同一实例重启时保留目录及对应数据库。换基线的存储准备见[切换指南](upgrades.md#请求日志目录切换)。
 
-### 脱敏诊断存储
+### 原始诊断存储
 
-省略 `[diagnostics].directory` 即关闭本地诊断。配置目录后，Go 只将脱敏的异常元数据写入 `redacted-v1/`，不读取旧版抓包。默认总量上限为 4 GiB，保留天数由系统设置控制。旧版原始响应抓包选项在 Go 版不生效。
+省略 `[diagnostics].directory` 即关闭本地诊断。配置后，网关按数据库中的设置把未脱敏记录写入 `raw-v1/`，默认容量 4 GiB，默认保留 7 天。不会迁移或清理 `redacted-v1/`。**升级前先检查 `capture_upstream_response`**：库中已启用时，成功请求也会保存。详见[原始诊断](observability.md#原始诊断与异常排查)。
 
 ### 日志级别
 
-Go 使用标准库 `slog` 记录启动失败、回放错误和待核对请求 ID。旧版 Rust 的 `[observability].filter` 不再控制日志。由运行环境负责轮转。
+在 TOML 中配置 `[observability].filter`，重启生效。运行日志写到标准错误，由运行环境负责轮转。调整级别不会关闭请求日志、计费或异常诊断。
+
+```toml
+[observability]
+filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
+```
+
+可直接写 `filter = "warn"`，也可用逗号分隔多个目标。`ai_gateway` 控制应用日志。`ai_gateway::application::proxy` 在 `info` 记录完成和换路，`debug` 增加请求接纳事件。`ai_gateway::request_log_metrics` 在 `info` 记录启动恢复和定时重载时的日志积压。`tower_http` 控制 HTTP 服务端错误输出。未指定的子目标继承应用级别；仅指定部分目标且没有全局级别时，其余目标按 `error` 处理。
+
+支持 `trace`、`debug`、`info`、`warn`、`error` 和 `off`。不支持任意 Rust 模块或表达式。未知目标或级别会导致启动失败。命令执行失败仍会写标准错误。
 
 ## PostgreSQL 调优
 

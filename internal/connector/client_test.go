@@ -103,3 +103,15 @@ func TestConnector(t *testing.T) {
 		t.Fatal(e, res.Body.(*Stream).Facts)
 	}
 }
+
+func TestObservationError(t *testing.T) {
+	facts, err := parse([]byte(`{"error":{"code":"overloaded","summary":"Server overloaded.\n\n{\"error\": {}}"}}`))
+	if err != nil || facts.ErrorCode != "overloaded" || !strings.HasPrefix(facts.ErrorSummary, "Server overloaded.") {
+		t.Fatal(facts, err)
+	}
+	for _, data := range []string{`{"error":{"code":"bad\ncode"}}`, `{"error":{"summary":"\u0000"}}`, `{"error":{"summary":"` + strings.Repeat("x", 16385) + `"}}`} {
+		if _, err := parse([]byte(data)); !errors.Is(err, ErrProtocol) {
+			t.Fatal("invalid error accepted")
+		}
+	}
+}

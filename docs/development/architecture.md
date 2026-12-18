@@ -38,7 +38,7 @@ Console 写操作验证、审计并提交变更，随后发布完整的 `routing
 3. **选路。** 以操作和客户端模型查规则，按授权、模型匹配、可用性和粘性筛选候选，从最低可用优先级的层按权重选取。Chat、Responses HTTP、Responses WS、独立搜索、Images generation 和 edit 各自选路。
 4. **派发前记录。** 持久化请求 intent，预留终态空间；写入失败返回 `503 request_log_unavailable`，此时尚未派发。自动重试共用这条逻辑请求记录。
 5. **Stage 2：逐候选转化与连接器适配（Per-Attempt Transform & Connector Adapt）。** 每次尝试（含 retry 切换候选）写入候选的上游模型，按模板及渠道覆盖执行[受限变换](transform-dsl.md)（`request_json` / `request_headers`）。连接器准备目标、body 与协议 Header，宿主清理 hop-by-hop 和禁止转发的 Header，应用上游认证并在发送前复核。普通请求若无需变换或删改，可保留原始请求字节；Images edit 的截取和回放见[Images 实现](openai-images.md)。
-6. **传输与响应。** 通用请求由 Go 的 `net/http` 或 WS 客户端发送。Codex 请求交给常驻 Rust 子进程。两条路径都先观察上游字节与事件，再执行显示变换。响应档位优先于请求档位；没有可用用量时不估算费用。诊断文件不保存原始请求或响应体。
+6. **传输与响应。** 通用请求由 Go 的 `net/http` 或 WS 客户端发送。Codex 请求交给常驻 Rust 子进程。两条路径都先观察上游字节与事件，再执行显示变换。响应档位优先于请求档位；没有可用用量时不估算费用。启用诊断后，原始请求和响应单独保存，不参与结算。
 
 普通 HTTP 连接失败或命中可重试状态码时，可在向客户端发响应前更换候选；排除的是已尝试的能力/模型组合。Images 和 Codex 派发后不重试。已向客户端发送响应头或数据后，不再切换候选。
 

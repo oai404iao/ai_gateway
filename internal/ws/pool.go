@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/oai404iao/ai_gateway/internal/connector"
 )
 
 type Handler struct {
@@ -96,7 +97,7 @@ func (h *Handler) Close() {
 
 type poolKey struct {
 	owner, transport [32]byte
-	route            string
+	route            Route
 }
 
 func fingerprint(fields ...any) [32]byte {
@@ -159,10 +160,13 @@ func dialSocket(ctx context.Context, a Attempt, limitBytes int64) (Upstream, int
 
 	conn, resp, err := websocket.Dial(ctx, a.URL, &websocket.DialOptions{HTTPClient: &client, HTTPHeader: a.Header, CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
-		if resp != nil && resp.Body != nil {
-			resp.Body.Close()
+		if resp != nil {
+			if resp.Body != nil {
+				resp.Body.Close()
+			}
+			return nil, 0, connector.ErrHandshake
 		}
-		return nil, 0, err
+		return nil, 0, connector.ErrConnect
 	}
 	conn.SetReadLimit(limitBytes)
 	limit, _ := strconv.ParseInt(resp.Header.Get("x-codex-websocket-max-message-bytes"), 10, 64)

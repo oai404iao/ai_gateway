@@ -14,7 +14,7 @@
 | 嵌入 UI | 只由 Console listener 提供，不能放到数据面端口 |
 | PostgreSQL | 默认仅宿主 loopback 或 Compose 内部网络，不应直接暴露公网 |
 
-Gateway 不终止 TLS。反向代理需允许流式响应和 WebSocket Upgrade，并设置覆盖模型响应时长的超时；不要无意删除用于会话隔离的允许 Header。`allowed_origins` 只列真实浏览器来源，不使用 `*`；CORS 不能替代鉴权和网络访问控制。
+Gateway 不终止 TLS。反向代理需允许流式响应和 WebSocket Upgrade，并设置覆盖模型响应时长的超时；不要无意删除用于会话隔离的允许 Header。同源 Console 不需要 CORS 授权。反向代理应保留外部 `Host` 和浏览器发送的 `Sec-Fetch-Site`。仅在需要跨源访问时把可信的 HTTP(S) 来源列入 `allowed_origins`，不能使用 `*`。未列入的来源不获跨域读取权限，跨站写入会被拒绝。CORS 不能替代鉴权。
 
 ## 保护配置与凭证
 
@@ -22,7 +22,7 @@ Gateway 不终止 TLS。反向代理需允许流式响应和 WebSocket Upgrade�
 - 普通用户和管理员可以按产品权限查看已保存的客户端 API Key；管理员还可从通用上游凭证详情读取静态密钥。不要假设这些值只有创建时可见。
 - 常规 Codex 列表和详情不返回已保存 Token；管理员显式导出会获得原始 Token 和代理认证信息。按未加密密钥备份处理导出包，不放入工单、截图或日志。
 - 数据库及其备份包含秘密；当前未额外提供上游秘密的列级静态加密。文件权限、磁盘加密和受保护备份由部署方落实。
-- `[diagnostics].directory` 仅保存脱敏异常元数据。旧版抓包可能含有原始响应，需要单独保护。目录权限保持 `0700`，不要把诊断文件附在公开工单中。
+- `[diagnostics].directory` 可能保存未脱敏的请求、响应和上游响应头。只有管理员能通过 Console 读取，但主机上的文件、快照和下载副本也需按密钥保护。目录权限保持 `0700`，不要把诊断文件附在公开工单中。
 
 - 上游改地址前先审核凭证[允许的完整 Base URL](upstream-credentials.md#限定允许的目标地址)。
 

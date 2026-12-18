@@ -18,7 +18,7 @@
 
 系统负载页每 5 秒读取 `GET /console/v1/system/load`，不是集群汇总。Linux 提供主机与进程 CPU、内存、文件描述符等指标；不支持的字段以及首次采样的 CPU 百分比可为 `null`。
 
-对比数据库连接占用、入口与结算积压。Go 使用同一个数据库池，不能把不同视图的连接数相加。未采集到的计数不是零。另检查图片临时目录和请求日志目录各自的可用空间，见[两类存储](production-configuration.md#区分两类-spool)。
+对比数据库连接占用、入口与结算积压。Go 使用同一个数据库池，不能把不同视图的连接数相加。半开数表示当前占用试探名额的渠道数。投影和结算累计行数按本实例提交的新增行计算，重放同一 UUID 不重复计数。未设置独立投影队列，其指标为 `null`，不代表零积压。另检查图片临时目录和请求日志目录各自的可用空间，见[两类存储](production-configuration.md#区分两类-spool)。
 
 ## 查询请求日志
 
@@ -32,11 +32,18 @@
 | 耗时 | TTFT 是首 Token 耗时；输出 TPS 为 `output_tokens / ((total_duration_ms - ttft_ms) / 1000)`。证据不足时不显示。 |
 | 成本 | 使用请求时价格；`Peak` 表示请求开始时命中的 UTC 时段倍率大于 1。未计价不同于已知零费用。 |
 
-详情中的 `Service tier`（以及发生覆写/降级时的 `Requested service tier`）、状态码、错误代码和错误详情用于排障；最多保留 16 KiB 的错误详情，可能含上游原始文本片段或结构化错误，分享前请检查。
+详情中的 `Service tier`（以及发生覆写/降级时的 `Requested service tier`）、状态码、错误代码和错误详情用于排障；网关优先记录上游错误码、消息和结构化错误详情。错误码最多 100 字节，摘要最多 16 KiB。缺失的字段才使用网关说明。成功时摘要为空。上游返回的内容不做脱敏，请注意个人请求日志和导出文件的可见范围。
 
-## 脱敏诊断与异常排查
+模型不存在或调用方无权访问时，日志记为 `rejected / model_not_found`，不生成结算回执。已匹配规则但无健康渠道时，记为 `failed / no_healthy_channel`，按策略生成零额回执。两者都没有上游用量。
 
-配置 `[diagnostics].directory` 并启用异常记录后，管理员可通过 `GET /console/v1/request-logs/{id}/diagnostics` 查看脱敏元数据。Go 不保存原始请求体、响应体或 Header，也不读取旧版抓包。`max_total_bytes` 控制目录容量，`retention_days` 控制保留天数。未配置目录时不会落盘。
+## 原始诊断与异常排查
+
+配置 `[diagnostics].directory` 后，管理员可在全局请求日志详情中查看原文，或调用 `GET /console/v1/request-logs/{id}/diagnostics`。记录不脱敏。未配置目录时不保存。
+
+- `capture_anomalies` 默认开启，记录上游错误、流异常、用量截限或缺失等情况。`capture_upstream_response` 默认关闭，打开后成功请求也会保存。`skip_image_operations` 默认跳过图片操作，不保存 multipart 上传文件。
+- JSON 请求体是网关完成改写后的内容。Codex 连接器还可能继续改写。响应体取自解压后、展示变换前；WS 帧以换行分隔。`max_response_body_bytes` 分别限制请求体和响应体，默认各 4 MiB。查看字节数、截断标记和编码后再分析原文。
+- `stream_tail_bytes` 默认保留最后 64 KiB。终帧和原始用量可能因帧大小或连接器消息上限而缺失。
+- `max_total_bytes` 限制磁盘容量，`retention_days` 限制保留时间。记录异步写入，队列满或写入失败不阻断计费。没有诊断记录不代表请求未派发。
 
 ## 跟踪请求日志与结算
 

@@ -476,14 +476,28 @@ export const adminSystemPluginsUsersZhCN = {
   Revision: "修订版",
   "Select an option": "请选择",
   Version: "版本",
-  Diagnostics: "诊断",
-  "Only administrators can view diagnostics. Set [diagnostics].directory on the gateway host to enable storage.":
-    "只有管理员可以查看诊断记录。需在网关主机配置 [diagnostics].directory 才能保存记录。",
-  "Save anomaly metadata": "保存异常元数据",
-  "Save redacted metadata for failed requests. Diagnostics never include headers or bodies.":
-    "仅保存失败请求的脱敏元数据，不记录请求或响应的标头和正文。",
-  "Skip image operations": "跳过图片操作",
-  "Exclude image generation and editing from diagnostics.": "不保存图片生成和编辑请求的诊断记录。",
+  Diagnostics: "原始响应与诊断",
+  "Administrator-only zero-redaction diagnostic capture. Requires [diagnostics].directory to be configured on the gateway host.":
+    "仅管理员可见的零脱敏诊断抓包。需在网关主机配置 [diagnostics].directory 后生效。",
+  "Automatic anomaly capture": "异常自动抓包",
+  "Automatically persist raw diagnostic context on upstream HTTP errors, stream errors, clamped usage, or missing usage.":
+    "在上游 HTTP 错误、流错误、用量被截断或缺失用量时自动落盘原始诊断上下文。",
+  "Capture raw upstream response headers and body": "记录上游原始响应头与响应体",
+  "Save the JSON request, upstream response headers and body for every completed request. Changes apply without restarting the gateway.":
+    "为每个已完成的请求保存 JSON 请求体、上游原始响应头和响应体。保存设置后无需重启。",
+  "Skip image operation response bodies": "跳过图片路径响应体",
+  "Skip diagnostic capture for image generation and image editing.":
+    "不保存图片生成和图片编辑请求的诊断记录。",
+  "Max response body size (bytes)": "最大响应体大小（字节）",
+  "Stream tail buffer size (bytes)": "流尾部缓冲大小（字节）",
+  "Applies to each JSON request and response separately. Range: 1 B to 64 MiB. Default: 4 MiB.":
+    "JSON 请求体与响应体分别受此限制。范围为 1 B 至 64 MiB，默认 4 MiB。",
+  "Range: 1 B – 4 MiB (4,194,304 bytes). Default: 64 KiB (65,536).":
+    "范围：1 B – 4 MiB（4,194,304 字节）。默认：64 KiB（65,536）。",
+  "Max response body size must be between 1 and 67108864 bytes.":
+    "最大响应体大小必须在 1 至 67108864 字节之间。",
+  "Stream tail buffer size must be between 1 and 4194304 bytes.":
+    "流尾部缓冲大小必须在 1 至 4194304 字节之间。",
   "Request size limits": "请求大小限制",
   "Model sync": "模型同步",
   "Limits apply to incoming proxy requests and take effect immediately after saving.":
@@ -508,7 +522,8 @@ export const adminSystemPluginsUsersZhCN = {
     "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：128 MiB（134,217,728）。",
   "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728). Cannot exceed the image edit multipart body limit.":
     "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：128 MiB（134,217,728）。不能超过图片编辑表单请求体限额。",
-  "Range: 1 to 3,650 days. Default: 7.": "范围：1 至 3,650 天。默认：7 天。",
+  "Range: 1 – 3,650 days. Default: 7. Applied during periodic background cleanup.":
+    "范围：1 – 3,650 天。默认：7。按后台定期清理任务生效。",
   "HTTPS URL without credentials or fragments. Default: https://models.dev/api.json.":
     "不含凭据或片段的 HTTPS URL。默认：https://models.dev/api.json。",
   "Range: 1 – 300 seconds. Default: 15.": "范围：1 – 300 秒。默认：15。",

@@ -17,11 +17,13 @@ import (
 
 	"github.com/oai404iao/ai_gateway/internal/affinity"
 	"github.com/oai404iao/ai_gateway/internal/billing"
+	"github.com/oai404iao/ai_gateway/internal/diagnostics"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/transform"
 )
 
 type Key struct {
+	scope                         [32]byte
 	ID, User                      string
 	Permissions, Groups, Channels []string
 	Expires                       time.Time
@@ -39,6 +41,7 @@ type Proxy struct {
 	Password *string `json:"password,omitempty"`
 }
 type Candidate struct {
+	proxyHash                                                                                                                 [32]byte
 	Plan                                                                                                                      *transform.Plan
 	Proxy                                                                                                                     *Proxy
 	Settings                                                                                                                  json.RawMessage
@@ -57,13 +60,9 @@ type Route struct {
 	Candidates                                []*Candidate
 }
 type Settings struct {
-	Diagnostics struct {
-		Capture    bool `json:"capture_anomalies"`
-		SkipImages bool `json:"skip_image_operations"`
-		Days       int  `json:"retention_days"`
-	} `json:"diagnostics"`
-	Affinity    affinity.Policy `json:"-"`
-	AffinityRaw json.RawMessage `json:"session_affinity"`
+	Diagnostics diagnostics.Settings `json:"diagnostics"`
+	Affinity    affinity.Policy      `json:"-"`
+	AffinityRaw json.RawMessage      `json:"session_affinity"`
 	WS          struct {
 		Idle int `json:"max_idle_connections"`
 		TTL  int `json:"idle_timeout_seconds"`
@@ -93,6 +92,7 @@ type Settings struct {
 	} `json:"passive_health"`
 }
 type Snapshot struct {
+	Models   []ListedModel
 	keys     map[[32]byte]*Key
 	Routes   map[[2]string]*Route
 	Settings Settings
@@ -107,10 +107,25 @@ func (s *Snapshot) Authenticate(secret string) *Key {
 }
 
 type Runtime struct {
-	active atomic.Pointer[Snapshot]
-	mu     sync.Mutex
+	active    atomic.Pointer[Snapshot]
+	mu        sync.Mutex
+	reconcile func(*Snapshot)
 }
 
+func (r *Runtime) SetReconciler(fn func(*Snapshot)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reconcile = fn
+	if s := r.Current(); s != nil {
+		fn(s)
+	}
+}
+func (r *Runtime) publish(s *Snapshot) {
+	if r.reconcile != nil {
+		r.reconcile(s)
+	}
+	r.active.Store(s)
+}
 func (r *Runtime) Current() *Snapshot { return r.active.Load() }
 func (r *Runtime) Reload(ctx context.Context, db *sql.DB, sqlite bool) error {
 	return r.reload(ctx, db, sqlite, false)
@@ -124,7 +139,7 @@ func (r *Runtime) reload(ctx context.Context, db *sql.DB, sqlite, afterCommit bo
 	// A committed revocation cannot fall back to the previous authorization snapshot.
 	defer func() {
 		if err != nil && afterCommit {
-			r.active.Store(&Snapshot{})
+			r.publish(&Snapshot{})
 		}
 	}()
 	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
@@ -143,7 +158,7 @@ func (r *Runtime) reload(ctx context.Context, db *sql.DB, sqlite, afterCommit bo
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	r.active.Store(s)
+	r.publish(s)
 	return nil
 }
 func timestamp(v any) (time.Time, error) {
@@ -172,6 +187,7 @@ func query(ctx context.Context, tx *sql.Tx, q string, scan func(*sql.Rows) error
 }
 func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 	cfg := &s.Settings
+	cfg.Diagnostics = diagnostics.Settings{Capture: true, SkipImages: true, MaxBody: 4 << 20, Tail: 64 << 10, Days: 7}
 	cfg.WS.Idle = 32
 	cfg.Limits.Body = 32 << 20
 	cfg.Limits.WS = 16 << 20
@@ -192,6 +208,9 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	if d := cfg.Diagnostics; d.MaxBody < 1 || d.MaxBody > 64<<20 || d.Tail < 1 || d.Tail > 4<<20 || d.Days < 1 || d.Days > 3650 {
+		return errors.New("invalid diagnostics settings")
 	}
 	if cfg.Limits.Body <= 0 || cfg.Limits.WS <= 0 || cfg.Limits.Edit <= 0 || cfg.Limits.File <= 0 || cfg.Retry.Max < 0 || cfg.Retry.Max > 100 || cfg.Health.Threshold < 1 {
 		return errors.New("invalid forwarding policy")
@@ -288,6 +307,19 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 	}); err != nil {
 		return err
 	}
+	if err = s.loadModels(ctx, tx, sqlite); err != nil {
+		return err
+	}
+	slices.SortFunc(s.Models, func(a, b ListedModel) int { return strings.Compare(a.Slug, b.Slug) })
+	for _, k := range byID {
+		slices.Sort(k.Groups)
+		slices.Sort(k.Channels)
+		scope, err := json.Marshal([2][]string{k.Groups, k.Channels})
+		if err != nil {
+			return err
+		}
+		k.scope = sha256.Sum256(scope)
+	}
 	return query(ctx, tx, routeSQL, func(row *sql.Rows) error {
 		var r Route
 		var c Candidate
@@ -339,7 +371,13 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 					break
 				}
 			}
-
+			if c.Proxy != nil {
+				raw, err := json.Marshal(c.Proxy)
+				if err != nil {
+					return err
+				}
+				c.proxyHash = sha256.Sum256(raw)
+			}
 		}
 		if c.Connector == "codex" {
 			c.Settings = settings
@@ -421,4 +459,79 @@ const routeSQL = `SELECT r.id,r.operation,m.id,m.source_model_id,m.currency,m.pr
 func Validate(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 	s := &Snapshot{keys: make(map[[32]byte]*Key), Routes: make(map[[2]string]*Route)}
 	return s.load(ctx, tx, sqlite)
+}
+
+type ListedModel struct {
+	Slug, DisplayName string
+	Capabilities      json.RawMessage
+	ServiceTiers      []ModelTier
+	grants            []modelGrant
+}
+
+type ModelTier struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Description *string `json:"description,omitempty"`
+}
+
+type modelGrant struct{ group, channel, operation string }
+
+func (m *ListedModel) Access(k *Key) (visible, websocket bool) {
+	for _, g := range m.grants {
+		if k.Permits(&Candidate{Group: g.group, Channel: g.channel}) {
+			visible = true
+			if g.operation == "responses-ws" {
+				return true, true
+			}
+		}
+	}
+	return visible, false
+}
+
+// A disabled channel can still advertise a model, but only to keys with a grant
+// for a capability that actually lists the chosen upstream model.
+func (s *Snapshot) loadModels(ctx context.Context, tx *sql.Tx, sqlite bool) error {
+	available := "x.upstream_model=ANY(c.available_models)"
+	if sqlite {
+		available = "ag_array_contains(c.available_models,x.upstream_model)"
+	}
+	return query(ctx, tx, `SELECT m.source_model_id,m.display_name,m.advanced_billing,g.id,ch.id,r.operation
+ FROM model_operation_rules r JOIN model_routing_profiles p ON p.id=r.model_routing_profile_id JOIN models m ON m.id=p.model_id
+ JOIN model_capability_tiers t ON t.rule_id=r.id AND t.operation=r.operation JOIN model_capability_candidates x ON x.tier_id=t.id AND x.operation=t.operation
+ JOIN channel_capabilities c ON c.id=x.capability_id AND c.operation=x.operation JOIN upstream_channels ch ON ch.id=c.channel_id
+ JOIN routing_groups g ON g.id=ch.group_id JOIN upstream_accesses a ON a.id=ch.access_id
+ WHERE r.enabled AND m.enabled AND m.deleted_at IS NULL AND c.deleted_at IS NULL AND ch.deleted_at IS NULL AND g.deleted_at IS NULL AND a.deleted_at IS NULL AND `+available+` ORDER BY m.id`, func(row *sql.Rows) error {
+		var slug, displayName string
+		var raw []byte
+		var grant modelGrant
+		if err := row.Scan(&slug, &displayName, &raw, &grant.group, &grant.channel, &grant.operation); err != nil {
+			return err
+		}
+		if len(s.Models) == 0 || s.Models[len(s.Models)-1].Slug != slug {
+			var metadata struct {
+				Capabilities json.RawMessage `json:"client_capabilities"`
+				Tiers        []struct {
+					ID          string
+					Enabled     *bool
+					Description *string
+				} `json:"service_tiers"`
+			}
+			if err := json.Unmarshal(raw, &metadata); err != nil {
+				return err
+			}
+			if strings.TrimSpace(displayName) == "" {
+				displayName = slug
+			}
+			m := ListedModel{Slug: slug, DisplayName: displayName, Capabilities: metadata.Capabilities, ServiceTiers: []ModelTier{}}
+			for _, tier := range metadata.Tiers {
+				if tier.Enabled == nil || *tier.Enabled {
+					m.ServiceTiers = append(m.ServiceTiers, ModelTier{tier.ID, tier.ID, tier.Description})
+				}
+			}
+			s.Models = append(s.Models, m)
+		}
+		m := &s.Models[len(s.Models)-1]
+		m.grants = append(m.grants, grant)
+		return nil
+	})
 }

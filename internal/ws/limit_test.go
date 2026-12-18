@@ -1,0 +1,27 @@
+package ws_test
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+func TestAdvertisedHandshakeLimit(t *testing.T) {
+	f := start(t, 1, nil)
+	for _, limit := range []int64{16 << 20, 1 << 20} {
+		if limit != 16<<20 {
+			f.handler.UpdateLimits(1, time.Minute, time.Hour, limit)
+		}
+		c, res, err := websocket.Dial(f.ctx, f.addr, &websocket.DialOptions{HTTPHeader: http.Header{"X-Key": {"k"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.CloseNow()
+		if got := res.Header.Get("x-codex-websocket-max-message-bytes"); got != fmt.Sprint(limit) {
+			t.Errorf("got %q on upgrade, want %d", got, limit)
+		}
+	}
+}

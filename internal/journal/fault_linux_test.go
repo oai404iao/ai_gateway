@@ -101,3 +101,25 @@ func TestInterruptedJournalWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestReplayDirectorySyncFailure(t *testing.T) {
+	if os.Getenv("GATEWAY_TEST_REPLAY_SYNC") == "1" {
+		j := openTest(t, "spool")
+		must(t, j.Admit("a", []byte("intent")))
+		must(t, j.Finish("a", []byte("done")))
+		failSync(t)
+		if err := j.Replay(func(string, []byte) error { return nil }); !errors.Is(err, unix.EIO) {
+			t.Fatal(err)
+		}
+		if stats := j.Stats(); stats.ReplayFailures != 1 || stats.AppendFailures != 0 {
+			t.Fatal(stats)
+		}
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestReplayDirectorySyncFailure$")
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "GATEWAY_TEST_REPLAY_SYNC=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("helper: %v %s", err, out)
+	}
+}

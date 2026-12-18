@@ -42,6 +42,7 @@ type window struct {
 type Advanced struct {
 	tiers      []contextTier
 	services   map[string]serviceTier
+	supported  []string
 	requests   []requestRule
 	windows    []window
 	maxRequest decimal
@@ -125,6 +126,12 @@ func ParseAdvanced(raw []byte) (Advanced, error) {
 			return Advanced{}, errPolicy
 		}
 		a.services[t.ID] = t
+		if string(t.Enabled) != "false" {
+			a.supported = append(a.supported, t.ID)
+		}
+	}
+	if _, ok := a.services["default"]; !ok {
+		a.supported = append([]string{"default"}, a.supported...)
 	}
 
 	for _, rule := range cfg.Requests {
@@ -251,6 +258,8 @@ func EffectiveTier(observed, requested string) string {
 	}
 	return id
 }
+
+func (a Advanced) SupportedServiceTiers() []string { return append([]string(nil), a.supported...) }
 
 func (a Advanced) ValidateTier(raw string) (string, error) {
 	id := normalize(raw)

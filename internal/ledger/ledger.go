@@ -82,79 +82,113 @@ func (r row) insert(ctx context.Context, tx *sql.Tx, table string) (bool, error)
 }
 
 func Persist(ctx context.Context, db *sql.DB, sqlite bool, e Event) error {
+	return new(Pipeline).Persist(ctx, db, sqlite, e)
+}
+
+func (p *Pipeline) Ingest(ctx context.Context, db *sql.DB, sqlite bool, id string, payload []byte) (Event, error) {
+	var e Event
+	if json.Unmarshal(payload, &e) != nil || e.ID != id {
+		p.ingressFailures.Add(1)
+		return Event{}, errors.New("invalid terminal event")
+	}
+	return e, p.Persist(ctx, db, sqlite, e)
+}
+
+func (p *Pipeline) Persist(ctx context.Context, db *sql.DB, sqlite bool, e Event) error {
 	if err := e.normalize(); err != nil {
+		p.ingressFailures.Add(1)
 		return err
 	}
 	payload, err := json.Marshal(e)
 	if err != nil {
+		p.ingressFailures.Add(1)
 		return err
 	}
-	if err = stage(ctx, db, sqlite, e, payload); err != nil {
+	pending, err := p.stage(ctx, db, sqlite, e, payload)
+	if err != nil {
+		p.ingressFailures.Add(1)
 		return fmt.Errorf("stage: %w", err)
 	}
 	var settlementErr error
 	if e.CostAmount != "" {
-		settlementErr = settle(ctx, db, sqlite, e.ID)
+		settlementErr = p.settle(ctx, db, sqlite, e.ID)
 	}
-	projectionErr := project(ctx, db, e, payload)
+	projectionErr := p.project(ctx, db, e, payload, pending)
 	return errors.Join(settlementErr, projectionErr)
 }
 
-func stage(ctx context.Context, db *sql.DB, sqlite bool, e Event, payload []byte) error {
+func (p *Pipeline) stage(ctx context.Context, db *sql.DB, sqlite bool, e Event, payload []byte) (bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
 	if sqlite {
 		if _, err = tx.ExecContext(ctx, `SELECT ag_set_time($1)`, time.Now().UnixMicro()); err != nil {
-			return err
+			return false, err
 		}
 	}
 	added, err := e.record(false).insert(ctx, tx, "request_metering_facts")
 	if err != nil {
-		return err
+		return false, err
 	}
+	pending := added
 	if !added {
-		var conflict bool
-		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM request_log_ingest WHERE request_log_id=$1 AND (schema_version<>$2 OR payload<>$3))`, e.ID, schemaVersion, payload).Scan(&conflict)
-		if err != nil {
-			return err
-		}
-		if conflict {
-			return ErrConflict
+		err = tx.QueryRowContext(ctx, `WITH pending AS (SELECT schema_version,payload FROM request_log_ingest WHERE request_log_id=$1) SELECT schema_version=$2 AND payload=$3 FROM pending`, e.ID, schemaVersion, payload).Scan(&pending)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			pending = false
+		case err != nil:
+			return false, err
+		case !pending:
+			return false, ErrConflict
 		}
 	} else {
 		var owned bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM api_keys WHERE id=$1 AND user_id=$2)`, e.APIKeyID, e.UserID).Scan(&owned); err != nil {
-			return err
+			return false, err
 		}
 		if !owned {
-			return errors.New("ledger: invalid key ownership")
+			return false, errors.New("ledger: invalid key ownership")
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO request_log_ingest(request_log_id,schema_version,payload,metered_at) VALUES($1,$2,$3,$4)`, e.ID, schemaVersion, payload, timestamp(time.Now()))
 		if err != nil {
-			return err
+			return false, err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO request_settlement_pending(request_id,completed_at) SELECT id,completed_at FROM request_metering_facts WHERE id=$1 AND amount_state IN ('priced','zero_by_policy')`, e.ID)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err == nil && added {
+		p.ingress.Add(1)
+	}
+	return pending, err
 }
 
-func project(ctx context.Context, db *sql.DB, e Event, payload []byte) error {
+func (p *Pipeline) project(ctx context.Context, db *sql.DB, e Event, payload []byte, pending bool) (err error) {
+	defer func() {
+		if err != nil {
+			p.projectionFailures.Add(1)
+			if pending {
+				p.deferred.Add(1)
+			}
+		}
+	}()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = e.record(true).insert(ctx, tx, "request_logs"); err != nil {
+	added, err := e.record(true).insert(ctx, tx, "request_logs")
+	if err != nil {
 		return fmt.Errorf("projection: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM request_log_ingest WHERE request_log_id=$1 AND schema_version=$2 AND payload=$3 AND metered_at IS NOT NULL`, e.ID, schemaVersion, payload); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err == nil && added {
+		p.projected.Add(1)
+	}
+	return err
 }

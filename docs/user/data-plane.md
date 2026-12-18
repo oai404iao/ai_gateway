@@ -11,7 +11,7 @@ curl --fail-with-body http://127.0.0.1:3000/v1/models \
 
 ## 选择接口
 
-`GET /health` 无需认证，返回 `204` 仅表示进程存活。`GET /v1/models` 需要 `proxy` 和 `models.read` 权限，默认返回 OpenAI 风格的 `data[]` 列表；当请求携带 `client_version` 查询参数或 `originator: codex*` Header 时，自动切换为 Codex 客户端兼容的 `models[]` 结构（包含模型 `client_capabilities` 与已启用的 `service_tiers` 元数据），并返回 `ETag` 支持 `If-None-Match` 条件缓存（命中时返回 `304 Not Modified`）。列表中出现模型不代表六种操作都可用；每种操作都需要自己的[能力、路由与渠道授权](routing.md)。
+`GET /health` 无需认证，返回 `204` 仅表示进程存活。`GET /v1/models` 需要 `proxy` 和 `models.read` 权限，默认返回 OpenAI 风格的 `data[]` 列表；当请求携带 `client_version` 查询参数或 `originator: codex*` Header 时，保留 `data[]` 并附加 Codex 客户端兼容的 `models[]` 结构（包含模型 `client_capabilities` 与已启用的 `service_tiers` 元数据），并返回 `ETag` 支持 `If-None-Match` 条件缓存（命中时返回 `304 Not Modified`）。压缩改变响应字节时会移除原 ETag。列表中出现模型不代表六种操作都可用；每种操作都需要自己的[能力、路由与渠道授权](routing.md)。
 
 | 操作 | 调用方式 | 传输 |
 | --- | --- | --- |
@@ -36,7 +36,12 @@ curl --fail-with-body http://127.0.0.1:3000/v1/models \
 
 上游和客户端分别协商响应压缩。网关可以流式解码上游 `gzip, deflate, br, zstd`，再按客户端支持的编码返回非 SSE 响应。已知小于 `1 KiB` 的响应不压缩；SSE 下游与 Range 请求上游均使用 identity。不支持的上游编码返回 `502 upstream_content_encoding_unsupported`，读取中发现压缩流损坏则终止响应并记录 `upstream_body_error`。
 
-普通 HTTP 请求在连接失败或等待响应头超时后可切换到未尝试的候选。也可显式配置按特定 4xx/5xx 状态码重试，但上游可能再次执行并收费。响应头或内容已发给客户端后不再重试。**图片、已派发的 Codex 请求、已发送的 WebSocket 消息均不自动重试**。策略见[故障转移设置](routing.md#管理故障转移自动禁用与定时测试)。
+HTTP 和 WebSocket 共用[故障转移设置](routing.md#管理故障转移自动禁用与定时测试)。每次换路都排除已经尝试的候选，按新候选重建请求。最终请求日志和费用只对应一次逻辑请求。
+
+- 连接器在派发前不可用时，可另选候选，不消耗重试次数。无效的请求体不会触发这种换路。
+- 普通 HTTP 在取得连接前失败，可按预算换路。已发出请求但等待响应头超时，不自动重发。显式配置按 4xx/5xx 状态码重试时，上游可能重复执行并收费。
+- WebSocket 升级成功后，`x-codex-websocket-max-message-bytes` 响应头给出单条消息的字节上限。只在上游连接尚未建立且未发送业务消息时换路。上游明确拒绝握手、已发送消息或续接已有响应时不换路。Codex 的握手失败分类需要配套新版连接器。
+- 已派发的图片、Codex HTTP 请求、绑定原响应的续接、已向客户端交付响应或派发结果不明的请求都不自动重发。
 
 ## 生成或编辑图片
 

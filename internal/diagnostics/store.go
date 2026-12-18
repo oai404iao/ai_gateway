@@ -1,10 +1,11 @@
-// Package diagnostics keeps bounded, redacted anomaly records, independent of metering.
+// Package diagnostics keeps bounded admin-only upstream captures, independent of metering.
 package diagnostics
 
 import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,9 +18,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
+	"github.com/oai404iao/ai_gateway/internal/upstream"
 )
 
-const maxRecord = 2048
+const maxRecord = 1 << 30
+const maxPending = 192 << 20
 const maxEntries = 65536
 
 var ErrCapacity = errors.New("diagnostics capacity too small for record")
@@ -31,6 +34,12 @@ type entry struct {
 }
 
 type Store struct {
+	pendingMu    sync.Mutex
+	pending      map[string]chan struct{}
+	pendingBytes int
+	jobs         chan record
+	stopped      chan struct{}
+
 	mu          sync.Mutex
 	dir         string
 	limit, used int64
@@ -45,8 +54,8 @@ func New(dir string, maxBytes int64, days int) (*Store, error) {
 	if dir == "" || maxBytes <= 0 {
 		return nil, os.ErrInvalid
 	}
-	// Raw records from the old gateway must never enter this reader or its eviction queue.
-	path := filepath.Join(dir, "redacted-v1")
+
+	path := filepath.Join(dir, "raw-v1")
 	if err := os.MkdirAll(path, 0700); err != nil {
 		return nil, err
 	}
@@ -80,6 +89,10 @@ func New(dir string, maxBytes int64, days int) (*Store, error) {
 	if err = s.SetRetention(days); err != nil {
 		return nil, err
 	}
+	s.pending = make(map[string]chan struct{})
+	s.jobs = make(chan record, 512)
+	s.stopped = make(chan struct{})
+	go s.run(s.jobs)
 	return s, nil
 }
 
@@ -120,31 +133,83 @@ func (s *Store) trim(now time.Time, need int64) error {
 	return nil
 }
 
-// Record never serializes a ledger event. Only persist the fields selected by project.
-func (s *Store) Record(e ledger.Event) error {
-	if s == nil {
-		return nil
+func (v record) size() int {
+	n := len(v.Request) + len(v.Body) + len(v.Frame) + len(v.Tail)
+	if v.Usage != nil {
+		n += len(v.Usage.Raw)
 	}
-	value, ok := project(e)
-	if !ok {
+	for _, pair := range v.Headers {
+		n += len(pair[0]) + len(pair[1])
+	}
+	return n
+}
+
+func (s *Store) Record(e ledger.Event, c *Capture, request []byte, facts upstream.Facts) error {
+	if s == nil || c == nil {
 		return nil
 	}
 	if !validID(e.ID) {
 		return os.ErrInvalid
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := time.Now().UTC()
-	value.At = now
+	value, ok := c.project(e, request, facts)
+	if !ok {
+		return nil
+	}
+	size := value.size()
+	s.pendingMu.Lock()
+	defer s.pendingMu.Unlock()
+	if s.jobs == nil {
+		return os.ErrClosed
+	}
+	if s.pending[e.ID] != nil {
+		return nil
+	}
+	if len(s.jobs) == cap(s.jobs) || size > maxPending-s.pendingBytes || int64(size) > s.limit {
+		return ErrCapacity
+	}
+	s.pending[e.ID] = make(chan struct{})
+	s.pendingBytes += size
+	s.jobs <- value
+	return nil
+}
+
+func (s *Store) run(jobs <-chan record) {
+	defer close(s.stopped)
+	for v := range jobs {
+		if err := s.write(v); err != nil {
+			slog.Warn("diagnostic write failed", "id", v.ID)
+		}
+		s.pendingMu.Lock()
+		close(s.pending[v.ID])
+		delete(s.pending, v.ID)
+		s.pendingBytes -= v.size()
+		s.pendingMu.Unlock()
+	}
+}
+
+func (s *Store) Close() {
+	s.pendingMu.Lock()
+	if s.jobs != nil {
+		close(s.jobs)
+		s.jobs = nil
+	}
+	s.pendingMu.Unlock()
+	<-s.stopped
+}
+
+func (s *Store) write(value record) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
 	size := int64(len(data))
 	if size > s.limit || size > maxRecord {
 		return ErrCapacity
 	}
-	if err = s.trim(now, 0); err != nil || s.seen[e.ID] {
+	if err = s.trim(now, 0); err != nil || s.seen[value.ID] {
 		return err
 	}
 	if err = s.trim(now, size); err != nil {
@@ -163,16 +228,22 @@ func (s *Store) Record(e ledger.Event) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(f.Name(), s.path(e.ID)); err != nil {
+	if err = os.Rename(f.Name(), s.path(value.ID)); err != nil {
 		return err
 	}
-	s.track(entry{e.ID, size, now})
+	s.track(entry{value.ID, size, now})
 	return nil
 }
 
 func (s *Store) read(id string) (record, error) {
 	if s == nil || !validID(id) {
 		return record{}, os.ErrNotExist
+	}
+	s.pendingMu.Lock()
+	done := s.pending[id]
+	s.pendingMu.Unlock()
+	if done != nil {
+		<-done
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -199,7 +270,7 @@ func (s *Store) read(id string) (record, error) {
 	if err != nil {
 		return record{}, err
 	}
-	if json.Unmarshal(data, &v) != nil || v.ID != id || !v.valid() {
+	if json.Unmarshal(data, &v) != nil || v.ID != id || v.At.IsZero() || v.Trigger == "" {
 		return record{}, os.ErrInvalid
 	}
 	return v, nil
@@ -235,6 +306,6 @@ func (s *Store) Register(m *http.ServeMux, svc *auth.Service) {
 			fail(500)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(value.view())
+		_ = json.NewEncoder(w).Encode(value)
 	})
 }
