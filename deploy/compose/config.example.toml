@@ -1,113 +1,45 @@
-# Container-oriented production baseline for docker-compose.prd.yaml.
-# Copy this file to ./config/config.prd.toml and review every security/network
-# boundary before deployment. The container entrypoint copies this file and
-# mounted secrets into a private runtime directory before dropping privileges.
-# The binary still loads TOML directly and does not load .env files.
-#
-# Generate the database password file used by the default Docker Compose stack:
-#   mkdir -p ./config
-#   openssl rand -hex 32 > ./config/postgres-password
-#   chmod 600 ./config/postgres-password
-
-# The managed volume holds immutable native artifacts and installation staging.
-# Installation and activation require administrator password confirmation.
-[plugins]
-directory = "/var/lib/ai-gateway/plugins"
-
+# Copy to ./config/config.prd.toml. The entrypoint stages TOML and Docker
+# secrets in private tmpfs before dropping privileges to UID 10001.
 [server]
-# The container must listen on all container interfaces. Host exposure remains
-# loopback-only by default in docker-compose.prd.yaml.
 host = "0.0.0.0"
 port = 3000
-# After this deadline, in-flight responses are cancelled during shutdown.
-# Keep the service-manager/container stop timeout longer than this value plus
-# request_logging.shutdown_drain_seconds.
 shutdown_grace_period_seconds = 60
 
 [request_limits]
-# Configure public request and WebSocket limits in Console System settings.
 image_edit_memory_bytes = 1_048_576
 image_edit_spool_directory = "/var/lib/ai-gateway/image-edit-spool"
-# Console management payloads such as model and route updates.
 console_body_bytes = 262_144
-# Login, refresh, password, and invitation payloads.
 auth_body_bytes = 16_384
 
 [database]
-# SQLite variant: url = "sqlite:///var/lib/ai-gateway/sqlite/gateway.sqlite"
-# Remove password_file and use docker-compose.sqlite.yaml (Linux/local volumes only).
-# SQLite max_connections is one writer plus readers (minimum 2, suggested 5);
-# connect_timeout_seconds bounds pool acquisition, with a fixed 5s SQLite busy timeout.
-# Prefer a password file over embedding credentials in TOML. Relative paths
-# are resolved from the process working directory. Inline URL passwords remain
-# supported for managed databases, but url and password_file are mutually
-# exclusive. URL-encode any inline password.
+# For docker-compose.sqlite.yaml, save as ./config/config.sqlite.toml,
+# remove password_file and use url = "sqlite:///var/lib/ai-gateway/sqlite/gateway.sqlite".
 url = "postgres://ai_gateway@postgres:5432/ai_gateway"
 password_file = "/run/ai-gateway/secrets/postgres_password"
-# The data plane does not query PostgreSQL per request. Ten connections are
-# normally sufficient for migrations, Console/control-plane operations and
-# reloads. Total server demand is approximately:
-#   gateway_instances * (database.max_connections
-#                        + request_logging.database_max_connections)
-# plus administration/monitoring headroom.
 max_connections = 10
 connect_timeout_seconds = 5
 
 [runtime_config]
-# Console mutations publish immediately in the local process. This periodic
-# reload is the cross-process/manual-database-change convergence fallback.
 reload_interval_seconds = 30
 
+[observability]
+# Set the proxy target to info for request completions and retries, debug for admissions.
+filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
+
 [request_logging]
-# Request paths append terminal events to this local durable spool before
-# notifying the asynchronous database pipeline. A full notification queue only
-# coalesces wakeups and does not discard the spooled event.
-queue_capacity = 1_024
-# Separate pool used only by spool ingestion, final-table projection, metrics,
-# and settlement. Four connections cover the four roles; adding connections
-# without adding worker concurrency usually increases database contention.
-database_max_connections = 4
-# PostgreSQL-only log pool size. SQLite shares database.max_connections across all repositories.
-# Production baseline for the COPY ingress and single final-table projector.
-# On machines below 4 GiB, halve these values; on 16+ GiB database hosts,
-# benchmark 8_192/4_096 before increasing worker concurrency.
-ingest_batch_size = 4_096
-projection_batch_size = 2_048
-# Billing is intentionally independent from ingestion and projection. This
-# combination scans less often while allowing up to 8K rows/s before database
-# execution time; use 250ms when sub-500ms soft-quota freshness is required.
-settlement_batch_size = 4_096
-settlement_interval_milliseconds = 500
-# Each gateway process sharing a host must use a unique spool directory.
+# One private (0700) journal per process. Before migration, fully drain and
+# archive the old Rust spool separately. The Go journal rejects foreign files.
 spool_directory = "/var/lib/ai-gateway/request-log-spool"
-# Admitted client requests sync individually. This interval covers terminal
-# logs without admission (pre-route rejections and scheduled probes).
-spool_sync_interval_milliseconds = 10
-# A fully drained append file is truncated at this threshold or under capacity pressure.
-# 256 MiB avoids frequent truncate/sync pauses at high request rates. Lower it
-# when disk capacity is tight; raise it when p99 latency shows compaction spikes.
-spool_compaction_threshold_bytes = 268_435_456
-# Budget includes in-flight terminal slots and append headroom, not just pending bytes.
 spool_max_bytes = 1_073_741_824
 spool_min_free_bytes = 67_108_864
-# Optional full `request_log_metrics` INFO heartbeat. Zero disables periodic
-# snapshots; the Console system-load panel and transition-based health events
-# remain active. Headless deployments can use 300-900 seconds if needed.
-metrics_interval_seconds = 0
-# Remaining spool/ingress/settlement work stays durable when this expires.
 shutdown_drain_seconds = 60
 
-# The Console API is a separate listener. It is intended to sit behind an
-# HTTPS reverse proxy; JWT signing material stays in protected files, never in
-# this TOML. Administrator is a user role, not an alternate static token.
 [console]
 enabled = true
 host = "0.0.0.0"
 port = 3001
-# allowed_origins = ["https://console.example.com"]
-# Serve the embedded browser management UI from this listener. Requires
-# building with `--features embedded-console-ui` after
-# `pnpm --dir web/console build` produces web/console/dist.
+# Replace with the exact HTTPS origin served by your reverse proxy.
+allowed_origins = ["https://console.example.com"]
 ui_enabled = true
 
 [auth]
@@ -119,22 +51,8 @@ key_id = "primary-2026"
 signing_key_path = "/run/ai-gateway/secrets/console_jwt_private"
 verification_key_path = "/run/ai-gateway/secrets/console_jwt_public"
 
-[diagnostics]
-# Optional on-disk storage for admin-only diagnostic captures (anomalies and
-# hot-toggleable raw upstream response capture). Omit `directory` to disable
-# diagnostic file persistence.
-directory = "/var/lib/ai-gateway/diagnostics"
-queue_capacity = 512
-# Configure diagnostic retention days in Console System settings.
-max_total_bytes = 4_294_967_296
-
-[observability]
-# Keep lifecycle, control-plane, and anomaly/recovery INFO records while
-# suppressing the per-request proxy completion event in production.
-# Temporarily use ai_gateway=debug only while diagnosing a bounded incident.
-filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
-
-# API keys, models, routing rules, groups, channels, and upstream credentials
-# are loaded only from the database into immutable runtime snapshots. TOML is
-# bootstrap configuration only; dynamic [[api_keys]], [[channels]], and
-# [[model_rules]] tables are intentionally rejected.
+# Optional: add docker-compose.connector.yaml and set both fields to enable Codex.
+# Pin the verified Linux executable's lowercase SHA-256, without a prefix.
+# [plugins]
+# executable = "/usr/local/bin/ai-gateway-connector"
+# sha256 = "<64 lowercase hex digits>"

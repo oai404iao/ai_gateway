@@ -1,19 +1,19 @@
 # 快速开始
 
-> 状态：当前。
+> 状态：当前。适用于本地 Go 候选版。
 
 本例从源码启动网关，在终端把客户端模型 `gateway-demo` 接到你自己的 Chat Completions 上游。
 全程用 curl 调用 Console API，无需构建浏览器界面。
 
-准备 Bash、[仓库指定的 Rust 工具链](../../rust-toolchain.toml)、Docker Compose、OpenSSL、curl、jq，以及上游的 Base URL、模型 ID 和 API Key。以下命令均从仓库根目录执行。使用发行镜像请看 [Compose 部署](production-deployment.md)，使用 Linux 文件数据库请看 [SQLite 部署](sqlite.md)。
+准备 Linux、Bash、[go.mod 指定的 Go 工具链](../../go.mod)、Docker Compose、OpenSSL、curl、jq，以及上游的 Base URL、模型 ID 和 API Key。以下命令均从仓库根目录执行。本地构建容器镜像请看 [Compose 部署](production-deployment.md)，使用 Linux 文件数据库请看 [SQLite 部署](sqlite.md)。
 
 ## 1. 准备数据库与 Console 密钥
 
-以下命令只用于**新部署**：使用新的 PostgreSQL 卷和独立的空 `data/request-log-spool/`。命令会写入 `config/` 下的配置、数据库密码和 JWT 密钥。若已有旧实例或同名卷，先按[存储基线切换指南](upgrades.md)分开两套环境；替换密码文件不会修改已有数据库的密码。
+以下命令只用于**新部署**：使用新的 PostgreSQL 卷和独立的空 `data/go-request-log/`。命令会写入 `config/` 下的配置、数据库密码和 JWT 密钥。若已有旧实例或同名卷，先按[存储基线切换指南](upgrades.md)分开两套环境；替换密码文件不会修改已有数据库的密码。
 
 ```bash
 umask 077
-mkdir -p ./config ./data/plugins
+mkdir -p ./config ./data/go-request-log
 cp config.example.toml ./config/config.toml
 openssl rand -hex 32 > ./config/postgres-password
 openssl genpkey -algorithm Ed25519 -out ./config/console-jwt-private.pem
@@ -25,9 +25,9 @@ docker compose ps
 
 编辑刚复制的 `config/config.toml`，保留 `[database]` 的示例值：
 
-1. 将 `[plugins]` 的 `directory` 设为 `data/plugins` 的绝对路径（用 `pwd -P` 查看仓库路径）。
-2. 在 `[console]` 中改为 `enabled = true`，取消 `host = "127.0.0.1"` 和 `port = 3001` 两行的注释。本例只从本机访问。
-3. 取消 `[auth]` 及该段各配置项的注释。示例中的两个 PEM 文件路径指向上一步生成的密钥。
+1. 将 `[request_logging].spool_directory` 设为 `"./data/go-request-log"`，确认目录权限为 `0700`。本例用内置 `general`，无需 `[plugins]`。不要复用旧版 Rust 网关的 spool。
+2. 在 `[console]` 中改为 `enabled = true`，设置 `host = "127.0.0.1"`、`port = 3001` 和 `ui_enabled = false`。本例只从本机访问。
+3. 启用 `[auth]` 及该段各配置项。示例中的两个 PEM 文件路径指向上一步生成的密钥。
 
 等 `docker compose ps` 中的 `postgres` 显示 `healthy`，再创建账户。
 
@@ -36,24 +36,26 @@ docker compose ps
 构建后，用标准输入设置密码；输入时终端不会回显。
 
 ```bash
-cargo build --locked
+CGO_ENABLED=0 go build -o ./bin/ai-gateway ./cmd/gateway
 set +x
 IFS= read -r -s -p '管理员密码（至少 12 字节）: ' admin_password
 printf '\n'
-printf '%s' "$admin_password" | ./target/debug/ai-gateway bootstrap-admin \
+printf '%s' "$admin_password" | ./bin/ai-gateway bootstrap-admin \
   --email admin@example.com --display-name "Initial Admin" --password-stdin
 unset admin_password
 ```
 
-看到 `bootstrap administrator created` 后即可启动服务。已有管理员忘记密码时，请用[管理员密码重置](security.md#紧急重置管理员密码)。
+`bootstrap-admin` 退出码为 0 后即可启动服务。已有管理员忘记密码时，请用[管理员密码重置](security.md#紧急重置管理员密码)。
 
 ## 3. 启动并登录
 
 在一个终端启动服务：
 
 ```bash
-./target/debug/ai-gateway
+./bin/ai-gateway serve --config ./config/config.toml
 ```
+
+也可以从仓库根目录执行 `go run ./cmd/gateway serve --config ./config/config.toml`。只启动一个实例。
 
 在第二个 Bash 终端检查公共端口，再登录独立的 Console 端口。后续命令都在这个终端执行：
 
@@ -173,11 +175,11 @@ unset -f post_console
 
 | 现象 | 先检查 |
 | --- | --- |
-| 启动报插件目录权限错误 | 是否使用运行用户可管理、无符号链接的绝对私有目录 |
+| 启动报 journal 权限或格式错误 | 检查目录属主、`0700` 权限及是否混入旧版文件，不要删除未结算记录 |
 | 数据库认证失败 | 确认密码文件对应当前数据卷；保留已有数据卷 |
 | 登录后调用 Console 返回 `401` | 重新执行登录部分获取新令牌，再从未完成的步骤继续 |
 | `model_not_found` | 客户端模型名、同操作规则、Key 是否授权候选渠道或其当前组 |
 | `no_healthy_channel` | 接入、凭证、组、渠道和能力是否启用，目录和候选是否匹配 |
 | `request_log_unavailable` | 按[日志与监控](observability.md)检查本地 spool 容量和写入错误，保留未结算记录 |
 
-需要浏览器管理界面时，按 [Console UI 构建说明](../../web/console/README.md)启用嵌入式界面，并为 Console 配置 HTTPS 反向代理。要接入更多模型或操作，见[路由指南](routing.md)。
+需要浏览器管理界面时，先执行 `pnpm --dir web/console install --frozen-lockfile` 和 `make build`，设置 `[console].ui_enabled = true`，将 `allowed_origins` 设为实际的 HTTPS 来源列表，并为 Console 配置 HTTPS 反向代理。要接入更多模型或操作，见[路由指南](routing.md)。

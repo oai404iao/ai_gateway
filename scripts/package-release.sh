@@ -5,9 +5,10 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 requested="${1:-}"
-version="${requested#v}"
+tag="${requested#refs/tags/}"
+version="${tag#v}"
 output_dir="${2:-target/release-package}"
-binary="${RELEASE_BINARY:-target/release/ai-gateway}"
+binary="${RELEASE_BINARY:-bin/ai-gateway}"
 
 if [[ -z "$version" ]]; then
     echo "usage: $0 <version-or-v-tag> [output-directory]" >&2
@@ -23,15 +24,18 @@ fi
 license_materials="${RELEASE_LICENSE_MATERIALS:-target/third-party-licenses}"
 if [[ -z "${RELEASE_LICENSE_MATERIALS:-}" ]]; then
     python3 "$repo_root/scripts/generate-third-party-notices.py" \
-        --output "$license_materials"
+        --binary "$binary" --output "$license_materials"
 fi
 if [[ ! -s "$license_materials/THIRD_PARTY_NOTICES.md" ]] \
-    || [[ ! -d "$license_materials/LICENSES" ]]; then
+    || [[ ! -d "$license_materials/LICENSES/go" ]] \
+    || [[ ! -d "$license_materials/LICENSES/npm" ]] \
+    || ! find "$license_materials/LICENSES/go" -type f -size +0c -print -quit | grep -q . \
+    || ! find "$license_materials/LICENSES/npm" -type f -size +0c -print -quit | grep -q .; then
     echo "invalid release license materials: $license_materials" >&2
     exit 1
 fi
 
-target="${RELEASE_TARGET:-$(rustc -vV | awk '/^host:/ { print $2 }')}"
+target="${RELEASE_TARGET:-$(go env GOOS)-$(go env GOARCH)}"
 if [[ ! "$target" =~ ^[A-Za-z0-9._-]+$ ]]; then
     echo "invalid release target: $target" >&2
     exit 1
@@ -51,6 +55,8 @@ install -m 0644 docker-compose.prd.yaml \
     "$stage/$archive_base/docker-compose.prd.yaml"
 install -m 0644 docker-compose.sqlite.yaml \
     "$stage/$archive_base/docker-compose.sqlite.yaml"
+install -m 0644 docker-compose.connector.yaml "$stage/$archive_base/"
+cp -a deploy/systemd "$stage/$archive_base/systemd"
 install -m 0644 \
     README.md \
     README.zh-CN.md \

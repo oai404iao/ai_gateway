@@ -28,7 +28,7 @@ ROOT_STATUS_FILES = {
 
 def markdown_files() -> list[Path]:
     result = subprocess.run(
-        ["git", "ls-files", "*.md"],
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
         cwd=REPO_ROOT,
         check=True,
         capture_output=True,
@@ -37,6 +37,8 @@ def markdown_files() -> list[Path]:
     files: list[Path] = []
     for line in result.stdout.splitlines():
         relative = Path(line)
+        if not (REPO_ROOT / relative).is_file():
+            continue
         if relative.parts and relative.parts[0] == "LICENSES":
             continue
         if relative.parts[:3] == ("web", "console", "dist"):

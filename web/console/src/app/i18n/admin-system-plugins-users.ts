@@ -147,38 +147,22 @@ export const adminSystemPluginsUsersZhCN = {
   "Enter a positive failure threshold.": "请输入正整数失败阈值。",
   Plugin: "插件",
   "Plugin settings": "插件设置",
-  "Installed plugins": "已安装插件",
-  "No installed plugins": "尚未安装插件",
-  "Discover plugins": "扫描插件目录",
-  "Install plugin": "安装插件",
-  "Plugin package": "插件安装包",
-  "Trusted native code only": "仅安装可信原生代码",
-  "Plugins run with gateway privileges and may crash the process. Installing does not enable a plugin. Disabling does not unload its code.":
-    "插件以网关权限运行，可能导致进程崩溃。安装不会自动启用插件，停用也不会从内存卸载代码。",
-  "Choose a reviewed .tar.gz package.": "选择已审核的 .tar.gz 插件包。",
-  "Plugin operation": "插件操作",
-  Installation: "安装任务",
-  Discovery: "发现任务",
-  "Artifact digest": "制品摘要",
-  "Plugin operation failed ({code}).": "插件操作失败（{code}）。",
+  "Configured plugins": "已配置的插件",
+  "No configured plugins": "尚未配置插件",
+  "Version or digest": "版本或摘要",
+  "Executable digest": "可执行文件摘要",
+  "The Codex executable is deployed with the gateway. Only its settings can be changed here.":
+    "Codex 可执行文件随网关一起部署。此处只能修改插件设置。",
+  "Settings saved, but the gateway could not apply them.": "设置已保存，但网关未能应用这些设置。",
   "Authorize plugin operation": "授权插件操作",
-  "Native plugins execute with gateway privileges. Confirm your administrator password to continue.":
-    "原生插件以网关权限执行。请验证管理员密码后继续。",
+  "Confirm your administrator password to save these settings.": "请验证管理员密码以保存这些设置。",
   "Plugin changed elsewhere. Reloading.": "插件已在其他位置修改，正在重新加载。",
   "Plugin settings saved and applied.": "插件设置已保存并生效。",
   "Save plugin settings": "保存插件设置",
-  "Enable selected version": "启用所选版本",
-  "Disable plugin": "停用插件",
-  "Plugin state updated.": "插件状态已更新。",
-  "Delete artifact": "删除制品",
-  "Plugin artifact deleted.": "插件制品已删除。",
   "Plugin version": "插件版本",
-  "Version changes apply to new operations. In-flight operations retain their current generation.":
-    "版本变更适用于新操作，执行中的操作继续使用原有版本。",
   "Plugin unavailable": "插件不可用",
   "Built-in connector. Lifecycle and plugin settings are not editable.":
     "内置连接器，不支持修改生命周期或插件设置。",
-  "Installed version": "已安装版本",
   "Do not enter credentials here.": "请勿在此填写凭证。",
   "This setting is required.": "此设置为必填项。",
   "Invalid setting value.": "设置值无效。",
@@ -499,15 +483,15 @@ export const adminSystemPluginsUsersZhCN = {
   "Automatically persist raw diagnostic context on upstream HTTP errors, stream errors, clamped usage, or missing usage.":
     "在上游 HTTP 错误、流错误、用量被截断或缺失用量时自动落盘原始诊断上下文。",
   "Capture raw upstream response headers and body": "记录上游原始响应头与响应体",
-  "Hot-toggle raw upstream response header and body capture for every completed request without restarting the gateway.":
-    "无需重启网关即可热切换，为每个已完成的请求记录上游原始响应头与响应体。",
+  "Save the JSON request, upstream response headers and body for every completed request. Changes apply without restarting the gateway.":
+    "为每个已完成的请求保存 JSON 请求体、上游原始响应头和响应体。保存设置后无需重启。",
   "Skip image operation response bodies": "跳过图片路径响应体",
-  "Skip response body capture for image generation and image edit operations to avoid storing large binary payloads.":
-    "跳过图片生成与图片编辑接口的响应体抓包，避免存储大型二进制内容。",
+  "Skip diagnostic capture for image generation and image editing.":
+    "不保存图片生成和图片编辑请求的诊断记录。",
   "Max response body size (bytes)": "最大响应体大小（字节）",
   "Stream tail buffer size (bytes)": "流尾部缓冲大小（字节）",
-  "Range: 1 B – 64 MiB (67,108,864 bytes). Default: 4 MiB (4,194,304).":
-    "范围：1 B – 64 MiB（67,108,864 字节）。默认：4 MiB（4,194,304）。",
+  "Applies to each JSON request and response separately. Range: 1 B to 64 MiB. Default: 4 MiB.":
+    "JSON 请求体与响应体分别受此限制。范围为 1 B 至 64 MiB，默认 4 MiB。",
   "Range: 1 B – 4 MiB (4,194,304 bytes). Default: 64 KiB (65,536).":
     "范围：1 B – 4 MiB（4,194,304 字节）。默认：64 KiB（65,536）。",
   "Max response body size must be between 1 and 67108864 bytes.":

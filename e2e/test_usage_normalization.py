@@ -2,19 +2,14 @@
 
 import copy
 from decimal import Decimal
-import hashlib
-import io
 import json
-from pathlib import Path
-import tarfile
-import tempfile
 import unittest
 from unittest.mock import patch
 from urllib.request import Request
 
 from run import HTTP
 from usage_normalization import (
-    PLUGIN_ID, prepare_usage_fixture, verify_usage_passthrough, verify_usage_settlement,
+    verify_usage_passthrough, verify_usage_settlement,
 )
 from mock.usage_normalization import (
     ANTHROPIC_USAGE, OPENAI_USAGE, MAX_REQUESTS, UsageUpstream, fixture_payload,
@@ -63,8 +58,8 @@ class UsageNormalizationTests(unittest.TestCase):
                 "response_status_code": 200, "error_code": None, "client_model": "usage-client",
                 "upstream_model": "usage-wire", "channel_id": "capability",
                 "api_operation": "responses", "cost_amount": "0.000006"}
-        logs = [{**base, "request_protocol": "sse" if index < 3 else "non_stream"}
-                for index in range(6)]
+        logs = [{**base, "request_protocol": "sse" if index < 1 else "non_stream"}
+                for index in range(2)]
         data = {"console": "http://localhost", "token": "synthetic"}
         for fault in (None, "uncached_total", "missing_cache", "unknown", "write", "reasoning",
                       "cost", "balance", "quota"):
@@ -85,50 +80,15 @@ class UsageNormalizationTests(unittest.TestCase):
                 if "request-logs" in path:
                     return {"items": changed, "next_cursor": None}, {}
                 if path.endswith("/me"):
-                    return {"balance_amount": "100" if fault == "balance" else "99.999964"}, {}
-                return {"quota_used_amount": "0" if fault == "quota" else "0.000036"}, {}
+                    return {"balance_amount": "100" if fault == "balance" else "99.999988"}, {}
+                return {"quota_used_amount": "0" if fault == "quota" else "0.000012"}, {}
             with patch("usage_normalization.request", side_effect=api):
                 if fault:
                     with self.assertRaises(RuntimeError):
                         verify_usage_settlement(data, "key", Decimal("100"), "capability")
                 else:
                     result = verify_usage_settlement(data, "key", Decimal("100"), "capability")
-                    self.assertEqual(result["logs"], 6)
-
-    def test_fixture_identity_rejects_response_commands_missing_descriptor_and_digest_tamper(self):
-        with tempfile.TemporaryDirectory() as directory:
-            library = Path(directory) / "libusage_parser.so"
-            library.write_bytes(b"synthetic usage fixture")
-            library.chmod(0o444)
-            digest = hashlib.sha256(library.read_bytes()).hexdigest()
-            archive = library.parent / f"{PLUGIN_ID}-test.tar.gz"
-            for fault in (None, "id", "response", "missing_descriptor", "digest"):
-                manifest = {"id": PLUGIN_ID, "protocol_version": 4,
-                            "operations": ["responses"], "commands": ["attempt.describe/v2"]}
-                build = {"library": library.name, "library_sha256": digest}
-                if fault == "id":
-                    manifest["id"] = "example-response-adapter"
-                elif fault == "response":
-                    manifest["commands"].append("response.json/v1")
-                elif fault == "missing_descriptor":
-                    manifest["commands"] = []
-                elif fault == "digest":
-                    build["library_sha256"] = "0" * 64
-                entries = [("manifest.json", json.dumps(manifest).encode()),
-                           ("build-info.json", json.dumps(build).encode()),
-                           (library.name, library.read_bytes())]
-                with tarfile.open(archive, "w:gz") as package:
-                    for name, payload in entries:
-                        member = tarfile.TarInfo("fixture/" + name)
-                        member.size = len(payload)
-                        package.addfile(member, io.BytesIO(payload))
-                with patch.dict("os.environ", {"AI_GATEWAY_TEST_USAGE_PLUGIN": str(library)}):
-                    if fault:
-                        with self.assertRaises(RuntimeError):
-                            prepare_usage_fixture(None)
-                    else:
-                        self.assertEqual(prepare_usage_fixture(None)["sha256"], digest)
-
+                    self.assertEqual(result["logs"], 2)
 
 if __name__ == "__main__":
     unittest.main()

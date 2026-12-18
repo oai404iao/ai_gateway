@@ -2,3 +2,9 @@
 # Keep these fingerprint exceptions narrow so any newly committed key is reported.
 5aeaec7102350e803a776bdccde019a8a763605a:tests/console_spec_integration.rs:private-key:39
 01eb9299c73e2e312927b52783969bfae8bad7e9:tests/control_plane_integration.rs:private-key:807
+
+# SHA-256 checksums of the PostgreSQL and SQLite 0005 migrations.
+79aee079dcc9eff32f9fe6d5e19801d3d42d4986:e2e/go_parity/go_contract.json:generic-api-key:10
+79aee079dcc9eff32f9fe6d5e19801d3d42d4986:e2e/go_parity/go_contract.json:generic-api-key:16
+# SQL upsert assigning total_tokens from the excluded row.
+79aee079dcc9eff32f9fe6d5e19801d3d42d4986:internal/rankings/refresh.go:generic-api-key:137

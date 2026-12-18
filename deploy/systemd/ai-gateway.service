@@ -1,0 +1,33 @@
+[Unit]
+Description=AI Gateway
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/opt/ai-gateway/current /etc/ai-gateway /var/lib/ai-gateway
+
+[Service]
+Type=exec
+User=ai-gateway
+Group=ai-gateway
+StateDirectory=ai-gateway
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/ai-gateway
+ExecStart=/opt/ai-gateway/current/ai-gateway serve --config /etc/ai-gateway/config.toml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=3min
+KillMode=mixed
+UMask=0077
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

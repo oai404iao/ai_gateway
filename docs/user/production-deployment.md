@@ -1,12 +1,12 @@
 # Docker Compose 生产部署
 
-> 状态：当前。
+> 状态：当前。以下步骤构建本地 Go 候选版，不代表已发布镜像。
 
 使用 `docker-compose.prd.yaml` 在单台主机上运行 Gateway、PostgreSQL 和嵌入式 Console。部署方负责 HTTPS 入口、可靠存储、监控和备份；该配置不提供 HA、PITR 或跨主机 spool 复制。
 
 ## 部署前确认
 
-- 使用支持 Compose 的 Docker 主机，确认数据目录/卷容量和持久性。
+- 使用支持 Compose 的 Linux Docker 主机，确认数据目录/卷容量和持久性。
 - 在 `config/compose.prd.env` 固定 `COMPOSE_PROJECT_NAME` 和目标镜像版本。首次部署本基线须使用**新**项目名和空卷；之后重启本实例沿用这个项目名。
 - 数据面和 Console 默认只映射宿主 `127.0.0.1:3000/3001`；PostgreSQL 不映射宿主端口。
 - 以下配置命令用于新部署；已有环境先按[基线切换与回滚](upgrades.md)保存原账本，使用单独的工作目录、配置和密钥。
@@ -43,33 +43,27 @@ chmod 644 ./config/console-jwt-public.pem
 - `[database].url` 默认使用 Compose 服务名 `postgres`。
 - 数据库密码与 JWT 密钥路径指向 `/run/ai-gateway/secrets/*`。
 - request-log spool 位于持久卷
-  `/var/lib/ai-gateway/request-log-spool`。
+  `/var/lib/ai-gateway/request-log-spool`。Go 使用私有 `0700` 目录，不识别旧版 Rust spool。切换前先用旧版排空并备份数据库和完整 spool，保留原卷，切勿直接挂给候选版。
 - Images edit 临时 body 位于独立本地卷
   `/var/lib/ai-gateway/image-edit-spool`；该卷不需要备份，但必须有足够容量且不能改成 RAM-backed
   `/tmp`。
-- 诊断抓包默认写入独立本地卷 `/var/lib/ai-gateway/diagnostics`（对应 `[diagnostics].directory`）；该卷仅存管理员排查用的本地抓包，不需要财务备份，删除 `directory` 项即可关闭磁盘持久化。
-- 如浏览器不是从 Console listener 同源访问，配置准确的
-  `allowed_origins`；不要使用 `*`。
+- 如需保存原始诊断，将 `[diagnostics].directory` 设为独立本地卷 `/var/lib/ai-gateway/diagnostics`；该卷可能含未脱敏的提示词、上游响应和凭证，限制访问并单独管理，删除 `directory` 项即可关闭磁盘持久化。
+- 将 `[console].allowed_origins` 中的示例地址改为浏览器访问 Console 的实际 HTTPS 来源，含非默认端口，不要使用 `*`。
 
 应用不会读取 `.env`。`compose.prd.env` 只由 Docker Compose 展开，
 Gateway 仍只读取 TOML。
 
-## 2. 选择拉取或本地构建
+## 2. 从当前源码构建
 
-### 拉取已发布镜像
+在 `config/compose.prd.env` 中替换以下三项。每次修改源码后换一个本地版本标签。保留已经选定的 `COMPOSE_PROJECT_NAME`。
 
-`AI_GATEWAY_VERSION` 应固定到不可变版本，不要在生产中依赖 `latest`：
-
-```bash
-docker compose \
-  --env-file ./config/compose.prd.env \
-  -f docker-compose.prd.yaml \
-  pull gateway
+```dotenv
+AI_GATEWAY_IMAGE=local/ai-gateway
+AI_GATEWAY_VERSION=0.15.3-go-candidate.1
+AI_GATEWAY_PULL_POLICY=never
 ```
 
-私有 GHCR Package 需要先执行 `docker login ghcr.io`；无法访问镜像仓库时可从匹配 tag 的源码本地构建。
-
-### 从当前 checkout 构建
+本地标签用于区分构建。旧版 Rust 镜像也可能报告 `0.15.3`，不要靠 `--version` 判断构建来源。使用已发布的旧版镜像时，按对应版本的部署文档拉取，私有包需先登录 GHCR。
 
 ```bash
 docker compose \
@@ -78,7 +72,7 @@ docker compose \
   build gateway
 ```
 
-Dockerfile 会构建并嵌入 Console 界面，运行镜像不需要 Node。
+Dockerfile 用 `go build -tags console` 嵌入 Console 界面。运行镜像不需要 Node 或 Rust 工具链。内置 `general` 可直接使用。需要 Codex 时，先按[连接器说明](connector-plugins.md)配置单独的可执行文件和摘要，以下各条 Compose 命令都要在主文件后追加 `-f docker-compose.connector.yaml`。
 
 ## 3. 启动与验证
 
@@ -122,10 +116,10 @@ docker compose \
 | Compose 卷 | 容器路径 | 恢复责任 |
 | --- | --- | --- |
 | `postgres-data` | `/var/lib/postgresql` | 数据库支持的一致备份、角色/扩展和恢复演练 |
-| `gateway-spool` | `/var/lib/ai-gateway/request-log-spool` | 持久财务入口，保留完整目录，与数据库恢复点配套 |
-| `gateway-plugins` | `/var/lib/ai-gateway/plugins` | 插件库存和制品，单独备份，不由数据库工具自动包含 |
+| `gateway-go-spool` | `/var/lib/ai-gateway/request-log-spool` | 持久财务入口，保留完整目录，与数据库恢复点配套 |
+| `gateway-plugins` | `/var/lib/ai-gateway/plugins` | 旧版 Rust 插件库存，只读保留，单独备份；Go 不从这里加载连接器 |
 | `gateway-image-edit-spool` | `/var/lib/ai-gateway/image-edit-spool` | 匿名短生命周期 scratch，不备份在途请求 |
-| `gateway-diagnostics` | `/var/lib/ai-gateway/diagnostics` | 管理员诊断抓包（未脱敏，按保留天数与容量上限清理），不纳入财务备份 |
+| `gateway-diagnostics` | `/var/lib/ai-gateway/diagnostics` | 可选的未脱敏诊断，不纳入财务备份 |
 
 entrypoint 以 root 读取只读挂载，将配置与秘密复制到私有 tmpfs，准备卷所有权，再降权为 UID/GID `10001`。遇到权限问题，先检查挂载和运行 UID，而不是扩大容器权限。根文件系统保持只读。
 

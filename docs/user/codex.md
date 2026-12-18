@@ -2,7 +2,7 @@
 
 > 状态：当前。
 
-要让客户端通过网关使用 ChatGPT 订阅，先[安装并启用 Codex 插件](connector-plugins.md)，再连接账号、配置路由和授权。客户端始终使用 Gateway API Key，不需要拿到订阅 Token。
+要让客户端通过网关使用 ChatGPT 订阅，先[配置 Codex 子进程](connector-plugins.md)，再连接账号、配置路由和授权。客户端始终使用 Gateway API Key，不需要拿到订阅 Token。
 
 ## 连接账号
 
@@ -49,6 +49,6 @@
 
 ## 会话身份与秘密保护
 
-插件在管理员变换之后处理出站身份：保留允许的会话标识，补全缺失值，以凭证稳定的安装 ID 和合成 Git 工作区替换客户端本地安装信息、路径和 Git 元数据。`originator`、客户端版本、User-Agent 和合成工作区均在[插件设置](connector-plugins.md#3-调整插件设置)中维护，默认值取决于安装的插件版本。
+Rust 子进程在管理员变换之后处理出站身份：保留允许的会话标识，补全缺失值，以凭证稳定的安装 ID 和合成 Git 工作区替换客户端本地安装信息、路径和 Git 元数据。`originator`、客户端版本、User-Agent 和合成工作区均在[插件设置](connector-plugins.md#3-调整插件设置)中维护，默认值取决于安装的插件版本。
 
 数据库、导出包及其备份需按[秘密保护要求](security.md)管控。出站字段、版本差异及订阅后端行为见 [Codex 接入参考](../reference/codex-oauth-connect.md)。

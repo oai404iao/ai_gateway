@@ -35,7 +35,7 @@ JSON body within proxy_body_bytes
 ```
 
 `model` 必须是非空字符串，最多 300 字符。`stream: true` 在联系上游前返回
-`400 image_streaming_unsupported`。入口使用 `images_generation.client_body` 白名单；没有字段
+`400 invalid_body`。入口使用 `images_generation.client_body` 白名单；没有字段
 删除、别名或 body 变换时保留原始请求字节。
 
 `general` 沿用 `/v1/images/generations`、query 和通用 Header/鉴权顺序。上下游独立协商
@@ -43,8 +43,8 @@ content coding：上游支持 gzip、RFC 1950 deflate、Brotli、Zstandard 和�
 观测器只读取解码后的 JSON 流。宿主按下游协商重编码，不为观测缓存完整 base64 图片。
 未知或过深 coding 在下游响应头前拒绝；已派发流中发现损坏则终止当前 body，不重试。
 
-普通 Images 观测器增量读取顶层 usage。插件按实际上游接口声明 `observation`，
-不能只从客户端 Images 格式推断。Codex 两个图片操作均使用 `general/open_ai_responses`。
+普通 Images 观测器增量读取顶层 usage。Codex 子进程按实际上游接口选择观测器，
+不能只从客户端 Images 格式推断。Codex 两个图片操作均使用 Responses 计数语义。
 计数规则见[usage 规范化](usage-normalization.md)。
 
 ## Multipart edit
@@ -53,11 +53,11 @@ content coding：上游支持 gzip、RFC 1950 deflate、Brotli、Zstandard 和�
 
 ```text
 downstream multipart
-  -> Memory(Bytes) until min(image_edit_memory_bytes, image_edit_body_bytes)
+  -> Memory until min(image_edit_memory_bytes, image_edit_body_bytes)
   -> anonymous TempFile above threshold
   -> bounded inspection: model, fields, parts, sizes
   -> exact replay or streamed equivalent rebuild
-  -> reqwest Body stream
+  -> Go HTTP request body or IPC upload
 ```
 
 `ReplayableRequestBody` 从内存开始，超过阈值后将已有与后续字节写入配置的 spool。
@@ -100,7 +100,7 @@ multipart edit 不执行请求 JSON Transform。选中能力配置该规则时�
 ## Codex Images
 
 `connector_kind = codex`、凭证子类型 `codex_oauth`，没有独立的 `codex_images_oauth`。
-Codex 是[管理员安装的插件](connector-plugins.md)，provider 白名单、协议 Header、隐私投影和
+Codex 是[管理员配置的子进程](connector-plugins.md)，provider 白名单、协议 Header、隐私投影和
 安全补全由插件维护，宿主不复制 provider 字段表。
 
 ### Generation
@@ -116,7 +116,7 @@ installation/workspaces 仍执行凭证级标识和合成工作区隐私归一�
 
 ### Edit
 
-插件通过宿主提供的有界流式适配把 multipart 转成 `/images/edits` 的 JSON：
+Rust 子进程把 multipart 转成 `/images/edits` 的 JSON：
 
 ```text
 image parts
@@ -141,19 +141,17 @@ image parts
 | --- | --- |
 | Images 上游尝试已开始 | 不自动重试、不切换候选，包括响应头前错误或超时 |
 | Codex 凭证在派发前 draining/unavailable/disabled | 排除当前候选，按显式操作路由选择其他合格凭证 |
-| 已派发 Codex 请求收到 401 | generation 去重触发后台 refresh，不重放图片请求 |
+| 已派发 Codex 请求收到 401 | 不重放图片请求；检查凭证状态 |
 | 能力未显式设置响应头超时 | 使用 Images 专用系统超时，默认 300 秒 |
 | 能力显式设置响应头超时 | 覆盖系统默认；建连与 stream-idle 仍使用通用策略 |
-| spool 创建、写入或初始 seek 失败 | `503 image_body_spool_unavailable`，不派发 |
+| spool 创建、写入或初始 seek 失败 | 拒绝请求，不派发 |
 | 派发期间文件读取失败 | 终止当前尝试，计入存储失败，不重试 |
 
 Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled probe；测试模型配置
 在写入/编译边界拒绝。没有重复生成或重复扣费的可靠证明时，不能借普通 pre-header retry
 重新发送 Images。
 
-`GET /console/v1/system/load` 的 `image_body_spool` 提供活跃文件/字节、累计写入、存储失败和
-文件系统可用容量；容量低于三个最大 edit body 时还产生 `ai_gateway::image_body_spool` warning。
-监控不是磁盘预留，仍须保留写失败路径。
+监控图片临时目录所在文件系统的可用空间。该目录不是日志预留空间，不能用其容量代替请求日志准入检查。
 
 ## 测试与验收
 
@@ -161,13 +159,13 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 | --- | --- |
 | Generation | 路由与格式隔离、原始字节、认证、JSON usage、大 base64 不整体缓冲 |
 | HTTP coding | 四种 coding、多层解码、独立下游协商、identity 回退、失效表示 Header 清理和未知 coding 拒绝 |
-| Edit | exact replay、模型别名/字段删除重建、阈值落盘、权限、重复读取、取消与 Drop 清理 |
+| Edit | exact replay、模型别名/字段删除重建、阈值落盘、权限、重复读取、取消与关闭清理 |
 | 负向输入 | body/file/part/image/mask 限制、Content-Type/Encoding、streaming、JSON Transform |
-| Codex | 插件实际库、路径与认证、image-turn、两张图片 data URL、五张上限、mask 拒绝与脱敏 |
+| Codex | 真实子进程、路径与认证、image-turn、两张图片 data URL、五张上限、mask 拒绝与脱敏 |
 | 财务与日志 | operation、当前格式终态的归属、独立计量事实、一次结算、Console 投影 |
 | 重试与超时 | 两个可选候选仍只派发一次、Images 专用/显式超时、派发前凭证筛除 |
 
-转发改动须按仓库规则运行 Rust/相关 Console 检查，以及经授权的[真实上游 smoke](real-upstream-smoke.md)。
+转发改动须按仓库规则运行 `go test ./internal/body ./internal/relay ./internal/upstream` 和相关 Console 检查，以及经授权的[真实上游 smoke](real-upstream-smoke.md)。
 完整 `REAL_UPSTREAM_IMAGES_*` 配置额外启用付费 generation/edit。
 确定性测试验证 multipart 回放、上游只派发一次以及失败后的计量，不依赖真实上游制造这些故障。
 
@@ -175,10 +173,10 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 
 | 主题 | 来源 |
 | --- | --- |
-| 格式与操作 | `src/domain/api_format.rs`、`src/domain/api_operation.rs` |
-| 公共路径与代理 | `src/http/mod.rs`、`src/application/proxy/` |
-| replayable body 与 multipart | `src/application/request_body.rs` |
-| usage 与响应适配 | `crates/connector-sdk/src/observation.rs`、`src/application/usage.rs`、`src/application/response_adapter.rs` |
-| Transform 与编译 | `src/transforms/`、`src/runtime_config/mod.rs` |
+| 格式与操作 | `internal/policy/request.go` |
+| 公共路径与代理 | `internal/relay/` |
+| replayable body 与 multipart | `internal/body/edit.go` |
+| usage 与响应适配 | `internal/upstream/`、`internal/connector/` |
+| Transform 与编译 | `internal/transform/`、`internal/routing/` |
 | Console 形状 | [Console OpenAPI](../openapi/console-v1.yaml) |
 | 用户行为与外部兼容 | [运维接口](../user/data-plane.md)、[Images 参考](../reference/openai-images.md) |

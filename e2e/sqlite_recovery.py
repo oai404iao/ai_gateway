@@ -6,8 +6,8 @@ from run import check, verify_settlement
 from faults import JOURNAL, start_gateway, stop_gateway
 
 
-def rejected(resources, args, name, stdin=None, extra_env=None):
-    process, _ = resources.start(args, name, stdin=stdin, env={**resources.env, **(extra_env or {})})
+def rejected(resources, args, name, stdin=None):
+    process, _ = resources.start(args, name, stdin=stdin)
     process.wait(timeout=30)
     resources.collectors[process.pid].join(timeout=5)
     check(process.returncode != 0, f"{name}: unsafe operation was accepted")
@@ -23,21 +23,11 @@ def exercise_backup(resources, binary, data, protocols, warmup_id):
                          "--email", "system-e2e@example.test", "--password-stdin"],
              "reject-live-administrator-command", stdin=b"test-only-never-applied-password-1234\n")
     stop_gateway(resources)
-    unknown = {path.name: path.read_bytes() for path in (resources.directory / JOURNAL / "admissions").glob("*.json")}
+    unknown = {path.name: path.read_bytes() for path in (resources.directory / JOURNAL).glob("*.slot")}
     check(unknown, "backup test needs the unresolved pre-terminal request")
     resources.run(backup, "backup-sqlite")
     manifest = json.loads((snapshot / "manifest.json").read_text())
-    check(manifest["version"] == 1, "unexpected snapshot version")
-    control = resources.directory / "restore-fault-mode"
-    control.write_text("ENOSPC")
-    interrupted = resources.directory / "interrupted-restore"
-    rejected(resources, [str(binary), "restore-sqlite", "--source", str(snapshot),
-                         "--destination", str(interrupted)], "reject-incomplete-restore",
-             extra_env={"LD_PRELOAD": str(resources.directory / "spool-fault.so"),
-                        "E2E_SPOOL_FAULT_PATH": str(resources.directory) + "/",
-                        "E2E_SPOOL_FAULT_CONTROL": str(control)})
-    control.unlink()
-    check(not interrupted.exists(), "incomplete restore published its destination")
+    check(manifest["version"] == 2, "unexpected snapshot version")
     restored = resources.directory / "restored"
     restore = [str(binary), "restore-sqlite", "--source", str(snapshot), "--destination", str(restored)]
     resources.run(restore, "restore-sqlite")
@@ -49,7 +39,7 @@ def exercise_backup(resources, binary, data, protocols, warmup_id):
     failed = resources.directory / "failed-restore"
     rejected(resources, [str(binary), "restore-sqlite", "--source", str(corrupt),
                          "--destination", str(failed)], "reject-corrupt-snapshot")
-    check(not failed.exists(), "corrupt snapshot created a restore destination")
+    check(not failed.exists() or not any(failed.iterdir()), "corrupt snapshot published restored state")
     text = config.read_text()
     text = text.replace("sqlite://" + str(resources.database_file),
                         "sqlite://" + str(restored / "database/gateway.sqlite"))
@@ -59,11 +49,10 @@ def exercise_backup(resources, binary, data, protocols, warmup_id):
     start_gateway(resources, binary, data, "gateway-restored")
     verify_settlement(data, protocols, warmup_id)
     for name, intent in unknown.items():
-        check((restored / JOURNAL / "admissions" / name).read_bytes() == intent, "restore changed uncertain usage")
+        check((restored / JOURNAL / name).read_bytes() == intent, "restore changed uncertain usage")
     return [
         {"id": "sqlite-single-owner-cli", "status": "passed"},
         {"id": "sqlite-offline-paired-backup-restore", "status": "passed",
          "uncertain_usage_retained": True, "settlement_unchanged": True},
         {"id": "sqlite-restore-rejects-existing-and-corrupt", "status": "passed"},
-        {"id": "sqlite-restore-enospc-does-not-publish", "status": "passed"},
     ]

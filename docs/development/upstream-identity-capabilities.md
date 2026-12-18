@@ -54,7 +54,7 @@ Bearer 或指定 Header 的 secret 只在凭证保存，不在渠道复制。
 目标范围使用规范化后的完整 Base URL **精确匹配**，不是域名、子域或路径前缀：
 
 - 仅 HTTP/HTTPS；拒绝 userinfo、query、fragment、首尾空白、控制字符和反斜杠。
-- 使用同一个 Rust URL 规范化器处理保存、绑定、发现和编译。
+- 使用同一个 Go URL 规范化器 `target.NormalizeBase`处理保存、绑定、发现和编译。
 - scheme/host 大小写及默认端口等价，尾部斜线按端点拼接语义移除。
 - 不合并路径大小写、内部重复斜线、非末尾路径段或保留的百分号转义。
 - 不用 SQL lower 或前缀比较代替规范化。
@@ -91,7 +91,7 @@ Bearer 或指定 Header 的 secret 只在凭证保存，不在渠道复制。
 | `images_edit` | 非流式 multipart 图片编辑 |
 
 不持久化可配置 transports，不以独立布尔值生成未实现的操作/传输组合。
-连接器声明实现上限，管理员只能收窄。已注册原生插件也不能扩大六操作集合。
+连接器声明实现上限，管理员只能收窄。外部连接器也不能扩大六操作集合。
 Codex 对 HTTP 非流式 Responses 的拒绝仍有效，操作存在不代表连接器支持每种请求形态。
 
 计价模型是客户端不可变身份；操作规则按 profile/operation 唯一。
@@ -135,17 +135,15 @@ Policy 只约束[自助签发及目标变更](console-auth.md#api-key-自助服�
 凭证不属于组/pool；导入、重新授权、启停或改名不创建或修改渠道拓扑。
 
 - credential.connector_kind 是显式、不可变连接器 ID，与认证材料类型独立。
-  静态凭证默认 general，也可归属已注册原生插件；codex_oauth 只允许 codex。
+  静态凭证属于 general；codex_oauth 只允许 codex。
 - OAuth 公共身份 UUID 保持稳定，Token 不复制到通用身份记录。
   专属表历史 channel_id 名称表示凭证 ID，不是当前逻辑渠道外键。
 - OAuth 扩展拥有维护代理和账号目录；维护状态不覆盖渠道接入、能力目录或开关。
   删除先解除全部未删除渠道引用，再走专属 Token 擦除和墓碑事务。
 - 额度窗口按凭证 UUID 延续。用户可见性经用户组授权的渠道组所引用凭证限定，并按账号去重，
   不是重新引入 pool 所属。
-- SQLite 未决 refresh/quota-reset intent 在关闭/重开时保持恢复边界；重启不会把未知兑换变成可安全重试，见[SQLite Codex](sqlite-codex.md)。
-- 原生连接器注册表属于进程运行时实例。启动和控制面提交前检查所有未删除接入、凭证、
-  能力，包括停用与未绑定草稿；未注册 ID、未声明操作或缺所需命令均拒绝发布。
-  插件安装不自动启用，详见[插件设计](connector-plugins.md)。
+- SQLite 保留未决刷新标记；重启不会把未知兑换变成可安全重试，见[SQLite Codex](sqlite-codex.md)。
+- Go 内置 `general`，Codex 需要预编译子进程。程序路径与摘要由部署配置决定，不能通过 Console 安装。详见[连接器设计](connector-plugins.md)。
 
 请求凭证归属与当前绑定分开保存：在选路快照中捕获 UUID 或明确无认证，随事实同事务持久化。冲突不覆盖；后续改绑不移动已完成或在途请求费用。
 
@@ -178,7 +176,7 @@ A → 空/B → A 不能恢复旧连接，引用同一凭证的不同渠道不�
 - 组成员变化只影响有效授权，不能扩展路由候选。分别检查选择组、直接渠道、两者并存以及同名重建的 Key。
 - 删除能力应修剪空层、停用空规则、推进相关 ETag。旧请求费用仍按原凭证归属。
 
-实现位于 [`upstream_credentials/`](../../src/persistence/upstream_credentials/) 与 [`upstream_topology/`](../../src/persistence/upstream_topology/)。在两个后端验证变更失败时事务回滚，既有授权、引用和账本不变。
+实现位于 [`internal/network/`](../../internal/network/) 与 [`internal/topologywrite/`](../../internal/topologywrite/)。在两个后端验证变更失败时事务回滚，既有授权、引用和账本不变。
 
 ## 相关文档
 

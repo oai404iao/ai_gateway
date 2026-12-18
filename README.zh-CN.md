@@ -17,10 +17,10 @@
 PostgreSQL，配置第一条路由，再通过网关向上游发送 Chat Completions 请求。
 
 在服务器上运行，可用 [Docker Compose 部署发行镜像](docs/user/production-deployment.md)。
-Rust 二进制分别监听公共 API 和管理 Console；请通过 HTTPS 反向代理访问 Console。
+Go 二进制分别监听公共 API 和管理 Console；请通过 HTTPS 反向代理访问 Console。
 数据库默认使用 PostgreSQL，Linux 单机也可以[使用 SQLite](docs/user/sqlite.md)。
 
-**已有旧版实例？** 切换到当前存储基线需要新数据库和独立的空请求日志 spool。请先按[切换与回滚指南](docs/user/upgrades.md)保存原账本。
+**从 Rust 迁移？** 先用隔离副本演练。用旧程序排空旧日志，Go 使用新的私有日志目录。操作前阅读[迁移计划](docs/development/go-gateway-migration.md)。
 
 ## 接入客户端与上游
 
@@ -32,7 +32,7 @@ Rust 二进制分别监听公共 API 和管理 Console；请通过 HTTPS 反向�
 | 独立网页搜索 | Codex 扩展，非流式 HTTP |
 
 各操作有独立的[路由规则](docs/user/routing.md)。
-内置的 `general` 连接器可接入 OpenAI 兼容上游。使用 Codex 账号时，先[安装并启用原生连接器](docs/user/connector-plugins.md)。
+内置的 `general` 连接器可接入 OpenAI 兼容上游。使用 Codex 账号时，先[配置 Rust 连接器子进程](docs/user/connector-plugins.md)。
 
 - [调用公共 API](docs/user/data-plane.md)，或查阅[协议兼容范围](docs/reference/openai-compatibility.md)。
 - [管理用户与密钥](docs/user/console.md)、[查看请求日志](docs/user/observability.md)、[配置单价与软额度](docs/user/billing.md)。

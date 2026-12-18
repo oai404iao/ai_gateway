@@ -899,7 +899,7 @@ export function SystemSettingsFormSections({
                   </FieldLabel>
                   <FieldDescription>
                     {t(
-                      "Hot-toggle raw upstream response header and body capture for every completed request without restarting the gateway.",
+                      "Save the JSON request, upstream response headers and body for every completed request. Changes apply without restarting the gateway.",
                     )}
                   </FieldDescription>
                 </FieldContent>
@@ -922,9 +922,7 @@ export function SystemSettingsFormSections({
                     {t(settingsLabels["diagnostics.skip_image_operations"])}
                   </FieldLabel>
                   <FieldDescription>
-                    {t(
-                      "Skip response body capture for image generation and image edit operations to avoid storing large binary payloads.",
-                    )}
+                    {t("Skip diagnostic capture for image generation and image editing.")}
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -960,7 +958,9 @@ export function SystemSettingsFormSections({
                     })}
                   />
                   <FieldDescription>
-                    {t("Range: 1 B – 64 MiB (67,108,864 bytes). Default: 4 MiB (4,194,304).")}
+                    {t(
+                      "Applies to each JSON request and response separately. Range: 1 B to 64 MiB. Default: 4 MiB.",
+                    )}
                   </FieldDescription>
                   {form.formState.errors.diagnostics?.max_response_body_bytes ? (
                     <FieldError>

@@ -1,0 +1,17 @@
+[
+  "completeConnectorOAuthFlow",
+  "deleteConnectorOAuthCredential",
+  "deletePluginArtifact",
+  "discoverPlugins",
+  "exportConnectorOAuthCredentials",
+  "getConnectorOAuthCredential",
+  "getPluginJob",
+  "importConnectorOAuthCredential",
+  "installPlugin",
+  "listConnectorOAuthCredentials",
+  "refreshConnectorOAuthCredential",
+  "startConnectorOAuthFlow",
+  "updateConnectorOAuthCredential",
+  "updateConnectorOAuthCredentialsBatch",
+  "updatePluginState"
+]

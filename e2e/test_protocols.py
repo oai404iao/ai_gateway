@@ -1,18 +1,14 @@
-"""Negative protocol oracles and scoped syscall injection, without a gateway."""
+"""Negative protocol oracles, without a gateway."""
 
 import copy
 import json
-from pathlib import Path
-import sys
-import tempfile
 import unittest
 
 from websockets.exceptions import ConnectionClosedError
 from websockets.sync.client import connect
 
-from faults import build_injector
 from mock.websocket import WebSocketUpstream
-from run import Resources, validate_pi_output
+from run import validate_pi_output
 
 
 def create(**extra):
@@ -105,36 +101,3 @@ class PiOracleTests(unittest.TestCase):
         for altered in bad:
             with self.assertRaises(RuntimeError):
                 validate_pi_output(encode(altered), "marker")
-
-
-class FaultInjectorTests(unittest.TestCase):
-    def test_only_selected_descriptor_fails_with_selected_errno(self):
-        with tempfile.TemporaryDirectory() as directory:
-            resources = Resources(Path(directory))
-            try:
-                library = build_injector(resources)
-                target = Path(directory) / "events.log"
-                target.touch()
-                control = Path(directory) / "control"
-                for mode, number in (("ENOSPC", 28), ("EACCES", 13)):
-                    control.write_text(mode)
-                    code = (
-                        "import os,errno\n"
-                        f"fd=os.open({str(target)!r},os.O_WRONLY)\n"
-                        "try:\n"
-                        " os.write(fd,b'not-written')\n"
-                        " raise AssertionError('injection missing')\n"
-                        "except OSError as error:\n"
-                        f" assert error.errno=={number}\n"
-                        "finally: os.close(fd)\n"
-                        f"fd=os.open({str(target.with_name('unrelated'))!r},os.O_WRONLY|os.O_CREAT,0o600)\n"
-                        "os.write(fd,b'allowed');os.close(fd)\n"
-                    )
-                    resources.run([sys.executable, "-c", code], mode, env={
-                        **resources.env, "LD_PRELOAD": str(library),
-                        "E2E_SPOOL_FAULT_PATH": str(target), "E2E_SPOOL_FAULT_CONTROL": str(control),
-                    })
-                    self.assertEqual(target.read_bytes(), b"")
-                    self.assertEqual(target.with_name("unrelated").read_bytes(), b"allowed")
-            finally:
-                self.assertEqual(resources.close(), [])

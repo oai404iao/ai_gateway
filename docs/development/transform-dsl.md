@@ -1,6 +1,6 @@
 # Transform DSL
 
-> 状态：当前。实现与校验以 `src/transforms/` 为准。
+> 状态：当前。实现与校验以 `internal/transform/` 为准。
 
 Transform DSL 在编译配置时生成有界规则，用于请求 JSON、请求/响应 Header 和受支持的流事件。
 它不是脚本运行时，不读取凭据、环境或网络。模板 `config_templates.document` 与操作能力的
@@ -190,7 +190,7 @@ JSON 表示。若需要字面量对象恰好为标记形状，可使用：
 
 ## 验证与实现入口
 
-`src/transforms/mod.rs` 包含编译器、Header guard、JSON 应用及 SSE/WS selector 回归。
+`internal/transform/plan_test.go` 包含编译器、Header guard、JSON 应用及 SSE/WS selector 回归。
 修改语法时同时验证未知字段、跨格式、受保护路径、缺失目标、索引越界、模板组合和错误原子性。
-响应适配插件是[另一条显式 opt-in 边界](connector-response-adapters.md)，不能把其状态或 usage
+[响应展示](connector-response-adapters.md)与计量相互独立，不能把其状态或 usage
 语义写入 DSL。转发行为变更还须遵守[真实上游验证要求](real-upstream-smoke.md)。

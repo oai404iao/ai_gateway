@@ -3,7 +3,7 @@
 > Status: Current frontend development and build guide.
 
 The Console is a React 19 + TypeScript SPA for users and administrators. Vite
-serves it during development; the production build is embedded in the Rust
+serves it during development; the production build is embedded in the Go
 binary and served only on the Console listener. There is no production Node
 service, SSR, or UI route on the public `/v1/*` listener.
 
@@ -34,9 +34,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open `https://console.localhost:5173`. Vite proxies `/console/v1/*` to the Rust
+Open `https://console.localhost:5173`. Vite proxies `/console/v1/*` to the Go
 Console listener at `http://127.0.0.1:3001`; start the Gateway separately from the
-repository root with `cargo run`. `[console].ui_enabled` does not control Vite.
+repository root with `go run ./cmd/gateway`. `[console].ui_enabled` does not control Vite.
 
 ## Build embedded assets
 
@@ -44,16 +44,15 @@ repository root with `cargo run`. `[console].ui_enabled` does not control Vite.
 pnpm build
 ```
 
-Then run the Rust build from the repository root:
+From the repository root, build the Go binary with the Console embedded:
 
 ```bash
-cargo build --release --features embedded-console-ui
+CGO_ENABLED=0 go build -tags console -o bin/ai-gateway ./cmd/gateway
 ```
 
-The frontend command writes `dist/`; the Rust command embeds it using
-`rust-embed`. Set `[console].ui_enabled = true` to serve it. Startup rejects
-that setting if the Cargo feature is absent. Debug builds read `dist/` from
-disk at runtime; release builds embed the assets. Explicit Console API routes
+Set `[console].ui_enabled = true` to serve the embedded assets. Rebuild the
+binary after changing `dist/`. Without the `console` tag, enabling the UI
+fails at startup. Explicit Console API routes
 take precedence over the GET/HEAD SPA fallback, including JSON 404s for unknown
 `/console/v1/*` paths.
 
@@ -189,7 +188,7 @@ pnpm e2e
   flows with deterministic MSW handlers and a per-mount `QueryClient` so cached
   query state never leaks across tests.
 - **E2E** (`e2e/`, Playwright + Chromium): runs the real SPA in a browser with
-  `/console/v1/*` fulfilled at the network layer, independent of the Rust
+  `/console/v1/*` fulfilled at the network layer, independent of the Go
   binary or PostgreSQL. The test server uses HTTP on `127.0.0.1:5174`, not the
   HTTPS development server. Add flows here as the UI grows.
 - **System E2E** (repository-root `e2e/`): real embedded Gateway, database,

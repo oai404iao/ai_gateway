@@ -1,54 +1,16 @@
-"""Real-process native adapter acceptance, with independent wire and billing oracles."""
+"""Offline wire and billing oracles for synthetic response transformations."""
 
-from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 from decimal import Decimal
-import hashlib
 from http.client import IncompleteRead, RemoteDisconnected
 import json
-import os
-from pathlib import Path
-import tarfile
-import threading
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from run import HTTP, ROOT, check, load_plugin_fixture, request, settled_request_logs, wait_until
-from mock.response_adapter import AdapterUpstream, USAGE, responses_events
+from run import HTTP, check, request, settled_request_logs
+from mock.response_adapter import USAGE, responses_events
 
-PLUGIN_ID = "example-response-adapter"
 MAX_WIRE = 65536
-
-
-def prepare_fixture(resources):
-    path = os.environ.get("AI_GATEWAY_TEST_RESPONSE_PLUGIN")
-    if not path:
-        path = resources.run(
-            ["bash", str(ROOT / "scripts/prepare-response-adapter-tests.sh")],
-            "prepare-response-adapter", timeout=300,
-            env={**os.environ, "TMPDIR": resources.env["TMPDIR"]},
-        ).strip().splitlines()[-1]
-    fixture = load_plugin_fixture(path, PLUGIN_ID)
-    archive = Path(path).parent / f"{PLUGIN_ID}-test.tar.gz"
-    check(archive.is_file() and archive.stat().st_size <= 256 * 1024 * 1024,
-          "response adapter package missing; run scripts/prepare-response-adapter-tests.sh")
-    # Never extract an explicitly supplied archive in the harness.
-    with tarfile.open(archive) as package:
-        members = package.getmembers()
-        check(len(members) <= 128, "response adapter package member limit exceeded")
-        def read_member(name, limit):
-            found = [member for member in members if member.name.endswith("/" + name)]
-            check(len(found) == 1 and found[0].isfile() and found[0].size <= limit,
-                  "invalid response adapter package member")
-            return package.extractfile(found[0]).read(limit + 1)
-        manifest = json.loads(read_member("manifest.json", 65536))
-        build = json.loads(read_member("build-info.json", 65536))
-        check(manifest["id"] == PLUGIN_ID and manifest["protocol_version"] == 4
-              and "chat_completion" in manifest["operations"], "response adapter manifest mismatch")
-        check(build["library_sha256"] == fixture["sha256"], "response adapter package digest mismatch")
-        check(hashlib.sha256(read_member(build["library"], 256 * 1024 * 1024)).hexdigest()
-              == fixture["sha256"], "response adapter archive library mismatch")
-    return {**fixture, "archive": str(archive)}
 
 
 def wire_request(data, key, stream=False, operation="chat_completion"):
@@ -223,146 +185,3 @@ def verify_adapter_settlement(data, key_id, baseline, channel_id, responses_chan
     check(Decimal(key["quota_used_amount"]) == cost, "adapter key quota mismatch")
     return {"logs": len(logs), "succeeded": 7, "failed": 6, "cost": str(cost),
             "raw_usage_authoritative": True}
-
-
-def exercise_response_adapter(resources, data, fixture):
-    def api(path, method="GET", body=None, etag=None):
-        return request(data["console"], "/console/v1" + path, method, body, data["token"], etag)
-
-    def write(path, method, body, etag=None):
-        auth, _ = api("/plugins/reauth", "POST", {"password": data["password"]})
-        return request(data["console"], "/console/v1" + path, method, body, data["token"],
-                       etag, auth["token"])
-
-    job, _ = write("/plugins/install", "POST", Path(fixture["archive"]).read_bytes())
-    def installed():
-        result, _ = api(f"/plugins/jobs/{job['id']}")
-        check(result["status"] != "failed", "response adapter installation failed")
-        return result["status"] == "succeeded"
-    wait_until(installed)
-    path = "/plugins/" + PLUGIN_ID
-    detail, headers = api(path)
-    check(not detail["enabled"] and any(item["digest"] == fixture["sha256"]
-                                       for item in detail["artifacts"]),
-          "response adapter installed identity mismatch")
-    write(path + "/state", "PUT", {"enabled": True, "artifact_digest": fixture["sha256"]},
-          headers["ETag"])
-
-    def settings(**changes):
-        current, headers = api(path + "/settings")
-        values = {"label": "adapted:", "mode": "normal", "supported_protocols": "both", **changes}
-        write(path + "/settings", "PUT", {"schema_version": current["schema_version"],
-                                        "values": values}, headers["ETag"])
-
-    baseline = Decimal(api("/me")[0]["balance_amount"])
-    with AdapterUpstream() as upstream:
-        group, _ = api("/routing/groups", "POST", {"name": "response-adapter", "enabled": True})
-        access, _ = api("/routing/accesses", "POST", {
-            "name": "response-adapter", "connector_kind": PLUGIN_ID,
-            "base_url": upstream.url, "enabled": True})
-        channel, _ = api("/routing/logical-channels", "POST", {
-            "group_id": group["id"], "access_id": access["id"], "name": "response-adapter",
-            "credential_id": None, "enabled": True})
-        capability, _ = api("/routing/capabilities", "POST", {
-            "channel_id": channel["id"], "settings": {
-                "operation": "chat_completion", "enabled": True,
-                "available_models": ["adapter-wire"], "request_compression": "default",
-                "auto_disable_allowed": False, "test_model": None, "test_pricing_model_id": None}})
-        model, _ = api("/models", "POST", {
-            "source_model_id": "adapter-client", "display_name": "Response adapter", "enabled": True,
-            "price_unit_tokens": 1000000, "input_unit_price": "1", "cached_input_unit_price": "0",
-            "cache_write_unit_price": "0", "output_unit_price": "2",
-            "price_effective_at": "2026-01-01T00:00:00Z"})
-        profile, _ = api("/routing/profiles", "POST", {"model_id": model["id"]})
-        api("/routing/operation-rules", "POST", {
-            "model_routing_profile_id": profile["id"], "operation": "chat_completion", "enabled": True,
-            "routing_tiers": [{"priority": 0, "selection_strategy": "weighted_round_robin",
-                              "candidates": [{"capability_id": capability["id"],
-                                              "upstream_model": "adapter-wire", "weight": 1}]}]})
-        response_capability, _ = api("/routing/capabilities", "POST", {
-            "channel_id": channel["id"], "settings": {
-                "operation": "responses", "enabled": True, "available_models": ["adapter-wire"],
-                "request_compression": "default", "auto_disable_allowed": False,
-                "test_model": None, "test_pricing_model_id": None}})
-        api("/routing/operation-rules", "POST", {
-            "model_routing_profile_id": profile["id"], "operation": "responses", "enabled": True,
-            "routing_tiers": [{"priority": 0, "selection_strategy": "weighted_round_robin",
-                              "candidates": [{"capability_id": response_capability["id"],
-                                              "upstream_model": "adapter-wire", "weight": 1}]}]})
-        def key(name):
-            result, _ = api("/api-keys", "POST", {
-                "user_id": data["user_id"], "name": name, "permissions": ["proxy"],
-                "allowed_group_ids": [group["id"]], "allowed_channel_ids": []})
-            resources.secret_values.append(result["secret"])
-            return result
-        main_key, denied_key = key("response-adapter"), key("response-adapter-denied")
-        settings(supported_protocols="non_stream")
-        status, wire = wire_request(data, denied_key["secret"], stream=True)
-        verify_no_dispatch(status, wire, upstream.arrived.is_set())
-        check(Decimal(api(f"/api-keys/{denied_key['id']}")[0]["quota_used_amount"]) == 0,
-              "unsupported protocol charged quota")
-        scenarios = [{"id": "plugin-response-capability-predispatch", "status": "passed", "dispatches": 0}]
-        settings()
-        verify_json(*wire_request(data, main_key["secret"]), "adapted:")
-        scenarios.append({"id": "plugin-response-json-raw-metering", "status": "passed"})
-        response, _ = request(data["public"], "/v1/responses", "POST", {
-            "model": "adapter-client", "input": "synthetic", "stream": False},
-            token=main_key["secret"])
-        verify_responses_json(response, "adapted:")
-        scenarios.append({"id": "plugin-response-responses-json-raw-metering", "status": "passed"})
-        for terminal, scenario in (
-            ("completed", "plugin-response-responses-sse-raw-metering"),
-            ("incomplete", "plugin-response-responses-incomplete-preserved"),
-            ("cancelled", "plugin-response-responses-cancelled-preserved"),
-        ):
-            upstream.responses_terminal = terminal
-            verify_responses_sse(*wire_request(data, main_key["secret"], True, "responses"),
-                                 "adapted:", terminal)
-            scenarios.append({"id": scenario, "status": "passed"})
-        upstream.interleave = threading.Barrier(2)
-        with ThreadPoolExecutor(max_workers=2) as clients:
-            futures = [clients.submit(wire_request, data, main_key["secret"], True) for _ in range(2)]
-            for future in futures:
-                verify_sse(*future.result(timeout=20), "adapted:")
-        upstream.interleave = None
-        scenarios.append({"id": "plugin-response-sse-interleaved-state", "status": "passed", "requests": 2})
-        upstream.arrived.clear()
-        upstream.release.clear()
-        with ThreadPoolExecutor(max_workers=1) as clients:
-            future = clients.submit(wire_request, data, main_key["secret"])
-            try:
-                check(upstream.arrived.wait(timeout=10), "pinned request did not dispatch")
-                settings(label="next:")
-            finally:
-                upstream.release.set()
-            verify_json(*future.result(timeout=20), "adapted:")
-        verify_json(*wire_request(data, main_key["secret"]), "next:")
-        scenarios.append({"id": "plugin-response-settings-inflight-pinned", "status": "passed"})
-        seen = {log["id"] for log in settled_request_logs(data, main_key["id"], 9)}
-        transform_failures = {}
-
-        def record_failure(protocol, known_usage):
-            ids = {log["id"] for log in settled_request_logs(data, main_key["id"], len(seen) + 1)}
-            check(seen < ids, "adapter failure did not append exactly one log")
-            [request_id] = ids - seen
-            seen.add(request_id)
-            transform_failures[request_id] = (protocol, known_usage)
-
-        for mode, stream, scenario in (
-            ("invalid", False, "plugin-response-invalid-json-failclosed"),
-            ("metering_tamper", False, "plugin-response-metering-tamper-failclosed"),
-            ("invalid", True, "plugin-response-invalid-sse-failclosed"),
-        ):
-            settings(mode=mode)
-            verify_failed_wire(*wire_request(data, main_key["secret"], stream), stream=stream)
-            record_failure("sse" if stream else "non_stream", known_usage=not stream)
-            scenarios.append({"id": scenario, "status": "passed"})
-        settings()
-        upstream.truncated = True
-        verify_failed_wire(*wire_request(data, main_key["secret"], True), truncated_label="adapted:")
-        record_failure("sse", known_usage=True)
-        scenarios.append({"id": "plugin-response-truncation-no-success", "status": "passed"})
-        check(len(upstream.evidence) == 13 and not upstream.errors, "adapter upstream evidence mismatch")
-        settlement = verify_adapter_settlement(data, main_key["id"], baseline, capability["id"],
-                                               response_capability["id"], transform_failures)
-        return scenarios, settlement

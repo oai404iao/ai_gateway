@@ -15,7 +15,7 @@ import {
 /**
  * Network-layer Console API mocks for e2e tests. Each handler returns
  * deterministic JSON so the SPA can be exercised in a real browser without
- * the Rust binary or PostgreSQL. Keep the shapes aligned with
+ * the Go binary or PostgreSQL. Keep the shapes aligned with
  * `docs/openapi/console-v1.yaml` and `src/test/fixtures.ts`.
  */
 

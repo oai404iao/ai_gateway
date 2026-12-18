@@ -1,8 +1,8 @@
-# Single-instance local-volume SQLite stack. Build locally until a SQLite-enabled release is selected.
+# Single-instance local-volume SQLite stack. Build the Go image locally.
 name: ${COMPOSE_PROJECT_NAME:-ai-gateway-sqlite}
 services:
   gateway:
-    image: ${AI_GATEWAY_SQLITE_IMAGE:-ai-gateway:sqlite-local}
+    image: ${AI_GATEWAY_SQLITE_IMAGE:-ai-gateway:0.15.3}
     build:
       context: .
       dockerfile: Dockerfile
@@ -16,8 +16,10 @@ services:
         source: ${AI_GATEWAY_CONFIG_FILE:-./config/config.sqlite.toml}
         target: /run/config/ai-gateway.toml
         read_only: true
+        bind:
+          create_host_path: false
       - gateway-sqlite:/var/lib/ai-gateway/sqlite
-      - gateway-spool:/var/lib/ai-gateway/request-log-spool
+      - gateway-go-spool:/var/lib/ai-gateway/request-log-spool
       - gateway-image-edit-spool:/var/lib/ai-gateway/image-edit-spool
       - gateway-diagnostics:/var/lib/ai-gateway/diagnostics
     secrets:
@@ -47,6 +49,6 @@ secrets:
     file: ${AI_GATEWAY_CONSOLE_JWT_PUBLIC_FILE:-./config/console-jwt-public.pem}
 volumes:
   gateway-sqlite:
-  gateway-spool:
+  gateway-go-spool:
   gateway-image-edit-spool:
   gateway-diagnostics:

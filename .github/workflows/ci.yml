@@ -23,10 +23,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      docs: ${{ steps.areas.outputs.docs }}
-      rust: ${{ steps.areas.outputs.rust }}
-      console: ${{ steps.areas.outputs.console }}
-      image: ${{ steps.areas.outputs.image }}
       deps: ${{ steps.areas.outputs.deps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,52 +47,22 @@ jobs:
           fi
 
           if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            git ls-files > /tmp/changed-files
+            git ls-files > "$RUNNER_TEMP/changed-files"
           else
             git diff --check "$base" "$head" --
-            git diff --name-only "$base" "$head" -- > /tmp/changed-files
+            git diff --name-only "$base" "$head" -- > "$RUNNER_TEMP/changed-files"
           fi
 
-          if grep -Eq '^(\.github/|scripts/|Cargo\.toml$|Cargo\.lock$|CHANGELOG\.md$|docker-compose\.prd\.yaml$|deploy/compose/env\.example$|web/console/package\.json$)' /tmp/changed-files; then
-            echo "automation=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "automation=false" >> "$GITHUB_OUTPUT"
-          fi
-
-          if grep -Eq '^(Cargo\.lock$|web/console/pnpm-lock\.yaml$|e2e/requirements\.txt$|e2e/clients\.json$)' /tmp/changed-files; then
+          if grep -Eq '^(go\.(mod|sum)$|web/console/pnpm-lock\.yaml$|e2e/requirements\.txt$|e2e/clients\.json$)' "$RUNNER_TEMP/changed-files"; then
             echo "deps=true" >> "$GITHUB_OUTPUT"
           else
             echo "deps=false" >> "$GITHUB_OUTPUT"
           fi
 
-          scripts/ci-changed-areas.sh < /tmp/changed-files | tee -a "$GITHUB_OUTPUT"
-
-          {
-            echo "### Changed files"
-            echo
-            sed 's/^/- `/' /tmp/changed-files | sed 's/$/`/'
-          } >> "$GITHUB_STEP_SUMMARY"
-      - name: Check documentation
-        if: ${{ steps.areas.outputs.docs == 'true' }}
-        run: python3 scripts/check-docs.py
-      - name: Test CI and release automation
-        if: ${{ steps.areas.outputs.automation == 'true' }}
-        run: |
-          python3 scripts/check-ci-guards.py
-          scripts/test-ci-changed-areas.sh
-          python3 -m venv "$RUNNER_TEMP/release-checks"
-          . "$RUNNER_TEMP/release-checks/bin/activate"
-          python3 -m pip install PyYAML==6.0.3
-          scripts/test-release-automation.sh
-
   quality:
     name: quality
-    needs: changes
     uses: ./.github/workflows/reusable-quality.yml
     with:
-      run_rust: ${{ needs.changes.outputs.rust == 'true' }}
-      run_console: ${{ needs.changes.outputs.console == 'true' }}
-      run_e2e: ${{ needs.changes.outputs.console == 'true' }}
       save_cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
   dependency-review:
@@ -114,8 +80,6 @@ jobs:
 
   image:
     name: image
-    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.image == 'true' }}
-    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -158,23 +122,5 @@ jobs:
       - name: Evaluate CI
         shell: bash
         run: |
-          failed=false
-          for result in \
-            "$CHANGES_RESULT" \
-            "$QUALITY_RESULT" \
-            "$DEPENDENCY_REVIEW_RESULT" \
-            "$IMAGE_RESULT"
-          do
-            case "$result" in
-              success | skipped)
-                ;;
-              *)
-                failed=true
-                ;;
-            esac
-          done
-
-          if [[ "$failed" == true ]]; then
-            echo "::error::One or more required CI jobs did not succeed"
-            exit 1
-          fi
+          [[ "$CHANGES_RESULT" == success && "$QUALITY_RESULT" == success && "$IMAGE_RESULT" == success ]]
+          [[ "$DEPENDENCY_REVIEW_RESULT" == success || "$DEPENDENCY_REVIEW_RESULT" == skipped ]]

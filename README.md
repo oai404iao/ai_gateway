@@ -18,11 +18,11 @@ The [local quickstart](docs/user/quickstart.md) takes you from a fresh PostgreSQ
 to a Chat Completions reply through your own upstream. Bring its base URL, model ID and API key.
 
 For a server, [deploy the release image with Docker Compose](docs/user/production-deployment.md).
-The Rust binary serves the public API and a separate management Console; put the Console behind
+The Go binary serves the public API and a separate management Console; put the Console behind
 an HTTPS reverse proxy. PostgreSQL is the default database. On a single Linux host, you can
 also [use SQLite](docs/user/sqlite.md).
 
-**Replacing an earlier installation?** This storage baseline requires a new database and a separate empty request-log spool. [Preserve the existing ledger before switching.](docs/user/upgrades.md)
+**Migrating from Rust?** Rehearse on a database copy first. Drain the old spool with the old binary. Use a new private journal directory for Go. Read the [migration plan](docs/development/go-gateway-migration.md) before switching.
 
 ## Connect clients and upstreams
 
@@ -34,7 +34,7 @@ also [use SQLite](docs/user/sqlite.md).
 | Standalone web search | Codex extension, non-streaming HTTP |
 
 Each operation has its own [routing rules](docs/user/routing.md). The built-in `general` connector works with
-OpenAI-compatible upstreams. To use a Codex account, [install and enable its native connector](docs/user/connector-plugins.md).
+OpenAI-compatible upstreams. To use a Codex account, [configure its Rust subprocess](docs/user/connector-plugins.md).
 
 - [Call the public API](docs/user/data-plane.md) or check [protocol compatibility](docs/reference/openai-compatibility.md).
 - [Manage users and keys](docs/user/console.md), [review request logs](docs/user/observability.md), and [set prices and soft quotas](docs/user/billing.md).

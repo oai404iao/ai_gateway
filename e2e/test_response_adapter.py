@@ -1,14 +1,9 @@
-"""Offline negative oracles for the real-process adapter scenarios."""
+"""Offline negative oracles for synthetic response transformations."""
 
 import copy
 from decimal import Decimal
-import hashlib
 from http.client import RemoteDisconnected
-import io
 import json
-from pathlib import Path
-import tarfile
-import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import URLError
@@ -18,7 +13,6 @@ from response_adapter import (
     verify_adapter_settlement, verify_failed_wire, verify_json, verify_sse,
     verify_no_dispatch, verify_responses_json,
     verify_responses_sse,
-    PLUGIN_ID, prepare_fixture,
     wire_request,
 )
 from run import HTTP
@@ -114,40 +108,6 @@ class ResponseAdapterTests(unittest.TestCase):
             status, payload = wire_request({"public": "http://localhost"}, "synthetic", stream=True)
         self.assertEqual((status, payload), (200, body))
         verify_failed_wire(status, payload, truncated_label="adapted:")
-
-    def test_explicit_fixture_requires_matching_manifest_and_archive_digest(self):
-        with tempfile.TemporaryDirectory() as directory:
-            library = Path(directory) / "libresponse_adapter.so"
-            library.write_bytes(b"synthetic fixture")
-            library.chmod(0o444)
-            digest = hashlib.sha256(library.read_bytes()).hexdigest()
-            archive = library.parent / f"{PLUGIN_ID}-test.tar.gz"
-            for fault in (None, "id", "protocol", "digest", "library", "duplicate"):
-                manifest = {"id": PLUGIN_ID, "protocol_version": 4,
-                            "operations": ["chat_completion"]}
-                build = {"library": library.name, "library_sha256": digest}
-                if fault == "id":
-                    manifest["id"] = "codex"
-                elif fault == "protocol":
-                    manifest["protocol_version"] = 1
-                elif fault == "digest":
-                    build["library_sha256"] = "0" * 64
-                entries = [("manifest.json", json.dumps(manifest).encode()),
-                           ("build-info.json", json.dumps(build).encode()),
-                           (library.name, b"changed" if fault == "library" else library.read_bytes())]
-                if fault == "duplicate":
-                    entries.append(entries[0])
-                with tarfile.open(archive, "w:gz") as package:
-                    for name, payload in entries:
-                        member = tarfile.TarInfo("fixture/" + name)
-                        member.size = len(payload)
-                        package.addfile(member, io.BytesIO(payload))
-                with patch.dict("os.environ", {"AI_GATEWAY_TEST_RESPONSE_PLUGIN": str(library)}):
-                    if fault:
-                        with self.assertRaises(RuntimeError):
-                            prepare_fixture(None)
-                    else:
-                        self.assertEqual(prepare_fixture(None)["sha256"], digest)
 
     def test_responses_json_oracle_rejects_raw_terminal_and_usage_mutation(self):
         value = responses_json()

@@ -151,9 +151,11 @@ services:
         source: ${AI_GATEWAY_CONFIG_FILE:-./config/config.prd.toml}
         target: /run/config/ai-gateway.toml
         read_only: true
-      - gateway-spool:/var/lib/ai-gateway/request-log-spool
+        bind:
+          create_host_path: false
+      - gateway-go-spool:/var/lib/ai-gateway/request-log-spool
       - gateway-image-edit-spool:/var/lib/ai-gateway/image-edit-spool
-      - gateway-plugins:/var/lib/ai-gateway/plugins
+      - gateway-plugins:/var/lib/ai-gateway/plugins:ro
       - gateway-diagnostics:/var/lib/ai-gateway/diagnostics
     secrets:
       - postgres_password
@@ -199,7 +201,7 @@ secrets:
 
 volumes:
   postgres-data:
-  gateway-spool:
+  gateway-go-spool:
   gateway-image-edit-spool:
   gateway-plugins:
   gateway-diagnostics:

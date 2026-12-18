@@ -6,9 +6,9 @@ pre-commit:
       run: python3 scripts/check-docs.py
     git-diff-check:
       run: git diff --check
-    rustfmt:
-      glob: "*.rs"
-      run: cargo fmt --check
+    go-check:
+      glob: "*.go"
+      run: make check-go
     console-lint:
       glob: "web/console/**"
       run: pnpm --dir web/console format:check && pnpm --dir web/console lint

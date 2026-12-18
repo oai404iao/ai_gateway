@@ -8,10 +8,10 @@
 #   openssl rand -hex 32 > ./config/postgres-password
 #   chmod 600 ./config/postgres-password
 
-# Native plugins execute trusted code with the Gateway's privileges.
-# Discovered packages remain disabled until explicitly enabled in Console.
-[plugins]
-directory = "/var/lib/ai-gateway/plugins"
+# Optional trusted Codex executable. Pin its digest, not the archive digest.
+# [plugins]
+# executable = "/opt/ai-gateway/connectors/codex-connector"
+# sha256 = "<64 lowercase hex digits>"
 
 [server]
 # Secure default for a same-host reverse proxy. Change to "0.0.0.0" only when
@@ -36,10 +36,10 @@ console_body_bytes = 262_144
 auth_body_bytes = 16_384
 
 [database]
-# Linux builds with sqlite-backend also accept sqlite:///absolute/private/gateway.sqlite.
+# Linux builds also accept sqlite:///absolute/private/gateway.sqlite.
 # For SQLite remove password_file; create its parent as owned 0700 on local storage.
-# max_connections then counts one writer plus readers (minimum 2, suggested 5).
-# connect_timeout_seconds bounds pool acquisition; SQLite busy timeout is fixed at 5s.
+# SQLite serializes access on one connection; max_connections applies to PostgreSQL.
+# connect_timeout_seconds bounds database initialization.
 # Prefer a password file over embedding credentials in TOML. Relative paths
 # are resolved from the process working directory. Inline URL passwords remain
 # supported for managed databases, but url and password_file are mutually
@@ -49,8 +49,7 @@ password_file = "./config/postgres-password"
 # The data plane does not query PostgreSQL per request. Ten connections are
 # normally sufficient for migrations, Console/control-plane operations and
 # reloads. Total server demand is approximately:
-#   gateway_instances * (database.max_connections
-#                        + request_logging.database_max_connections)
+#   gateway_instances * database.max_connections
 # plus administration/monitoring headroom.
 max_connections = 10
 connect_timeout_seconds = 5
@@ -60,43 +59,16 @@ connect_timeout_seconds = 5
 # reload is the cross-process/manual-database-change convergence fallback.
 reload_interval_seconds = 30
 
+[observability]
+# Set the proxy target to info for request completions and retries, debug for admissions.
+filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
+
 [request_logging]
-# Request paths append terminal events to this local durable spool before
-# notifying the asynchronous database pipeline. A full notification queue only
-# coalesces wakeups and does not discard the spooled event.
-queue_capacity = 1_024
-# Separate pool used only by spool ingestion, final-table projection, metrics,
-# and settlement. Four connections cover the four roles; adding connections
-# without adding worker concurrency usually increases database contention.
-database_max_connections = 4
-# PostgreSQL-only log pool size. SQLite shares database.max_connections across all repositories.
-# Production baseline for the COPY ingress and single final-table projector.
-# On machines below 4 GiB, halve these values; on 16+ GiB database hosts,
-# benchmark 8_192/4_096 before increasing worker concurrency.
-ingest_batch_size = 4_096
-projection_batch_size = 2_048
-# Billing is intentionally independent from ingestion and projection. This
-# combination scans less often while allowing up to 8K rows/s before database
-# execution time; use 250ms when sub-500ms soft-quota freshness is required.
-settlement_batch_size = 4_096
-settlement_interval_milliseconds = 500
-# Each gateway process sharing a host must use a unique spool directory.
-spool_directory = "./data/request-log-spool"
-# Admitted client requests sync individually. This interval covers terminal
-# logs without admission (pre-route rejections and scheduled probes).
-spool_sync_interval_milliseconds = 10
-# A fully drained append file is truncated at this threshold or under capacity pressure.
-# 256 MiB avoids frequent truncate/sync pauses at high request rates. Lower it
-# when disk capacity is tight; raise it when p99 latency shows compaction spikes.
-spool_compaction_threshold_bytes = 268_435_456
-# Budget includes in-flight terminal slots and append headroom, not just pending bytes.
+# Never reuse a Rust spool. Drain it with the old binary before switching.
+# One private directory per process, bound to the database identity.
+spool_directory = "./data/go-request-log"
 spool_max_bytes = 1_073_741_824
 spool_min_free_bytes = 67_108_864
-# Optional full `request_log_metrics` INFO heartbeat. Zero disables periodic
-# snapshots; the Console system-load panel and transition-based health events
-# remain active. Headless deployments can use 300-900 seconds if needed.
-metrics_interval_seconds = 0
-# Remaining spool/ingress/settlement work stays durable when this expires.
 shutdown_drain_seconds = 60
 
 # The Console API is a separate listener. It is intended to sit behind an
@@ -108,7 +80,7 @@ enabled = false
 # port = 3001
 # allowed_origins = ["https://console.example.com"]
 # Serve the embedded browser management UI from this listener. Requires
-# building with `--features embedded-console-ui` after
+# building with `-tags console` after
 # `pnpm --dir web/console build` produces web/console/dist.
 # ui_enabled = false
 
@@ -122,21 +94,7 @@ enabled = false
 # verification_key_path = "./config/console-jwt-public.pem"
 
 [diagnostics]
-# Optional on-disk storage for admin-only diagnostic captures (anomalies and
-# hot-toggleable raw upstream response capture). Omit `directory` to disable
-# diagnostic file persistence.
+# Admin-only raw captures may contain prompts, response headers and secrets.
+# Omit directory to disable. Check saved capture settings before enabling.
 directory = "./data/diagnostics"
-queue_capacity = 512
-# Configure diagnostic retention days in Console System settings.
 max_total_bytes = 4_294_967_296
-
-[observability]
-# Keep lifecycle, control-plane, and anomaly/recovery INFO records while
-# suppressing the per-request proxy completion event in production.
-# Temporarily use ai_gateway=debug only while diagnosing a bounded incident.
-filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
-
-# API keys, models, routing rules, groups, channels, and upstream credentials
-# are loaded only from the database into immutable runtime snapshots. TOML is
-# bootstrap configuration only; dynamic [[api_keys]], [[channels]], and
-# [[model_rules]] tables are intentionally rejected.

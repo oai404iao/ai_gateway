@@ -1,65 +1,51 @@
 # 管理连接器插件
 
-> 状态：当前。
+> 状态：当前。适用于本地 Go 候选版。
 
-内置 `general` 连接器可用于普通 OpenAI 兼容服务。接入 Codex 订阅时，先安装并启用插件，再[连接账号和配置路由](codex.md)。
+普通 OpenAI 兼容服务使用内置的 `general`，不需要外部程序。接入 Codex 订阅时，Go 网关启动单独的 Rust 连接器进程。先核对连接器状态，再[连接账号和配置路由](codex.md)。
 
-## 先确认信任边界
+旧版 Rust 网关使用 `.so`、`.tar.gz`、`[plugins].directory` 和 `incoming/` 扫描。候选版不从该目录安装或加载代码，也不通过 Console 上传、启用或删除二进制。旧版制品与配置请单独备份，留给旧版回滚使用。
 
-从 [ai-gateway-connectors](https://github.com/oai404iao/ai-gateway-connectors) 获取 Codex 插件。网关进程直接加载原生代码；安装权限等价于该进程的执行权限，请先核对制品来源与摘要。
+## 1. 准备可执行文件
 
-## 1. 准备托管目录
+从与网关配套的 [ai-gateway-connectors](https://github.com/oai404iao/ai-gateway-connectors) 源码构建 `codex-connector`。在连接器仓库根目录，使用该仓库指定的 Rust 工具链：
 
-```toml
-[plugins]
-directory = "/var/lib/ai-gateway/plugins"
+```bash
+cargo build --locked --release -p ai-gateway-connector-codex --bin codex-connector
+sha256sum target/release/codex-connector
 ```
 
-目录必须是绝对路径、由运行用户管理，且不能经符号链接访问。
-运行用户需要写入权限，以管理安装 staging 和不可变制品。
-目录由一个进程独占；插件生命周期管理当前按单实例部署，不支持分布式安装协调。
-Compose 使用 `gateway-plugins` 持久卷，entrypoint 在降低权限前准备其所有权。
-插件目录需要单独备份；数据库/SQLite 配对备份不自动包含此目录。
+也可由部署方提供已验证的 Linux 可执行文件。核对来源、目标架构、运行环境的 libc 和可信构建记录中的 SHA-256。计算摘要本身不能证明制品可信。网关构建和运行环境无需安装 Rust 工具链。
+
+连接器以网关的 UID 运行，能接触上游凭证。将文件安装到管理员管理的版本目录，建议属主为 root、权限为 `0555`。文件必须属于 root 或网关运行 UID，不能是符号链接，也不能允许组或其他用户写入。网关用户需要读取和执行权限。
 
 ## 2. 安装并启用
 
-1. 在「插件管理」上传匹配当前 Linux 架构、libc 和命令协议（`protocol_version: 4`）的插件 `.tar.gz` 发行包。
-2. 用管理员密码确认原生代码管理操作。
-3. 等待安装任务完成。安装后默认停用。
-4. 选择已安装版本并明确启用。
-5. 在插件详情编辑设置。保存后新请求使用新配置，在途请求保持旧配置。
+在网关 TOML 中配置绝对路径和 64 位小写十六进制摘要，不加 `sha256:` 前缀。以下路径适用于直接运行的网关，请替换摘要：
 
-上传限 64 MiB，包内文件和展开总量另有约束。拒绝路径穿越、链接、特殊文件和重复路径。
-安装任务可查询；失败或重启中断时不会自动启用半安装制品。
+```toml
+[plugins]
+executable = "/opt/ai-gateway/current/ai-gateway-connector"
+sha256 = "<替换为实际 SHA-256>"
+```
 
-### 从本地目录导入
+使用 Compose 时，把 `AI_GATEWAY_CONNECTOR_FILE` 设为宿主机文件的绝对路径，在 TOML 中将 `executable` 改为容器内的 `/usr/local/bin/ai-gateway-connector`。每条 Compose 命令都要在主文件后追加 `-f docker-compose.connector.yaml`。例如，检查 PostgreSQL 部署的只读挂载配置：
 
-不经过网页时，可以将包投递到 `<directory>/incoming/`：
-先写临时 `.partial` 文件，完成后原子重命名为 `.tar.gz`。
-周期扫描安装登记，但仍需管理员明确启用。成功包标为 `.imported`，失败包标为 `.rejected`。
-不要原地覆盖 `artifacts/` 中的 `.so`。
+```bash
+docker compose --env-file ./config/compose.prd.env \
+  -f docker-compose.prd.yaml -f docker-compose.connector.yaml config --quiet
+```
+
+SQLite 使用 `-f docker-compose.sqlite.yaml -f docker-compose.connector.yaml`，不要带入 PostgreSQL 项目名或配置文件。启动时网关校验摘要，经私有 Unix socket 核对进程身份并完成协议握手。文件不匹配或握手失败会阻止网关启动。不要另行启动连接器服务。
 
 ## 3. 调整插件设置
 
-客户端版本、originator、User-Agent、合成工作区和 Git 地址均在 Codex 插件设置中，
-不属于系统设置。默认值和校验由插件提供，网关只负责存储、并发控制和通用表单。
-安装标识、隐私处理和渠道出站策略也由插件实现。
+在 Console 的插件管理中确认 `codex` 状态为 `active`，核对制品摘要。插件设置包括客户端版本、originator、User-Agent 和合成工作区。连接器提供默认值和校验规则，网关将设置保存在数据库。修改设置时按提示确认管理员密码。另一名管理员已修改设置时，先重新加载再保存。
 
-区分三类版本：插件发行版本控制原生代码，设置 schema 版本控制配置兼容，上游声明的客户端版本控制 provider 身份。
-更新客户端版本不需要替换插件；修改设置不会改变凭证稳定的安装标识。
-已有部署的设置不会因新插件默认值变化而被覆盖。
+上游声明的客户端版本、设置 schema 版本和实际运行的连接器制品是三个不同的值。修改客户端版本不需要替换程序。出现 `invalid_settings` 时先检查已保存的设置是否兼容新制品，不要删除凭证或账本。
 
 ## 4. 切换版本、停用或删除
 
-跨命令协议升级时，先准备配套的网关和 Codex 插件，保留原版本及配置。暂停新请求，等待在途请求与 WebSocket 会话结束，再一起切换。回退也要恢复配套版本。原生 ABI 版本相同不代表命令协议兼容。
+暂停新请求，等待在途请求和 WebSocket 会话结束。保留原程序、摘要、配置和配套数据库备份。将新文件安装到新路径，更新摘要和挂载，重启网关或重新创建容器。不要原地覆盖运行中的可执行文件。切换后核对插件状态、设置与路由。已有 Responses WebSocket 会话可能需要重建上下文，未完成的 OAuth 授权可能需要重新开始。
 
-同一命令协议下，安装并选择新制品后，新请求使用新版本，在途请求继续使用原版本。切换和回滚均要求制品通过命令协议及设置校验；设置或状态无法迁移时，切换失败。
-
-停用只禁止新派发和新维护操作，不删除凭证、路由、余额或日志。
-相关渠道不可用，其他正常渠道继续工作；重新启用不会重置配置。
-升级可能使已有 Responses WebSocket continuation 或未完成 OAuth 授权失效，
-客户端需要重新建立上下文或重新授权。
-
-已加载库不在运行中物理卸载；多次版本升级达到进程保留额度后需要维护重启。
-删除当前或已加载制品会被拒绝，必要时先取消选择并重启。
-同时更换网关版本时，按[升级与回滚](upgrades.md)保留配套数据库、spool、插件目录与配置。
+停用前先移除相关路由或停用渠道，再移除 TOML 中的 `executable` 和 `sha256`，重新启动时取消连接器挂载。停用不删除数据库中的凭证、余额和日志。确认不再需要回滚后，再由管理员处理旧制品。网关与连接器需要配套回滚，见[升级与回滚](upgrades.md)。

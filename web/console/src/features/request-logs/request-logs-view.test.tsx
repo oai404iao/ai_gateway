@@ -845,6 +845,8 @@ describe("RequestLogsView", () => {
           terminal_frame: "data: [DONE]",
           stream_tail: "tail-chunk",
           usage_diagnostic: { was_clamped: true },
+          request_body_bytes: 4096,
+          request_body_truncated: true,
           request_body: '{"model":"gpt-5"}',
         });
       }),
@@ -865,6 +867,8 @@ describe("RequestLogsView", () => {
     expect(screen.getByText("Truncated")).toBeVisible();
     expect(screen.getByText("data: [DONE]")).toBeVisible();
     expect(screen.getByText("tail-chunk")).toBeVisible();
+    expect(screen.getByText("Request truncated")).toBeVisible();
+    expect(screen.getByText('{"model":"gpt-5"}')).toBeVisible();
     expect(screen.getByRole("button", { name: "Copy body" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Download JSON" })).toBeVisible();
   });

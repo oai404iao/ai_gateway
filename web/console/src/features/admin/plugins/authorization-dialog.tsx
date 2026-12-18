@@ -62,9 +62,7 @@ export function PluginAuthorizationDialog({
         <DialogHeader>
           <DialogTitle>{t("Authorize plugin operation")}</DialogTitle>
           <DialogDescription>
-            {t(
-              "Native plugins execute with gateway privileges. Confirm your administrator password to continue.",
-            )}
+            {t("Confirm your administrator password to save these settings.")}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">

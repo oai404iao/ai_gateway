@@ -71,55 +71,44 @@ try {
   const management = page.getByRole("navigation", { name: "Management navigation" });
   await management.getByRole("link", { name: "Plugins", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Plugins", exact: true })).toBeVisible();
-  await page.getByLabel("Plugin package", { exact: true }).setInputFiles(data.plugin_archive);
-  await page.getByRole("button", { name: "Install plugin", exact: true }).click();
-  const pluginInstalled = await confirmPluginWrite("Install plugin", `${data.console}/console/v1/plugins/install`, "POST");
-  assert.equal(pluginInstalled.request().headers()["content-type"], "application/octet-stream");
-  await expect(page.getByText("succeeded", { exact: true })).toBeVisible();
-  const workspaceLoaded = page.waitForResponse((response) =>
-    response.url() === pluginWorkspaceUrl && response.request().method() === "GET",
-  );
-  await page.getByRole("button", { name: "Edit codex", exact: true }).click();
-  const workspaceBody = await (await workspaceLoaded).json();
-  const settingsEtag = workspaceBody.settings_etag;
-  assert.ok(settingsEtag, "plugin workspace GET must provide settings_etag");
-  const pluginDrawer = page.getByRole("complementary", { name: "codex" });
-  const clientVersion = pluginDrawer.locator("#plugin-setting-client_version");
-  await expect(clientVersion).toHaveValue("0.146.0-e2e");
-  await clientVersion.fill("0.146.0-browser");
-
-  async function confirmPluginWrite(operation, url, method = "PUT") {
-    const dialog = page.getByRole("dialog", { name: "Authorize plugin operation" });
-    await dialog.getByLabel("Current password", { exact: true }).fill(data.password);
-    const saving = page.waitForResponse((response) =>
-      response.url() === url && response.request().method() === method,
+  await expect(page.getByLabel("Plugin package", { exact: true })).toHaveCount(0);
+  if (data.connector) {
+    const workspaceLoaded = page.waitForResponse((response) =>
+      response.url() === pluginWorkspaceUrl && response.request().method() === "GET",
     );
-    const reauthorizing = watchPost("/plugins/reauth");
-    await dialog.getByRole("button", { name: operation, exact: true }).click();
-    const authorization = await rememberToken(await reauthorizing, "token");
-    const saved = await saving;
-    assert.equal(saved.status(), method === "POST" ? 202 : 200, "real native plugin mutation");
-    assert.ok(saved.request().headers()["x-plugin-authorization"] === authorization,
-      "native mutation must use this reauthorization");
-    await expect(dialog).toBeHidden();
-    await assertMemoryOnly();
-    return saved;
-  }
+    await page.getByRole("button", { name: "Edit codex", exact: true }).click();
+    const workspaceBody = await (await workspaceLoaded).json();
+    const settingsEtag = workspaceBody.settings_etag;
+    assert.ok(settingsEtag, "plugin workspace GET must provide settings_etag");
+    const pluginDrawer = page.getByRole("complementary", { name: "codex" });
+    const clientVersion = pluginDrawer.locator("#plugin-setting-client_version");
+    await expect(clientVersion).toHaveValue("0.146.0-e2e");
+    await clientVersion.fill("0.146.0-browser");
 
-  await pluginDrawer.getByRole("button", { name: "Save plugin settings", exact: true }).click();
-  const pluginSaved = await confirmPluginWrite("Save plugin settings", pluginSettingsUrl);
-  assert.equal(pluginSaved.request().headers()["if-match"], settingsEtag);
-  await navigateWithRefresh();
-  await expect(clientVersion).toHaveValue("0.146.0-browser");
-  await pluginDrawer.getByRole("button", { name: "Disable plugin", exact: true }).click();
-  await confirmPluginWrite("Disable plugin", `${pluginUrl}/state`);
-  await expect(pluginDrawer.getByText("disabled", { exact: true })).toBeVisible();
-  await expect(pluginDrawer.getByRole("button", { name: "Disable plugin", exact: true })).toBeDisabled();
-  await pluginDrawer.getByRole("button", { name: "Enable selected version", exact: true }).click();
-  await confirmPluginWrite("Enable selected version", `${pluginUrl}/state`);
-  await expect(pluginDrawer.getByText("active", { exact: true })).toBeVisible();
-  await navigateWithRefresh();
-  await expect(clientVersion).toHaveValue("0.146.0-browser");
+    async function confirmPluginWrite(operation, url, method = "PUT") {
+      const dialog = page.getByRole("dialog", { name: "Authorize plugin operation" });
+      await dialog.getByLabel("Current password", { exact: true }).fill(data.password);
+      const saving = page.waitForResponse((response) =>
+        response.url() === url && response.request().method() === method,
+      );
+      const reauthorizing = watchPost("/plugins/reauth");
+      await dialog.getByRole("button", { name: operation, exact: true }).click();
+      const authorization = await rememberToken(await reauthorizing, "token");
+      const saved = await saving;
+      assert.equal(saved.status(), 200, "connector settings update");
+      assert.ok(saved.request().headers()["x-plugin-authorization"] === authorization,
+        "settings update must use this reauthorization");
+      await expect(dialog).toBeHidden();
+      await assertMemoryOnly();
+      return saved;
+    }
+
+    await pluginDrawer.getByRole("button", { name: "Save plugin settings", exact: true }).click();
+    const pluginSaved = await confirmPluginWrite("Save plugin settings", pluginSettingsUrl);
+    assert.equal(pluginSaved.request().headers()["if-match"], settingsEtag);
+    await navigateWithRefresh();
+    await expect(clientVersion).toHaveValue("0.146.0-browser");
+  }
   const systemSettings = await context.request.get(`${data.console}/console/v1/system/settings`, {
     headers: { Authorization: `Bearer ${data.token}` },
   });
@@ -144,7 +133,7 @@ try {
   assert.equal(credentialSaved.request().headers()["if-match"], credentialEtag);
   const credentialRead = await context.request.get(credentialUrl, { headers: { Authorization: `Bearer ${data.token}` } });
   const credential = await credentialRead.json();
-  assert.ok(credential.secret === data.upstream_rotated_secret, "rotated secret must persist");
+  assert.equal(credential.secret, null, "credential detail must not echo the secret");
   assert.equal(credential.channel_ids.length, 2);
   await navigateWithRefresh(`${data.console}/admin/routing/logical-channels/${data.logical_channel_id}`);
   await expect(page.getByLabel("Credential", { exact: true })).toContainText("System E2E shared identity");
@@ -211,7 +200,7 @@ try {
     id: "console-route-to-settlement", status: "passed",
     browser: browser.version(), refresh_rotated: true, etag_checked: true,
     shared_upstream_credential_rotated: true,
-    plugin_uploaded: true, plugin_settings_etag_checked: true, plugin_disabled_and_reenabled: true,
+    plugin_settings_etag_checked: data.connector,
   }));
 } finally {
   await browser.close();

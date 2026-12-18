@@ -1,26 +1,24 @@
 # SQLite 单实例部署与恢复
 
-> 状态：当前。仅支持 Linux、本地文件系统与协作式单实例。
+> 状态：当前。本地 Go 候选版仅支持 Linux、本地文件系统与协作式单实例。
 
 SQLite 适合 Linux 单机部署。Console、路由、请求日志与结算共用一个由 Gateway 进程独占的数据库。备份和恢复需要停机；需要多实例时使用 PostgreSQL。
 
 ## 1. 构建并选择 SQLite
 
-官方 Docker/发行构建包含 `sqlite-backend`；从源码构建时显式选择：
+Go 网关已包含 SQLite 驱动。旧版 Rust 网关的 `sqlite-backend` 构建选项不再适用。以下命令构建带 Console 界面的本地候选版：
 
 ```bash
 pnpm --dir web/console install --frozen-lockfile
-pnpm --dir web/console build
-cargo build --locked --release --features embedded-console-ui,sqlite-backend
+make build
 install -d -m 0700 ./data/sqlite
 ```
 
-在普通配置模板中替换整个 `[database]` 段，其他设置见[快速开始](quickstart.md)和[配置指南](production-configuration.md)。首次部署当前 v1 基线，使用**新的数据库路径及专用空 spool 根目录**；若已有其他基线的账本，先按[切换指南](upgrades.md)保留原件。
+在普通配置模板中替换整个 `[database]` 段，其他设置见[快速开始](quickstart.md)和[配置指南](production-configuration.md)。全新部署且没有待迁移的 v1 数据库时，使用**新的数据库路径及专用空 spool 根目录**；若已有其他基线的账本，先按[切换指南](upgrades.md)保留原件。
 
 ```toml
 [database]
 url = "sqlite:///absolute/private/data/sqlite/gateway.sqlite"
-max_connections = 5
 connect_timeout_seconds = 5
 ```
 
@@ -30,23 +28,19 @@ connect_timeout_seconds = 5
   不支持 SQLite `password_file`；不能把 PG 密码配置带到此段。
 - 数据库父目录必须属于运行 UID，模式恰为 `0700`；主文件、身份 marker、WAL/SHM
   必须是同 UID、单硬链接的 `0600` 普通文件。已有权限错误不会自动修复。
-- 每个数据库使用专属目录，spool 使用另一个目录；不要把两者嵌套。
-- `max_connections` 是**整个数据库**的一条写连接加只读连接总上限，最小 2，
-  建议先用 5。`connect_timeout_seconds` 限制连接池获取等待；SQLite busy timeout
-  固定 5 秒。`request_logging.database_max_connections` 仅适用于 PG，在 SQLite
-  下没有独立日志写池。系统负载页面报告实际共享池状态。
+- 每个数据库使用专属目录，spool 使用另一个由运行 UID 独占的 `0700` 目录；不要把两者嵌套。
+- 候选版共用一条 SQLite 连接。`max_connections` 不会增加读连接。`connect_timeout_seconds` 限制启动时打开数据库和迁移的时间，SQLite busy timeout 固定 5 秒。
 - 仅接受本地 ext 系列、XFS、Btrfs、overlay 和测试 tmpfs。生产不可使用 tmpfs；
   overlay 下层同样必须是本地持久存储。NFS/SMB、多实例共享或绕过应用直接写库不受支持。
-- 打开数据库前会检查 native SQLite 版本，至少须为 3.51.3（含 WAL-reset 修复）。
 
 ## 3. 创建管理员并启动
 
 先按[快速开始](quickstart.md#1-准备数据库与-console-密钥)准备 Console 密钥与 TOML，但不要启动其 PostgreSQL stack，也不要保留 PostgreSQL 密码配置。首次初始化和紧急密码重置均为 stdin-only：
 
 ```bash
-./target/release/ai-gateway bootstrap-admin --config ./config/config.toml \
+./bin/ai-gateway bootstrap-admin --config ./config/config.toml \
   --email admin@example.com --display-name Admin --password-stdin < /secure/admin-password
-./target/release/ai-gateway ./config/config.toml
+./bin/ai-gateway serve --config ./config/config.toml
 ```
 
 管理员 CLI、迁移、备份与 serve 使用相同文件/进程所有权。
@@ -54,36 +48,23 @@ connect_timeout_seconds = 5
 
 ## 使用容器
 
-`docker-compose.sqlite.yaml` 为数据库、request spool、Images 临时目录和诊断抓包（`gateway-diagnostics`，挂载到 `/var/lib/ai-gateway/diagnostics`）提供独立卷。**还需用下面的 override 挂载 entrypoint 所需的插件目录**，使容器根文件系统保持只读。先按[生产部署](production-deployment.md)生成 JWT
-密钥，复制 `deploy/compose/config.example.toml` 到 `config/config.sqlite.toml`，
-把数据库段换为：
+`docker-compose.sqlite.yaml` 为数据库、request spool、Images 临时目录和可选原始诊断提供独立卷。按[生产部署](production-deployment.md)生成 JWT 密钥，复制 `deploy/compose/config.example.toml` 到 `config/config.sqlite.toml`，修改 Console 的 `allowed_origins`，把数据库段换为：
 
 ```toml
 [database]
 url = "sqlite:///var/lib/ai-gateway/sqlite/gateway.sqlite"
-max_connections = 5
 connect_timeout_seconds = 5
 ```
 
-SQLite 不使用 `password_file`。entrypoint 在降权到 UID/GID 10001 前准备 `0700` 数据库目录；该卷只供一个容器运行。将以下内容保存为 `config/compose.sqlite.override.yaml`：
-
-```yaml
-services:
-  gateway:
-    volumes:
-      - gateway-plugins:/var/lib/ai-gateway/plugins
-volumes:
-  gateway-plugins:
-```
-
-之后的所有命令都传入同一 override，并保持项目名不变；部署前仍需验证合并配置、文件权限和恢复流程：
+SQLite 不使用 `password_file`。entrypoint 在降权到 UID/GID 10001 前准备 `0700` 数据库目录；该卷只供一个容器运行。保持 Compose 项目名不变。使用独立的本地镜像名，避免与旧版镜像混淆。仅在使用 Codex 时按[连接器说明](connector-plugins.md)追加只读挂载。
 
 ```bash
-docker compose -f docker-compose.sqlite.yaml -f config/compose.sqlite.override.yaml build gateway
-docker compose -f docker-compose.sqlite.yaml -f config/compose.sqlite.override.yaml run --rm -T --no-deps gateway \
+export AI_GATEWAY_SQLITE_IMAGE=local/ai-gateway:0.15.3-go-candidate.1
+docker compose -f docker-compose.sqlite.yaml build gateway
+docker compose -f docker-compose.sqlite.yaml run --rm -T --no-deps gateway \
   bootstrap-admin --config /run/ai-gateway/config.toml \
   --email admin@example.com --display-name Admin --password-stdin < /secure/admin-password
-docker compose -f docker-compose.sqlite.yaml -f config/compose.sqlite.override.yaml up -d
+docker compose -f docker-compose.sqlite.yaml up -d --no-build --pull never
 ```
 
 已有文件必须保持 UID/GID 10001；entrypoint 不递归修复恢复数据的错误所有权。
@@ -97,9 +78,9 @@ docker compose -f docker-compose.sqlite.yaml -f config/compose.sqlite.override.y
 使用相同 UID 和当前工作目录执行：
 
 ```bash
-ai-gateway backup-sqlite --config /absolute/config.toml \
+./bin/ai-gateway backup-sqlite --config /absolute/config.toml \
   --destination /absolute/backups/new-snapshot
-ai-gateway restore-sqlite --source /absolute/backups/new-snapshot \
+./bin/ai-gateway restore-sqlite --source /absolute/backups/new-snapshot \
   --destination /absolute/recovery/new-instance
 ```
 
@@ -107,34 +88,34 @@ ai-gateway restore-sqlite --source /absolute/backups/new-snapshot \
 备份来源为配置中的数据库和**完整** `request_logging.spool_directory`；
 后者的相对路径仍按当前工作目录解析。工具：
 
-1. 取得数据库进程/目录锁，拒绝活跃 Gateway；验证身份、完整 migration checksum、
-   integrity、外键，然后执行 checkpoint 并关闭 native 连接。
-2. 保留文件所有权，取得所有 spool writer 锁，复制主库、`.identity`、仍存在的 SQLite sidecar 及完整 spool（含检查点、终态槽和未决 intent）。
-3. 写带数据库 UUID、相对路径、文件大小和 SHA-256 的 manifest，fsync 文件与目录。
-   manifest 最后落盘；没有完整 manifest 的目录不是可用备份。
-4. 恢复先验证清单、文件集合与 checksum，写入新的私有 staging tree，再由同一个二进制
-   的短生命周期子进程验证数据库。子进程退出后才原子发布目标目录，避免移动仍被
-   native lease 认领的文件。已有目标、损坏文件或未完成拷贝都不会覆盖/发布目标。
+1. 独占数据库和 journal，检查数据库身份、完整性与外键，执行 WAL checkpoint。
+2. 复制主库、身份文件与 journal 的 `.identity` 和 `.slot` 文件，保留未决请求。
+3. 写入版本 2 的 `manifest.json`，记录数据库 UUID、相对路径、大小和 SHA-256。同步文件和目录后发布快照。
+4. 恢复时检查清单、文件集合、摘要、数据库和 journal 身份。程序先发布 spool，再发布数据库。命令失败时目标可能不完整，不要启动它，也不要覆盖原件。
+
+恢复后先离线校验。将下例中的 UUID 换成备份清单中的数据库 UUID：
+
+```sh
+ai-gateway verify-sqlite-restore new-instance/database/gateway.sqlite "$DATABASE_UUID"
+```
+
+校验会独占数据库，核对身份文件、迁移、完整性与外键，并执行 WAL checkpoint。成功时无输出，失败时返回非零退出码。该命令不能代替对配套 spool 和备份摘要的检查。
 
 恢复后配置：
 
 - 数据库 URL 指向 `new-instance/database/gateway.sqlite`；
 - spool 指向备份中的完整根目录 `new-instance/spool`；
-- 外部配置、JWT 私钥、插件目录和代理/网络环境需另行安全保存并配套恢复，不包含在 snapshot 内；
-- Images 临时上传目录与 `[diagnostics].directory`（`/var/lib/ai-gateway/diagnostics`）均不属于财务备份，不恢复在途 HTTP 请求或历史诊断抓包。
+- 外部配置、JWT 密钥、匹配的 Rust 连接器可执行文件及摘要和代理/网络环境需另行安全保存并配套恢复，不包含在 snapshot 内；
+- Images 临时上传目录与 `[diagnostics].directory`（`/var/lib/ai-gateway/diagnostics`）均不属于财务备份，不恢复在途 HTTP 请求或历史诊断记录。
 
-失败备份目录或 `.sqlite-restore-*` staging 保留用于诊断，**不要用它们启动服务**。
-确认失败且无进程占用后由操作者单独处置；工具不自动删除已有数据。
+若恢复中断，保留现场，核对目录和进程占用。再次恢复时选择新的空路径。
 校验和检测损坏，不证明来自可信操作者；仅恢复受保护、可信来源的快照。
 
 ## 升级与未知结果
 
 恢复工具用于与程序匹配的数据库和 spool，不转换存储基线。原版本的账本用原版本程序恢复；本版本可重新打开自身初始化的数据库，并从本基线的成对备份恢复。切换前的排空和备份步骤见[切换指南](upgrades.md)。
 
-Codex refresh/reset 在 HTTP 前持久化 intent；取消、超时或结果提交失败不自动重试。
-放弃的 refresh 可由管理员重新导入正确凭证；活跃操作不允许抢占。
-未知 quota-reset **持续拒绝受保护操作**，没有人工确认结果的恢复 API。
-不要删除 intent、重试兑换或凭借重启宣称已经退款；保留 provider 证据。
+Go 在轮换令牌前持久标记凭证。刷新结果不明时，需重新授权或导入正确凭证。手动重置额度的结果不明时，保留审计关联 ID 并向供应商核对，不得自动重试。旧版 `_gateway_codex_operations` 非空时服务拒绝启动，不能靠删除行绕过检查。
 详见[Codex 仓储协议](../development/sqlite-codex.md)。
 
 ## 恢复后验证

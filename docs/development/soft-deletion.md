@@ -20,7 +20,7 @@
 不属于这些可删除资源；尤其不能把日志删除等同于删除费用。
 
 删除使用详情 ETag/If-Match，并在同一控制面事务处理依赖、完整候选编译与审计，
-提交后才发布 ArcSwap。PG 使用 SERIALIZABLE，SQLite 使用唯一写事务。
+提交后才发布路由快照。SQLite 用单连接串行写入。
 失败或取消不得留下部分解绑、审计或新快照。
 旧快照在途请求可结束并结算，新请求不能认证已删除用户/Key。
 
@@ -117,5 +117,5 @@ Console 危险操作使用不可恢复确认，显示各资源自动处理与保
 
 - [数据库架构](database-architecture.md)、[独立计量](independent-metering.md)
 - [Console OpenAPI](../openapi/console-v1.yaml)
-- `src/persistence/upstream_topology/{capabilities,channels,groups}.rs`
+- `internal/topologywrite/`
 - `migrations/`、`migrations/sqlite/`

@@ -11,7 +11,7 @@ conditions. Release archives and container images therefore include generated
 
 Source: `@fontsource-variable/geist` (npm). The Geist typeface is © Vercel,
 licensed under the SIL Open Font License 1.1. The font files are bundled into
-`dist/` by Vite and embedded into the Rust binary via `rust-embed`.
+`dist/` by Vite and embedded into the Go binary via `go:embed`.
 
 The OFL-1.1 permits free use, study, modification, and redistribution provided
 the license text and copyright notice are included. The exact license and

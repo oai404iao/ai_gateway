@@ -7,7 +7,6 @@ import {
   PLUGIN,
   BUILT_IN_PLUGIN,
   PLUGIN_SETTINGS,
-  PLUGIN_JOB,
   ADMIN_ACCESS_TOKEN,
   ADMIN_API_KEY,
   ADMIN_LOGIN_RESPONSE,
@@ -72,7 +71,7 @@ export const handlers = [
       plugin: isBuiltIn ? BUILT_IN_PLUGIN : PLUGIN,
       plugin_etag: '"plugin-3"',
       settings: isBuiltIn ? null : PLUGIN_SETTINGS,
-      settings_etag: isBuiltIn ? null : '"plugin-3"',
+      settings_etag: isBuiltIn ? null : `"settings-3-1-${PLUGIN.artifact_digest}"`,
     });
   }),
   http.get("/console/v1/plugins/:id/settings", () =>
@@ -86,7 +85,6 @@ export const handlers = [
   http.post("/console/v1/plugins/reauth", () =>
     HttpResponse.json({ token: "plugin-test-authorization", expires_at: "2099-01-01T00:00:00Z" }),
   ),
-  http.get("/console/v1/plugins/jobs/:id", () => HttpResponse.json(PLUGIN_JOB)),
   http.get("/console/v1/system/connectors", () => HttpResponse.json(CONNECTOR_PLUGINS)),
   http.post("/console/v1/auth/refresh", () =>
     HttpResponse.json(ADMIN_LOGIN_RESPONSE, { headers: { "Set-Cookie": "refresh=rotated" } }),

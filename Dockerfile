@@ -1,11 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 ARG NODE_VERSION=24
-ARG RUST_VERSION=1.97.1
-ARG RUST_IMAGE_DIGEST=sha256:77fac8b98f9f46062bb680b6d25d5bcaabfc400143952ebc572e924bcbedc3fa
-ARG CARGO_CHEF_VERSION=0.1.73
-ARG CARGO_CHEF_RUST_VERSION=1.92.0
-ARG CARGO_CHEF_DIGEST=sha256:856a5a208a9d33cf1eaddb9b78e67192a6dd3381f8299f0c5880b44f15e271ea
+ARG GO_VERSION=1.27.5
 
 # Static Console assets are architecture-independent; build them natively.
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS console-builder
@@ -24,53 +20,28 @@ RUN pnpm --dir web/console build \
     && pnpm --dir web/console list --prod --depth Infinity --json \
         > web/console/production-dependencies.json
 
-# Use cargo-chef only as an architecture-matched binary source. Project
-# dependency and release compilation both run in the pinned official Rust image.
-FROM --platform=$BUILDPLATFORM lukemathwalker/cargo-chef:${CARGO_CHEF_VERSION}-rust-${CARGO_CHEF_RUST_VERSION}-bookworm@${CARGO_CHEF_DIGEST} AS cargo-chef-planner
-FROM lukemathwalker/cargo-chef:${CARGO_CHEF_VERSION}-rust-${CARGO_CHEF_RUST_VERSION}-bookworm@${CARGO_CHEF_DIGEST} AS cargo-chef-builder
-
-# The cargo-chef recipe is architecture-independent; prepare it natively.
-FROM --platform=$BUILDPLATFORM rust:${RUST_VERSION}-bookworm@${RUST_IMAGE_DIGEST} AS planner
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS builder
 WORKDIR /workspace
-# The exact image already contains RUST_VERSION; this override prevents the
-# repository toolchain file from requesting development-only components.
-ENV RUSTUP_TOOLCHAIN=${RUST_VERSION}
-COPY --from=cargo-chef-planner /usr/local/cargo/bin/cargo-chef /usr/local/cargo/bin/cargo-chef
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
+COPY cmd ./cmd
+COPY internal ./internal
+COPY migrations ./migrations
+COPY docs/reference ./docs/reference
+COPY --from=console-builder /workspace/web/console ./web/console
+ARG TARGETOS
+ARG TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -tags console \
+      -o /out/ai-gateway ./cmd/gateway
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends python3 \
     && rm -rf /var/lib/apt/lists/*
-COPY . .
-RUN python3 scripts/normalize-cargo-chef-version.py \
-    && cargo chef prepare --recipe-path recipe.json
-
-FROM rust:${RUST_VERSION}-bookworm@${RUST_IMAGE_DIGEST} AS rust-dependencies
-WORKDIR /workspace
-# See the planner-stage note above.
-ENV RUSTUP_TOOLCHAIN=${RUST_VERSION}
-COPY --from=cargo-chef-builder /usr/local/cargo/bin/cargo-chef /usr/local/cargo/bin/cargo-chef
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends python3 \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=planner /workspace/recipe.json recipe.json
-RUN cargo chef cook \
-      --locked \
-      --release \
-      --features embedded-console-ui,sqlite-backend \
-      --package ai-gateway \
-      --recipe-path recipe.json
-
-FROM rust-dependencies AS builder
-COPY . .
-COPY --from=console-builder /workspace/web/console/dist ./web/console/dist
-COPY --from=console-builder /workspace/web/console/node_modules ./web/console/node_modules
-COPY --from=console-builder /workspace/web/console/production-dependencies.json ./web/console/production-dependencies.json
-RUN cargo build \
-      --locked \
-      --release \
-      --features embedded-console-ui,sqlite-backend \
-      --package ai-gateway \
-    && python3 scripts/generate-third-party-notices.py --output /out/licenses \
-    && install -D -m 0755 target/release/ai-gateway /out/ai-gateway
+COPY scripts/generate-third-party-notices.py ./scripts/
+COPY LICENSE ./
+COPY LICENSES ./LICENSES
+RUN python3 scripts/generate-third-party-notices.py --output /out/licenses --binary /out/ai-gateway
 
 FROM debian:bookworm-slim AS runtime
 ARG VERSION=dev
@@ -99,10 +70,9 @@ RUN apt-get update \
       --home-dir /var/lib/ai-gateway \
       --shell /usr/sbin/nologin \
       ai-gateway \
-    && install -d -m 0750 -o ai-gateway -g ai-gateway \
-      /var/lib/ai-gateway/request-log-spool \
-      /run/config \
+    && install -d -m 0755 /run/config \
     && install -d -m 0700 -o ai-gateway -g ai-gateway \
+      /var/lib/ai-gateway/request-log-spool \
       /var/lib/ai-gateway/image-edit-spool \
       /var/lib/ai-gateway/diagnostics
 
@@ -116,4 +86,4 @@ EXPOSE 3000 3001
 STOPSIGNAL SIGTERM
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/ai-gateway-entrypoint"]
-CMD ["/run/ai-gateway/config.toml"]
+CMD ["serve", "--config", "/run/ai-gateway/config.toml"]

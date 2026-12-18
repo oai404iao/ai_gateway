@@ -215,6 +215,7 @@ export const statisticsAndLogsZhCN = {
   "Stream tail": "流尾部缓冲",
   "Usage diagnostic": "用量诊断",
   "Request body": "请求体",
+  "Request truncated": "请求体已截断",
   "No upstream headers captured.": "未记录上游响应头。",
   "No upstream body captured.": "未记录上游响应体。",
 } as const satisfies Record<string, string>;

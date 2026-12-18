@@ -64,7 +64,8 @@ function RequestLogDiagnosticsPanel({
 
   const copyBody = async (text: string) => {
     try {
-      await navigator.clipboard?.writeText(text);
+      if (!navigator.clipboard) return;
+      await navigator.clipboard.writeText(text);
       setCopiedBody(true);
     } catch {
       // Clipboard may be unavailable in non-secure contexts.
@@ -215,7 +216,17 @@ function RequestLogDiagnosticsPanel({
 
           {query.data.request_body ? (
             <section className="flex flex-col gap-1.5">
-              <h3 className="text-xs font-medium text-muted-foreground">{t("Request body")}</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xs font-medium text-muted-foreground">{t("Request body")}</h3>
+                {query.data.request_body_bytes != null ? (
+                  <span className="text-xs text-muted-foreground">
+                    {formatBytes(query.data.request_body_bytes)}
+                  </span>
+                ) : null}
+                {query.data.request_body_truncated ? (
+                  <Badge variant="destructive">{t("Request truncated")}</Badge>
+                ) : null}
+              </div>
               <pre className="max-h-48 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
                 {query.data.request_body}
               </pre>
