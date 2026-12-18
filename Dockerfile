@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 ARG NODE_VERSION=24
-ARG GO_VERSION=1.27.3
+ARG GO_VERSION=1.27.5
 
 # Static Console assets are architecture-independent; build them natively.
 FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS console-builder

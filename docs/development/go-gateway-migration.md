@@ -10,7 +10,7 @@
 
 以下是本地结果。第 1 至 8 节保留原始调查、验证标准和回退边界。清单中的实现项和验收项分开记录。
 
-- `cmd/gateway` 支持 Go 1.27.3、Linux、`CGO_ENABLED=0`。SQLite 选用 `ncruces/go-sqlite3`，保留 15 个 UDF、连接时钟和安全标志。两库原有的 12 个迁移未改。PostgreSQL 新增 `0007_journal_database_identity.sql`，用于拒绝跨库回放。旧程序不可直接接管已升级的库。
+- `cmd/gateway` 支持 Go 1.27.5、Linux、`CGO_ENABLED=0`。SQLite 选用 `ncruces/go-sqlite3`，保留 15 个 UDF、连接时钟和安全标志。两库原有的 12 个迁移未改。PostgreSQL 新增 `0007_journal_database_identity.sql`，用于拒绝跨库回放。旧程序不可直接接管已升级的库。
 - 普通 HTTP、SSE 和 WS 由 Go 转发。Codex 子进程持有上游连接；Go 校验可执行文件摘要和 Unix 对端身份。旧原生库只供对照，Console 不再安装或加载它。控制台从 160 个操作中移除 5 个原生包管理操作和 10 个通用外部 OAuth 操作，保留明确的 Codex 接口。`e2e/go_parity/retired_operations.json` 列出移除项。其余 145 项通过路由和未登录访问检查，还缺逐项成功与越权对照。
 - 按请求预分配日志文件。派发前同步意图，收到终态再同步记录。PostgreSQL 最多并行处理 8 条，SQLite 串行。先写计量和待结算记录，再独立结算、投影。缺可信终态的请求留待核对，不推断零费用。价格优先采用响应观测档位，缺失时回退请求档位。
 - 已在临时 PostgreSQL 18.4 和 SQLite 完成旧版交接。旧版写入 Chat，停机后换独立日志目录，Go 接管原库并写入 Responses SSE。重启核对费用 `0.015`、`0.006`，余额 `9.979`，已用额度 `0.021`。复现命令见[开发环境](getting-started.md)。这不是部署库恢复演练。

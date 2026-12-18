@@ -9,7 +9,7 @@
 
 | 工具 | 用途与约束 |
 | --- | --- |
-| Go 1.27.3、Linux | 同一个程序支持 PostgreSQL 和 SQLite。普通构建不需要 Rust 或 C 编译器 |
+| Go 1.27.5、Linux | 同一个程序支持 PostgreSQL 和 SQLite。普通构建不需要 Rust 或 C 编译器 |
 | Docker Compose / PostgreSQL | PostgreSQL 集成测试与默认本地数据库 |
 | OpenSSL | 本地数据库密码及 Console Ed25519 密钥 |
 | Node.js 24、pnpm 12.23.0 | Console 开发、构建、组件与浏览器测试；生产不需要 Node 常驻 |
