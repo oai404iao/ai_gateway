@@ -1,190 +1,53 @@
 # 请求日志耐久化流水线
 
-> 状态：当前。生产请求先获得本地终态落点，数据库接收后再独立计量、结算和投影。
+> 状态：当前。Go 只回放自己的日志格式，不读取旧 Rust spool。
 
-日志“已本地同步”“数据库已接收”“财务已物化”“Console 可查询”是不同阶段。
-每个阶段只有在自己的提交边界后才能确认上一阶段；通知队列不承载唯一证据。
-PostgreSQL 使用 COPY 入口，Linux SQLite 使用事务批量 INSERT，共用本地准入和业务不变量。
-
-## 目录
-
-- [请求准入与本地同步](#请求准入与本地同步)
-- [故障恢复与未知 usage](#故障恢复与未知-usage)
-- [数据库接收、计量与投影](#数据库接收计量与投影)
-- [独立结算](#独立结算)
-- [journal 与升级边界](#journal-与升级边界)
-- [连接、批次与观测](#连接批次与观测)
-- [关闭与容量](#关闭与容量)
-- [验证入口](#验证入口)
+每个获准派发的逻辑请求都有一个 UUID。HTTP 重试共用该 UUID，WS 的每条 `response.create` 单独计量。[网关](../../internal/relay/service.go) 持有请求时的价格和身份，[日志目录](../../internal/journal/) 保存数据库提交前的恢复证据，[账本](../../internal/ledger/) 负责唯一结算和日志投影。
 
 ## 请求准入与本地同步
 
-```text
-派发前同步 intent + 预分配 terminal slot
-  → 终态同步 slot → append-only spool
-  → durable ingress → fact（含凭证 ID）+ pending + ready
-       ├─ unique receipt + balance/Key quota
-       └─ request_logs projection → ingress ack
-```
+`Journal.Admit` 先检查容量、目录故障和重复 UUID。它为 `<id>.slot` 预分配空间，写入意图并同步文件及目录。当前意图上限 16 KiB，终态上限 1 MiB，两段各有 12 字节头。预算按预留空间计算，不按实际 JSON 长度计算。未能持久预留时返回 `503 request_log_unavailable`，不向上游发送请求。
 
-完成选路的客户端逻辑请求在 Connector 准备/派发前同步
-`journal/admissions/<request UUID>.json`，并为最大 1MiB 终态 payload 预分配 slot。
-HTTP/SSE 重试共用一次预占；WS 每个 response.create（含 generate:false warmup）单独准入。
-正常结束与取消由同一个 CompletionGuard 完成。
-失败返回 HTTP/WS 503 request_log_unavailable，不派发、不伪造取消日志。
-
-路由前拒绝与 scheduled probe 不属于该准入范围，仍走原终态端口。
-准入的取舍见[财务耐久性决策](../adr/durable-metering.md)。
-
-DurableRequestLogSink 在完成时同步交接：
-
-1. 编码版本化终态，不含请求体、成功响应体、Header 或凭据。
-   失败可有最长 16KiB、清理控制字符的上游错误详情和网关/传输诊断。
-2. 已准入请求先写 slot 的版本、长度、CRC32 并同步。
-3. append 本地带长度、UUID、CRC32 的帧；已准入请求同步后才发布末尾位置。
-4. 删除 intent/slot 并同步目录，再发送可合并唤醒通知。
-
-通知满不丢事件，spool 才是待处理数据源。
-接收提交但 checkpoint 未更新会重放，财务与日志各自按 UUID 比较归并。
-
-生产多线程 Tokio 通过 block_in_place 让出网络执行器，保持同步所有权交接，
-避免取消与后台预占竞争。这仍有存储同步延迟，不是无成本或已获吞吐认证。
-未准入终态默认 10ms group-sync，断电可能丢最后窗口；优雅关闭再次同步。
-文件 allocation、文件/目录 sync 依赖 OS/设备正确执行，不保证磁盘损坏或主机永久丢失无损。
+`Journal.Finish` 在同一文件的固定偏移写入终态并同步。帧校验覆盖请求 ID 和内容。内存通知只唤醒回放器，不承载唯一副本。收到上游响应与本地同步不是原子操作，因此不能仅凭客户端收到响应就宣称账本已更新。
 
 ## 故障恢复与未知 usage
 
-| 状态 | 恢复与限制 |
+| 情况 | 处置 |
 | --- | --- |
-| 准入写/sync 失败 | writer 锁定，去除故障后仍拒绝派发，须原目录重启 |
-| events.log 失败但 slot 完整 | 其他在途仍可写各自 slot；重启用原 UUID 重放 |
-| 终态前 kill、slot 失败/撕裂 | 保留 intent 和非零证据，输出 request_log_reconciliation_required |
-| 仅容量不足 | 不删旧记录；已排空文件可压力压缩，恢复容量不必重启 |
-| 数据库不可用 | 本地健康且预算足够则继续服务，不查询数据库来决定每请求准入 |
+| 只有意图或终态无法确认 | 保留证据，按 `request_log_reconciliation_required` 中的 UUID 核对。不自动重发，不推断费用为零。 |
+| 可读的完整终态 | 使用原 UUID 和请求时的归属、用量及价格重放。 |
+| 数据库错误或不可变事实冲突 | 保留文件。恢复连接或查明差异后重试，不覆盖原事实。 |
+| 仅容量不足 | 不删除未决文件。等待已完成记录排空，或增加可用磁盘。 |
+| 写入或同步故障锁定 | 暂停派发，保存原目录，检查存储，排除故障后从原目录重启。 |
 
-未知不是 failed/cancelled，不伪造 usage、不记零、不进入普通终态结算。
-所选策略只保留待核对，不冻结普通用户或全局服务。
-重启释放未知 slot 闲置尾部空间，按实际证据大小计费预算（每文件至少 4KiB），
-健康且有容量时继续接新请求；**人工核对期间仍有未知费用风险**。
-
-intent 只含版本、请求/用户/Key/定价模型 UUID、开始时间、操作和传输。
-它既不是 usage/金额证据，也不证明已派发：sync 与 dispatch 之间仍有窗口。
-slot 是版本化二进制 journal，不是 JSON 或可直接导入的终态表。
-
-运维按 ERROR UUID 核对原 admissions、数据库同 UUID 事实/归属/回执/日志及提供方证据。
-先确认财务事实，不因页面无日志再扣款。
-无可靠 usage 就继续待核对；没有自动核对、补账 API 或 Console 核对页。
-归档具体 UUID 必须停实例后人工处理，不批量删除证据或换目录“恢复”。
+有意图不代表已派发。成功终态缺少可信计数也不等于实际用量为零。人工核对时同时检查事实、账户归属、回执、日志投影和提供方证据。没有证据时继续保留待核对状态。
 
 ### 目录与数据库必须配对
 
-每进程使用独占的 `request_logging.spool_directory`。根目录只允许 `spool.lock` 和 `journal/`。writer、reader 和恢复扫描共享 `journal/` 中的 `events.log`、`checkpoint` 与 `admissions/`；根锁阻止两个进程并行写入。出现其他根目录项（包括 `journal-v2/` 或旧根级日志）就拒绝打开，不靠移动或清理证据完成初始化。
-Unix 目录/文件收紧为 0700/0600；重启沿用原目录与原业务数据库。
-切换环境必须同时切换 spool，避免把旧用户/Key UUID 写入新库。
-备份/恢复保存整套事件、checkpoint、admission 和数据库，不仅复制 events.log。
+每个进程独占 `request_logging.spool_directory`。目录只容纳 `.identity` 和请求文件。程序持有目录锁，启动时检查文件所有权和数据库身份。PostgreSQL 使用[迁移 0007](../../migrations/0007_journal_database_identity.sql) 的 UUID，SQLite 使用 `_gateway_sqlite_identity`。有积压却无身份标记的目录不能事后绑定。不要手工改标记、混合目录或删除文件绕过检查。
 
 ## 数据库接收、计量与投影
 
-PG request_log_ingest 通过 COPY FROM STDIN 批量保存二进制 payload，
-接收时不解析 JSON，允许重复 UUID；计量与投影各自保留处理状态及重试索引。
-SQLite 不模拟 COPY，使用有界绑定的整批事务 INSERT。
-两者只在接收成功提交后推进本地 checkpoint，部分成功不能确认整批。
+1. `ledger.Persist` 校验并规范化终态。事务内写入新计量事实、已计量的 `request_log_ingest` 和合格的 `request_settlement_pending`。旧 UUID 必须通过等价性检查。
+2. `settle` 在独立事务内认领唯一回执，更新余额与 Key 已用额度，删除待结算项。未新增回执就不再扣款。
+3. `project` 写入 `request_logs`，并删除匹配的已计量入口记录。结算不以投影可见为条件。
+4. 网关读取最新额度，回放回调成功后才删除对应文件并同步目录。删除前崩溃会重复投递，不会重复扣款。
 
-计量任务解码并在同一事务保存：
-不可变 fact、凭证归属、仅新事实的 pending、metered_at。
-坏 journal 或财务冲突保留 ingress，退避后逐条隔离，不标 ready。
-
-投影只读 ready 记录。PG 批量 UNNEST 写 request_logs，SQLite 使用自己的绑定写入。
-展示约束失败不撤销事实；投影成功才允许 ack。
-数据库 guard 拒绝无 metered/事实/投影的提前删除。
-财务重放冲突和展示 duplicate_conflict 分别保留，不覆盖先前内容。
-
-failed/cancelled 在计量和投影前归零；
-成功仍需可信 usage/费用才能计价。
-结算与费用统计可早于日志可见，但持续投影失败仍消耗共享数据库空间与 I/O。
-
-worker 只持有不透明 IngestReceipt，不计算 sequence 或确认范围。
-accept_batch、COPY 编码、数据库确认和方言留在持久化内部，
-详见[操作接口](persistence-interfaces.md)。
-
-## 独立结算
-
-结算 worker 按固定间隔扫描 pending，不遍历全部历史事实/日志：
-
-1. 为合格 UUID 插入此前不存在的回执。
-2. 只按新回执聚合用户余额扣减、Key 已用额度增加。
-3. 校验更新集合，删除对应 pending。
-4. 同事务提交；任一步失败全部回滚。
-5. 提交后更新进程内 soft-quota。
-
-零费用失败/取消也写一次回执，不改变账户金额。
-Console billed_at 来自回执，不是日志列。
-unknown、invalid、账户不匹配由 ai_gateway::metering_health 单独报告，
-不能把普通 backlog 为空当作全部结清。
-事实与回执不可删改，日志删除不能破坏认领证据。
-资格、金额与升级细节见[独立计量](independent-metering.md)。
+启动时 `ledger.Recover` 先恢复数据库中的待结算项与未完成投影，然后再回放本地文件。详见[独立计量](independent-metering.md)。
 
 ## journal 与升级边界
 
-本地恢复和数据库 ingress 的终态解码器只处理 `schema_version = 10`。来源与操作使用当前枚举，显式字段 `upstream_credential_id` 是 UUID 或 `null`。当前实例崩溃后，仍用配套原库、journal、checkpoint 和完整 slot 恢复；旧 payload 不解码，也没有把旧库 ingress、旧日志、slot 或未知 intent 转成新账本记录的入口。格式定义见 [journal codec](../../src/request_log_journal.rs) 和 [spool](../../src/request_log_spool.rs)。
-
-从旧系统切换时，在旧版本结清可确定的积压，并保留待人工核对的证据。先停写成对备份，再给新基线分配**独立空数据库和全新 spool 根目录**。不要复制旧文件到新目录或伪造 checkpoint。切换与回退步骤见[升级与回滚](../user/upgrades.md)。
-
-## 连接、批次与观测
-
-| 配置 | PostgreSQL | SQLite |
-| --- | --- | --- |
-| database.max_connections | 控制面/Console/重载池 | writer + readers 总预算，至少 2 |
-| request_logging.database_max_connections | 独立日志池，模板默认 4 | 不建立独立池，所有仓储共享单 writer |
-| ingest / projection / settlement batch | 模板 4096 / 2048 / 4096 | 相同有界业务批次，由后端内部写入 |
-| settlement interval | 模板 500ms | 同一 worker 策略 |
-
-计量共用 projection_batch_size，与投影各保持单 worker。
-PG 四个日志连接由 COPY、计量、投影、结算和健康采样共享，不是任务各占一池。
-同库 CPU、WAL、磁盘和锁仍共享；增加连接不自动增加吞吐。
-调批次需测事务时长，不以添加 worker 代替容量验证。
-
-Console GET /console/v1/system/load 是当前实例实时视图，默认每 5 秒刷新，
-包含队列、spool、ingress/settlement backlog、累计失败和池压力；不存历史、不跨实例汇总。
-
-健康采样每 10 秒运行，ai_gateway::request_log_health 只在变化时记录：
-
-- backlog 最老记录达到 30 秒：WARN，恢复 INFO；
-- PG 日志池满且无空闲持续 30 秒：WARN，恢复 INFO；
-- backlog 查询不可用：WARN，恢复 INFO。
-
-池压力在查询前采样，避免把 SQLx 异步归还的观测连接计为自身压力。
-append/COPY/计量/投影/结算失败另在发生时 ERROR。
-spool_append_failures_total 必须为零；入口积压持续增大需区分计量/投影，
-spool pending 增大则检查数据库接收能力或故障。
-
-metrics_interval_seconds=0 默认禁用 ai_gateway::request_log_metrics INFO 心跳，
-不禁用面板、内存计数或状态变化日志。无 Console 可按需用 300–900 秒保留周期快照。
+当前 Go 数据库入口的 `schema_version` 为 `12`。它不是旧版 spool 的转换器。迁移前必须用原程序排空旧版日志和数据库入口，保留同一停写点的成对备份，另给 Go 分配空目录。[升级指南](../user/upgrades.md)区分已有 v1 账本和更早的存储基线。
 
 ## 关闭与容量
 
-关闭顺序：停止新 HTTP 工作 → spool 接收 → 计量 → 投影 → 结算 → 最后同步 spool。
-shutdown_drain_seconds 到期后，耐久数据留在 slot/spool/ingress/pending 供重启恢复。
-
-| 配置 | 默认与边界 |
-| --- | --- |
-| spool_max_bytes | 1GiB，计入整个追加文件、在途 slot、终态追加余量及待核对证据；不是 DB backlog 或跨进程配额 |
-| spool_min_free_bytes | 64MiB，另检查文件系统可用空间与在途余量 |
-| spool_compaction_threshold_bytes | 生产模板 256MiB，降低频繁 truncate/sync 影响；不得大于总预算 |
-
-预算至少容纳一个完整预占及追加余量。预留依赖真实文件 allocation；
-不支持的文件系统拒绝准入。外部磁盘使用与 I/O 故障仍能令终态失败，
-free-space 检查不是绝对写入保证。
-容量压力唤醒 ingestion，已排空时允许低于通常阈值压缩并重置 reader；
-容量恢复与 writer 写/sync 锁定是不同状态。
+`request_logging.spool_max_bytes` 限制目录预算，`spool_min_free_bytes` 保留文件系统余量。PostgreSQL 回放最多使用 8 个工作协程，SQLite 串行。停机时网关停止接入、关闭会话，再按 `shutdown_drain_seconds` 排空。超时不代表记录已结清，必须保留对应数据库和日志目录。
 
 ## 验证入口
 
-- request_log_spool 单测：allocation、sync、CRC、截断、锁、slot 恢复、容量和 checkpoint。
-- PG/SQLite 财务契约：接收/ready/ack、冲突、投影阻塞、唯一回执、取消与重放。
-- [系统 E2E](system-e2e.md)：真实 Gateway 的 DB outage、局部 syscall 故障及 kill/restart。
-- [SQLite 离线恢复](../user/sqlite.md)与[系统 E2E](system-e2e.md)：当前基线的库与本地证据成对恢复。
+```sh
+go test -count=1 ./internal/journal ./internal/ledger ./internal/store
+make verify-parity
+```
 
-这些证据不等于设备掉电认证或性能基准。
-配置来源为 src/runtime_config/mod.rs、两份模板；
-机器分档与 PG 调优见[生产配置](../user/production-configuration.md)。
+进程强杀能验证重启路径，不能证明磁盘断电或主机永久丢失时不丢数据。旧的追加日志、检查点与容量试验见[原设计记录](https://github.com/oai404iao/ai_gateway/blob/d6a69b2/docs/development/request-log-durability.md)。

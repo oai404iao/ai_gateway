@@ -1,10 +1,10 @@
-# Rust build artifacts
+/bin/
+/data/go-request-log/
+/data/diagnostics/
+# Local build and test reports
 /target/
-*.rs.bk
 __pycache__/
 
-# SQLx's offline query cache can be regenerated locally
-/.sqlx/
 
 # Local tooling and editor state
 /.worktrees/

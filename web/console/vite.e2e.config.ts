@@ -10,7 +10,7 @@ import tailwindcss from "@tailwindcss/vite";
  * 127.0.0.1 without the /console/v1 proxy: Playwright's webServer readiness
  * probe cannot ignore the self-signed HTTPS cert the dev config relies on,
  * and e2e specs fulfill /console/v1/* at the network layer instead of
- * proxying to the Rust binary. Cookie/Secure-attribute behavior is covered by
+ * proxying to the Go binary. Cookie/Secure-attribute behavior is covered by
  * the integration and component test suites; e2e focuses on browser-shell UX.
  */
 export default defineConfig({

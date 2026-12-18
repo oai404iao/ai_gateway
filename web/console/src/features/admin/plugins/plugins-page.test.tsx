@@ -1,20 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter, Link } from "react-router";
+import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
-import {
-  ADMIN_LOGIN_RESPONSE,
-  CONNECTOR_PLUGINS,
-  PLUGIN_JOB,
-  PLUGIN_SETTINGS,
-} from "@/test/fixtures";
+import { ADMIN_LOGIN_RESPONSE, PLUGIN, PLUGIN_SETTINGS } from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
 import type { PluginSettingsInput } from "@/api/types";
 
-function renderPage(path = "/admin/plugins/example") {
+function renderPage(path = "/admin/plugins/codex") {
   seedAuthenticatedSession();
   window.history.replaceState({}, "", path);
   render(
@@ -38,11 +33,11 @@ describe("Plugin management", () => {
     let etag: string | null = null;
     let token: string | null = null;
     server.use(
-      http.put("/console/v1/plugins/example/settings", async ({ request }) => {
+      http.put("/console/v1/plugins/codex/settings", async ({ request }) => {
         body = (await request.json()) as PluginSettingsInput;
         etag = request.headers.get("if-match");
         token = request.headers.get("x-plugin-authorization");
-        return HttpResponse.json({ id: "example", correlation_id: "saved" });
+        return HttpResponse.json({ id: "codex", correlation_id: "saved" });
       }),
     );
     const user = userEvent.setup();
@@ -62,7 +57,7 @@ describe("Plugin management", () => {
         values: { ...PLUGIN_SETTINGS.values, client_label: "new-client" },
       }),
     );
-    expect(etag).toBe('"plugin-3"');
+    expect(etag).toBe(`"settings-3-1-${PLUGIN.artifact_digest}"`);
     expect(token).toBe("plugin-test-authorization");
     expect(await screen.findByText("Plugin settings saved and applied.")).toBeInTheDocument();
     for (const storage of [localStorage, sessionStorage]) {
@@ -75,7 +70,7 @@ describe("Plugin management", () => {
     }
   });
 
-  it("rejects a required field before requesting native authorization", async () => {
+  it("rejects a required field before requesting authorization", async () => {
     let reauths = 0;
     server.use(
       http.post("/console/v1/plugins/reauth", () => {
@@ -95,9 +90,9 @@ describe("Plugin management", () => {
   it("leaves empty-string business validation to the plugin rather than inventing a minimum length", async () => {
     let body: PluginSettingsInput | undefined;
     server.use(
-      http.put("/console/v1/plugins/example/settings", async ({ request }) => {
+      http.put("/console/v1/plugins/codex/settings", async ({ request }) => {
         body = (await request.json()) as PluginSettingsInput;
-        return HttpResponse.json({ id: "example", correlation_id: "saved" });
+        return HttpResponse.json({ id: "codex", correlation_id: "saved" });
       }),
     );
     const user = userEvent.setup();
@@ -114,15 +109,15 @@ describe("Plugin management", () => {
       http.post("/console/v1/plugins/reauth", () =>
         HttpResponse.json({ error: "forbidden" }, { status: 403 }),
       ),
-      http.put("/console/v1/plugins/example/state", () => {
+      http.put("/console/v1/plugins/codex/settings", () => {
         writes++;
         return HttpResponse.json({});
       }),
     );
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Disable plugin" }));
-    await confirm(user, "Disable plugin");
+    await user.click(await screen.findByRole("button", { name: "Save plugin settings" }));
+    await confirm(user, "Save plugin settings");
     expect(
       await screen.findByText("Console rejected the request (forbidden)."),
     ).toBeInTheDocument();
@@ -136,7 +131,7 @@ describe("Plugin management", () => {
     let writes = 0;
     let refreshes = 0;
     server.use(
-      http.put("/console/v1/plugins/example/state", () => {
+      http.put("/console/v1/plugins/codex/settings", () => {
         writes++;
         return HttpResponse.json({ error: "invalid_credentials" }, { status: 401 });
       }),
@@ -147,10 +142,10 @@ describe("Plugin management", () => {
     );
     const user = userEvent.setup();
     renderPage();
-    const disable = await screen.findByRole("button", { name: "Disable plugin" });
+    const save = await screen.findByRole("button", { name: "Save plugin settings" });
     const initialRefreshes = refreshes;
-    await user.click(disable);
-    await confirm(user, "Disable plugin");
+    await user.click(save);
+    await confirm(user, "Save plugin settings");
     expect(
       await screen.findByText("Console rejected the request (invalid_credentials)."),
     ).toBeInTheDocument();
@@ -162,20 +157,9 @@ describe("Plugin management", () => {
     let conflict = false;
     const etags: (string | null)[] = [];
     server.use(
-      http.get("/console/v1/plugins/example/workspace", () =>
+      http.get("/console/v1/plugins/codex/workspace", () =>
         HttpResponse.json({
-          plugin: {
-            id: "example",
-            version: "1.0.0",
-            status: "enabled",
-            built_in: false,
-            revision: 3,
-            artifact_digest: "a".repeat(64),
-            artifacts: [
-              { digest: "a".repeat(64), version: "1.0.0", installed_at: "2026-01-01T00:00:00Z" },
-              { digest: "b".repeat(64), version: "1.1.0", installed_at: "2026-01-02T00:00:00Z" },
-            ],
-          },
+          plugin: PLUGIN,
           plugin_etag: '"plugin-3"',
           settings: {
             ...PLUGIN_SETTINGS,
@@ -187,13 +171,13 @@ describe("Plugin management", () => {
           settings_etag: conflict ? '"plugin-4"' : '"plugin-3"',
         }),
       ),
-      http.put("/console/v1/plugins/example/settings", ({ request }) => {
+      http.put("/console/v1/plugins/codex/settings", ({ request }) => {
         etags.push(request.headers.get("if-match"));
         if (!conflict) {
           conflict = true;
           return HttpResponse.json({ error: "conflict" }, { status: 409 });
         }
-        return HttpResponse.json({ id: "example", correlation_id: "saved" });
+        return HttpResponse.json({ id: "codex", correlation_id: "saved" });
       }),
     );
     const user = userEvent.setup();
@@ -223,103 +207,69 @@ describe("Plugin management", () => {
         "Built-in connector. Lifecycle and plugin settings are not editable.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Disable plugin" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save plugin settings" })).not.toBeInTheDocument();
     expect(settingsReads).toBe(0);
   });
 
-  it("switches versions only after explicit reauthentication with the detail ETag", async () => {
-    let body: unknown;
-    let etag: string | null = null;
+  it("shows the paired digest, with no installer or lifecycle mutations", async () => {
+    const user = userEvent.setup();
+    renderPage("/admin/plugins");
+    expect(await screen.findByText("aaaaaaaaaaaa")).toBeVisible();
+    expect(screen.queryByLabelText("Plugin package")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discover plugins" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit codex" }));
+    await user.click(await screen.findByText("Executable digest"));
+    expect(screen.getByText(PLUGIN.artifact_digest!)).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Installed version" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: /Disable plugin|Enable selected version|Delete artifact/,
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows connector errors without offering settings when unavailable", async () => {
     server.use(
-      http.put("/console/v1/plugins/example/state", async ({ request }) => {
-        body = await request.json();
-        etag = request.headers.get("if-match");
-        return HttpResponse.json({ id: "example", correlation_id: "upgraded" });
+      http.get("/console/v1/plugins/codex/workspace", () =>
+        HttpResponse.json({
+          plugin: { ...PLUGIN, status: "unavailable", error_code: "plugin_unavailable" },
+          plugin_etag: '"plugin-3"',
+          settings: null,
+          settings_etag: null,
+        }),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText("Plugin unavailable")).toBeVisible();
+    expect(screen.getByText("Unavailable")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save plugin settings" })).not.toBeInTheDocument();
+  });
+
+  it("refetches the committed settings after a failed reload without retrying the write", async () => {
+    let writes = 0;
+    server.use(
+      http.get("/console/v1/plugins/codex/workspace", () =>
+        HttpResponse.json({
+          plugin: writes
+            ? { ...PLUGIN, status: "unavailable", error_code: "reload_failed" }
+            : PLUGIN,
+          plugin_etag: '"plugin-3"',
+          settings: PLUGIN_SETTINGS,
+          settings_etag: `"settings-${3 + writes}-1-${PLUGIN.artifact_digest}"`,
+        }),
+      ),
+      http.put("/console/v1/plugins/codex/settings", () => {
+        writes++;
+        return HttpResponse.json({ error: "settings_committed_reload_failed" }, { status: 503 });
       }),
     );
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("combobox", { name: "Installed version" }));
-    await user.click(await screen.findByRole("option", { name: /1.1.0/ }));
-    await user.click(screen.getByRole("button", { name: "Enable selected version" }));
-    await confirm(user, "Enable selected version");
-    await waitFor(() => expect(body).toEqual({ enabled: true, artifact_digest: "b".repeat(64) }));
-    expect(etag).toBe('"plugin-3"');
-  });
-
-  it("shows discovery job failures and preserves the installed plugin inventory", async () => {
-    server.use(
-      http.post("/console/v1/plugins/discover", () =>
-        HttpResponse.json(
-          { ...PLUGIN_JOB, operation: "discover", status: "queued" },
-          { status: 202 },
-        ),
-      ),
-      http.get("/console/v1/plugins/jobs/:id", () =>
-        HttpResponse.json({
-          ...PLUGIN_JOB,
-          operation: "discover",
-          status: "failed",
-          error_code: "invalid_package",
-        }),
-      ),
-    );
-    const user = userEvent.setup();
-    renderPage("/admin/plugins");
-    await user.click(await screen.findByRole("button", { name: "Discover plugins" }));
-    await confirm(user, "Discover plugins");
-    expect(
-      await screen.findByText("Plugin operation failed (invalid_package)."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit general" })).toBeInTheDocument();
-  });
-
-  it("refreshes the credentials page's cached connector list after disabling a plugin", async () => {
-    let enabled = true;
-    server.use(
-      http.get("/console/v1/system/connectors", () =>
-        HttpResponse.json(
-          enabled
-            ? [
-                ...CONNECTOR_PLUGINS,
-                {
-                  id: "example",
-                  version: "1.0.0",
-                  abi_version: 1,
-                  built_in: false,
-                  operations: ["responses"],
-                },
-              ]
-            : CONNECTOR_PLUGINS,
-        ),
-      ),
-      http.put("/console/v1/plugins/example/state", async ({ request }) => {
-        enabled = ((await request.json()) as { enabled: boolean }).enabled;
-        return HttpResponse.json({ id: "example", correlation_id: "disabled" });
-      }),
-    );
-    const user = userEvent.setup();
-    seedAuthenticatedSession();
-    const credentials = "/admin/routing/upstream-credentials";
-    window.history.replaceState({}, "", credentials);
-    render(
-      <AppProviders>
-        <BrowserRouter>
-          <Link to="/admin/plugins/example">Edit example plugin</Link>
-          <Link to={credentials}>Browse credentials</Link>
-          <AppRouter />
-        </BrowserRouter>
-      </AppProviders>,
-    );
-    expect(await screen.findByRole("tab", { name: "example" })).toBeVisible();
-    await user.click(screen.getByRole("link", { name: "Edit example plugin" }));
-    await user.click(await screen.findByRole("button", { name: "Disable plugin" }));
-    await confirm(user, "Disable plugin");
-    await screen.findByText("Plugin state updated.");
-    await user.click(screen.getByRole("link", { name: "Browse credentials" }));
-    expect(await screen.findByRole("tab", { name: "General" })).toBeVisible();
-    await waitFor(() =>
-      expect(screen.queryByRole("tab", { name: "example" })).not.toBeInTheDocument(),
-    );
+    await user.click(await screen.findByRole("button", { name: "Save plugin settings" }));
+    await confirm(user, "Save plugin settings");
+    expect(await screen.findByText("Plugin unavailable")).toBeVisible();
+    expect(writes).toBe(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save plugin settings" })).toBeEnabled();
   });
 });

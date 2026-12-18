@@ -2,7 +2,7 @@
 """Own the disposable database, production gateway, clients, and safe report."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 import hashlib
 import json
@@ -58,9 +58,9 @@ def request(base, path, method="GET", body=None, token=None, etag=None, plugin_a
     if plugin_authorization:
         headers["X-Plugin-Authorization"] = plugin_authorization
     if body is not None:
-        headers["Content-Type"] = "application/octet-stream" if isinstance(body, bytes) else "application/json"
+        headers["Content-Type"] = "application/json"
     req = Request(base + path, method=method, headers=headers,
-                  data=body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else None)
+                  data=json.dumps(body).encode() if body is not None else None)
     try:
         with HTTP.open(req, timeout=10) as response:
             payload = response.read(MAX_LOG + 1)
@@ -97,77 +97,42 @@ def redact(text, values):
     return re.sub(r"(?i)Bearer\s+\S+", "Bearer [redacted]", text)
 
 
-def load_plugin_fixture(value, fixture_id="codex"):
-    check(value, "set AI_GATEWAY_TEST_CODEX_PLUGIN=$(scripts/prepare-connector-tests.sh)")
-    path = Path(value)
-    check(path.is_absolute(), "Codex plugin fixture path must be absolute")
-    check(path.resolve(strict=True) == path, "Codex plugin fixture must not use symlinks")
-    metadata = path.stat()
-    check(stat.S_ISREG(metadata.st_mode) and metadata.st_mode & 0o222 == 0,
-          "Codex plugin fixture must be a readonly regular file")
-    check(metadata.st_uid in (0, os.geteuid()), "Codex plugin fixture has an unsafe owner")
-    check(0 < metadata.st_size <= 256 * 1024 * 1024, "Codex plugin fixture size is invalid")
-    with path.open("rb") as library:
-        digest = hashlib.file_digest(library, "sha256").hexdigest()
-    return {"id": fixture_id, "path": str(path), "sha256": digest}
+def connector_config(path):
+    check(path.is_absolute() and path.resolve(strict=True) == path,
+          "connector requires an absolute path without symlinks")
+    info = path.stat()
+    check(stat.S_ISREG(info.st_mode) and info.st_uid in (0, os.geteuid())
+          and not info.st_mode & 0o022 and os.access(path, os.X_OK), "unsafe connector executable")
+    with path.open("rb") as file:
+        return {"executable": str(path), "sha256": hashlib.file_digest(file, "sha256").hexdigest()}
 
 
-def plugin_toml(directory):
-    return f"\n[plugins]\ndirectory = {json.dumps(str(directory))}\n"
-
-
-def exercise_plugin_lifecycle(data, plugin):
+def exercise_connector(data, digest):
     console, token = data["console"], data["token"]
-
-    def write(path, method, body=None, etag=None):
-        auth, _ = request(console, "/console/v1/plugins/reauth", "POST",
-                          {"password": data["password"]}, token)
-        return request(console, path, method, body, token, etag, auth["token"])
-
-    archive = Path(plugin["path"]).parent / "codex-test.tar.gz"
-    check(archive.is_file(), "Codex plugin fixture package is missing")
-    job, _ = write("/console/v1/plugins/install", "POST", archive.read_bytes())
-
-    def complete():
-        result, _ = request(console, f"/console/v1/plugins/jobs/{job['id']}", token=token)
-        check(result["status"] != "failed", "plugin installation failed")
-        return result["status"] == "succeeded"
-
-    wait_until(complete)
     path = "/console/v1/plugins/codex"
-    detail, headers = request(console, path, token=token)
-    check(not detail["enabled"], "installation unexpectedly enabled a plugin")
-    check(any(item["digest"] == plugin["sha256"] for item in detail["artifacts"]),
-          "installed plugin digest mismatch")
-    selected = {"enabled": True, "artifact_digest": plugin["sha256"]}
-    write(path + "/state", "PUT", selected, headers["ETag"])
+    detail, _ = request(console, path, token=token)
+    check(detail["status"] == "active" and detail["artifact_digest"] == digest,
+          "unexpected connector identity")
     settings, headers = request(console, path + "/settings", token=token)
     stale = headers["ETag"]
-    values = dict(settings["values"])
-    values["client_version"] = "0.146.0-e2e"
-    body = {"schema_version": settings["schema_version"], "values": values}
-    write(path + "/settings", "PUT", body, stale)
+    values = {**settings["values"], "client_version": "0.146.0-e2e"}
+
+    def save():
+        auth, _ = request(console, "/console/v1/plugins/reauth", "POST", {"password": data["password"]}, token)
+        request(console, path + "/settings", "PUT", {
+            "schema_version": settings["schema_version"], "values": values,
+        }, token, stale, auth["token"])
+
+    save()
     changed, headers = request(console, path + "/settings", token=token)
-    check(changed["values"] == values and headers["ETag"] != stale,
-          "plugin settings did not persist independently")
+    check(changed["values"] == values and headers["ETag"] != stale, "connector settings lost")
     try:
-        write(path + "/settings", "PUT", body, stale)
+        save()
     except RuntimeError as error:
-        check("HTTP 409" in str(error), "stale plugin settings failed for the wrong reason")
+        check("HTTP 409" in str(error), "wrong settings conflict")
     else:
-        raise RuntimeError("stale plugin settings were accepted")
-    _, headers = request(console, path, token=token)
-    write(path + "/state", "PUT", {**selected, "enabled": False}, headers["ETag"])
-    connectors, _ = request(console, "/console/v1/system/connectors", token=token)
-    check(not any(item["id"] == "codex" for item in connectors), "disabled plugin remains dispatchable")
-    detail, headers = request(console, path, token=token)
-    write(path + "/state", "PUT", selected, headers["ETag"])
-    restored, _ = request(console, path + "/settings", token=token)
-    check(restored["values"] == values, "re-enabling reset plugin settings")
-    system, _ = request(console, "/console/v1/system/settings", token=token)
-    check("codex" not in system, "provider settings remain in system settings")
-    return {"id": "plugin-install-settings-disable-enable", "status": "passed",
-            "artifact_sha256": plugin["sha256"]}
+        raise RuntimeError("stale settings accepted")
+    return {"id": "connector-identity-and-settings", "status": "passed", "sha256": digest}
 
 
 def verify_oauth_plan(value):
@@ -216,6 +181,8 @@ class Resources:
         self.directories = []
         self.secret_values = []
         self.container = None
+        self.connector = None
+        self.browser = False
         self.env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(directory), "TMPDIR": str(temporary),
@@ -281,12 +248,15 @@ class Resources:
             directory.mkdir(mode=0o700)
             self.database_file = directory / "gateway.sqlite"
             return "sqlite://" + str(self.database_file), ""
+        check(os.environ.get("DOCKER_HOST", "unix:").startswith("unix:") and
+              self.docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").startswith("unix:"),
+              "requires a local Docker socket")
         self.container = "ai-gateway-e2e-" + secrets.token_hex(8)
         password = secrets.token_hex(24)
         database = "ai_gateway_e2e_" + secrets.token_hex(8)
         self.database_name = database
         self.docker(
-            "run", "--detach", "--name", self.container,
+            "run", "--pull=never", "--detach", "--name", self.container,
             "--label", "ai-gateway.system-e2e=true",
             "--publish", "127.0.0.1::5432",
             "--env", f"POSTGRES_PASSWORD={password}", "--env", f"POSTGRES_DB={database}",
@@ -377,7 +347,7 @@ def configure(resources, binary, database_url, public_port, console_port):
     config = resources.directory / "gateway.toml"
     quote = json.dumps
     config.write_text(f"""
-{plugin_toml(resources.directory / "plugins")}
+
 [server]
 host = "127.0.0.1"
 port = {public_port}
@@ -390,7 +360,7 @@ connect_timeout_seconds = 5
 reload_interval_seconds = 30
 [console]
 enabled = true
-ui_enabled = true
+ui_enabled = {str(resources.browser).lower()}
 host = "127.0.0.1"
 port = {console_port}
 allowed_origins = ["http://localhost:{console_port}"]
@@ -406,11 +376,13 @@ verification_key_path = {quote(str(public))}
 image_edit_spool_directory = {quote(str(resources.directory / "images"))}
 [request_logging]
 spool_directory = {quote(str(resources.directory / "spool"))}
-settlement_interval_milliseconds = 100
 shutdown_drain_seconds = 5
-[observability]
-filter = "ai_gateway=info,tower_http=warn"
 """)
+    if resources.connector:
+        with config.open("a") as file:
+            file.write("[plugins]\n")
+            for name, value in resources.connector.items():
+                file.write(f"{name} = {quote(value)}\n")
     config.chmod(0o600)
     password = secrets.token_urlsafe(24)
     resources.run([
@@ -552,7 +524,7 @@ def exercise_group_membership(data):
     return {"id": "dynamic-group-membership", "status": "passed"}
 
 
-def set_upstream(data, url, websocket=False):
+def set_upstream(data, url):
     def api(path, method="GET", body=None, etag=None):
         return request(data["console"], "/console/v1" + path, method, body, data["token"], etag)
 
@@ -572,6 +544,64 @@ def set_upstream(data, url, websocket=False):
         "response_header_timeout_ms": access["response_header_timeout_ms"],
         "stream_idle_timeout_ms": access["stream_idle_timeout_ms"],
     }, headers["ETag"])
+
+
+def api_route_edit(data):
+    def api(path, method="GET", body=None, etag=None):
+        return request(data["console"], "/console/v1" + path, method, body, data["token"], etag)
+
+    path = f"/routing/upstream-credentials/{data['upstream_credential_id']}"
+    credential, headers = api(path)
+    update = {k: credential[k] for k in ("name", "kind", "enabled", "header_name", "allowed_base_urls")}
+    api(path, "PUT", {**update, "secret": data["upstream_rotated_secret"]}, headers["ETag"])
+    rule, headers = api(data["protocol_path"])
+    api(data["protocol_path"], "PUT", {
+        "model_routing_profile_id": rule["model_routing_profile_id"], "operation": "responses", "enabled": True,
+        "routing_tiers": [{"priority": 0, "selection_strategy": "weighted_round_robin", "candidates": [{
+            "capability_id": data["channel_id"], "upstream_model": "e2e-wire", "weight": 7}]}],
+    }, headers["ETag"])
+    reply, _ = request(data["public"], "/v1/responses", "POST", {
+        "model": "e2e-client", "input": "Reply E2E_TEXT_OK", "stream": False,
+    }, token=data["api_key"])
+    check(reply["output"][0]["content"][0]["text"] == "E2E_TEXT_OK", "unexpected response after edit")
+    return {"id": "api-route-to-settlement", "status": "passed"}
+
+
+def tool_cycle(data, marker, websocket=False):
+    from websockets.sync.client import connect
+
+    headers = {"Authorization": "Bearer " + data["api_key"]}
+    url = data["public"] + "/v1/responses"
+    body = {"model": "e2e-client", "stream": True, "tools": [{"type": "function", "name": "read"}]}
+
+    def generate():
+        if websocket:
+            ws.send(json.dumps({**body, "type": "response.create"}))
+            for _ in range(64):
+                event = json.loads(ws.recv(timeout=5))
+                if event["type"] == "response.completed":
+                    return event["response"]
+        else:
+            req = Request(url, data=json.dumps(body).encode(), headers={**headers, "Content-Type": "application/json"})
+            with HTTP.open(req, timeout=10) as response:
+                wire = response.read(MAX_LOG + 1)
+                check(len(wire) <= MAX_LOG, "SSE evidence too large")
+                events = [json.loads(line[5:]) for line in wire.splitlines() if line.startswith(b"data:")]
+                check(events[0]["type"] == "response.created" and events[-1]["type"] == "response.completed",
+                      "missing SSE lifecycle")
+                return events[-1]["response"]
+        raise RuntimeError("missing WS terminal")
+
+    session = connect(url.replace("http:", "ws:"), proxy=None, additional_headers=headers,
+                      open_timeout=5, close_timeout=2) if websocket else nullcontext()
+    with session as ws:
+        first = generate()
+        tool, = first["output"]
+        check(tool["type"] == "function_call" and tool["name"] == "read"
+              and json.loads(tool["arguments"]) == {"path": "marker.txt"}, "unexpected synthetic tool")
+        body["previous_response_id"] = first["id"]
+        body["input"] = [{"type": "function_call_output", "call_id": tool["call_id"], "output": marker}]
+        check(generate()["output"][0]["content"][0]["text"] == "E2E_TOOL_OK", "missing final response")
 
 
 def run_codex(resources, binary, data, marker, websocket=False):
@@ -705,8 +735,11 @@ def verify_settlement(data, protocols, warmup_id=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, default=ROOT / "target/debug/ai-gateway")
+    parser.add_argument("--binary", type=Path, default=ROOT / "bin/ai-gateway")
     parser.add_argument("--backend", choices=("postgres", "sqlite"), default="postgres")
+    parser.add_argument("--browser", action="store_true", help="edit through Playwright instead of Console API")
+    parser.add_argument("--clients", action="store_true", help="use pinned Codex and Pi CLIs instead of Python")
+    parser.add_argument("--connector", type=Path, help="trusted local Codex executable for settings and OAuth planning")
     parser.add_argument("--codex", default=shutil.which("codex"))
     parser.add_argument("--pi", default=shutil.which("pi"))
     parser.add_argument("--output", type=Path, help="new directory under target/system-e2e")
@@ -723,22 +756,20 @@ def main():
         raise InterruptedError("system E2E interrupted")
 
     previous = {sig: signal.signal(sig, interrupt) for sig in (signal.SIGINT, signal.SIGTERM)}
-    with tempfile.TemporaryDirectory(prefix="system-e2e-private-", dir=ROOT / "target") as temporary:
+    with tempfile.TemporaryDirectory(prefix="gw-e2e-") as temporary:
         resources = Resources(Path(temporary), args.backend)
         try:
-            check(args.binary.is_file(), "build embedded-console-ui binary first")
-            check(args.codex is not None, "install the pinned Codex CLI")
-            check(args.pi is not None, "install the pinned Pi CLI")
-            resources.plugin = load_plugin_fixture(os.environ.get("AI_GATEWAY_TEST_CODEX_PLUGIN"))
-            report["codex_plugin_sha256"] = resources.plugin["sha256"]
-            from response_adapter import prepare_fixture, exercise_response_adapter
-            response_fixture = prepare_fixture(resources)
-            report["response_adapter_sha256"] = response_fixture["sha256"]
-            from usage_normalization import prepare_usage_fixture, exercise_usage_normalization
-            usage_fixture = prepare_usage_fixture(resources)
-            report["usage_parser_sha256"] = usage_fixture["sha256"]
-            for command in ("node", "openssl", "cc", *(("docker",) if args.backend == "postgres" else ())):
+            check(args.binary.is_file(), "build the Go gateway or supply --binary")
+            resources.browser = args.browser
+            if args.clients:
+                check(args.codex and args.pi, "install the pinned Codex and Pi CLIs")
+            if args.connector:
+                resources.connector = connector_config(args.connector)
+            from usage_normalization import exercise_usage_normalization
+            for command in ("openssl", *(("node",) if args.browser else ()),
+                            *(("docker",) if args.backend == "postgres" else ())):
                 check(shutil.which(command), f"{command} is required")
+            report["client_mode"] = "cli" if args.clients else "python"
             report["source_commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip()
             report["working_tree_dirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
             with args.binary.open("rb") as binary:
@@ -771,24 +802,32 @@ def main():
                 data["public"] = f"http://127.0.0.1:{public_port}"
                 report["stage"] = "group-membership"
                 report["scenarios"].append(exercise_group_membership(data))
-                report["stage"] = "plugin-lifecycle"
-                report["scenarios"].append(exercise_plugin_lifecycle(data, resources.plugin))
-                report["stage"] = "codex-plugin-oauth"
-                report["scenarios"].append(exercise_codex_oauth(data))
-                report["stage"] = "browser"
-                data["plugin_archive"] = str(Path(resources.plugin["path"]).parent / "codex-test.tar.gz")
-                browser_env = {
-                    **resources.env,
-                    "PLAYWRIGHT_BROWSERS_PATH": os.environ.get(
-                        "PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright")),
-                }
-                browser = resources.run(["node", str(ROOT / "e2e/browser.mjs")], "browser",
-                                        env=browser_env, stdin=json.dumps(data).encode())
-                report["scenarios"].append(json.loads(browser))
+                if resources.connector:
+                    report["stage"] = "connector-settings"
+                    report["scenarios"].append(exercise_connector(data, resources.connector["sha256"]))
+                    report["stage"] = "codex-oauth"
+                    report["scenarios"].append(exercise_codex_oauth(data))
+                if args.browser:
+                    report["stage"] = "browser"
+                    data["connector"] = bool(resources.connector)
+                    browser_env = {
+                        **resources.env,
+                        "PLAYWRIGHT_BROWSERS_PATH": os.environ.get(
+                            "PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache/ms-playwright")),
+                    }
+                    browser = resources.run(["node", str(ROOT / "e2e/browser.mjs")], "browser",
+                                            env=browser_env, stdin=json.dumps(data).encode())
+                    report["scenarios"].append(json.loads(browser))
+                else:
+                    report["stage"] = "route-edit"
+                    report["scenarios"].append(api_route_edit(data))
                 protocols = ["non_stream"]
                 verify_settlement(data, protocols)
-                report["stage"] = "codex"
-                report["codex_version"] = run_codex(resources, args.codex, data, marker)
+                report["stage"] = "responses-sse"
+                if args.clients:
+                    report["codex_version"] = run_codex(resources, args.codex, data, marker)
+                else:
+                    tool_cycle(data, marker)
                 check(upstream.scenario.tool_completed, "tool loop not completed")
                 check(not upstream.scenario.errors, "fixture rejected a request")
                 check(len(upstream.scenario.evidence) == 3, "unexpected upstream request count")
@@ -798,10 +837,13 @@ def main():
                 protocols += ["sse"] * 2
                 report["settlement"] = verify_settlement(data, protocols)
                 http_ids = {log["id"] for log in settled_request_logs(data, data["api_key_id"], len(protocols))}
-            report["stage"] = "codex-websocket"
+            report["stage"] = "responses-websocket"
             with WebSocketUpstream(marker, secret=rotated_secret) as upstream:
-                set_upstream(data, upstream.url, websocket=True)
-                run_codex(resources, args.codex, data, marker, websocket=True)
+                set_upstream(data, upstream.url)
+                if args.clients:
+                    run_codex(resources, args.codex, data, marker, websocket=True)
+                else:
+                    tool_cycle(data, marker, websocket=True)
                 check(upstream.scenario.tool_completed and not upstream.errors
                       and not upstream.scenario.errors, "WS tool/continuation contract failed")
                 evidence = upstream.scenario.evidence
@@ -815,19 +857,20 @@ def main():
                 )
                 verify_settlement(data, protocols, warmup_id)
                 report["upstream"].extend(evidence)
-                report["scenarios"].append({"id": "codex-ws-tool-cycle", "status": "passed",
+                report["scenarios"].append({"id": "responses-ws-tool-cycle", "status": "passed",
                                             "warmups": warmups})
-            report["stage"] = "pi-responses"
-            with Upstream(marker, secret=rotated_secret) as upstream:
-                set_upstream(data, upstream.url)
-                report["pi_version"] = run_pi(resources, args.pi, data, marker)
-                check(upstream.scenario.tool_completed and not upstream.scenario.errors
-                      and len(upstream.scenario.evidence) == 2, "Pi upstream evidence missing")
-                report["upstream"].extend(upstream.scenario.evidence)
-                report["scenarios"].append({"id": "pi-responses-tool-cycle", "status": "passed"})
-            report["stage"] = "settlement"
-            protocols += ["sse"] * 2
-            report["settlement"] = verify_settlement(data, protocols, warmup_id)
+            if args.clients:
+                report["stage"] = "pi-responses"
+                with Upstream(marker, secret=rotated_secret) as upstream:
+                    set_upstream(data, upstream.url)
+                    report["pi_version"] = run_pi(resources, args.pi, data, marker)
+                    check(upstream.scenario.tool_completed and not upstream.scenario.errors
+                          and len(upstream.scenario.evidence) == 2, "Pi upstream evidence missing")
+                    report["upstream"].extend(upstream.scenario.evidence)
+                    report["scenarios"].append({"id": "pi-responses-tool-cycle", "status": "passed"})
+                report["stage"] = "settlement"
+                protocols += ["sse"] * 2
+                report["settlement"] = verify_settlement(data, protocols, warmup_id)
             report["stage"] = "durability-faults"
             from faults import exercise_faults
             faults, settlement = exercise_faults(
@@ -839,16 +882,12 @@ def main():
                 report["stage"] = "sqlite-backup-restore"
                 from sqlite_recovery import exercise_backup
                 report["scenarios"].extend(exercise_backup(resources, args.binary.resolve(), data, protocols, warmup_id))
-            report["stage"] = "response-adapter"
-            scenarios, adapter_settlement = exercise_response_adapter(resources, data, response_fixture)
-            report["scenarios"].extend(scenarios)
-            report["response_adapter_settlement"] = adapter_settlement
             report["stage"] = "usage-normalization"
-            scenarios, usage_settlement = exercise_usage_normalization(resources, data, usage_fixture)
+            scenarios, usage_settlement = exercise_usage_normalization(resources, data)
             report["scenarios"].extend(scenarios)
             report["usage_settlement"] = usage_settlement
             report["verified_durable_logs"] = (
-                settlement["logs"] + adapter_settlement["logs"] + usage_settlement["logs"]
+                settlement["logs"] + usage_settlement["logs"]
             )
             report["status"] = "passed"
         except Exception as error:

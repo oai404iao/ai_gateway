@@ -6,17 +6,18 @@
 
 ## 准备版本
 
-在分支上更新 `Cargo.toml`、`Cargo.lock`、`tools/forwarding-perf/Cargo.toml`、`web/console/package.json`、`docker-compose.prd.yaml` 的镜像和构建版本、`deploy/compose/env.example` 以及 `CHANGELOG.md` 的带日期条目。
+在分支上更新 `cmd/gateway/main.go` 的 `const version`、`web/console/package.json`、`docker-compose.prd.yaml` 的镜像和构建版本、`deploy/compose/env.example` 以及 `CHANGELOG.md` 的带日期条目。
 
-先按[测试准备步骤](getting-started.md)导出 `TEST_DATABASE_ADMIN_URL` 和 `AI_GATEWAY_TEST_CODEX_PLUGIN`。本地需要 Docker 与 Compose、固定的 Rust 和 Console 工具链。
+先按[测试准备步骤](getting-started.md)导出 `AI_GATEWAY_LEDGER_TEST_POSTGRES` 和 `GATEWAY_TEST_CONNECTOR`。本地需要 Docker 与 Compose、匹配的 Go 和 Console 工具链。
 
 ```sh
-VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
+VERSION="$(./scripts/gateway-version.sh)"
+
 ./scripts/check-release-version.sh "$VERSION"
 ./scripts/verify-release.sh "$VERSION"
 ```
 
-[验证脚本](../../scripts/verify-release.sh)检查 Rust 和 Console、嵌入式 UI、Compose、容器版本与随附许可证。转发变更还需按[真实上游 smoke](real-upstream-smoke.md)验证。通过后提交版本准备 PR。
+[验证脚本](../../scripts/verify-release.sh)检查 Go 和 Console、嵌入式 UI、Compose、容器版本与随附许可证。转发变更还需按[真实上游 smoke](real-upstream-smoke.md)验证。通过后提交版本准备 PR。
 
 ## 创建 tag
 
@@ -30,7 +31,7 @@ VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
 
 ## 产物与检查
 
-[Release workflow](../../.github/workflows/release.yml) 校验 tag、版本和已通过门禁的提交，再执行嵌入式 Console 构建、lint 和 serving 测试。AMD64 与 ARM64 原生 runner 分别构建并推送平台 digest。AMD64 镜像提供 Linux 归档所用二进制，归档随附 `docs/`、许可证、校验和与发布说明。平台构建和验证完成后，workflow 合成多架构镜像并发布 GitHub Release。公开仓库还会为镜像生成 attestation。
+[Release workflow](../../.github/workflows/release.yml) 校验 tag、版本和已通过门禁的提交，再构建嵌入 Console 的发行镜像。AMD64 与 ARM64 原生 runner 分别构建并推送平台 digest。AMD64 镜像提供 Linux 归档所用二进制，归档随附 `docs/`、许可证、校验和与发布说明。平台构建和验证完成后，workflow 合成多架构镜像并发布 GitHub Release。公开仓库还会为镜像生成 attestation。
 
 稳定版镜像标记精确版本、`major.minor`、`major` 和 `latest`；预发布版本仅标记精确版本。发布后检查 tag 和实际镜像，再在隔离环境按[生产部署](../user/production-deployment.md)验证服务启动、Console 和日志投影：
 

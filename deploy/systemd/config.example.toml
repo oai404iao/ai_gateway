@@ -1,0 +1,52 @@
+# /etc/ai-gateway/config.toml and secrets: root:ai-gateway, mode 0640.
+# Install the Go binary built with -tags console under /opt/ai-gateway/current.
+[server]
+host = "127.0.0.1"
+port = 3000
+shutdown_grace_period_seconds = 60
+
+[request_limits]
+image_edit_memory_bytes = 1_048_576
+image_edit_spool_directory = "/var/lib/ai-gateway/image-edit-spool"
+console_body_bytes = 262_144
+auth_body_bytes = 16_384
+
+[database]
+url = "postgres://ai_gateway@127.0.0.1:5432/ai_gateway"
+password_file = "/etc/ai-gateway/postgres_password"
+max_connections = 10
+connect_timeout_seconds = 5
+
+[runtime_config]
+reload_interval_seconds = 30
+
+[request_logging]
+# One private (0700) journal per process. Before migration, fully drain and
+# archive the old Rust spool separately. The Go journal rejects foreign files.
+spool_directory = "/var/lib/ai-gateway/go-request-log"
+spool_max_bytes = 1_073_741_824
+spool_min_free_bytes = 67_108_864
+shutdown_drain_seconds = 60
+
+[console]
+enabled = true
+host = "127.0.0.1"
+port = 3001
+# Replace with the exact HTTPS origin served by your reverse proxy.
+allowed_origins = ["https://console.example.com"]
+ui_enabled = true
+
+[auth]
+issuer = "ai-gateway"
+audience = "ai-gateway-console"
+access_token_ttl_seconds = 900
+refresh_token_ttl_seconds = 2_592_000
+key_id = "primary-2026"
+signing_key_path = "/etc/ai-gateway/console_jwt_private"
+verification_key_path = "/etc/ai-gateway/console_jwt_public"
+
+# Optional Codex connector: root-owned regular file, mode 0555.
+# Pin the verified Linux executable's lowercase SHA-256, without a prefix.
+# [plugins]
+# executable = "/opt/ai-gateway/current/ai-gateway-connector"
+# sha256 = "<64 lowercase hex digits>"

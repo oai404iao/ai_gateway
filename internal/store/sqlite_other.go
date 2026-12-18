@@ -1,0 +1,19 @@
+//go:build !linux
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+func openSQLite(context.Context, string) (*sql.DB, error) {
+	return nil, errors.New("SQLite requires Linux")
+}
+func BackupSQLite(context.Context, string, string, string) error {
+	return errors.New("SQLite requires Linux")
+}
+func RestoreSQLite(context.Context, string, string, string) error {
+	return errors.New("SQLite requires Linux")
+}

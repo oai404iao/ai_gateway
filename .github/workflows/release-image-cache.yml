@@ -10,44 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  changes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      image: ${{ steps.areas.outputs.image }}
-      rust: ${{ steps.areas.outputs.rust }}
-      console: ${{ steps.areas.outputs.console }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - name: Resolve changed files
-        id: areas
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PUSH_BASE_SHA: ${{ github.event.before }}
-          PUSH_HEAD_SHA: ${{ github.sha }}
-        run: |
-          if [[ "$EVENT_NAME" == workflow_dispatch ]] \
-            || [[ -z "$PUSH_BASE_SHA" || "$PUSH_BASE_SHA" =~ ^0+$ ]] \
-            || ! git cat-file -e "${PUSH_BASE_SHA}^{commit}" 2>/dev/null
-          then
-            git ls-files > /tmp/changed-files
-          else
-            git diff --name-only "$PUSH_BASE_SHA" "$PUSH_HEAD_SHA" -- \
-              > /tmp/changed-files
-          fi
-          scripts/ci-changed-areas.sh < /tmp/changed-files | tee -a "$GITHUB_OUTPUT"
-
   warm:
     name: warm-image-cache (${{ matrix.arch }})
-    if: >-
-      ${{ github.ref == 'refs/heads/main'
-          && (needs.changes.outputs.image == 'true'
-              || needs.changes.outputs.rust == 'true'
-              || needs.changes.outputs.console == 'true') }}
-    needs: changes
+    if: ${{ github.ref == 'refs/heads/main' }}
     strategy:
       fail-fast: false
       matrix:
@@ -74,10 +39,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          version="$(
-            python3 -c \
-              'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])'
-          )"
+          version="$(scripts/gateway-version.sh)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Warm ${{ matrix.arch }} release image cache
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

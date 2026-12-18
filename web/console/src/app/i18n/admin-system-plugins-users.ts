@@ -147,38 +147,22 @@ export const adminSystemPluginsUsersZhCN = {
   "Enter a positive failure threshold.": "请输入正整数失败阈值。",
   Plugin: "插件",
   "Plugin settings": "插件设置",
-  "Installed plugins": "已安装插件",
-  "No installed plugins": "尚未安装插件",
-  "Discover plugins": "扫描插件目录",
-  "Install plugin": "安装插件",
-  "Plugin package": "插件安装包",
-  "Trusted native code only": "仅安装可信原生代码",
-  "Plugins run with gateway privileges and may crash the process. Installing does not enable a plugin. Disabling does not unload its code.":
-    "插件以网关权限运行，可能导致进程崩溃。安装不会自动启用插件，停用也不会从内存卸载代码。",
-  "Choose a reviewed .tar.gz package.": "选择已审核的 .tar.gz 插件包。",
-  "Plugin operation": "插件操作",
-  Installation: "安装任务",
-  Discovery: "发现任务",
-  "Artifact digest": "制品摘要",
-  "Plugin operation failed ({code}).": "插件操作失败（{code}）。",
+  "Configured plugins": "已配置的插件",
+  "No configured plugins": "尚未配置插件",
+  "Version or digest": "版本或摘要",
+  "Executable digest": "可执行文件摘要",
+  "The Codex executable is deployed with the gateway. Only its settings can be changed here.":
+    "Codex 可执行文件随网关一起部署。此处只能修改插件设置。",
+  "Settings saved, but the gateway could not apply them.": "设置已保存，但网关未能应用这些设置。",
   "Authorize plugin operation": "授权插件操作",
-  "Native plugins execute with gateway privileges. Confirm your administrator password to continue.":
-    "原生插件以网关权限执行。请验证管理员密码后继续。",
+  "Confirm your administrator password to save these settings.": "请验证管理员密码以保存这些设置。",
   "Plugin changed elsewhere. Reloading.": "插件已在其他位置修改，正在重新加载。",
   "Plugin settings saved and applied.": "插件设置已保存并生效。",
   "Save plugin settings": "保存插件设置",
-  "Enable selected version": "启用所选版本",
-  "Disable plugin": "停用插件",
-  "Plugin state updated.": "插件状态已更新。",
-  "Delete artifact": "删除制品",
-  "Plugin artifact deleted.": "插件制品已删除。",
   "Plugin version": "插件版本",
-  "Version changes apply to new operations. In-flight operations retain their current generation.":
-    "版本变更适用于新操作，执行中的操作继续使用原有版本。",
   "Plugin unavailable": "插件不可用",
   "Built-in connector. Lifecycle and plugin settings are not editable.":
     "内置连接器，不支持修改生命周期或插件设置。",
-  "Installed version": "已安装版本",
   "Do not enter credentials here.": "请勿在此填写凭证。",
   "This setting is required.": "此设置为必填项。",
   "Invalid setting value.": "设置值无效。",
@@ -492,28 +476,14 @@ export const adminSystemPluginsUsersZhCN = {
   Revision: "修订版",
   "Select an option": "请选择",
   Version: "版本",
-  Diagnostics: "原始响应与诊断",
-  "Administrator-only zero-redaction diagnostic capture. Requires [diagnostics].directory to be configured on the gateway host.":
-    "仅管理员可见的零脱敏诊断抓包。需在网关主机配置 [diagnostics].directory 后生效。",
-  "Automatic anomaly capture": "异常自动抓包",
-  "Automatically persist raw diagnostic context on upstream HTTP errors, stream errors, clamped usage, or missing usage.":
-    "在上游 HTTP 错误、流错误、用量被截断或缺失用量时自动落盘原始诊断上下文。",
-  "Capture raw upstream response headers and body": "记录上游原始响应头与响应体",
-  "Hot-toggle raw upstream response header and body capture for every completed request without restarting the gateway.":
-    "无需重启网关即可热切换，为每个已完成的请求记录上游原始响应头与响应体。",
-  "Skip image operation response bodies": "跳过图片路径响应体",
-  "Skip response body capture for image generation and image edit operations to avoid storing large binary payloads.":
-    "跳过图片生成与图片编辑接口的响应体抓包，避免存储大型二进制内容。",
-  "Max response body size (bytes)": "最大响应体大小（字节）",
-  "Stream tail buffer size (bytes)": "流尾部缓冲大小（字节）",
-  "Range: 1 B – 64 MiB (67,108,864 bytes). Default: 4 MiB (4,194,304).":
-    "范围：1 B – 64 MiB（67,108,864 字节）。默认：4 MiB（4,194,304）。",
-  "Range: 1 B – 4 MiB (4,194,304 bytes). Default: 64 KiB (65,536).":
-    "范围：1 B – 4 MiB（4,194,304 字节）。默认：64 KiB（65,536）。",
-  "Max response body size must be between 1 and 67108864 bytes.":
-    "最大响应体大小必须在 1 至 67108864 字节之间。",
-  "Stream tail buffer size must be between 1 and 4194304 bytes.":
-    "流尾部缓冲大小必须在 1 至 4194304 字节之间。",
+  Diagnostics: "诊断",
+  "Only administrators can view diagnostics. Set [diagnostics].directory on the gateway host to enable storage.":
+    "只有管理员可以查看诊断记录。需在网关主机配置 [diagnostics].directory 才能保存记录。",
+  "Save anomaly metadata": "保存异常元数据",
+  "Save redacted metadata for failed requests. Diagnostics never include headers or bodies.":
+    "仅保存失败请求的脱敏元数据，不记录请求或响应的标头和正文。",
+  "Skip image operations": "跳过图片操作",
+  "Exclude image generation and editing from diagnostics.": "不保存图片生成和编辑请求的诊断记录。",
   "Request size limits": "请求大小限制",
   "Model sync": "模型同步",
   "Limits apply to incoming proxy requests and take effect immediately after saving.":
@@ -538,8 +508,7 @@ export const adminSystemPluginsUsersZhCN = {
     "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：128 MiB（134,217,728）。",
   "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728). Cannot exceed the image edit multipart body limit.":
     "范围：1 B – 1 GiB（1,073,741,824 字节）。默认：128 MiB（134,217,728）。不能超过图片编辑表单请求体限额。",
-  "Range: 1 – 3,650 days. Default: 7. Applied during periodic background cleanup.":
-    "范围：1 – 3,650 天。默认：7。按后台定期清理任务生效。",
+  "Range: 1 to 3,650 days. Default: 7.": "范围：1 至 3,650 天。默认：7 天。",
   "HTTPS URL without credentials or fragments. Default: https://models.dev/api.json.":
     "不含凭据或片段的 HTTPS URL。默认：https://models.dev/api.json。",
   "Range: 1 – 300 seconds. Default: 15.": "范围：1 – 300 秒。默认：15。",

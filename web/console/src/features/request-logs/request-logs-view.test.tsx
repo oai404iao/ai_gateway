@@ -811,13 +811,11 @@ describe("RequestLogsView", () => {
     await user.click(await screen.findByText(REQUEST_LOG.client_model));
     await screen.findByLabelText("Request ID");
 
-    expect(
-      screen.queryByRole("tab", { name: "Raw response / Diagnostics" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Diagnostics" })).not.toBeInTheDocument();
     expect(diagnosticsRequested).toBe(false);
   });
 
-  it("shows admin diagnostics tab with raw headers and body", async () => {
+  it("shows redacted anomaly metadata to admins on demand", async () => {
     seedAuthenticatedSession();
     let diagnosticsCalls = 0;
     server.use(
@@ -830,22 +828,15 @@ describe("RequestLogsView", () => {
         return HttpResponse.json({
           request_id: REQUEST_LOG.id,
           captured_at: "2026-12-03T02:00:00Z",
-          trigger_kind: "usage_clamped",
-          client_model: REQUEST_LOG.client_model,
-          upstream_model: REQUEST_LOG.upstream_model,
+          trigger_kind: "stream_terminal_error",
           api_operation: "chat_completion",
-          request_protocol: "http_sse",
-          outcome: "succeeded",
-          upstream_status: 200,
-          upstream_headers: [["x-upstream-trace", "trace-999"]],
-          upstream_body: '{"id":"cmpl-raw"}',
-          upstream_body_encoding: "utf8",
-          upstream_body_bytes: 2048,
-          upstream_body_truncated: true,
-          terminal_frame: "data: [DONE]",
-          stream_tail: "tail-chunk",
-          usage_diagnostic: { was_clamped: true },
-          request_body: '{"model":"gpt-5"}',
+          request_protocol: "sse",
+          outcome: "failed",
+          usage_diagnostic: {
+            redacted: true,
+            error_code: "upstream_body_error",
+            error_summary: "Bad Gateway",
+          },
         });
       }),
     );
@@ -857,15 +848,12 @@ describe("RequestLogsView", () => {
 
     // Lazy fetch: not requested until tab is clicked.
     expect(diagnosticsCalls).toBe(0);
-    await user.click(screen.getByRole("tab", { name: "Raw response / Diagnostics" }));
+    await user.click(screen.getByRole("tab", { name: "Diagnostics" }));
 
-    expect(await screen.findByText("x-upstream-trace")).toBeVisible();
-    expect(screen.getByText("trace-999")).toBeVisible();
-    expect(screen.getByText('{"id":"cmpl-raw"}')).toBeVisible();
-    expect(screen.getByText("Truncated")).toBeVisible();
-    expect(screen.getByText("data: [DONE]")).toBeVisible();
-    expect(screen.getByText("tail-chunk")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Copy body" })).toBeVisible();
+    expect(await screen.findByText("stream_terminal_error")).toBeVisible();
+    expect(screen.getByText("upstream_body_error")).toBeVisible();
+    expect(screen.getByText("Bad Gateway")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Copy body" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download JSON" })).toBeVisible();
   });
 
@@ -889,11 +877,7 @@ describe("RequestLogsView", () => {
 
     const user = userEvent.setup();
     await renderAppAt(`/admin/request-logs?id=${secondId}`);
-    await user.click(await screen.findByRole("tab", { name: "Raw response / Diagnostics" }));
-    expect(
-      await screen.findByText(
-        "No raw response or anomaly diagnostics were recorded for this request.",
-      ),
-    ).toBeVisible();
+    await user.click(await screen.findByRole("tab", { name: "Diagnostics" }));
+    expect(await screen.findByText("No diagnostics were recorded for this request.")).toBeVisible();
   });
 });

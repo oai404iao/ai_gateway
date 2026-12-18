@@ -21,17 +21,12 @@
 | --- | --- |
 | TOML | 监听器、数据库、spool、秘密文件等进程配置 |
 | 控制面数据库 | 身份、授权、路由、上游拓扑、动态策略及审计 |
-| `ArcSwap<CompiledRuntimeConfig>` | 完整编译后的不可变配置；数据面选路和策略读取来源 |
+| `routing.Snapshot` | 完整编译后的不可变配置；数据面选路和策略读取来源 |
 | 独立 Codex 凭证状态 | Token、刷新 generation、额度观测及维护生命周期 |
 | 本地 spool / admission | 数据库接收前的事件与未决证据；每进程独占目录 |
 | 数据库财务与投影 | 不可变计量事实、唯一结算回执、可恢复工作项及日志/排行榜投影 |
 
-PostgreSQL 保留控制面池与日志流水线池的资源分隔。SQLite 的所有仓储共享一个
-数据库 owner、一个 writer 和只读池；日志连接数配置不另建写者。
-平台、权限和文件身份要求见[SQLite 生命周期](sqlite-lifecycle.md)。
-
-应用通过 prepared change 和专属 Codex guard 操作存储，不接触 PG 事务、连接池、
-SQLSTATE 或任意 executor。接口定位见[持久化操作接口](persistence-interfaces.md)。
+PostgreSQL 使用共享连接池，SQLite 使用一个连接。各业务包通过 `database/sql` 执行事务，见[操作接口](persistence-interfaces.md)和[文件所有权](sqlite-lifecycle.md)。
 
 ## 实体与所有权
 
@@ -86,17 +81,10 @@ SQLSTATE 或任意 executor。接口定位见[持久化操作接口](persistence
 ## 控制面提交与发布
 
 ```text
-取得进程内 serial 门
-  → 存储事务：身份/权限/版本检查、业务变更、读取完整候选记录
-  → 应用编译完整快照并验证策略
-  → 同事务写审计并提交
-  → 发布完整 ArcSwap 快照
+身份、权限和版本检查 → 事务内修改与候选校验 → 审计和提交 → 发布路由快照
 ```
 
-编译、审计或提交失败不得产生部分配置或新快照。取消/丢弃未提交对象回滚。
-PostgreSQL 使用 SERIALIZABLE；SQLite 使用唯一 writer 的 BEGIN IMMEDIATE。
-定时重载负责其他进程的收敛；数据库与 ArcSwap 不是一个原子事务。
-提交后退出由启动/重载恢复，不宣称多实例同时发布。
+数据库提交和内存发布不是原子事务。已提交变更的发布失败时，`Runtime.Publish` 清空旧快照以保护撤销操作。例行轮询失败则保留上一份有效快照。
 
 ## 财务事实与查询投影
 
@@ -107,7 +95,8 @@ intent / terminal slot → process-unique spool
      └─ indexed request_logs projection → ingress ack
 ```
 
-- PostgreSQL 入口使用 COPY，SQLite 使用整批事务 INSERT；接收提交后才推进 checkpoint。
+- 两种后端在同一事务中写入计量事实、入口和合格待结算项。完整处理后才删除本地文件。
+
 - 事实和回执不得外键依赖日志；日志投影失败不阻塞已验证费用的结算。
 - 结算回执、余额、Key 已用额度和 pending 删除同事务，UUID 重放不重复扣款。
 - Console `billed_at` 由回执派生。usage、费用统计、排行榜与 Codex 窗口费用读取事实；
@@ -124,7 +113,7 @@ intent / terminal slot → process-unique spool
 
 PostgreSQL（`migrations/`）和 SQLite（`migrations/sqlite/`）各自维护有序前向迁移链（从 `0001_baseline.sql` 起按序执行后续版本迁移）。PG 在同一事务持有 advisory lock，校验已应用迁移前缀与校验和并按序应用待执行迁移；重开要求已有历史记录与当前迁移链前缀完全匹配且成功，不允许跳过、篡改或回退。版本号相同不代表校验和与初始化历史相符。SQLite 文件身份与所有权检查独立于业务迁移链，见[生命周期](sqlite-lifecycle.md)。
 
-旧版本数据库不原地升级，也没有数据导入、账本回填或旧 spool 重放路径。切换需新建数据库及独立空 spool，保留旧制品和停写点成对备份；这不是已有余额、Key、配置或计量历史的迁移。回退须停止新写者，由匹配的旧制品恢复原备份，并核对切换后的使用。见[升级与回滚](../user/upgrades.md)。
+同一 v1 基线的 Rust 数据库可以在隔离演练后交给 Go。旧程序须先排空日志。PostgreSQL 迁移 0007 添加日志身份，SQLite 沿用已有身份文件。Go 不回放旧版 spool。更早的账本与切换后新写入按[升级与回滚](../user/upgrades.md)分别处理。
 
 ## 修改数据库的流程
 
@@ -132,13 +121,13 @@ PostgreSQL（`migrations/`）和 SQLite（`migrations/sqlite/`）各自维护有
 2. 同步持久化 DTO/查询、领域校验、完整快照编译器及 mutation。
 3. API 变化先改 OpenAPI，再生成前端类型；数据库结构不在 Markdown 逐列复制。
 4. 使用隔离的数据库/文件库验证空库初始化、当前基线重开、旧历史拒绝、失败回滚和直接 SQL 约束；不操作共享业务库。
-5. 运行对应 PostgreSQL/SQLite 契约、workspace、Console spec 和系统 E2E。
+5. 运行对应 PostgreSQL/SQLite 契约、Go 单测、Console spec 和系统 E2E。
    SQLite 生命周期/恢复变化同时验证真实 CLI 与成对备份恢复。
 6. 同步操作说明并运行文档检查。测试通过不替代真实规模的发布前恢复演练。
 
 ## 来源
 
-- `src/persistence/`：仓储、错误翻译、migration runner。
-- `src/runtime_config/`：完整候选编译与原子快照。
+- `internal/store/`：仓储、错误翻译、migration runner。
+- `internal/routing/`：完整候选编译与原子快照。
 - [Console OpenAPI](../openapi/console-v1.yaml)：管理接口权威契约。
 - [当前架构](architecture.md)、[运维接口](../user/README.md)。

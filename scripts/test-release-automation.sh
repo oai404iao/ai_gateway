@@ -26,42 +26,6 @@ for relative in (
 print("workflow pull-request event contracts passed")
 PY
 
-mkdir -p "$tmp/normalize/tools/forwarding-perf"
-cp Cargo.toml Cargo.lock "$tmp/normalize/"
-cp tools/forwarding-perf/Cargo.toml "$tmp/normalize/tools/forwarding-perf/"
-python3 scripts/normalize-cargo-chef-version.py --root "$tmp/normalize"
-python3 scripts/normalize-cargo-chef-version.py --root "$tmp/normalize"
-python3 - "$tmp/normalize" "$repo_root" <<'PY'
-import pathlib
-import sys
-import tomllib
-
-root = pathlib.Path(sys.argv[1])
-source_root = pathlib.Path(sys.argv[2])
-for relative in ("Cargo.toml", "tools/forwarding-perf/Cargo.toml"):
-    with (root / relative).open("rb") as handle:
-        assert tomllib.load(handle)["package"]["version"] == "0.0.0"
-with (root / "Cargo.lock").open("rb") as handle:
-    packages = tomllib.load(handle)["package"]
-with (source_root / "Cargo.lock").open("rb") as handle:
-    source_packages = tomllib.load(handle)["package"]
-normalized_versions = {
-    package["name"]: package["version"]
-    for package in packages
-    if package["name"] in {"ai-gateway", "ai-gateway-perf", "adler2"}
-}
-source_versions = {
-    package["name"]: package["version"]
-    for package in source_packages
-    if package["name"] == "adler2"
-}
-assert normalized_versions == {
-    "adler2": source_versions["adler2"],
-    "ai-gateway": "0.0.0",
-    "ai-gateway-perf": "0.0.0",
-}
-PY
-
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -136,9 +100,7 @@ then
     exit 1
 fi
 
-version="$(
-    python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])'
-)"
+version="$(scripts/gateway-version.sh)"
 python3 - "$tmp/version" "$version" <<'PY'
 import json
 import os
@@ -152,8 +114,8 @@ version = sys.argv[2]
 checker = "scripts/check-release-version.sh"
 compose = "docker-compose.prd.yaml"
 example = "deploy/compose/env.example"
-for relative in (checker, compose, example, "Cargo.toml", "Cargo.lock", "CHANGELOG.md",
-                 "web/console/package.json", "tools/forwarding-perf/Cargo.toml"):
+for relative in (checker, compose, example, "scripts/gateway-version.sh", "cmd/gateway/main.go", "CHANGELOG.md",
+                 "web/console/package.json"):
     target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(relative, target)
@@ -179,6 +141,7 @@ def compose_fixture(image_version, build_version):
 
 example_text = Path(example).read_text(encoding="utf-8")
 for relative, modified, diagnostic in (
+    ("cmd/gateway/main.go", f'const version = "{mismatch}"\n', "cmd/gateway/main.go version"),
     (compose, compose_fixture(mismatch, version), "gateway image tag"),
     (compose, compose_fixture(version, mismatch), "gateway build VERSION"),
     (example, example_text + f"\nexport AI_GATEWAY_VERSION = {version}\n", "exactly once"),
@@ -196,18 +159,20 @@ for relative, modified, diagnostic in (
     shutil.copyfile(relative, target)
 PY
 
-mkdir -p "$tmp/package/licenses/LICENSES/example" "$tmp/package/output"
+mkdir -p "$tmp/package/licenses/LICENSES/"{go,npm} "$tmp/package/output"
 printf '#!/usr/bin/env sh\n' > "$tmp/package/ai-gateway"
 chmod +x "$tmp/package/ai-gateway"
 printf '%s\n' notices > "$tmp/package/licenses/THIRD_PARTY_NOTICES.md"
-printf '%s\n' license > "$tmp/package/licenses/LICENSES/example/LICENSE"
+printf '%s\n' license > "$tmp/package/licenses/LICENSES/go/LICENSE"
+printf '%s\n' license > "$tmp/package/licenses/LICENSES/npm/LICENSE"
 RELEASE_BINARY="$tmp/package/ai-gateway" \
 RELEASE_LICENSE_MATERIALS="$tmp/package/licenses" \
-RELEASE_TARGET=x86_64-unknown-linux-gnu \
+RELEASE_TARGET=linux-amd64 \
     scripts/package-release.sh "$version" "$tmp/package/output" >/dev/null
-test -f "$tmp/package/output/ai-gateway-v${version}-x86_64-unknown-linux-gnu.tar.gz"
-tar -tzf "$tmp/package/output/ai-gateway-v${version}-x86_64-unknown-linux-gnu.tar.gz" \
-    | grep -Fx "ai-gateway-v${version}-x86_64-unknown-linux-gnu/ai-gateway" >/dev/null
+test -f "$tmp/package/output/ai-gateway-v${version}-linux-amd64.tar.gz"
+tar -tzf "$tmp/package/output/ai-gateway-v${version}-linux-amd64.tar.gz" \
+    | grep -Fx "ai-gateway-v${version}-linux-amd64/ai-gateway" >/dev/null
 
+(cd "$tmp/package/output" && sha256sum -c SHA256SUMS)
 echo "release automation tests passed"
 python3 scripts/test-third-party-notices.py

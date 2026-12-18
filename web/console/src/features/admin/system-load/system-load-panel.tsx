@@ -15,7 +15,7 @@ import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { useSystemLoad } from "@/features/admin/system-load/api";
-import type { SystemDatabasePoolLoad, SystemQueueLoad } from "@/api/types";
+import type { SystemDatabasePoolLoad, SystemQueuesLoad, SystemRequestLogLoad } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
 import {
   formatAgeSeconds,
@@ -79,7 +79,7 @@ function QueueRow({
 }: {
   label: string;
   description: string;
-  queue: SystemQueueLoad;
+  queue: SystemQueuesLoad[keyof SystemQueuesLoad];
 }) {
   const { t } = useI18n();
   const status = pressureStatus(queue.utilization_percent);
@@ -92,7 +92,7 @@ function QueueRow({
         </div>
         <div className="flex items-center gap-2">
           <span className="text-sm tabular-nums">
-            {queue.capacity > 0
+            {queue.depth !== null && queue.capacity !== null && queue.capacity > 0
               ? `${formatInteger(queue.depth)} / ${formatInteger(queue.capacity)}`
               : "—"}
           </span>
@@ -154,16 +154,36 @@ function PoolRow({ label, pool }: { label: string; pool: SystemDatabasePoolLoad 
   );
 }
 
+function pipelineStatus(log: SystemRequestLogLoad | undefined): {
+  label: string;
+  variant: BadgeVariant;
+  value: string;
+} {
+  const counters = [
+    log?.spool_append_failures_total,
+    log?.ingress_failures_total,
+    log?.projection_failures_total,
+    log?.settlement_failures_total,
+  ];
+  const known = counters.filter((n) => n != null);
+  const total = known.reduce((sum, n) => sum + n, 0);
+  const partial = known.length !== counters.length;
+  if (total > 0) {
+    return {
+      label: "Failures recorded",
+      variant: "destructive",
+      value: `${partial ? "≥ " : ""}${formatInteger(total)}`,
+    };
+  }
+  if (partial) return { label: "Unavailable", variant: "secondary", value: "—" };
+  return { label: "No failures", variant: "success", value: "0" };
+}
+
 export function SystemLoadPanel() {
   const query = useSystemLoad();
   const { t } = useI18n();
   const data = query.data;
-  const pipelineFailures = data
-    ? data.request_log.spool_append_failures_total +
-      data.request_log.ingress_failures_total +
-      data.request_log.projection_failures_total +
-      data.request_log.settlement_failures_total
-    : 0;
+  const pipeline = pipelineStatus(data?.request_log);
   const imageSpoolFailures = data?.image_body_spool?.storage_failures_total ?? 0;
   const queues = data
     ? [
@@ -366,9 +386,7 @@ export function SystemLoadPanel() {
               <CardHeader>
                 <CardTitle>{t("Request-log durability")}</CardTitle>
                 <CardAction>
-                  <Badge variant={pipelineFailures > 0 ? "destructive" : "success"}>
-                    {t(pipelineFailures > 0 ? "Failures recorded" : "No failures")}
-                  </Badge>
+                  <Badge variant={pipeline.variant}>{t(pipeline.label)}</Badge>
                 </CardAction>
               </CardHeader>
               <CardContent className="flex flex-col gap-4">
@@ -396,7 +414,7 @@ export function SystemLoadPanel() {
                 <Separator />
                 <BacklogRow
                   label={t("Pipeline failures")}
-                  value={formatInteger(pipelineFailures)}
+                  value={pipeline.value}
                   description={t("Cumulative spool, ingress, projection, and settlement failures.")}
                 />
               </CardContent>

@@ -1,51 +1,32 @@
-# 原生连接器插件
+# Codex 子进程与本地协议
 
-> 状态：当前。
+> 状态：当前。仅 Codex 需要独立程序，`general` 随 Go 网关构建。
 
-`general` 由网关实现；Codex 由独立的 [ai-gateway-connectors](https://github.com/oai404iao/ai-gateway-connectors) 仓库构建。管理员[安装并启用制品](../user/connector-plugins.md)后，网关可以将渠道绑定到插件。安装、启用、路由和访问授权是不同操作。
+Go 网关负责客户端认证、凭证范围、选路、计量和数据库写入。Rust 连接器负责供应商协议、OAuth 网络操作、代理连接、TLS、上游 HTTP 和 WebSocket。连接器不接收客户端 API Key，也不计算价格。部署步骤见[安装连接器](../user/connector-plugins.md)。
 
-## 调用与职责
+## 启动与校验
 
-宿主按 [C ABI 1 和命令协议 4](../../crates/connector-sdk/docs/commands.md) 调用动态库。插件必须为每个操作实现 `attempt.describe/v2`。其中 `protocols` 声明可用传输和[同格式响应适配](connector-response-adapters.md)，只能收窄渠道能力。`observation` 独立选择[响应观测器](usage-normalization.md)。透传响应也要观测。
+[进程管理器](../../internal/connector/client.go) 打开 `[plugins].executable`，拒绝符号链接、非常规文件、属主不符或允许组和其他用户写入的文件。它将可执行文件的 SHA-256 与 `[plugins].sha256` 比较，再通过已验证的文件描述符启动进程。两个配置项都省略时，网关不启动子进程。
 
-普通命令同步传递 JSON 元数据和独立的原始 body。宿主复制返回的缓冲区后交给插件释放。原生观测器另用 `ai_gateway_connector_observer_v1` 函数表。宿主为每次上游尝试创建会话，依次传入原始字节或 WebSocket 消息。插件返回借用的事实快照，由宿主在下一次调用前读取。两种接口不能混用释放函数。
+连接器与网关同 UID，能看到上游凭证。独立进程不构成安全沙箱。摘要只证明文件与指定内容一致，不能证明来源可信。不要单独启动服务，也不要通过 Console 安装程序。
 
-宿主执行公共请求策略、选路、鉴权、网络、数据库事务与结算。插件在管理员变换之后构造供应商请求，处理身份、隐私、OAuth、模型和额度等供应商协议。宿主验证插件结果和最终出站请求，再派发网络调用；插件准备失败就结束该尝试。
+## 请求与响应
 
-## 安装与加载
+进程管理器在私有目录创建 Unix 套接字路径，连接双方校验对端身份。握手检查版本和操作列表。每次 HTTP 尝试或控制命令使用独立连接。每条上游 WS 连接对应一个专用的[本地会话](../../internal/connector/socket.go)。
 
-`[plugins].directory` 是进程独占的私有目录。`incoming/` 接收完整 `.tar.gz`（投递方从 `.partial` 原子改名）；`staging/` 暂存上传；`artifacts/<id>/<digest>/` 存储不可变制品和许可证。目录投递与网页上传走同一安装器。重启后中断的安装任务标记为失败，重新安装需再次提交制品。
+帧以大端 `u32` 表示后续长度，包含一个类型字节。控制帧最多携带 256 KiB，数据块最多 64 KiB。HTTP 先传请求元数据，再传请求体和结束标记。Rust 在相应响应数据之前发送变更的观测快照，WS 另有消息结束标记。帧损坏或派发后丢失连接时，网关不能推断上游未收到请求。保留日志意图待核对，不自动重发。
 
-宿主校验包成员、大小、文件权限、平台和摘要，再从 sealed memfd 加载刚验证的字节。摘要证明内容相同，不证明发布者可信：**原生插件以网关进程权限执行**。停用不会卸载已映射的库；达到进程加载上限需要维护重启。删除制品写入持久墓碑，周期扫描不会把已删制品重新登记。
+## 设置与切换
 
-## 设置、快照与在途请求
-
-`plugin_artifacts` 记录库存，`plugin_states` 选择活动制品，`plugin_settings` 保存插件定义的设置，`plugin_install_jobs` 跟踪任务。管理员变更走 Console 一次性再认证。设置 ETag 绑定设置 revision 与所选摘要；启停使用状态 revision。插件提供设置描述、校验和编译，编译结果作为不可变 `settings` 随非设置命令传入。原生观测器不接收设置文档；需要按设置选择实现时，在描述符中选择对应 `interface`。设置 schema 的显式迁移同样经过校验和编译，失败时保留现有设置。
-
-宿主在控制面事务中编译候选快照，提交后原子发布。不可用插件的渠道不可派发，其他渠道和管理 API 仍可用。新请求使用新代际，在途请求持有原实例；WebSocket 的池键隔离代际，连续请求的 `previous_response_id` 需要命中原连接。OAuth state 同样绑定代际，期间切换插件或设置需要重新开始授权。维护操作仍按后端的锁或耐久 intent 结算，不因插件切换而重放外部请求。
+[插件管理 API](../../internal/pluginadmin/) 提供只读进程状态、设置描述和设置编辑。更新时复核管理员身份、一次性再认证和版本。设置由子进程解释和校验，Go 在事务中保存 `plugin_settings` 与脱敏审计，再发布运行快照。更换二进制需要成对更新路径和摘要并重启网关。
 
 ## 验收边界
 
-在 Linux 上使用真实 Codex 动态库验证加载和回环转发。先按[开发环境](getting-started.md)准备隔离数据库。不要加载来源不明的库。
-
-联调未发布的 SDK 时，使用两个相邻的本地工作区。先在 `ai-gateway-connectors` 按 `docs/development.md` 启用 `.cargo/config.toml.example` 中的本地 SDK 补丁。若已有 `.cargo/config.toml`，合并补丁而不要覆盖现有配置。在外仓运行 `cargo metadata --format-version 1 >/dev/null` 更新本地锁文件，确认 SDK 指向当前 `ai_gateway/crates/connector-sdk`。不要发布带路径补丁的锁文件。
-
-回到 Gateway 仓库根目录执行：
+在 [ai-gateway-connectors](https://github.com/oai404iao/ai-gateway-connectors) 仓库运行 `make check` 和 `make verify-child`。该仓库的 `docs/child.md` 记录帧、控制命令和归档验证。Gateway 仓库只需要受信任的预编译程序。
 
 ```sh
-# 仅联调本地插件时启用：export AI_GATEWAY_LOCAL_CONNECTORS_REPO="$(cd ../ai-gateway-connectors && pwd)"
-AI_GATEWAY_TEST_CODEX_PLUGIN="$(./scripts/prepare-connector-tests.sh)"
-export AI_GATEWAY_TEST_CODEX_PLUGIN
-cargo test --locked -p ai-gateway-connector-sdk --all-targets
-cargo test --locked -p ai-gateway-connector-host -- --include-ignored
-cargo test --locked --test control_plane_integration \
-  codex_connector_forwards_responses_and_images_with_shared_credentials -- --exact
+export GATEWAY_TEST_CONNECTOR=/absolute/path/to/codex-connector
+go test -count=1 -race ./internal/connector ./internal/ws ./internal/relay ./internal/pluginadmin
 ```
 
-也可将本地外仓路径作为脚本的唯一参数。没有本地路径时，脚本读取[测试制品版本](../../tests/fixtures/codex-plugin.json)。`revision` 为空时脚本会退出，不会自动取最新分支或加载旧插件。
-
-## 固定版本和切换
-
-1. 先让外仓的 `Cargo.toml` 指向已发布的 SDK 完整提交。移除本地补丁，重新生成并核对 `Cargo.lock`，在外仓运行 `make check` 和 `make verify-dev`。
-2. 把包含该 SDK 依赖的外仓完整提交及插件版本写入 Gateway 的测试制品版本文件。取消 `AI_GATEWAY_LOCAL_CONNECTORS_REPO`，再用上述脚本验证固定版本。
-3. 网关与 Codex 插件成套升级和回退。ABI 1 不代表命令兼容。协议不匹配时拒绝使用该插件，不回退到通用观测器。单实例操作见[切换版本](../user/connector-plugins.md#4-切换版本停用或删除)。
+未设置环境变量时，依赖真实进程的用例跳过。回环测试覆盖流式响应、续接、中断、子进程中断和设置，不证明供应商账号可用。

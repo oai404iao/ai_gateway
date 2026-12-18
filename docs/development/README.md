@@ -5,6 +5,8 @@
 首次参与开发，先[设置环境](getting-started.md)，再阅读[当前架构](architecture.md)。
 部署和调用步骤在[用户指南](../user/README.md)，无需先读完所有设计记录。
 
+Go 候选版的交接条件、已验证项目及差异见[迁移计划](go-gateway-migration.md)。原生插件的历史决策保留在 ADR。
+
 ## 修改转发与连接器
 
 | 任务 | 阅读 |
@@ -12,10 +14,10 @@
 | 理解请求顺序、快照和模块职责 | [架构](architecture.md) |
 | 查转发路径或宿主与插件边界 | [转发实现](relay-boundaries.md) · [架构决策](../adr/README.md) |
 | 修改上游身份、授权、能力与操作路由 | [上游实体与路由设计](upstream-identity-capabilities.md) |
-| 实现或升级原生插件 | [插件边界](connector-plugins.md)、[SDK](../../crates/connector-sdk/README.md)、[命令契约](../../crates/connector-sdk/docs/commands.md) |
+| 接入 Codex 子进程 | [本地协议与验证](connector-plugins.md)、[安装与切换](../user/connector-plugins.md) |
 | 修改 Codex 生命周期与宿主适配 | [Codex 设计记录](codex-oauth-connector.md) |
 | 修改 Images generation/edit | [Images 转发](openai-images.md) |
-| 实现同格式 JSON/SSE 响应适配 | [响应适配 SDK](connector-response-adapters.md) |
+| 实现同格式 JSON/SSE 响应适配 | [响应处理顺序](connector-response-adapters.md) |
 | 修改响应观测、终态与缓存计数 | [上游响应观测与 usage 规范化](usage-normalization.md) |
 | 修改受限变换 | [Transform DSL](transform-dsl.md) |
 
@@ -60,9 +62,9 @@ body/Header 策略归外部插件。转发变更需 deterministic tests 和经�
 - [系统 E2E](system-e2e.md)：真实浏览器、CLI、隔离网关和双数据库场景。
 - [真实上游 smoke](real-upstream-smoke.md)：显式授权、付费外部调用。
 - [转发性能测试](forwarding-performance.md)：仅按需执行的隔离负载工具。
-- [CI 与安全扫描](continuous-integration.md)：路径选择、`ci-gate` 和 cache 写入限制。
+- [CI 与安全扫描](continuous-integration.md)：质量检查、`ci-gate` 和 cache 写入限制。
 - [安全告警处置](security-alert-triage.md)：逐条证据、历史核查与重新评估条件。
-- [Rust 工具链](rust-toolchain-policy.md)：固定版本及协调升级。
+- [Go 与连接器工具链](rust-toolchain-policy.md)：固定版本及协调升级。
 - [版本发布](releasing.md)：验证、产物、tag 与发布后检查。
 
 ## 维护仓库与文档

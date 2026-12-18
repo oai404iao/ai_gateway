@@ -2,18 +2,18 @@
 
 > 状态：当前。
 
-Console 是 React + TypeScript SPA。Vite 在开发时代理 Console API；生产只需要编入静态资源的 Rust 进程。安装依赖、启动、构建和前端测试命令见[前端 README](../../web/console/README.md)。
+Console 是 React + TypeScript SPA。Vite 在开发时代理 Console API；生产只需要编入静态资源的 Go 进程。安装依赖、启动、构建和前端测试命令见[前端 README](../../web/console/README.md)。
 
 ## 路由与交付
 
-`src/main.rs` 只在 Console listener 上合并 API 与 UI。`/console/v1/*` 始终优先，未知 API 返回 JSON 404；非 API 的 `GET` / `HEAD` 导航才可能得到 SPA fallback。公共数据面既不提供 Console API，也不提供 UI。
+`cmd/gateway/main.go` 只在 Console listener 上合并 API 与 UI。`/console/v1/*` 始终优先，未知 API 返回 JSON 404；非 API 的 `GET` / `HEAD` 导航才可能得到 SPA fallback。公共数据面既不提供 Console API，也不提供 UI。
 
 | 静态响应 | 缓存 |
 | --- | --- |
 | `/`、导航 fallback 及非指纹根资源 | `no-cache`，便于新部署替换入口 |
 | `/assets/` 的指纹资源 | `public, max-age=31536000, immutable` |
 
-[`console_ui.rs`](../../src/http/console_ui.rs) 同时设置 CSP、`nosniff`、Referrer Policy 和防嵌入策略。发布时先构建 `web/console/dist`，再用 `embedded-console-ui` 编译并在 TOML 开启 `console.ui_enabled`。未编译 feature 时不能启用该配置；debug 构建从磁盘读取 dist，release 才将其嵌入二进制。
+[Console 处理器](../../internal/console/console.go) 同时设置 CSP、`nosniff`、Referrer Policy 和防嵌入策略。发布时先构建 `web/console/dist`，再用 `-tags console` 编译并在 TOML 开启 `console.ui_enabled`。未指定构建标签时不能启用 UI。
 
 ## 页面、会话与缓存
 
@@ -41,10 +41,10 @@ Access token 仅在内存中，refresh token 由 `HttpOnly; Secure; SameSite=Lax
 
 改 API 时修改 OpenAPI，运行 `pnpm --dir web/console generate:api` 并检查 `generate:api:check`；不手改生成类型。Vitest + MSW 验证组件状态，Playwright 的模拟 API 验证导航、键盘与浏览器行为。这两层不能证明真实数据库授权、Cookie 轮换或扣费；跨进程验收见[系统 E2E](system-e2e.md)。
 
-更改嵌入路径时，从仓库根目录验证实际 Rust 路由和资产响应：
+更改嵌入路径时，从仓库根目录验证Go 路由和嵌入构建：
 
 ```bash
 pnpm --dir web/console build
-cargo clippy --locked --all-targets --features embedded-console-ui
-cargo test --locked --features embedded-console-ui --lib console_ui
+CGO_ENABLED=0 go build -tags console -o bin/ai-gateway ./cmd/gateway
+go test -tags console ./internal/console
 ```

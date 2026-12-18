@@ -862,7 +862,7 @@ export function SystemSettingsFormSections({
           <CardHeader>
             <CardDescription>
               {t(
-                "Administrator-only zero-redaction diagnostic capture. Requires [diagnostics].directory to be configured on the gateway host.",
+                "Only administrators can view diagnostics. Set [diagnostics].directory on the gateway host to enable storage.",
               )}
             </CardDescription>
           </CardHeader>
@@ -875,7 +875,7 @@ export function SystemSettingsFormSections({
                   </FieldLabel>
                   <FieldDescription>
                     {t(
-                      "Automatically persist raw diagnostic context on upstream HTTP errors, stream errors, clamped usage, or missing usage.",
+                      "Save redacted metadata for failed requests. Diagnostics never include headers or bodies.",
                     )}
                   </FieldDescription>
                 </FieldContent>
@@ -894,37 +894,11 @@ export function SystemSettingsFormSections({
 
               <Field orientation="horizontal">
                 <FieldContent>
-                  <FieldLabel htmlFor="diagnostics_capture_upstream_response">
-                    {t(settingsLabels["diagnostics.capture_upstream_response"])}
-                  </FieldLabel>
-                  <FieldDescription>
-                    {t(
-                      "Hot-toggle raw upstream response header and body capture for every completed request without restarting the gateway.",
-                    )}
-                  </FieldDescription>
-                </FieldContent>
-                <Switch
-                  id="diagnostics_capture_upstream_response"
-                  disabled={fieldsLocked}
-                  checked={form.watch("diagnostics.capture_upstream_response")}
-                  onCheckedChange={(checked) =>
-                    form.setValue("diagnostics.capture_upstream_response", Boolean(checked), {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                />
-              </Field>
-
-              <Field orientation="horizontal">
-                <FieldContent>
                   <FieldLabel htmlFor="diagnostics_skip_image_operations">
                     {t(settingsLabels["diagnostics.skip_image_operations"])}
                   </FieldLabel>
                   <FieldDescription>
-                    {t(
-                      "Skip response body capture for image generation and image edit operations to avoid storing large binary payloads.",
-                    )}
+                    {t("Exclude image generation and editing from diagnostics.")}
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -940,87 +914,28 @@ export function SystemSettingsFormSections({
                 />
               </Field>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <Field
-                  data-invalid={Boolean(form.formState.errors.diagnostics?.max_response_body_bytes)}
-                >
-                  <FieldLabel htmlFor="diagnostics_max_response_body_bytes">
-                    {t(settingsLabels["diagnostics.max_response_body_bytes"])}
-                  </FieldLabel>
-                  <Input
-                    id="diagnostics_max_response_body_bytes"
-                    type="number"
-                    min={1}
-                    max={67_108_864}
-                    aria-invalid={Boolean(
-                      form.formState.errors.diagnostics?.max_response_body_bytes,
-                    )}
-                    {...form.register("diagnostics.max_response_body_bytes", {
-                      valueAsNumber: true,
-                    })}
-                  />
-                  <FieldDescription>
-                    {t("Range: 1 B – 64 MiB (67,108,864 bytes). Default: 4 MiB (4,194,304).")}
-                  </FieldDescription>
-                  {form.formState.errors.diagnostics?.max_response_body_bytes ? (
-                    <FieldError>
-                      {errorMessage(
-                        form.formState.errors.diagnostics.max_response_body_bytes.message,
-                      )}
-                    </FieldError>
-                  ) : null}
-                </Field>
-
-                <Field data-invalid={Boolean(form.formState.errors.diagnostics?.stream_tail_bytes)}>
-                  <FieldLabel htmlFor="diagnostics_stream_tail_bytes">
-                    {t(settingsLabels["diagnostics.stream_tail_bytes"])}
-                  </FieldLabel>
-                  <Input
-                    id="diagnostics_stream_tail_bytes"
-                    type="number"
-                    min={1}
-                    max={4_194_304}
-                    aria-invalid={Boolean(form.formState.errors.diagnostics?.stream_tail_bytes)}
-                    {...form.register("diagnostics.stream_tail_bytes", {
-                      valueAsNumber: true,
-                    })}
-                  />
-                  <FieldDescription>
-                    {t("Range: 1 B – 4 MiB (4,194,304 bytes). Default: 64 KiB (65,536).")}
-                  </FieldDescription>
-                  {form.formState.errors.diagnostics?.stream_tail_bytes ? (
-                    <FieldError>
-                      {errorMessage(form.formState.errors.diagnostics.stream_tail_bytes.message)}
-                    </FieldError>
-                  ) : null}
-                </Field>
-
-                <Field data-invalid={Boolean(form.formState.errors.diagnostics?.retention_days)}>
-                  <FieldLabel htmlFor="diagnostics_retention_days">
-                    {t(settingsLabels["diagnostics.retention_days"])}
-                  </FieldLabel>
-                  <Input
-                    id="diagnostics_retention_days"
-                    type="number"
-                    min={1}
-                    max={3_650}
-                    aria-invalid={Boolean(form.formState.errors.diagnostics?.retention_days)}
-                    {...form.register("diagnostics.retention_days", {
-                      valueAsNumber: true,
-                    })}
-                  />
-                  <FieldDescription>
-                    {t(
-                      "Range: 1 – 3,650 days. Default: 7. Applied during periodic background cleanup.",
-                    )}
-                  </FieldDescription>
-                  {form.formState.errors.diagnostics?.retention_days ? (
-                    <FieldError>
-                      {errorMessage(form.formState.errors.diagnostics.retention_days.message)}
-                    </FieldError>
-                  ) : null}
-                </Field>
-              </div>
+              <Field data-invalid={Boolean(form.formState.errors.diagnostics?.retention_days)}>
+                <FieldLabel htmlFor="diagnostics_retention_days">
+                  {t(settingsLabels["diagnostics.retention_days"])}
+                </FieldLabel>
+                <Input
+                  id="diagnostics_retention_days"
+                  disabled={fieldsLocked}
+                  type="number"
+                  min={1}
+                  max={3_650}
+                  aria-invalid={Boolean(form.formState.errors.diagnostics?.retention_days)}
+                  {...form.register("diagnostics.retention_days", {
+                    valueAsNumber: true,
+                  })}
+                />
+                <FieldDescription>{t("Range: 1 to 3,650 days. Default: 7.")}</FieldDescription>
+                {form.formState.errors.diagnostics?.retention_days ? (
+                  <FieldError>
+                    {errorMessage(form.formState.errors.diagnostics.retention_days.message)}
+                  </FieldError>
+                ) : null}
+              </Field>
             </FieldGroup>
           </CardContent>
         </Card>

@@ -23,7 +23,7 @@
 | --- | --- |
 | 公共 API、Header 或顶层字段 | [机器策略](reference/request-allowlists.json)、[协议参考](reference/README.md)、调用指南和测试 |
 | Console API | [OpenAPI](openapi/console-v1.yaml)、生成的 TypeScript 类型、调用方和契约测试 |
-| 进程配置 | `src/runtime_config/`、根目录与 Compose 两份配置模板、用户配置指南 |
+| 进程配置 | `internal/config/`、根目录与 Compose 两份配置模板、用户配置指南 |
 | 存储、结算或恢复 | migration、双后端测试、持久化契约和升级/恢复指南 |
 | 转发与插件 | 对应操作、宿主与插件职责、确定性和真实上游测试入口 |
 | Console UI | 前端指南、操作路径、组件或浏览器测试 |

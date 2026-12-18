@@ -11,22 +11,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LICENSE_NAMES = ("license", "licence", "copying", "copyright", "notice")
+LICENSE_NAMES = ("license", "licence", "copying", "copyright", "notice", "patents")
 
 
 def run(*command: str, cwd: Path = ROOT) -> str:
     return subprocess.run(
         command,
         cwd=cwd,
+        env={**os.environ, "GOPROXY": "off", "GOTOOLCHAIN": "local"},
         check=True,
         text=True,
         stdout=subprocess.PIPE,
@@ -41,7 +44,7 @@ def license_files(directory: Path) -> list[Path]:
     files = [
         path
         for path in directory.iterdir()
-        if path.is_file()
+        if path.is_file() and not path.is_symlink() and path.stat().st_size
         and any(
             path.name.lower().startswith(f"{candidate}.")
             or path.name.lower().startswith(f"{candidate}-")
@@ -54,82 +57,67 @@ def license_files(directory: Path) -> list[Path]:
 
 def copy_materials(
     output: Path, ecosystem: str, name: str, version: str, source: Path,
-    fallback_license: Path | None = None,
+    recursive: bool = False,
 ) -> list[str]:
     destination = output / "LICENSES" / ecosystem / safe_name(f"{name}@{version}")
-    destination.mkdir(parents=True, exist_ok=True)
     copied = []
     materials = license_files(source)
-    if not materials and fallback_license is not None:
-        materials = [fallback_license]
+    if recursive:
+        for directory in sorted(source.rglob("*")):
+            if directory.is_dir() and not directory.is_symlink():
+                materials.extend(license_files(directory))
     for material in materials:
-        target = destination / material.name
+        target = destination / material.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(material, target)
         copied.append(target.relative_to(output).as_posix())
-    if not copied:
-        # A small number of registry packages declare an SPDX expression but do
-        # not publish a standalone license file. Keep their upstream manifest
-        # and README so the shipped material still preserves the declaration,
-        # authorship metadata, and any license section supplied by upstream.
-        for candidate in ("Cargo.toml", "package.json", "README.md", "README"):
+    if not copied and ecosystem == "npm":
+        for candidate in ("package.json", "README.md", "README"):
             material = source / candidate
-            if material.is_file():
+            if material.is_file() and not material.is_symlink():
+                destination.mkdir(parents=True, exist_ok=True)
                 target = destination / f"UPSTREAM_{material.name}"
                 shutil.copyfile(material, target)
                 copied.append(target.relative_to(output).as_posix())
     return copied
 
 
-def cargo_packages() -> list[tuple[str, str, str | None, Path, list[str]]]:
-    metadata = json.loads(
-        run(
-            "cargo",
-            "metadata",
-            "--locked",
-            "--format-version",
-            "1",
-            "--features",
-            "embedded-console-ui,sqlite-backend",
-        )
+def go_packages(binary: Path, output: Path) -> list[tuple[str, str, str | None, Path, list[str]]]:
+    info = json.loads(run("go", "version", "-m", "-json", str(binary.resolve())))
+    if info.get("Path") != "github.com/oai404iao/ai_gateway/cmd/gateway" or not info.get("Deps"):
+        raise RuntimeError("expected a Gateway binary with Go module build information")
+    deps = info["Deps"]
+    if any(d.get("Replace") or not d.get("Sum") for d in deps):
+        raise RuntimeError("release dependencies must be checksum-pinned without replacements")
+    selected = run(
+        "go", "list", "-mod=readonly", "-m", "-f", "{{.Path}}|{{.Version}}|{{.Sum}}|{{.Dir}}",
+        *(d["Path"] for d in deps),
     )
-    packages = {package["id"]: package for package in metadata["packages"]}
-    root_id = next(
-        package["id"]
-        for package in metadata["packages"]
-        if package["name"] == "ai-gateway" and package["manifest_path"] == str(ROOT / "Cargo.toml")
-    )
-    nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
-    reachable = {root_id}
-    pending = [root_id]
-    while pending:
-        node = nodes[pending.pop()]
-        for dependency in node["deps"]:
-            if any(kind["kind"] in (None, "build") for kind in dependency["dep_kinds"]):
-                if dependency["pkg"] not in reachable:
-                    reachable.add(dependency["pkg"])
-                    pending.append(dependency["pkg"])
+    modules = {}
+    for line in selected.splitlines():
+        name, version, checksum, directory = line.split("|", 3)
+        if not directory:
+            raise RuntimeError(f"missing extracted module: {name}")
+        modules[name] = (version, checksum, Path(directory))
 
-    result = []
-    for package_id in reachable:
-        package = packages[package_id]
-        if package_id == root_id:
-            continue
-        source = Path(package["manifest_path"]).parent
-        result.append(
-            (
-                package["name"],
-                package["version"],
-                package.get("license"),
-                source,
-                copy_materials(
-                    OUTPUT, "cargo", package["name"], package["version"], source,
-                    ROOT / "LICENSE"
-                    if package_id in metadata["workspace_members"]
-                    and package.get("license") == packages[root_id].get("license")
-                    else None,
-                ),
-            )
-        )
+    goroot = Path(run("go", "env", "GOROOT").strip())
+    source = goroot if (goroot / "LICENSE").is_file() else Path("/usr/share/licenses/go")
+    version = info["GoVersion"]
+    if version != run("go", "env", "GOVERSION").strip():
+        raise RuntimeError("generate Go notices with the toolchain used to build the release")
+    result = [("Go", version, "BSD-3-Clause", source, copy_materials(output, "go", "Go", version, source))]
+    vendor = goroot / "src/vendor/golang.org/x"
+    if vendor.is_dir():
+        for dep in sorted(vendor.iterdir()):
+            if dep.is_dir() and license_files(dep):
+                name = f"stdlib/vendor/golang.org/x/{dep.name}"
+                result.append((name, version, None, dep, copy_materials(output, "go", name, version, dep)))
+    for d in deps:
+        name = d["Path"]
+        if name not in modules or modules[name][:2] != (d["Version"], d["Sum"]):
+            raise RuntimeError(f"binary dependency does not match locked module: {name}")
+        version, _, source = modules[name]
+        result.append((name, version, None, source, copy_materials(output, "go", name, version, source, recursive=True)))
     return sorted(result)
 
 
@@ -142,7 +130,7 @@ def walk_npm_dependencies(dependencies: dict[str, object]) -> Iterable[dict[str,
             yield from walk_npm_dependencies(nested)
 
 
-def npm_packages(console_dir: Path) -> list[tuple[str, str, str | None, Path, list[str]]]:
+def npm_packages(console_dir: Path, output: Path) -> list[tuple[str, str, str | None, Path, list[str]]]:
     frozen_tree = console_dir / "production-dependencies.json"
     listing = (
         json.loads(frozen_tree.read_text(encoding="utf-8"))
@@ -162,7 +150,8 @@ def npm_packages(console_dir: Path) -> list[tuple[str, str, str | None, Path, li
     seen: set[tuple[str, str]] = set()
     result = []
     root_dependencies = listing[0].get("dependencies", {})
-    assert isinstance(root_dependencies, dict)
+    if not isinstance(root_dependencies, dict) or not root_dependencies:
+        raise RuntimeError("missing Console production dependency tree")
     for dependency in walk_npm_dependencies(root_dependencies):
         name = str(dependency["from"])
         version = str(dependency["version"])
@@ -177,7 +166,7 @@ def npm_packages(console_dir: Path) -> list[tuple[str, str, str | None, Path, li
                 version,
                 manifest.get("license"),
                 source,
-                copy_materials(OUTPUT, "npm", name, version, source),
+                copy_materials(output, "npm", name, version, source),
             )
         )
     return sorted(result)
@@ -185,12 +174,12 @@ def npm_packages(console_dir: Path) -> list[tuple[str, str, str | None, Path, li
 
 def write_index(
     output: Path,
-    cargo: list[tuple[str, str, str | None, Path, list[str]]],
+    go: list[tuple[str, str, str | None, Path, list[str]]],
     npm: list[tuple[str, str, str | None, Path, list[str]]],
 ) -> None:
     missing = [
         f"{ecosystem}:{name}@{version}"
-        for ecosystem, packages in (("cargo", cargo), ("npm", npm))
+        for ecosystem, packages in (("go", go), ("npm", npm))
         for name, version, _license, _source, materials in packages
         if not materials
     ]
@@ -203,14 +192,14 @@ def write_index(
     lines = [
         "# Third-party license materials",
         "",
-        "Generated from `Cargo.lock` and `web/console/pnpm-lock.yaml`; do not edit.",
+        "Generated from the Gateway binary, `go.mod`, `go.sum` and `web/console/pnpm-lock.yaml`.",
         "The `LICENSES/` tree preserves the license and notice files supplied by each",
         "redistributed dependency. For packages that publish no standalone license",
         "file, it instead retains their upstream manifest and README as `UPSTREAM_*`",
         "material; this condition should be reviewed before changing those packages.",
         "",
     ]
-    for title, packages in (("Rust dependencies", cargo), ("Console production dependencies", npm)):
+    for title, packages in (("Go runtime and linked dependencies", go), ("Console production dependencies", npm)):
         lines.extend([f"## {title}", "", "| Package | Declared license | Materials |", "| --- | --- | --- |"])
         for name, version, license_id, _source, materials in packages:
             lines.append(
@@ -222,11 +211,7 @@ def write_index(
     (output / "THIRD_PARTY_NOTICES.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-OUTPUT: Path
-
-
 def main() -> int:
-    global OUTPUT
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--output",
@@ -234,21 +219,31 @@ def main() -> int:
         default=ROOT / "target" / "third-party-licenses",
         help="directory that receives THIRD_PARTY_NOTICES.md and LICENSES/",
     )
+    parser.add_argument("--binary", type=Path, default=ROOT / "bin/ai-gateway")
     arguments = parser.parse_args()
-    OUTPUT = arguments.output.resolve()
-    if OUTPUT.exists():
-        shutil.rmtree(OUTPUT)
-    OUTPUT.mkdir(parents=True)
-
+    output = arguments.output.resolve()
     try:
-        cargo = cargo_packages()
-        npm = npm_packages(ROOT / "web" / "console")
-        write_index(OUTPUT, cargo, npm)
-    except (OSError, RuntimeError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+        output.mkdir(parents=True, exist_ok=True)
+        index = output / "THIRD_PARTY_NOTICES.md"
+        licenses = output / "LICENSES"
+        if index.is_symlink() or licenses.is_symlink():
+            raise RuntimeError("refusing symlinked output")
+        if licenses.exists():
+            if not index.is_file() or not index.read_text(encoding="utf-8").startswith("# Third-party license materials\n"):
+                raise RuntimeError("refusing to replace unrecognized license materials")
+        with tempfile.TemporaryDirectory(dir=output) as temporary:
+            stage = Path(temporary)
+            go = go_packages(arguments.binary, stage)
+            npm = npm_packages(ROOT / "web" / "console", stage)
+            write_index(stage, go, npm)
+            if licenses.exists():
+                shutil.rmtree(licenses)
+            (stage / "LICENSES").rename(licenses)
+            (stage / index.name).replace(index)
+    except (OSError, RuntimeError, subprocess.CalledProcessError, ValueError, KeyError) as error:
         print(f"license material generation failed: {error}", file=sys.stderr)
         return 1
-
-    print(OUTPUT)
+    print(output)
     return 0
 
 

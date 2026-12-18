@@ -1,0 +1,11 @@
+# Append -f docker-compose.connector.yaml after either base Compose file.
+# Set [plugins].executable and sha256 in the mounted TOML as well.
+services:
+  gateway:
+    volumes:
+      - type: bind
+        source: ${AI_GATEWAY_CONNECTOR_FILE:?set the absolute path to the verified connector executable}
+        target: /usr/local/bin/ai-gateway-connector
+        read_only: true
+        bind:
+          create_host_path: false

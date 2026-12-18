@@ -6,7 +6,6 @@ import type {
   ConnectorPluginView,
   PluginView,
   PluginSettingsView,
-  PluginJob,
   AdminApiKeyView,
   ApiKeyPolicyView,
   ApiKeyView,
@@ -66,18 +65,15 @@ export const CONNECTOR_PLUGINS: ConnectorPluginView[] = [
 ];
 
 export const PLUGIN: PluginView = {
-  id: "example",
+  id: "codex",
   built_in: false,
-  supports_host_oauth: false,
+  supports_host_oauth: true,
   enabled: true,
   revision: 3,
   artifact_digest: "a".repeat(64),
-  version: "1.0.0",
+  version: null,
   status: "active",
-  artifacts: [
-    { digest: "a".repeat(64), version: "1.0.0" },
-    { digest: "b".repeat(64), version: "1.1.0" },
-  ],
+  artifacts: [],
   error_code: null,
 };
 
@@ -88,7 +84,7 @@ export const BUILT_IN_PLUGIN: PluginView = {
   enabled: true,
   revision: 0,
   artifact_digest: null,
-  version: "builtin",
+  version: null,
   status: "active",
   artifacts: [],
   error_code: null,
@@ -138,18 +134,6 @@ export const PLUGIN_SETTINGS: PluginSettingsView = {
     defaults: { client_label: "example-client", attempts: 2, compact: false, mode: "standard" },
   },
   values: { client_label: "configured-client", attempts: 3, compact: false, mode: "extended" },
-};
-
-export const PLUGIN_JOB: PluginJob = {
-  id: "00000000-0000-0000-0000-000000002001",
-  actor_user_id: "00000000-0000-0000-0000-000000000001",
-  operation: "install",
-  status: "succeeded",
-  plugin_id: PLUGIN.id,
-  artifact_digest: PLUGIN.artifact_digest,
-  error_code: null,
-  created_at: "2026-01-02T00:00:00.000Z",
-  updated_at: "2026-01-02T00:00:01.000Z",
 };
 
 export const UPSTREAM_ACCESS: UpstreamAccessView = {
@@ -630,10 +614,7 @@ export const SYSTEM_SETTINGS: SystemSettings = {
   },
   diagnostics: {
     capture_anomalies: true,
-    capture_upstream_response: false,
     skip_image_operations: true,
-    max_response_body_bytes: 4_194_304,
-    stream_tail_bytes: 65_536,
     retention_days: 7,
   },
   models_sync: {

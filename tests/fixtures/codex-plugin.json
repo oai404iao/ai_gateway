@@ -1,8 +1,0 @@
-{
-  "repository": "https://github.com/oai404iao/ai-gateway-connectors",
-  "revision": "b8eb4a7c148f16713550929466edd359d916f916",
-  "abi_version": 1,
-  "plugin_id": "codex",
-  "plugin_version": "0.2.3",
-  "protocol_version": 4
-}

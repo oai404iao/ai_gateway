@@ -5,7 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
  *
  * The SPA is served by the Vite dev server. Console API calls (`/console/v1/*`)
  * are fulfilled at the network layer inside each spec (see `e2e/mock-api.ts`),
- * so these tests exercise the real browser SPA without requiring the Rust
+ * so these tests exercise the real browser SPA without requiring the Gateway
  * binary or PostgreSQL. Run with: pnpm --dir web/console e2e.
  */
 export default defineConfig({
