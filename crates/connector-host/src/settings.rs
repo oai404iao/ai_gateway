@@ -198,6 +198,7 @@ impl Plugin {
         }
         Ok(Arc::new(Self {
             manifest: self.manifest.clone(),
+            observer: self.observer,
             dispatch: self.dispatch,
             free_buffer: self.free_buffer,
             artifact_digest: self.artifact_digest.clone(),

@@ -40,11 +40,11 @@ JSON body within proxy_body_bytes
 
 `general` 沿用 `/v1/images/generations`、query 和通用 Header/鉴权顺序。上下游独立协商
 content coding：上游支持 gzip、RFC 1950 deflate、Brotli、Zstandard 和受限的多层解码，
-usage collector 只读取解码后的 JSON 流，再按下游协商重编码，不为完整 base64 图片缓冲响应。
+观测器只读取解码后的 JSON 流。宿主按下游协商重编码，不为观测缓存完整 base64 图片。
 未知或过深 coding 在下游响应头前拒绝；已派发流中发现损坏则终止当前 body，不重试。
 
-普通 Images 解析器增量读取顶层 usage。插件可按实际上游接口声明其他 usage 配置，
-不能只从客户端 Images 格式推断；Codex 协议 3 使用通用 Responses usage parser。
+普通 Images 观测器增量读取顶层 usage。插件按实际上游接口声明 `observation`，
+不能只从客户端 Images 格式推断。Codex 两个图片操作均使用 `general/open_ai_responses`。
 计数规则见[usage 规范化](usage-normalization.md)。
 
 ## Multipart edit
@@ -178,7 +178,7 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 | 格式与操作 | `src/domain/api_format.rs`、`src/domain/api_operation.rs` |
 | 公共路径与代理 | `src/http/mod.rs`、`src/application/proxy/` |
 | replayable body 与 multipart | `src/application/request_body.rs` |
-| usage 与响应适配 | `src/application/usage.rs`、`src/application/response_adapter.rs` |
+| usage 与响应适配 | `crates/connector-sdk/src/observation.rs`、`src/application/usage.rs`、`src/application/response_adapter.rs` |
 | Transform 与编译 | `src/transforms/`、`src/runtime_config/mod.rs` |
 | Console 形状 | [Console OpenAPI](../openapi/console-v1.yaml) |
 | 用户行为与外部兼容 | [运维接口](../user/data-plane.md)、[Images 参考](../reference/openai-images.md) |

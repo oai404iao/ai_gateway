@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) use ai_gateway_connector_sdk::InterruptControl;
 use axum::http::{HeaderMap, Uri};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Url;
@@ -23,6 +24,7 @@ use tokio_tungstenite::tungstenite::{
 };
 use uuid::Uuid;
 
+use crate::application::ObservationConfig;
 use crate::domain::{
     CompiledChannel, CompiledChannelUpstreamPolicy, CompiledRuntimeConfig, ConnectorKind,
     OutboundNetworkPolicyFingerprint, ResponsesWebSocketSettings,
@@ -34,7 +36,7 @@ const COMMAND_CAPACITY: usize = 8;
 const MESSAGE_CAPACITY: usize = 16;
 const REAPER_INTERVAL: Duration = Duration::from_secs(30);
 pub(crate) const MAX_UPSTREAM_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
-pub(crate) const WEBSOCKET_MAX_MESSAGE_HEADER: &str = "x-codex-websocket-max-message-bytes";
+pub(crate) use ai_gateway_connector_sdk::RESPONSES_MESSAGE_LIMIT_HEADER as WEBSOCKET_MAX_MESSAGE_HEADER;
 
 /// Opaque identity for the downstream handshake headers and request URI.
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -292,6 +294,7 @@ mod credential_tests {
         let (incoming, messages) = mpsc::channel(1);
         (
             UpstreamWebSocket {
+                observation: ObservationConfig::for_operation(ApiOperation::ResponsesWebSocket),
                 detached_interrupts: Vec::new(),
                 request_limit: None,
                 commands,
@@ -307,24 +310,40 @@ mod credential_tests {
 
     #[tokio::test]
     async fn late_interrupt_ack_racing_pool_checkout_is_consumed_but_unrelated_tail_is_not_clean() {
+        let pool = UpstreamWebSocketPool::new();
+        pool.configure(ResponsesWebSocketSettings::new(
+            4,
+            Duration::from_secs(60),
+            Duration::from_secs(120),
+        ));
+        let key = key(Uuid::from_u128(4), Uuid::from_u128(5));
         let (mut leased, incoming) = socket();
+        pool.record_connected();
         let digest = response_id_digest(Some("interrupted")).unwrap();
         assert!(leased.detach_interrupt(digest));
         let metadata = Message::text(r#"{"type":"response.metadata","response_id":"interrupted"}"#);
         let ack =
             Message::text(r#"{"type":"response.interrupt.accepted","response_id":"interrupted"}"#);
-        for message in [&metadata, &ack] {
-            incoming.try_send(Ok(message.clone())).unwrap();
-            assert!(leased.is_clean());
+        for message in [metadata, ack] {
+            pool.release(key.clone(), leased);
+            incoming.try_send(Ok(message)).unwrap();
+            leased = pool
+                .acquire(&key)
+                .expect("matching control keeps the socket clean");
         }
         assert!(!leased.has_detached_interrupt(Some(digest)));
         assert!(leased.detach_interrupt(digest));
+        pool.release(key.clone(), leased);
         incoming
             .try_send(Ok(Message::text(
                 r#"{"type":"response.interrupt.accepted","response_id":"foreign"}"#,
             )))
             .unwrap();
-        assert!(!leased.is_clean());
+        assert!(pool.acquire(&key).is_none());
+        let snapshot = pool.snapshot();
+        assert_eq!(snapshot.discarded_total, 1);
+        assert_eq!(snapshot.leased_connections, 0);
+        assert_eq!(snapshot.idle_connections, 0);
     }
 
     #[tokio::test]
@@ -463,6 +482,7 @@ enum WebSocketCommand {
 
 /// One exclusively leased upstream WebSocket backed by a control-frame pump.
 pub(crate) struct UpstreamWebSocket {
+    observation: ObservationConfig,
     /// Completed turns whose controls must not enter a subsequent logical request.
     detached_interrupts: Vec<[u8; 32]>,
     request_limit: Option<usize>,
@@ -476,69 +496,42 @@ pub(crate) struct UpstreamWebSocket {
 
 const MAX_DETACHED_INTERRUPTS: usize = 8;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InterruptControl {
-    Accepted,
-    Rejected,
-    Metadata,
-}
-
-impl InterruptControl {
-    pub(crate) fn from_kind(kind: Option<&str>) -> Option<Self> {
-        match kind? {
-            "response.interrupt.accepted" => Some(Self::Accepted),
-            "response.interrupt.failed" => Some(Self::Rejected),
-            "response.metadata"
-            | "codex.response.metadata"
-            | "codex.rate_limits"
-            | "responsesapi.websocket_timing" => Some(Self::Metadata),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn matches(
-        self,
-        id: Option<[u8; 32]>,
-        expected: [u8; 32],
-        before_response: bool,
-    ) -> bool {
-        id == Some(expected) || self == Self::Metadata && before_response && id.is_none()
-    }
-}
-
 pub(crate) fn response_id_digest(id: Option<&str>) -> Option<[u8; 32]> {
     id.filter(|id| !id.is_empty())
         .map(|id| Sha256::digest(id.as_bytes()).into())
 }
 
 impl UpstreamWebSocket {
-    fn discard_queued_interrupt_control(&mut self, message: Message) -> bool {
-        // Pool checkout holds a process-wide lock. Fail closed on oversized or noisy tails.
-        let Message::Text(text) = &message else {
-            return false;
-        };
-        if self.detached_interrupts.is_empty() || text.len() > 4096 {
-            return false;
-        }
-        #[derive(serde::Deserialize)]
-        struct Probe<'a> {
-            #[serde(rename = "type")]
-            kind: &'a str,
-            #[serde(borrow)]
-            response_id: Option<std::borrow::Cow<'a, str>>,
-        }
-        let Ok(probe) = serde_json::from_str::<Probe<'_>>(text) else {
-            return false;
-        };
-        let Some(control) = InterruptControl::from_kind(Some(probe.kind)) else {
-            return false;
-        };
-        self.discard_detached_control(control, response_id_digest(probe.response_id.as_deref()))
+    pub(crate) fn inspect_control(
+        &self,
+        bytes: &[u8],
+    ) -> Option<(InterruptControl, Option<[u8; 32]>)> {
+        let event = self.observation.inspect_control(bytes)?;
+        Some((
+            event.control?,
+            response_id_digest(event.response_id.as_deref()),
+        ))
     }
-}
 
-impl UpstreamWebSocket {
-    fn new(stream: dialer::UpstreamStream, request_limit: Option<usize>) -> Self {
+    fn discard_queued_interrupt_control(&mut self, message: Message) -> bool {
+        let Message::Text(text) = message else {
+            return false;
+        };
+        text.len() <= 4096 && self.discard_detached_event(text.as_bytes())
+    }
+
+    pub(crate) fn discard_detached_event(&mut self, bytes: &[u8]) -> bool {
+        !self.detached_interrupts.is_empty()
+            && self
+                .inspect_control(bytes)
+                .is_some_and(|(control, id)| self.discard_detached_control(control, id))
+    }
+
+    fn new(
+        stream: dialer::UpstreamStream,
+        request_limit: Option<usize>,
+        observation: ObservationConfig,
+    ) -> Self {
         let (commands, mut command_rx) = mpsc::channel(COMMAND_CAPACITY);
         let (message_tx, messages) = mpsc::channel(MESSAGE_CAPACITY);
         let closed = Arc::new(AtomicBool::new(false));
@@ -600,6 +593,7 @@ impl UpstreamWebSocket {
             pump_closed.store(true, Ordering::Release);
         });
         Self {
+            observation,
             detached_interrupts: Vec::new(),
             request_limit,
             commands,
@@ -670,6 +664,8 @@ impl UpstreamWebSocket {
         self.closed.load(Ordering::Acquire)
     }
 
+    // Invokes a connector when a detached interrupt has pending controls.
+    // The caller must own the socket outside the pool lock.
     fn is_clean(&mut self) -> bool {
         if self.is_closed() {
             return false;
@@ -706,6 +702,7 @@ pub(crate) async fn connect_upstream_websocket(
     channel: &CompiledChannelUpstreamPolicy,
     policy: ResolvedUpstreamPolicy,
     max_message_bytes: usize,
+    observation: ObservationConfig,
 ) -> Result<UpstreamWebSocket, UpstreamWebSocketError> {
     let mut config = WebSocketConfig::default()
         .read_buffer_size(64 * 1024)
@@ -722,11 +719,16 @@ pub(crate) async fn connect_upstream_websocket(
             channel,
             policy.timeouts().connect(),
             config,
+            observation.websocket_limit_header.as_deref(),
         ),
     )
     .await
     .map_err(|_| UpstreamWebSocketError::HandshakeTimeout)??;
-    Ok(UpstreamWebSocket::new(connected, request_limit))
+    Ok(UpstreamWebSocket::new(
+        connected,
+        request_limit,
+        observation,
+    ))
 }
 
 struct IdleWebSocket {
@@ -878,6 +880,9 @@ impl UpstreamWebSocketPool {
         key: &UpstreamWebSocketKey,
         connection: &mut UpstreamWebSocket,
     ) -> bool {
+        if !connection.is_clean() {
+            return false;
+        }
         let state = self
             .inner
             .state
@@ -889,7 +894,6 @@ impl UpstreamWebSocketPool {
                 .response_claim
                 .as_ref()
                 .is_some_and(|claim| !claim.ambiguous.load(Ordering::Relaxed))
-            && connection.is_clean()
     }
 
     fn checkout(
@@ -909,10 +913,16 @@ impl UpstreamWebSocketPool {
             self.inner.misses_total.fetch_add(1, Ordering::Relaxed);
             return None;
         };
-        let entry = state
+        let mut entry = state
             .idle
             .remove(index)
             .expect("matched websocket pool entry exists");
+        drop(state);
+        if !entry.connection.is_clean() {
+            record_discarded(&self.inner, 1);
+            self.inner.misses_total.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
         self.inner.hits_total.fetch_add(1, Ordering::Relaxed);
         self.inner.leased_connections.fetch_add(1, Ordering::AcqRel);
         Some(entry)
@@ -958,6 +968,10 @@ impl UpstreamWebSocketPool {
 
     pub(super) fn release(&self, key: UpstreamWebSocketKey, mut connection: UpstreamWebSocket) {
         decrement(&self.inner.leased_connections);
+        if !connection.is_clean() {
+            record_discarded(&self.inner, 1);
+            return;
+        }
         let now = Instant::now();
         let mut state = self
             .inner
@@ -969,7 +983,6 @@ impl UpstreamWebSocketPool {
         if !state.permits(&key)
             || settings.max_idle_connections() == 0
             || connection.age(now) >= settings.max_connection_age()
-            || !connection.is_clean()
         {
             drop(state);
             record_discarded(&self.inner, discarded.saturating_add(1));
@@ -1127,8 +1140,11 @@ fn prune_idle(state: &mut PoolState, now: Instant) -> u64 {
     let before = state.idle.len();
     let idle_timeout = state.settings.idle_timeout();
     let max_connection_age = state.settings.max_connection_age();
-    state.idle.retain_mut(|entry| {
-        entry.connection.is_clean()
+    state.idle.retain(|entry| {
+        let connection = &entry.connection;
+        !connection.is_closed()
+            && !connection.messages.is_closed()
+            && (connection.messages.is_empty() || !connection.detached_interrupts.is_empty())
             && now.saturating_duration_since(entry.idle_since) < idle_timeout
             && entry.connection.age(now) < max_connection_age
     });

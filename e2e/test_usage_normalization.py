@@ -44,14 +44,15 @@ class UsageNormalizationTests(unittest.TestCase):
     def test_loopback_profiles_are_bounded_and_do_not_adapt_response_bodies(self):
         with UsageUpstream() as upstream:
             for profile, stream in (("openai", False), ("openai", True),
-                                    ("anthropic", False), ("anthropic", True), ("custom", False)):
+                                    ("anthropic", False), ("anthropic", True), ("custom", False),
+                                    ("custom", True)):
                 upstream.profile = profile
                 req = Request(upstream.url + "/v1/responses",
                               data=json.dumps({"model": "usage-wire", "stream": stream}).encode(),
                               headers={"Content-Type": "application/json"})
                 with HTTP.open(req, timeout=10) as response:
                     self.assertEqual(response.read(65537), fixture_payload(profile, stream))
-            self.assertEqual(len(upstream.evidence), 5)
+            self.assertEqual(len(upstream.evidence), 6)
             self.assertLess(len(upstream.evidence), MAX_REQUESTS)
             self.assertFalse(upstream.errors)
         self.assertFalse(upstream.thread.is_alive())
@@ -62,8 +63,8 @@ class UsageNormalizationTests(unittest.TestCase):
                 "response_status_code": 200, "error_code": None, "client_model": "usage-client",
                 "upstream_model": "usage-wire", "channel_id": "capability",
                 "api_operation": "responses", "cost_amount": "0.000006"}
-        logs = [{**base, "request_protocol": "sse" if index < 2 else "non_stream"}
-                for index in range(5)]
+        logs = [{**base, "request_protocol": "sse" if index < 3 else "non_stream"}
+                for index in range(6)]
         data = {"console": "http://localhost", "token": "synthetic"}
         for fault in (None, "uncached_total", "missing_cache", "unknown", "write", "reasoning",
                       "cost", "balance", "quota"):
@@ -84,32 +85,32 @@ class UsageNormalizationTests(unittest.TestCase):
                 if "request-logs" in path:
                     return {"items": changed, "next_cursor": None}, {}
                 if path.endswith("/me"):
-                    return {"balance_amount": "100" if fault == "balance" else "99.999970"}, {}
-                return {"quota_used_amount": "0" if fault == "quota" else "0.000030"}, {}
+                    return {"balance_amount": "100" if fault == "balance" else "99.999964"}, {}
+                return {"quota_used_amount": "0" if fault == "quota" else "0.000036"}, {}
             with patch("usage_normalization.request", side_effect=api):
                 if fault:
                     with self.assertRaises(RuntimeError):
                         verify_usage_settlement(data, "key", Decimal("100"), "capability")
                 else:
                     result = verify_usage_settlement(data, "key", Decimal("100"), "capability")
-                    self.assertEqual(result["logs"], 5)
+                    self.assertEqual(result["logs"], 6)
 
-    def test_fixture_identity_rejects_response_commands_missing_parser_and_digest_tamper(self):
+    def test_fixture_identity_rejects_response_commands_missing_descriptor_and_digest_tamper(self):
         with tempfile.TemporaryDirectory() as directory:
             library = Path(directory) / "libusage_parser.so"
             library.write_bytes(b"synthetic usage fixture")
             library.chmod(0o444)
             digest = hashlib.sha256(library.read_bytes()).hexdigest()
             archive = library.parent / f"{PLUGIN_ID}-test.tar.gz"
-            for fault in (None, "id", "response", "missing_parser", "digest"):
-                manifest = {"id": PLUGIN_ID, "protocol_version": 3,
-                            "operations": ["responses"], "commands": ["usage.parse/v1"]}
+            for fault in (None, "id", "response", "missing_descriptor", "digest"):
+                manifest = {"id": PLUGIN_ID, "protocol_version": 4,
+                            "operations": ["responses"], "commands": ["attempt.describe/v2"]}
                 build = {"library": library.name, "library_sha256": digest}
                 if fault == "id":
                     manifest["id"] = "example-response-adapter"
                 elif fault == "response":
                     manifest["commands"].append("response.json/v1")
-                elif fault == "missing_parser":
+                elif fault == "missing_descriptor":
                     manifest["commands"] = []
                 elif fault == "digest":
                     build["library_sha256"] = "0" * 64

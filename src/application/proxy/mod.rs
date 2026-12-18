@@ -544,7 +544,7 @@ impl ProxyService {
             };
             let preserves_affinity = prepared_attempt.preserves_affinity_on_failure();
             completion.set_preserve_affinity_on_failure(preserves_affinity);
-            completion.set_usage_parser(prepared_attempt.usage_parser(api_operation));
+            completion.set_observation_config(prepared_attempt.observation_config(api_operation));
             let outbound = {
                 let mut prepare = std::pin::pin!(request_input.build_for(
                     &current_channel,

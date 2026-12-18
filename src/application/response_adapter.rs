@@ -13,7 +13,10 @@ use thiserror::Error;
 
 use crate::domain::{ApiFormat, ApiOperation};
 
-use super::usage::UsageCollector;
+use super::usage::general_format;
+use ai_gateway_connector_sdk::{
+    GeneralObserver, ObservationInput, ObservationWire, ObserverStart, ResponseObserver,
+};
 
 #[derive(Clone)]
 pub(crate) struct ResponseAdapterConfig {
@@ -62,20 +65,32 @@ pub(crate) struct SseResponseAdapter {
     status: u16,
     state: Value,
     sequence: u64,
-    original: UsageCollector,
-    adapted: UsageCollector,
+    original: GeneralObserver,
+    adapted: GeneralObserver,
     finished: bool,
 }
 
 impl SseResponseAdapter {
     pub fn new(config: ResponseAdapterConfig, status: u16, format: ApiFormat) -> Self {
+        let guard = || {
+            GeneralObserver::new(
+                general_format(format),
+                ObserverStart {
+                    operation: String::new(),
+                    interface: String::new(),
+                    wire: ObservationWire::Sse,
+                    status,
+                    capture_diagnostics: false,
+                },
+            )
+        };
         Self {
             config,
             status,
             state: json!({}),
             sequence: 0,
-            original: UsageCollector::new(format, true),
-            adapted: UsageCollector::new(format, true),
+            original: guard(),
+            adapted: guard(),
             finished: false,
         }
     }
@@ -91,25 +106,25 @@ impl SseResponseAdapter {
         let Some(input) = decode_event(frame)? else {
             return Ok(VecDeque::from([frame.clone()]));
         };
-        self.original.observe(frame);
-        self.original.finalize();
+        self.original.push(ObservationInput::Bytes(frame));
+        self.original.push(ObservationInput::Eof);
         let events = self.call("event", Some(&input))?;
         validate_events(&input, &events)?;
         let mut frames = VecDeque::new();
         for event in &events {
             let encoded = encode_event(event)?;
-            self.adapted.observe(&encoded);
+            self.adapted.push(ObservationInput::Bytes(&encoded));
             frames.push_back(encoded);
         }
-        self.adapted.finalize();
-        if self.original.latest() != self.adapted.latest()
-            || self.original.observed_service_tier() != self.adapted.observed_service_tier()
-            || self.original.sse_terminal_outcome() != self.adapted.sse_terminal_outcome()
-            || self.original.error_details() != self.adapted.error_details()
+        self.adapted.push(ObservationInput::Eof);
+        if self.original.snapshot().usage != self.adapted.snapshot().usage
+            || self.original.snapshot().service_tier != self.adapted.snapshot().service_tier
+            || self.original.snapshot().terminal != self.adapted.snapshot().terminal
+            || self.original.snapshot().error != self.adapted.snapshot().error
         {
             return Err(ResponseAdaptationError);
         }
-        if self.original.sse_terminal_outcome().is_some() {
+        if self.original.snapshot().terminal.is_some() {
             let tail = self.call("finish", None)?;
             if !tail.is_empty() {
                 return Err(ResponseAdaptationError);

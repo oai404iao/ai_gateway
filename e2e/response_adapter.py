@@ -43,7 +43,7 @@ def prepare_fixture(resources):
             return package.extractfile(found[0]).read(limit + 1)
         manifest = json.loads(read_member("manifest.json", 65536))
         build = json.loads(read_member("build-info.json", 65536))
-        check(manifest["id"] == PLUGIN_ID and manifest["protocol_version"] == 3
+        check(manifest["id"] == PLUGIN_ID and manifest["protocol_version"] == 4
               and "chat_completion" in manifest["operations"], "response adapter manifest mismatch")
         check(build["library_sha256"] == fixture["sha256"], "response adapter package digest mismatch")
         check(hashlib.sha256(read_member(build["library"], 256 * 1024 * 1024)).hexdigest()

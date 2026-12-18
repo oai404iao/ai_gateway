@@ -48,6 +48,7 @@ pub(super) async fn connect(
     channel: &CompiledChannelUpstreamPolicy,
     connect_timeout: Duration,
     config: WebSocketConfig,
+    limit_header: Option<&str>,
 ) -> Result<(UpstreamStream, Option<usize>), UpstreamWebSocketError> {
     let host = target
         .host_str()
@@ -74,9 +75,8 @@ pub(super) async fn connect(
         client_async_tls_with_config(request, stream, Some(config), Some(connector))
             .await
             .map_err(map_websocket_error)?;
-    let request_limit = response
-        .headers()
-        .get(super::WEBSOCKET_MAX_MESSAGE_HEADER)
+    let request_limit = limit_header
+        .and_then(|name| response.headers().get(name))
         .and_then(|value| value.to_str().ok()?.parse().ok());
     Ok((stream, request_limit))
 }

@@ -1,9 +1,10 @@
-# 上游 usage 规范化
+# 上游响应观测与 usage 规范化
 
-> 状态：当前。按连接器代际和实际上游接口选择解析器；不改变历史事实、存储字段或计费公式。
+> 状态：当前。命令协议 4。
 
-usage 规范化把原始上游计数转成统一 token 分量，不改响应、不决定价格，也不接受响应适配器
-生成的财务来源。例如以下两种原始计数都表示总输入 5、缓存命中 3：
+每次上游尝试只用一个观测器。SDK 或插件解释原始响应中的模型、服务档位、用量、错误、终态和 WebSocket 控制信号。宿主负责校验、转发、重试、连接复用、计费和持久化。观测器不修改响应，也不决定价格。
+
+例如以下两种原始计数都表示总输入 5、缓存命中 3：
 
 ```text
 OpenAI:   input=5, cached=3
@@ -17,7 +18,7 @@ Anthropic: input=2, cache_read=3
 ## 本页内容
 
 - [查看统一计数与 unknown](#统一计数)
-- [声明 general 或 plugin 解析器](#连接器与实际上游接口)
+- [选择通用或原生观测器](#连接器与实际上游接口)
 - [理解缓存与累计计数](#包含与拆分)
 - [了解响应侧 service_tier 观测](#响应侧-service_tier-观测)
 - [保护终态和结算边界](#宿主边界)
@@ -36,7 +37,7 @@ Anthropic: input=2, cache_read=3
 | `reasoning_tokens` | 输出总量中的 reasoning 部分 |
 
 计数必须是非负 `i64`，规范化结果满足缓存子项不超过输入总量、reasoning 不超过输出总量。
-通用解析器遇到上游回报的子项计数超过对应总量时，会将其钳制（clamp）到父总量并标记 `was_clamped = true`（用于诊断观测），不再因轻微超界丢弃整条 usage。
+子项超过对应总量时，通用解析器将该子项限制为总量，并在快照中标记 `usage_clamped: true`。
 usage 或必要总量缺失、已知字段损坏、负值或溢出时为 unknown，不能伪造全零或估算计数。
 通用 OpenAI 解析对缺失的可选缓存/reasoning 明细保留既有零值缺省。
 切换解析配置只影响使用新代际的请求，不迁移、重算或重新结算已有事实。
@@ -47,28 +48,21 @@ usage 或必要总量缺失、已知字段损坏、负值或溢出时为 unknown
 例如 Codex Images 内部消费 Responses 的 usage，因此声明的是
 `open_ai_responses`，而不是由客户端 Images 格式推断。
 
-协议 3 的 `attempt.describe/v1` 可声明：
+`attempt.describe/v2` 必须为每个操作返回 `observation`。它和 `protocols` 同级，适用于该操作的全部传输。缺失、`null` 或不受支持的声明会导致预检失败，宿主不会从客户端格式或域名猜测插件的上游协议。
 
 ```json
-{"usage":{"parser":"general","format":"open_ai_responses"}}
+{"observation":{"parser":"general","format":"open_ai_responses"}}
 ```
 
-通用解析器支持 `open_ai_chat_completions`、`open_ai_responses`、
-`open_ai_images` 和 `anthropic_messages`。连接器复用它时无需实现解析命令。
-选择是显式的，不按 URL、供应商域名或 `cached > input` 猜测语义。
-未声明 `usage` 时，宿主按该操作的 API 格式选择通用解析器。
-
-需要专有字段解析时，插件可声明：
+`general` 在宿主进程中直接调用 SDK 的 `GeneralObserver`，不逐块跨插件边界。支持 `open_ai_chat_completions`、`open_ai_responses`、`open_ai_images` 和 `anthropic_messages`。
 
 ```json
-{"usage":{"parser":"plugin","interface":"provider.interface/v1"}}
+{"observation":{"parser":"native","interface":"codex.responses/v1"}}
 ```
 
-宿主为内置通用解析捕获至多 2 MiB（`MAX_USAGE_OBJECT_BYTES`）的原始 usage JSON 对象；使用自定义插件解析时，宿主验证插件声明了 `usage.parse/v1`，并按 ABI 上限传入至多 2 MiB（`MAX_USAGE_BYTES`）的原始 usage JSON
-对象，而不是完整响应、图片、对话内容、凭证或价格。插件返回五项规范计数或
-`usage:null`；输出 body 必须为空，不允许附带金额、结算或其他字段。
-错误、无效计数和超限输出成为 unknown，不能回退另一种解析器。
-详细类型与命令见 [SDK 契约](../../crates/connector-sdk/docs/commands.md)。
+`native` 需要插件额外导出 `ai_gateway_connector_observer_v1`。插件可以直接实现 `ResponseObserver`，也可以像 Codex 一样复用 `GeneralObserver`，只定制事件分类、超大帧保留字段和 WebSocket 控制信号。Codex 的 `responses` 和 `responses-ws` 使用上述原生接口，搜索和图片操作使用通用 `open_ai_responses`。五个操作均声明 `passthrough`。
+
+原生接口的 `open` 接收操作、接口标识、实际响应载体、状态码和诊断开关。`push` 借用 HTTP 字节块或一条完整的 WebSocket 消息。原生插件能读取响应内容，必须按诊断开关和大小上限处理取证字段，不得写入凭证。`close` 只释放会话，不生成终态。详细结构和所有权见 [SDK 观测契约](../../crates/connector-sdk/docs/commands.md#response-observation)。
 
 ## 包含与拆分
 
@@ -89,32 +83,32 @@ Anthropic 通用解析则使用 checked arithmetic：
 [DeepSeek usage](https://api-docs.deepseek.com/api/create-chat-completion/)、
 [Anthropic 缓存](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)。
 
-Anthropic SSE 的初始输入/缓存计数与后续累计输出计数，由宿主按请求合并；
+Anthropic SSE 的初始输入/缓存计数与后续累计输出计数，由 SDK 的 `GeneralUsageObserver` 按尝试合并；
 不是把每个 `message_delta` 的输出计数相加。
 完整 usage 被拒绝后会丢弃旧的部分快照，不能用后续输出更新恢复过时输入。
 该累计语义也于上述日期核对
 [Anthropic streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)。
-自定义解析命令接收未合并的原始 usage 对象，不承诺任意供应商的增量合并规则。
+自定义观测器自行合并供应商的增量计数，返回完整 `Observation` 快照。宿主替换快照，不累加快照。
 
 ## 响应侧 `service_tier` 观测
 
-除 token 计数外，宿主在原始响应观测阶段同步提取 `observed_service_tier` 用于最终服务档位判定：
+通用观测器依次检查事件中的 `/service_tier`、`/response/service_tier`、`/usage/service_tier` 和 `/message/usage/service_tier`。非流式 JSON 由 `GeneralJsonScanner` 扫描顶层档位，缺失时可从 `usage.service_tier` 补充。创建或进度事件可以先提供档位，终态事件的明确值可以覆盖它。
 
-- **提取路径**：按顺序检查 `/service_tier`、`/response/service_tier`、`/usage/service_tier` 与 `/message/usage/service_tier`（兼容 OpenAI 与 Anthropic 风格响应）。在超长 Responses SSE 帧的流式提取中，`"usage"` 选择器同样保留 `"service_tier"` 字段；非流式 JSON 经 `TopLevelUsageScanner` 扫描时，若未观测到顶层 `service_tier`，也会在捕获到的 `usage` 对象中回退读取 `usage.service_tier`。
-- **非终态帧观测**：对于 Codex OAuth SSE 与 Responses WebSocket，宿主会对 `response.created` 与 `response.in_progress` 轻量提取 `observed_service_tier`；仅当返回明确档位时更新，若后续终态帧（如 `response.completed`）再次携带明确档位则覆盖，终态判定规则不变。
-- **响应侧归一化**：响应侧统一经 `normalize_observed_service_tier` 处理（`trim` + 小写校验），将 `"auto"`、空值或非法值归一化为 `None`，避免覆盖实际发往上游的请求档位；仅当上游明确返回具体档位（如 `default`、`priority`、`fast`、`flex`、`ultrafast`）时才覆盖请求档位。
+`normalize_observed_service_tier` 去除首尾空白、转为 ASCII 小写，并忽略 `auto`、空值和无效标识。宿主优先采用有效响应档位，否则沿用最终出站请求档位。响应中的模型用于日志，不会更换请求的价格快照。
 
 ## 宿主边界
 
-HTTP JSON/SSE、Responses WebSocket 与计划探测都固定所选代际和 usage 配置。
-响应模式切换保留解析器，但重置请求级状态；重试或替换路由后重新选择解析器。
-普通 JSON 增量扫描 usage，不为图片或其他大响应缓冲整个 body。
-Responses SSE 直通时，即使完成事件超过单帧观察缓冲区，仍逐段检查 JSON，只保留有界的终态字段和 usage；大型文本或图片输出不落盘，不影响后面出现的终态或计数。超限 usage 本身仍为 unknown。
-无效终态 usage 不能沿用之前的有效计数；真实终态之后不再接收新的计量摘要。
+HTTP、WebSocket 和计划探测按实际载体启动观测。重试或替换路由时重新绑定插件代际和观测器，不继承上次尝试的计数。`successful_response_is_sse` 只对成功响应生效，错误响应仍可按 JSON 处理。
 
-在 HTTP SSE、Responses WebSocket 与响应适配路径中，原始响应观测（`observe_usage` 与 `observed_service_tier` 提取）均在应用 `sse_event_patches` **之前**于原始上游帧上执行，确保管理员配置的响应变换不影响计费观测。规范化本身不调用响应适配命令；作为显式例外，Responses 的非流式 JSON、SSE 和 WebSocket 事件在转发给下游前会剔除 `usage.attribution`（或 `response.usage.attribution`），其余响应内容保持透传。响应适配输出仍不参与计量，且 `ResponseAdapter` 将 `service_tier` 列入受保护字段（`SseResponseAdapter` 同时校验适配前后 `observed_service_tier` 一致），防止插件篡改计费档位；
-usage 解析只解释原始上游计数，不能决定路由、响应成败、价格或收费政策。
-当前既有计费公式仍为：
+- **JSON**：逐块提取字段，不为观测额外缓存完整响应。通用扫描器捕获的 usage 对象上限为 2 MiB。超过上限时计数未知，不回退到先前计数。
+- **SSE**：原始块可以拆开一个字段，也可以包含多个事件。通用观测器对超过 8 MiB 的帧切换到增量投影。Responses 和 Anthropic 保留选定的终态及计量字段。Chat 超大帧默认只投影模型；显式注册分类器后，按声明投影字段并调用分类器。投影范围不等于完整 JSON，定制分类器所需的额外字段要用 `with_projection_keys` 声明。正常 EOF 才处理未以空行结束的尾帧。成功的 Responses 和 Anthropic SSE 缺少必需终态时按失败处理。
+- **WebSocket**：一条消息对应一次观测。无更新表示一条新的普通已解析消息，不重放上一条控制信号，也不改变计数或活动响应身份。创建、终止、中断确认和状态错误等事件要显式报告。宿主核对响应 ID，决定是否接受中断、保留连接或关闭会话。迟到的控制消息不产生新的费用。
+
+观测使用改写前的上游输入。`response.json/v1` 和 `response.event/v1` 只负责[同格式改写](connector-response-adapters.md)。改写结果、响应事件补丁和 Responses 客户端输出中的 `usage.attribution` 清理都不是计量来源。观测不提供跨格式协议转换。
+
+缺失用量和明确返回零不同。计数损坏时返回 `usage: null` 和 `usage_invalid: true`，不能复用旧计数。纯计量异常不截断仍能安全转发的响应。原生调用失败、快照非法或无法确认流的必需终态时，不猜测另一套语义。超时、取消或断连不是正常 EOF，宿主不补造成功事件。原始 usage 和终帧仅在开启诊断时采集，通用观测器分别限制为 64 KiB，超限则省略。
+
+计费公式：
 
 ```text
 ((input - cached) × input_price
@@ -127,8 +121,7 @@ usage 解析只解释原始上游计数，不能决定路由、响应成败、�
 失败/取消请求继续零收费；成功 unknown usage 依现有结算策略处理，
 不清除不确定财务状态。
 
-Codex 插件的响应模式为 `passthrough`，usage 复用
-`general/open_ai_responses`。HTTP Responses 只声明 SSE；无其他可用普通渠道时，
+Codex 的 HTTP Responses 只声明 SSE；无其他可用普通渠道时，
 non-stream 请求在派发前返回 `503 no_healthy_channel`，不破坏已建立的 SSE affinity。
 
 支持 Anthropic usage 方言不等于增加 Anthropic 数据面路由、请求转换或跨格式桥接。
@@ -136,11 +129,11 @@ non-stream 请求在派发前返回 `503 no_healthy_channel`，不破坏已建�
 
 ## 验证
 
-先对照 `src/application/usage.rs`、SDK 描述符和插件 manifest，再检查以下层次。
+按[本地联调步骤](connector-plugins.md#验收边界)准备插件，核对每个操作的描述符和实际导出。
 解析成功不能替代账本持久化和一次结算证据。
 
-- SDK：包含/拆分格式、数值边界、兼容默认、专有命令协商。
-- 宿主：JSON/SSE/WS 原始 usage 隔离、unknown、不回退、累计状态与终态优先级。
+- SDK：验证 `crates/connector-sdk/src/observation.rs` 的分块、累计计数、超大帧、缺终态和错误摘要。
+- 宿主：验证 `src/application/usage.rs` 的代际绑定、原始响应隔离和无效快照处理。检查原生会话在正常 EOF、取消和失败后只释放一次。
 - [系统 E2E](system-e2e.md)：双后端验证相同规范计数、原始响应逐字节透传、
   独立 API Key/余额基线和一次持久结算。
 - [插件职责](connector-plugins.md)、[响应适配](connector-response-adapters.md)

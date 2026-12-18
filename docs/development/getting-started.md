@@ -91,7 +91,7 @@ python3 scripts/check-docs.py
 ### Rust 与双后端
 
 两组 workspace 测试都需要能创建临时数据库的 PostgreSQL 连接，以及按[插件测试说明](connector-plugins.md#验收边界)
-准备的真实 Codex 动态库。PG 测试使用显式 `TEST_DATABASE_ADMIN_URL` 或测试入口支持的非空密码文件，不提供默认密码。使用本地 Compose 和十六进制密码时，在 Bash 中设置：
+准备的真实 Codex 动态库。默认使用固定提交。联调本地插件时，设置 `AI_GATEWAY_LOCAL_CONNECTORS_REPO` 指向配套外仓。PG 测试使用显式 `TEST_DATABASE_ADMIN_URL` 或测试入口支持的非空密码文件，不提供默认密码。使用本地 Compose 和十六进制密码时，在 Bash 中设置：
 
 ```bash
 export TEST_DATABASE_ADMIN_URL="postgres://ai_gateway:$(<config/postgres-password)@127.0.0.1:${AI_GATEWAY_POSTGRES_PORT:-5432}/postgres"

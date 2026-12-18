@@ -21,7 +21,11 @@ elif [[ -n "${AI_GATEWAY_LOCAL_CONNECTORS_REPO:-}" ]]; then
 else
   lock="$repo_root/tests/fixtures/codex-plugin.json"
   package_args=(--pin "$lock")
-  revision="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision"])' "$lock")"
+  revision="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["revision"] or "")' "$lock")"
+  if [[ -z "$revision" ]]; then
+    printf '%s\n' 'No protocol 4 Codex revision is pinned. Set AI_GATEWAY_LOCAL_CONNECTORS_REPO to your protocol 4 checkout or pin its published commit in tests/fixtures/codex-plugin.json.' >&2
+    exit 2
+  fi
   if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
     printf 'The test plugin revision must be a full commit SHA.\n' >&2
     exit 2

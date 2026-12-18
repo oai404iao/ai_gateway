@@ -39,7 +39,7 @@ Console 写操作验证、审计并提交变更，随后发布完整的 `Compile
 4. **派发前记录。** 持久化请求 intent，预留终态空间；写入失败返回 `503 request_log_unavailable`，此时尚未派发。自动重试共用这条逻辑请求记录。
 5. **Stage 2：逐候选转化与连接器适配（Per-Attempt Transform & Connector Adapt）。** 每次尝试（含 retry 切换候选）写入候选的上游模型，按模板及渠道覆盖执行[受限变换](transform-dsl.md)（`request_json` / `request_headers`）。连接器准备目标、body 与协议 Header，宿主清理 hop-by-hop 和禁止转发的 Header，应用上游认证并在发送前复核。普通请求若无需变换或删改，可保留原始请求字节；Images edit 的截取和回放见[Images 实现](openai-images.md)。
 6. **Stage 3：逐候选出站解析（Per-Attempt Outbound Inspection）。** 对最终发往上游的 `(upstream_body, upstream_headers)` 统一调用 `inspect_upstream_request`，产出 `UpstreamRequestFacts`（包含最终 `service_tier`、`reasoning_effort` 与 `request_billing_multiplier`）写入完成状态，并将最终出站请求体同步至 `diagnostics.request_body`；发生 retry 切换候选时整体覆写，不残留前一次尝试的计费因子或诊断体。
-7. **传输与响应。** 宿主按代理、TLS 和超时策略复用 reqwest 客户端。HTTP body 流式转发；在 HTTP SSE、Responses WebSocket 与响应适配三条路径上，`observe_usage`（含 `observed_service_tier`）均统一在原始上游帧上、应用 SSE event patches **之前**执行。只有显式启用的[同格式 JSON 适配](connector-response-adapters.md)才有界缓冲完整成功响应，费用仍取原始上游用量与档位。
+7. **传输与响应。** 宿主按代理、TLS 和超时策略复用 reqwest 客户端。每次尝试由 SDK 或插件的[观测器](usage-normalization.md)读取改写前的 HTTP 字节或 WebSocket 消息，报告模型、用量、档位、错误和终态。宿主结合传输结果决定请求结局和计费。[同格式改写](connector-response-adapters.md)与观测互不依赖，改写后的响应不参与计量。
 
 普通 HTTP 连接失败或命中可重试状态码时，可在向客户端发响应前更换候选；排除的是已尝试的能力/模型组合。Images 和 Codex 派发后不重试。已向客户端发送响应头或数据后，不再切换候选。
 

@@ -59,7 +59,9 @@
 - 只启用 read 工具，通过 JSON 事件核验成功工具执行、call ID、随机 marker、
   最终 assistant stop 及 agent_end；同时核验上游收到的工具结果。
 
-同格式响应适配场景使用原生协议 3 插件，验证：
+响应观测场景使用 `example-usage-parser` 的 `openai`、`anthropic` 和 `custom` 设置，分别验证通用和原生观测器。每个设置都回放 Responses JSON 和 SSE，核对透传字节、规范计数、费用和持久结算。`AI_GATEWAY_TEST_USAGE_PLUGIN` 可以指定 `scripts/prepare-usage-parser-tests.sh` 构建的本地可信制品。
+
+同格式响应适配场景使用命令协议 4 插件，验证：
 
 - 从当前 worktree 构建可信 SDK 示例，通过 Console 安装、启用和编辑设置。
 - 验证 Chat/Responses JSON/SSE 文本归一化、原始 usage 和一次结算。
@@ -132,6 +134,7 @@ SQLite 额外核验：
 - 损坏清单内容、已有目标拒绝恢复；
 - 恢复写入 ENOSPC 时不发布目标，验证 staging 原子发布边界。
 
+使用[插件测试说明](connector-plugins.md#验收边界)中的本地外仓或固定制品。
 要求 Linux、C 编译器、Python 3.11+、OpenSSL、Node、项目固定 Rust/pnpm，
 以及 `e2e/clients.json` 指定的 Codex/Pi CLI。数据库镜像按 digest 固定，
 WS 依赖按版本与 wheel hash 固定；首次运行可能下载依赖。只使用容器内 psql。
@@ -147,7 +150,9 @@ pnpm --dir web/console install --frozen-lockfile
 pnpm --dir web/console exec playwright install --with-deps chromium
 pnpm --dir web/console build
 cargo build --locked --features embedded-console-ui,sqlite-backend
-export AI_GATEWAY_TEST_CODEX_PLUGIN="$(./scripts/prepare-connector-tests.sh)"
+# 联调本地插件时，先按插件测试说明设置 AI_GATEWAY_LOCAL_CONNECTORS_REPO
+AI_GATEWAY_TEST_CODEX_PLUGIN="$(./scripts/prepare-connector-tests.sh)"
+export AI_GATEWAY_TEST_CODEX_PLUGIN
 
 # 在自己的工具目录安装固定客户端，不使用个人登录状态
 npm install --prefix target/system-e2e-client --ignore-scripts --no-audit --no-fund @openai/codex@0.154.0
