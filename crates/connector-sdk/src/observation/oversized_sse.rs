@@ -1,7 +1,8 @@
 //! Streaming projection of response metadata when an SSE event exceeds the frame buffer.
 
 use super::{
-    ApiFormat, MAX_ERROR_SUMMARY_BYTES, MAX_USAGE_BYTES, SseFrameObservation, observe_sse_payload,
+    Classifier, MAX_ERROR_SUMMARY_BYTES, MAX_USAGE_BYTES, ProjectionKeys, SseFrameObservation,
+    UsageFormat, observe_sse_payload,
 };
 use json_skimmer::{ContainerKind, Event, Mode, Parser, StringKind};
 use serde_json::{Map, Value};
@@ -10,6 +11,8 @@ mod scalar;
 use scalar::{JsonNumber, StringEscapes};
 
 pub(super) struct SseProjection {
+    format: UsageFormat,
+    classifier: Option<Classifier>,
     line: Line,
     skip_space: bool,
     has_data: bool,
@@ -27,8 +30,14 @@ enum Line {
 }
 
 impl SseProjection {
-    pub(super) fn new(api_format: ApiFormat) -> Self {
+    pub(super) fn new(
+        api_format: UsageFormat,
+        extra: ProjectionKeys,
+        classifier: Option<Classifier>,
+    ) -> Self {
         Self {
+            format: api_format,
+            classifier,
             line: Line::Name(Vec::new()),
             skip_space: false,
             has_data: false,
@@ -37,7 +46,9 @@ impl SseProjection {
             // serde_json reserves its last recursion slot before opening a container.
             parser: Parser::with_max_depth(Mode::Single, 127.try_into().unwrap()),
             projection: Envelope {
-                model_only: api_format != ApiFormat::OpenAiResponses,
+                extra,
+                model_only: classifier.is_none()
+                    && api_format == UsageFormat::OpenAiChatCompletions,
                 ..Default::default()
             },
         }
@@ -110,39 +121,43 @@ impl SseProjection {
         }
     }
 
-    pub(super) fn finish(mut self, codex: bool) -> Option<SseFrameObservation> {
+    pub(super) fn project_message(bytes: &[u8], extra: ProjectionKeys) -> Option<Value> {
+        let mut projector = Self::new(UsageFormat::OpenAiResponses, extra, None);
+        projector.push_json(bytes);
+        projector.finish_value()
+    }
+
+    fn finish_value(&mut self) -> Option<Value> {
         let base = self.parser.offset();
         self.parser
             .finish(|event| self.projection.observe(event, &[], base));
-        let value = (!self.projection.invalid)
-            .then_some(self.projection.root)
-            .flatten();
+        (!self.projection.invalid)
+            .then_some(self.projection.root.take())
+            .flatten()
+    }
+
+    pub(super) fn finish(mut self) -> SseFrameObservation {
+        let value = self.finish_value();
         if self.projection.model_only {
-            return Some(SseFrameObservation {
+            return SseFrameObservation {
                 metadata_only: value,
                 oversized_frame: true,
                 ..Default::default()
-            });
+            };
         }
         let data: &[u8] = if self.done_prefix == Some(b"[DONE]".len()) {
             b"[DONE]"
         } else {
             &[]
         };
-        let observation = observe_sse_payload(
-            value,
-            Some(&self.event),
-            data,
-            ApiFormat::OpenAiResponses,
-            codex,
-        );
-        Some(observation)
+        observe_sse_payload(value, Some(&self.event), data, self.format, self.classifier)
     }
 }
 
 #[derive(Default)]
 struct Envelope {
     model_only: bool,
+    extra: ProjectionKeys,
     stack: Vec<Container>,
     root: Option<Value>,
     key: &'static str,
@@ -288,7 +303,24 @@ impl Envelope {
                 if let Some(Value::String(key)) = self.end_string()
                     && let Some(parent) = self.stack.last()
                 {
-                    self.key = selected_key(parent.name, &key, self.model_only);
+                    if self.model_only {
+                        self.key = match (parent.name, key.as_str()) {
+                            ("$", "message") => "message",
+                            ("$", "response") => "response",
+                            ("$" | "message" | "response", "model") => "model",
+                            _ => "",
+                        };
+                        return;
+                    }
+                    self.key = selected_key(parent.name, &key);
+                    if self.key.is_empty()
+                        && let Some((_, name)) = self
+                            .extra
+                            .iter()
+                            .find(|(p, k)| *p == parent.name && *k == key)
+                    {
+                        self.key = name;
+                    }
                 }
             }
             Event::StringEnd {
@@ -336,18 +368,13 @@ impl Envelope {
     }
 }
 
-fn selected_key(parent: &str, key: &str, model_only: bool) -> &'static str {
-    if model_only {
-        return match (parent, key) {
-            ("$", "message") => "message",
-            ("$", "response") => "response",
-            ("$" | "message" | "response", "model") => "model",
-            _ => "",
-        };
-    }
+fn selected_key(parent: &str, key: &str) -> &'static str {
     let keys: &[&str] = match parent {
         "$" => &[
             "type",
+            "response_id",
+            "status",
+            "status_code",
             "model",
             "response",
             "error",
@@ -360,8 +387,6 @@ fn selected_key(parent: &str, key: &str, model_only: bool) -> &'static str {
             "id",
             "model",
             "usage",
-            "end_turn",
-            "usage_metadata",
             "error",
             "incomplete_details",
             "service_tier",
@@ -369,22 +394,28 @@ fn selected_key(parent: &str, key: &str, model_only: bool) -> &'static str {
         "message" => &["usage", "model"],
         "error" => &["code", "type", "message"],
         "incomplete_details" => &["reason"],
-        "usage_metadata" => &["amount"],
         "usage" => &[
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+            "prompt_tokens",
+            "completion_tokens",
+            "prompt_cache_hit_tokens",
+            "prompt_cache_miss_tokens",
+            "prompt_tokens_details",
+            "completion_tokens_details",
             "input_tokens",
             "output_tokens",
             "total_tokens",
             "input_tokens_details",
             "output_tokens_details",
-            "codex_rollout_budget_units",
             "service_tier",
         ],
-        "input_tokens_details" => &[
+        "prompt_tokens_details" | "input_tokens_details" => &[
             "cached_tokens",
             "cache_write_tokens",
             "cache_creation_tokens",
         ],
-        "output_tokens_details" => &["reasoning_tokens"],
+        "completion_tokens_details" | "output_tokens_details" => &["reasoning_tokens"],
         _ => &[],
     };
     keys.iter()
@@ -396,10 +427,58 @@ fn selected_key(parent: &str, key: &str, model_only: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usage::SseTerminalOutcome;
+    use crate::{EventDisposition, ObservationWire, TerminalOutcome as SseTerminalOutcome};
+    fn strict(v: &Value, _: ObservationWire) -> EventDisposition {
+        if v["type"] == "response.completed" && v["response"]["id"].is_string() {
+            if v.pointer("/response/usage/total_tokens")
+                .is_some_and(|n| n.is_string())
+            {
+                EventDisposition::Invalid
+            } else {
+                EventDisposition::Complete
+            }
+        } else {
+            EventDisposition::Ignore
+        }
+    }
 
-    fn project(frame: &str, codex: bool) -> SseFrameObservation {
-        let mut projection = SseProjection::new(ApiFormat::OpenAiResponses);
+    #[test]
+    fn oversized_chat_defaults_to_model_only_but_honors_custom_projection() {
+        let frame=br#"data: {"model":"nova","seal":"ok","service_tier":"priority","usage":{"prompt_tokens":7,"completion_tokens":5}}"#;
+        let project = |classifier| {
+            let mut p = SseProjection::new(
+                UsageFormat::OpenAiChatCompletions,
+                &[("$", "seal")],
+                classifier,
+            );
+            for chunk in frame.chunks(3) {
+                p.push_line_part(chunk);
+            }
+            p.finish()
+        };
+        let plain = project(None);
+        assert_eq!(
+            plain.metadata_only,
+            Some(serde_json::json!({"model":"nova"}))
+        );
+        assert!(plain.value.is_none());
+        let custom = project(Some(|value, _| {
+            if value["seal"] == "ok" {
+                EventDisposition::Complete
+            } else {
+                EventDisposition::Failed
+            }
+        }));
+        assert_eq!(custom.terminal_outcome, Some(SseTerminalOutcome::Completed));
+        assert_eq!(custom.value.unwrap()["usage"]["prompt_tokens"], 7);
+    }
+
+    fn project(frame: &str, strict_mode: bool) -> SseFrameObservation {
+        let mut projection = SseProjection::new(
+            UsageFormat::OpenAiResponses,
+            &[],
+            strict_mode.then_some(strict),
+        );
         for part in frame
             .as_bytes()
             .chunks(3)
@@ -407,7 +486,7 @@ mod tests {
         {
             projection.push_line_part(part);
         }
-        projection.finish(codex).unwrap_or_default()
+        projection.finish()
     }
 
     #[test]
@@ -419,8 +498,8 @@ mod tests {
             r#"{"type":"response.completed","response":{"id":"r"},"ignored":[1,]}"#,
             r#"{"type":"response.completed","response":{"id":"r"}} extra"#,
         ] {
-            for codex in [true, false] {
-                let observed = project(&format!("data: {data}\n"), codex);
+            for strict_mode in [true, false] {
+                let observed = project(&format!("data: {data}\n"), strict_mode);
                 assert_eq!(observed.terminal_outcome, None, "{data}");
             }
         }
@@ -446,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn oversized_usage_preserves_codex_validation_and_known_fields() {
+    fn oversized_usage_preserves_strict_mode_validation_and_known_fields() {
         for (total, expected) in [
             ("8", SseTerminalOutcome::Completed),
             ("null", SseTerminalOutcome::Completed),
@@ -510,9 +589,9 @@ mod tests {
             let expected = serde_json::from_str::<Value>(&json)
                 .is_ok()
                 .then_some(SseTerminalOutcome::Completed);
-            for codex in [false, true] {
+            for strict_mode in [false, true] {
                 assert_eq!(
-                    project(&format!("data: {json}\n"), codex).terminal_outcome,
+                    project(&format!("data: {json}\n"), strict_mode).terminal_outcome,
                     expected,
                     "{json}"
                 );
@@ -537,9 +616,8 @@ mod tests {
             assert!(
                 generic
                     .value
-                    .as_ref()
-                    .and_then(super::super::usage_object)
-                    .is_none_or(Value::is_null)
+                    .and_then(crate::take_general_usage)
+                    .is_none_or(|usage| usage.is_null())
             );
             assert_eq!(project(&frame, true).terminal_outcome, None);
         }

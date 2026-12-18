@@ -2,10 +2,10 @@
 
 > Status: current.
 
-Response adapters let an explicitly enabled protocol-3 plugin normalize HTTP
+Response adapters let an explicitly enabled protocol-4 plugin normalize HTTP
 JSON or SSE text without changing the client format, original usage or terminal
-result. Pass-through remains the default. The host still owns framing,
-transport, errors and financial facts.
+result. Select `passthrough` explicitly to disable adaptation. The host owns
+framing, transport, failure handling and financial decisions.
 
 ## On this page
 
@@ -16,7 +16,11 @@ transport, errors and financial facts.
 
 ## Scope and versioning
 
-Native plugins must implement command protocol 3 and declare their operations, supported transports and response modes. `attempt.describe/v1` describes the selected operation. Codex uses `passthrough` for response modes and the general Responses parser for upstream usage. The native ABI and command protocol are distinct contracts; see the [SDK command reference](../../crates/connector-sdk/docs/commands.md).
+Command protocol 4 requires `attempt.describe/v2` for each operation. The
+`protocols` entries select adaptation modes. The separate `observation` plan
+selects the observer for original upstream bytes. Codex uses `passthrough`
+for every operation and a native observer for Responses HTTP and WebSocket.
+See the [SDK command reference](../../crates/connector-sdk/docs/commands.md).
 
 Only HTTP Chat Completions and HTTP Responses can opt into `json` or `sse`
 adaptation. This is same-format response normalization, not a cross-protocol
@@ -32,8 +36,8 @@ changes are permitted.
 
 ## Host responsibilities and ordering
 
-The configured plugin generation is pinned for the complete request, including
-its library, settings, descriptor and all response calls. Descriptors can be
+Each upstream attempt pins its plugin generation, including its library,
+settings, descriptor and all response calls. Descriptors can be
 cached per operation/generation. The compiled runtime intersects persisted
 transport permissions with supported plugin protocols; persistent permissions
 are not automatically extended.
@@ -46,7 +50,7 @@ retries after dispatch or perform plugin-owned HTTP requests.
 
 After receiving upstream headers, explicit `json` mode buffers at most 8 MiB
 and validates adapted JSON before downstream dispatch. An oversized or invalid
-body fails closed. Without opt-in, responses are not newly buffered.
+body fails closed. Observation does not need this buffer.
 
 Explicit `sse` mode parses bounded SSE frames incrementally, dispatches one
 data payload at a time, and encodes the returned events using host framing.
@@ -67,13 +71,14 @@ causes stream failure rather than EOF success.
 ## Metering, terminal and failure boundaries
 
 The host independently inspects original and adapted protected semantics.
-Recursive `usage`, `id`, `model`, `type`, `status`, `error`, `finish_reason`,
+Recursive `usage`, `service_tier`, `id`, `model`, `type`, `status`, `error`, `finish_reason`,
 `index`, `call_id`, `name`, `namespace`, and `role` fields must be preserved;
 response text adaptation cannot turn a failure into success,
 remove/add/change known usage, or manufacture completion. Upstream usage is
 the sole financial source. Response-adapter output is never authoritative
-metering. The independently selected [usage parser](usage-normalization.md)
-interprets original upstream counts, not the adapted presentation.
+metering. The [response observer](usage-normalization.md) reads the original
+upstream input before adaptation and event patches. The observer never
+receives adapter state or writes output bytes.
 The complete accepted protected projection and tests live in host code, not in
 the SDK's generic size validators.
 
@@ -104,7 +109,7 @@ cargo test --locked -p ai-gateway-connector-sdk --all-targets
 ```
 
 The artifact is `target/debug/examples/libresponse_adapter.so` on Linux, ID
-`example-response-adapter`, protocol 3. Settings schema 1 contains `label`,
+`example-response-adapter`, protocol 4. Settings schema 1 contains `label`,
 `mode` and `supported_protocols`; defaults are documented in the
 [SDK README](../../crates/connector-sdk/README.md).
 

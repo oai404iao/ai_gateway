@@ -15,11 +15,11 @@
 #ifndef FIXTURE_PLUGIN_ID
 #define FIXTURE_PLUGIN_ID "fixture"
 #endif
-#ifndef FIXTURE_USAGE_DESCRIPTOR
-#define FIXTURE_USAGE_DESCRIPTOR ""
+#ifndef FIXTURE_OBSERVATION
+#define FIXTURE_OBSERVATION ",\"observation\":{\"parser\":\"general\",\"format\":\"open_ai_responses\"}"
 #endif
-#ifndef FIXTURE_USAGE_RESULT
-#define FIXTURE_USAGE_RESULT "{\"usage\":{\"input_tokens\":5,\"cached_input_tokens\":3,\"cache_write_tokens\":0,\"output_tokens\":2,\"reasoning_tokens\":0}}"
+#ifndef FIXTURE_PROTOCOL_VERSION
+#define FIXTURE_PROTOCOL_VERSION "4"
 #endif
 #ifndef FIXTURE_DESCRIPTOR_MODE
 #define FIXTURE_DESCRIPTOR_MODE 0
@@ -71,24 +71,6 @@ static uint32_t dispatch(
     AiGatewayCallOutput *output
 ) {
     memset(output, 0, sizeof(*output));
-#ifdef FIXTURE_USAGE_PARSE
-    if (equals(command, "usage.parse/v1")) {
-        if (body.len > 2097152) return AI_GATEWAY_CONNECTOR_ERROR;
-        char *input = malloc((size_t)body.len + 1);
-        if (input == NULL) abort();
-        memcpy(input, body.ptr, (size_t)body.len);
-        input[body.len] = '\0';
-        int private_content = strstr(input, "must-not-reach-parser") != NULL;
-        free(input);
-        if (private_content) return AI_GATEWAY_CONNECTOR_ERROR;
-        const char value[] = FIXTURE_USAGE_RESULT;
-        output->metadata = copy(value, sizeof(value) - 1);
-#ifdef FIXTURE_USAGE_OUTPUT_BODY
-        output->body = copy("unexpected", 10);
-#endif
-        return AI_GATEWAY_CONNECTOR_OK;
-    }
-#endif
 #ifdef FIXTURE_SETTINGS
     if (equals(command, "settings.describe/v1")) {
         const char value[] = "{\"schema_version\":1,\"title\":{\"en\":\"Generic fixture\"},\"fields\":[{\"key\":\"mode\",\"label\":{\"en\":\"Mode\"},\"required\":true,\"type\":\"string\",\"max_length\":32}],\"defaults\":{\"mode\":\"default\"}}";
@@ -143,42 +125,44 @@ static uint32_t dispatch(
         return AI_GATEWAY_CONNECTOR_OK;
     }
 #endif
-    if (equals(command, "attempt.describe/v1")) {
+    if (equals(command, "attempt.describe/v2")) {
 #ifdef FIXTURE_COUNT_DESCRIBE
         descriptor_calls++;
 #endif
 #ifndef FIXTURE_RESPONSE_ADAPTER
+        const char *format = "open_ai_responses";
         const char *protocols = "[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"},{\"protocol\":\"sse\",\"response\":\"passthrough\"}]";
         if (contains(metadata, "\"operation\":\"responses-ws\"")) {
             protocols = "[{\"protocol\":\"websocket\",\"response\":\"passthrough\"}]";
         } else if (contains(metadata, "\"operation\":\"images_edit\"")) {
+            format = "open_ai_images";
             protocols = "[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"}]";
         }
         char value[512];
-        int n = snprintf(value, sizeof(value), "{\"capabilities\":{\"successful_response_is_sse\":true,\"preserves_affinity_on_failure\":false,\"changes_request_body\":false},\"protocols\":%s}", protocols);
+        int n = snprintf(value, sizeof(value), "{\"capabilities\":{\"successful_response_is_sse\":true,\"preserves_affinity_on_failure\":false,\"changes_request_body\":false},\"protocols\":%s,\"observation\":{\"parser\":\"general\",\"format\":\"%s\"}}", protocols, format);
         if (n < 0 || (size_t)n >= sizeof(value)) abort();
 #elif FIXTURE_DESCRIPTOR_MODE == 1
-        const char value[] = "{\"capabilities\":{\"successful_response_is_sse\":true},\"protocols\":[]}";
+        const char value[] = "{\"capabilities\":{\"successful_response_is_sse\":true},\"protocols\":[]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 2
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"},{\"protocol\":\"non_stream\",\"response\":\"json\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"},{\"protocol\":\"non_stream\",\"response\":\"json\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 3
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"unknown\",\"response\":\"passthrough\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"unknown\",\"response\":\"passthrough\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 4
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"websocket\",\"response\":\"passthrough\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"websocket\",\"response\":\"passthrough\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 5
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"sse\",\"response\":\"json\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"sse\",\"response\":\"json\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 6
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"sse\",\"response\":\"sse\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"sse\",\"response\":\"sse\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 8
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"unknown\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"unknown\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 9
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"},{\"protocol\":\"sse\",\"response\":\"sse\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"},{\"protocol\":\"sse\",\"response\":\"sse\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 10
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"}]" FIXTURE_USAGE_DESCRIPTOR "}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"}]" FIXTURE_OBSERVATION "}";
 #elif FIXTURE_DESCRIPTOR_MODE == 11
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":true,\"successful_response_is_sse\":false,\"changes_request_body\":false,\"allows_automatic_retry\":true},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"}]}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":true,\"successful_response_is_sse\":false,\"changes_request_body\":false,\"allows_automatic_retry\":true},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"passthrough\"}]" FIXTURE_OBSERVATION "}";
 #else
-        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"}]" FIXTURE_USAGE_DESCRIPTOR "}";
+        const char value[] = "{\"capabilities\":{\"preserves_affinity_on_failure\":false,\"successful_response_is_sse\":false,\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\",\"response\":\"json\"}]" FIXTURE_OBSERVATION "}";
 #endif
         output->metadata = copy(value, strlen(value));
 #if FIXTURE_DESCRIPTOR_MODE == 7
@@ -246,7 +230,7 @@ static uint32_t dispatch(
 
 static const char manifest[] =
     "{\"id\":\"" FIXTURE_PLUGIN_ID "\",\"version\":\"" FIXTURE_VERSION "\","
-    "\"protocol_version\":3,"
+    "\"protocol_version\":" FIXTURE_PROTOCOL_VERSION ","
 #ifdef FIXTURE_RESPONSE_ADAPTER
 #ifdef FIXTURE_RESPONSE_OPERATION
     "\"operations\":[\"" FIXTURE_RESPONSE_OPERATION "\"],"
@@ -260,11 +244,8 @@ static const char manifest[] =
     "\"commands\":[]}";
 #else
     "\"commands\":[\"echo\",\"error\",\"malformed\","
-#ifdef FIXTURE_USAGE_PARSE
-    "\"usage.parse/v1\","
-#endif
 #ifndef FIXTURE_OMIT_DESCRIBE
-    "\"attempt.describe/v1\","
+    "\"attempt.describe/v2\","
 #endif
 #ifdef FIXTURE_RESPONSE_ADAPTER
 #ifndef FIXTURE_OMIT_RESPONSE_JSON

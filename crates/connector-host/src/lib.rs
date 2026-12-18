@@ -2,8 +2,10 @@
 
 mod catalog;
 mod contracts;
+mod observer;
 mod settings;
 pub use catalog::{DirectoryPluginCatalog, PluginArtifact};
+pub use observer::NativeObserver;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -72,6 +74,7 @@ impl PluginError {
 
 pub struct Plugin {
     manifest: PluginManifest,
+    observer: Option<observer::ObserverApi>,
     dispatch: DispatchFn,
     free_buffer: FreeFn,
     artifact_digest: String,
@@ -123,6 +126,7 @@ impl Plugin {
     pub fn with_revision(&self, revision: u64) -> Arc<Self> {
         Arc::new(Self {
             manifest: self.manifest.clone(),
+            observer: self.observer,
             dispatch: self.dispatch,
             free_buffer: self.free_buffer,
             artifact_digest: self.artifact_digest.clone(),
@@ -299,7 +303,7 @@ pub fn validate_hash(hash: &str) -> Result<(), PluginError> {
 
 fn validate_manifest(manifest: &PluginManifest, expected_id: &str) -> Result<(), PluginError> {
     if manifest.id != expected_id
-        || manifest.protocol_version != 3
+        || manifest.protocol_version != 4
         || manifest.version.is_empty()
         || manifest.version.len() > 128
         || !manifest.version.is_ascii()
@@ -495,6 +499,7 @@ mod linux {
         validate_manifest(&manifest, &manifest.id)?;
         Ok(Arc::new(Plugin {
             attempt_descriptors: contracts::descriptor_cache(&manifest),
+            observer: observer::load(library)?,
             manifest,
             dispatch,
             free_buffer,
@@ -712,12 +717,12 @@ mod tests {
             "id":"fixture","version":"1","operations":["responses"],"commands":["echo"],
         });
         assert!(serde_json::from_value::<PluginManifest>(value.clone()).is_err());
-        for version in [1, 2, 3, 4] {
+        for version in [1, 2, 3, 4, 5] {
             value["protocol_version"] = version.into();
             let manifest = serde_json::from_value(value.clone()).unwrap();
             assert_eq!(
                 validate_manifest(&manifest, "fixture").is_ok(),
-                version == 3
+                version == 4
             );
         }
     }

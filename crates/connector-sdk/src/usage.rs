@@ -3,9 +3,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const USAGE_PARSE: &str = "usage.parse/v1";
 pub const MAX_USAGE_BYTES: usize = 2 * 1024 * 1024;
-pub const MAX_USAGE_INTERFACE_BYTES: usize = 64;
+pub const MAX_OBSERVER_INTERFACE_BYTES: usize = 64;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -18,16 +17,16 @@ pub enum UsageFormat {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "parser", rename_all = "snake_case", deny_unknown_fields)]
-pub enum UsageDescriptor {
+pub enum ObservationPlan {
     General { format: UsageFormat },
-    Plugin { interface: String },
+    Native { interface: String },
 }
 
-impl UsageDescriptor {
+impl ObservationPlan {
     pub fn validate_bounds(&self) -> bool {
         match self {
             Self::General { .. } => true,
-            Self::Plugin { interface } => valid_interface(interface),
+            Self::Native { interface } => valid_interface(interface),
         }
     }
 }
@@ -59,45 +58,151 @@ impl CanonicalUsage {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct UsageParseInput {
-    pub operation: String,
-    pub interface: String,
-}
-
-impl UsageParseInput {
-    pub fn validate_bounds(&self, body: &[u8]) -> bool {
-        matches!(
-            self.operation.as_str(),
-            "chat_completion"
-                | "responses"
-                | "responses-ws"
-                | "web_search"
-                | "images_generation"
-                | "images_edit"
-        ) && valid_interface(&self.interface)
-            && body.len() <= MAX_USAGE_BYTES
-            && serde_json::from_slice::<Value>(body).is_ok_and(|usage| usage.is_object())
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct UsageParseOutput {
-    pub usage: Option<CanonicalUsage>,
-}
-
-impl UsageParseOutput {
-    pub fn validate_bounds(&self) -> bool {
-        self.usage.as_ref().is_none_or(CanonicalUsage::validate)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParsedGeneralUsage {
     pub usage: CanonicalUsage,
     pub was_clamped: bool,
+}
+
+/// Takes ownership without copying attribution or other large nested fields.
+/// A null counter clears earlier usage only if no other envelope supplies it.
+pub fn take_general_usage(mut event: Value) -> Option<Value> {
+    let mut fallback = None;
+    for envelope in [None, Some("response"), Some("message")] {
+        let parent = match envelope {
+            Some(key) => event.get_mut(key),
+            None => Some(&mut event),
+        };
+        if let Some(usage) = parent.and_then(|v| v.get_mut("usage")) {
+            if !usage.is_null() {
+                return Some(usage.take());
+            }
+            fallback = Some(Value::Null);
+        }
+    }
+    fallback
+}
+
+pub fn is_terminal_usage_event(format: UsageFormat, value: &Value) -> bool {
+    match format {
+        UsageFormat::OpenAiChatCompletions => value
+            .get("choices")
+            .and_then(Value::as_array)
+            .is_some_and(|choices| {
+                // OpenAI emits a final usage-only chunk with `choices: []`,
+                // while DeepSeek-compatible streams may attach usage to the
+                // chunk carrying `finish_reason`. Treat both as terminal
+                // usage summaries so a later OpenAI summary supersedes an
+                // earlier finish-chunk value.
+                choices.is_empty()
+                    || choices.iter().any(|choice| {
+                        choice
+                            .get("finish_reason")
+                            .is_some_and(|reason| !reason.is_null())
+                    })
+            }),
+        UsageFormat::OpenAiResponses => {
+            matches!(
+                value.get("type").and_then(Value::as_str),
+                Some(
+                    "response.completed"
+                        | "response.failed"
+                        | "response.incomplete"
+                        | "response.cancelled"
+                )
+            )
+        }
+        UsageFormat::OpenAiImages | UsageFormat::AnthropicMessages => false,
+    }
+}
+
+/// Cumulative counters belong to one upstream attempt, never to the connector.
+#[derive(Clone)]
+pub struct GeneralUsageObserver {
+    format: UsageFormat,
+    counters: AnthropicUsageSnapshot,
+}
+
+impl GeneralUsageObserver {
+    #[must_use]
+    pub fn new(format: UsageFormat) -> Self {
+        Self {
+            format,
+            counters: AnthropicUsageSnapshot::default(),
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.counters = AnthropicUsageSnapshot::default();
+    }
+
+    pub fn observe(&mut self, usage: &Value) -> Option<ParsedGeneralUsage> {
+        if self.format == UsageFormat::AnthropicMessages {
+            return self
+                .counters
+                .observe(usage)
+                .map(|usage| ParsedGeneralUsage {
+                    usage,
+                    was_clamped: false,
+                });
+        }
+        parse_general_usage_with_diagnostics(self.format, usage)
+    }
+}
+
+#[derive(Clone)]
+struct AnthropicUsageSnapshot {
+    input: Option<i64>,
+    cached: Option<i64>,
+    written: Option<i64>,
+    output: Option<i64>,
+}
+
+impl Default for AnthropicUsageSnapshot {
+    fn default() -> Self {
+        Self {
+            input: None,
+            cached: Some(0),
+            written: Some(0),
+            output: None,
+        }
+    }
+}
+
+impl AnthropicUsageSnapshot {
+    fn observe(&mut self, value: &Value) -> Option<CanonicalUsage> {
+        if !value.is_object() {
+            self.input = None;
+            self.cached = None;
+            self.written = None;
+            self.output = None;
+            return None;
+        }
+        // Anthropic stream counters are cumulative snapshots, not increments.
+        for (key, required, counter) in [
+            ("input_tokens", true, &mut self.input),
+            ("cache_read_input_tokens", false, &mut self.cached),
+            ("cache_creation_input_tokens", false, &mut self.written),
+            ("output_tokens", true, &mut self.output),
+        ] {
+            if let Some(value) = value.get(key) {
+                if !required && value.is_null() {
+                    continue;
+                }
+                *counter = token(Some(value));
+            }
+        }
+        Some(CanonicalUsage {
+            input_tokens: self
+                .input?
+                .checked_add(self.cached?)?
+                .checked_add(self.written?)?,
+            cached_input_tokens: self.cached?,
+            cache_write_tokens: self.written?,
+            output_tokens: self.output?,
+            reasoning_tokens: 0,
+        })
+    }
 }
 
 pub fn parse_general_usage(format: UsageFormat, usage: &Value) -> Option<CanonicalUsage> {
@@ -112,22 +217,7 @@ pub fn parse_general_usage_with_diagnostics(
         return None;
     }
     let mut parsed = match format {
-        UsageFormat::AnthropicMessages => {
-            let uncached = token(usage.get("input_tokens"))?;
-            let cached = optional_token(usage, "cache_read_input_tokens")
-                .ok()?
-                .unwrap_or(0);
-            let written = optional_token(usage, "cache_creation_input_tokens")
-                .ok()?
-                .unwrap_or(0);
-            CanonicalUsage {
-                input_tokens: uncached.checked_add(cached)?.checked_add(written)?,
-                cached_input_tokens: cached,
-                cache_write_tokens: written,
-                output_tokens: token(usage.get("output_tokens"))?,
-                reasoning_tokens: 0,
-            }
-        }
+        UsageFormat::AnthropicMessages => AnthropicUsageSnapshot::default().observe(usage)?,
         UsageFormat::OpenAiChatCompletions
         | UsageFormat::OpenAiResponses
         | UsageFormat::OpenAiImages => {
@@ -197,7 +287,7 @@ pub fn parse_general_usage_with_diagnostics(
 
 fn valid_interface(interface: &str) -> bool {
     !interface.is_empty()
-        && interface.len() <= MAX_USAGE_INTERFACE_BYTES
+        && interface.len() <= MAX_OBSERVER_INTERFACE_BYTES
         && interface.bytes().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_-./".contains(&byte)
         })
@@ -446,50 +536,39 @@ mod tests {
             reasoning_tokens: 2,
         };
         assert!(usage.validate());
-        assert!(UsageParseOutput { usage: Some(usage) }.validate_bounds());
         assert!(
-            !UsageParseOutput {
-                usage: Some(CanonicalUsage {
-                    reasoning_tokens: 4,
-                    ..usage
-                })
+            !CanonicalUsage {
+                reasoning_tokens: 4,
+                ..usage
             }
-            .validate_bounds()
+            .validate()
         );
-        assert!(UsageParseOutput { usage: None }.validate_bounds());
     }
 
     #[test]
-    fn custom_parser_contract_is_bounded_and_counter_only() {
-        let input = UsageParseInput {
-            operation: "responses".into(),
-            interface: "anthropic.messages/v1".into(),
-        };
-        assert!(input.validate_bounds(br#"{"input_tokens":1,"output_tokens":2}"#));
-        assert!(!input.validate_bounds(b"[]"));
-        assert!(!input.validate_bounds(&vec![b' '; MAX_USAGE_BYTES + 1]));
+    fn observation_interface_is_bounded_and_counter_only() {
         for interface in ["", "../provider", "Provider", "provider path"] {
             assert!(
-                !UsageDescriptor::Plugin {
+                !ObservationPlan::Native {
                     interface: interface.into()
                 }
                 .validate_bounds()
             );
         }
         assert!(
-            !UsageDescriptor::Plugin {
-                interface: "a".repeat(MAX_USAGE_INTERFACE_BYTES + 1)
+            !ObservationPlan::Native {
+                interface: "a".repeat(MAX_OBSERVER_INTERFACE_BYTES + 1)
             }
             .validate_bounds()
         );
         assert!(
-            serde_json::from_value::<UsageDescriptor>(
+            serde_json::from_value::<ObservationPlan>(
                 json!({"parser":"general","format":"anthropic_messages","cost":1})
             )
             .is_err()
         );
         assert!(
-            serde_json::from_value::<UsageParseOutput>(json!({"usage":null,"cost_amount":1}))
+            serde_json::from_value::<crate::Observation>(json!({"usage":null,"cost_amount":1}))
                 .is_err()
         );
         assert_eq!(

@@ -155,7 +155,7 @@ WebSocket Session 从下游握手身份派生稳定 seed，使同一条下游连
 | 独立搜索 | 独立操作、非流式 JSON，不使用 Responses 的 body 变换或压缩；没有可识别 usage 时不估算费用。 |
 | 图片生成与编辑 | 均不使用 affinity。edit 在宿主的有界回放存储上将图片流式编码，插件校验可表达的字段和图片数量；见[Images 实现](openai-images.md#codex-images)。 |
 
-插件在管理员变换后执行请求准备和凭证级隐私归一化；宿主负责最终 Header、目标范围、传输和[原始上游用量](usage-normalization.md)。公共字段以[机器策略](../reference/request-allowlists.json)为准，供应商字段与默认值归插件维护。
+插件在管理员变换后执行请求准备和凭证级隐私归一化。Responses HTTP 和 WebSocket 由插件的 `codex.responses/v1` 观测器解释终态、中断和错误，并复用 SDK 的[计数规则](usage-normalization.md)。宿主校验最终 Header 和目标范围，管理传输、连接生命周期和计费。公共字段以[机器策略](../reference/request-allowlists.json)为准，供应商字段与默认值归插件维护。
 
 派发前未绑定的请求可以排除不可用候选。已绑定会话不改派到其他账号；HTTP 请求或 WS 消息一旦发出，不因 pre-header error、`401` 或连接丢失而重发。`401` 触发按凭证及 observed generation 去重的异步刷新，用于后续请求，不表示本次请求被上游忽略。
 

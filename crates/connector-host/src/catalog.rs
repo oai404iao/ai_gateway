@@ -668,7 +668,7 @@ mod tests {
 
     fn cached_fixture(digest: String) -> LoadedArtifact {
         let manifest: PluginManifest = serde_json::from_value(json!({
-            "id":"fixture","version":"1","protocol_version":3,
+            "id":"fixture","version":"1","protocol_version":4,
             "operations":["responses"],"commands":["echo", "settings.describe/v1",
                 "settings.validate/v1", "settings.compile/v1"]
         }))
@@ -689,6 +689,7 @@ mod tests {
                 artifact_digest: digest.clone(),
                 generation_id: format!("{digest}:unconfigured"),
                 settings: None,
+                observer: None,
             }),
         }
     }
@@ -883,7 +884,7 @@ mod tests {
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let manifest = serde_json::to_vec(&json!({
-            "id":"fixture","version":"1.0.0","protocol_version":3,"operations":["responses"],"commands":["echo"]
+            "id":"fixture","version":"1.0.0","protocol_version":4,"operations":["responses"],"commands":["echo"]
         }))
         .unwrap();
         let info = serde_json::to_vec(&json!({
@@ -967,6 +968,13 @@ mod tests {
                 .auth_mode,
             ai_gateway_connector_sdk::AttemptAuthMode::HostOauth
         );
+        assert!(matches!(
+            &configured
+                .attempt_descriptor("responses")
+                .unwrap()
+                .observation,
+            ai_gateway_connector_sdk::ObservationPlan::Native { .. }
+        ));
         fs::remove_file(&artifact.path).unwrap();
         assert!(catalog.discover().unwrap().is_empty());
         assert_eq!(

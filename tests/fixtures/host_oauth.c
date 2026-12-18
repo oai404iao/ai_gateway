@@ -45,11 +45,12 @@ static int is_urlsafe(const char *value) {
 static uint32_t dispatch(AiGatewayByteSlice command, AiGatewayByteSlice metadata,
                          AiGatewayByteSlice body, AiGatewayCallOutput *output) {
     *output = (AiGatewayCallOutput){0};
-    if (equals(command, "attempt.describe/v1")) {
+    if (equals(command, "attempt.describe/v2")) {
         return emit(output, "{\"auth_mode\":\"host_oauth\",\"capabilities\":{"
                     "\"successful_response_is_sse\":false,\"preserves_affinity_on_failure\":false,"
                     "\"changes_request_body\":false},\"protocols\":[{\"protocol\":\"non_stream\","
-                    "\"response\":\"passthrough\"}]}");
+                    "\"response\":\"passthrough\"}],"
+                    "\"observation\":{\"parser\":\"general\",\"format\":\"open_ai_responses\"}}");
     }
     if (equals(command, "oauth.endpoints/v1")) {
         return emit(output, "{\"result\":{\"issuer\":\"" HOST_OAUTH_ORIGIN "\","
@@ -130,8 +131,8 @@ invalid:
 }
 
 static const char manifest[] =
-    "{\"id\":\"" PLUGIN_ID "\",\"version\":\"1.0.0\",\"protocol_version\":3,\"operations\":[\"responses\"],"
-    "\"commands\":[\"attempt.describe/v1\",\"attempt.target\",\"attempt.headers\",\"attempt.body\","
+    "{\"id\":\"" PLUGIN_ID "\",\"version\":\"1.0.0\",\"protocol_version\":4,\"operations\":[\"responses\"],"
+    "\"commands\":[\"attempt.describe/v2\",\"attempt.target\",\"attempt.headers\",\"attempt.body\","
     "\"oauth.endpoints/v1\",\"oauth.authorize_url/v1\",\"oauth.parse_callback/v1\","
     "\"oauth.exchange_plan/v1\",\"oauth.exchange_parse/v1\",\"oauth.refresh_plan/v1\",\"oauth.refresh_parse/v1\"]}";
 

@@ -27,7 +27,7 @@ use super::codex::{
 use super::oauth::HostOauthCredentialUnavailable;
 use super::request_body::{ImageEditBodyError, ImageEditRequestBody, ReplayableRequestBody};
 use super::response_adapter::ResponseAdapterConfig;
-use super::usage::UsageParserConfig;
+use super::usage::ObservationConfig;
 pub(crate) use host_boundary::sanitize_outbound_request_headers;
 use host_boundary::{apply_plugin_headers, validate_plugin_body, validate_plugin_target};
 
@@ -210,11 +210,11 @@ pub(crate) struct PluginAttempt {
 }
 
 impl PreparedUpstreamAttempt {
-    pub(crate) fn usage_parser(&self, operation: ApiOperation) -> UsageParserConfig {
+    pub(crate) fn observation_config(&self, operation: ApiOperation) -> ObservationConfig {
         match self {
-            Self::OpenAiCompatible => UsageParserConfig::for_operation(operation),
+            Self::OpenAiCompatible => ObservationConfig::for_operation(operation),
             Self::Plugin(attempt) => {
-                UsageParserConfig::for_plugin(&attempt.plugin, attempt.operation)
+                ObservationConfig::for_plugin(&attempt.plugin, attempt.operation)
             }
         }
     }
@@ -296,10 +296,6 @@ impl PreparedUpstreamAttempt {
     #[must_use]
     pub(crate) fn changes_request_body(&self) -> bool {
         matches!(self, Self::Plugin(attempt) if attempt.descriptor.capabilities.changes_request_body)
-    }
-
-    pub(crate) fn uses_codex_websocket_protocol(&self) -> bool {
-        matches!(self, Self::Plugin(attempt) if attempt.is_codex())
     }
 
     pub(crate) fn observe_response(&self, status: StatusCode) {
@@ -651,6 +647,7 @@ pub(crate) mod tests {
         let mut descriptor: AttemptDescriptor = serde_json::from_value(json!({
             "capabilities": {"changes_request_body": false, "preserves_affinity_on_failure": false, "successful_response_is_sse": false},
             "protocols": [{"protocol": "sse", "response": "passthrough"}],
+            "observation": {"parser":"general","format":"open_ai_responses"},
             "context_headers": ["Session-Id", "Authorization", "Cookie", "X-Request-Id"],
         })).unwrap();
         assert_eq!(

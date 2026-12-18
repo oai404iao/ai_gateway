@@ -38,7 +38,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "json-patch",
- "json-skimmer",
  "jsonwebtoken",
  "libc",
  "libsqlite3-sys",
@@ -108,6 +107,7 @@ dependencies = [
 name = "ai-gateway-connector-sdk"
 version = "0.2.0"
 dependencies = [
+ "json-skimmer",
  "serde",
  "serde_json",
  "zeroize",

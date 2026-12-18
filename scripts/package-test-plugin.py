@@ -58,6 +58,10 @@ def main():
     manifest = json.loads(ctypes.string_at(descriptor.manifest.ptr, descriptor.manifest.length))
     if manifest["id"] != fixture_id:
         raise ValueError("unexpected trusted fixture identity")
+    if manifest.get("protocol_version") != 4 or "attempt.describe/v2" not in manifest["commands"]:
+        raise ValueError("fixture requires command protocol 4 and attempt.describe/v2")
+    if fixture_id in ("codex", "example-usage-parser") and not hasattr(library, "ai_gateway_connector_observer_v1"):
+        raise ValueError("native observation fixture lacks ai_gateway_connector_observer_v1")
     architecture = {"x86_64": "x86_64", "aarch64": "aarch64"}.get(platform.machine())
     if not architecture or platform.system() != "Linux":
         raise ValueError("unsupported fixture platform")

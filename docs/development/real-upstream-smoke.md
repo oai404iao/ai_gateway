@@ -107,7 +107,7 @@ Images overrides or an unknown Responses profile fail before Cargo starts.
 
 With `REAL_UPSTREAM_RESPONSES_PROFILE=codex_oauth`, the SSE case sends ordinary client JSON with `Content-Encoding: zstd`; the outer gateway decodes it before applying request policy. SSE and WebSocket clients send `max_output_tokens`, which the target Codex connector removes before dispatch. Both cases must complete and retain terminal usage.
 
-The script omits the unsupported non-streaming Responses case for this external profile. A passing Codex smoke therefore does **not** verify unary Responses or its rejection. Local integration tests load the actual [pinned Codex library](../../tests/fixtures/codex-plugin.json) and verify that a unary request with no eligible channel returns `503 no_healthy_channel` without upstream dispatch or charge. See [protocol selection](usage-normalization.md).
+The script omits the unsupported non-streaming Responses case for this external profile. A passing Codex smoke therefore does **not** verify unary Responses or its rejection. Local integration tests load the [locally built or pinned Codex library](connector-plugins.md#验收边界) and verify that a unary request with no eligible channel returns `503 no_healthy_channel` without upstream dispatch or charge. See [protocol selection](usage-normalization.md).
 
 ## Safety and scope
 

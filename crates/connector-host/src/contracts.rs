@@ -3,7 +3,7 @@
 use ai_gateway_connector_sdk::{
     ATTEMPT_DESCRIBE, AttemptAuthMode, AttemptDescriptor, OAUTH_AUTHORIZE_URL, OAUTH_ENDPOINTS,
     OAUTH_EXCHANGE_PARSE, OAUTH_EXCHANGE_PLAN, OAUTH_PARSE_CALLBACK, OAUTH_REFRESH_PARSE,
-    OAUTH_REFRESH_PLAN, RESPONSE_EVENT, RESPONSE_JSON, ResponseMode, USAGE_PARSE, UsageDescriptor,
+    OAUTH_REFRESH_PLAN, ObservationPlan, RESPONSE_EVENT, RESPONSE_JSON, ResponseMode,
 };
 use serde_json::json;
 
@@ -77,8 +77,8 @@ impl Plugin {
         let descriptor = serde_json::from_value::<AttemptDescriptor>(output.metadata.clone())
             .map_err(|_| PluginError::InvalidCapabilities)?;
         if !descriptor.validate_for_operation(operation)
-            || matches!(&descriptor.usage, Some(UsageDescriptor::Plugin { .. }))
-                && !self.has_command(USAGE_PARSE)
+            || matches!(&descriptor.observation, ObservationPlan::Native { .. })
+                && !self.has_observer()
             || descriptor.auth_mode == AttemptAuthMode::HostOauth
                 && OAUTH_COMMANDS
                     .iter()
@@ -122,6 +122,7 @@ mod tests {
                     Ok(PluginOutput {
                         metadata: json!({
                             "auth_mode": "host_oauth",
+                            "observation": {"parser":"general","format":"open_ai_responses"},
                             "capabilities": {
                                 "preserves_affinity_on_failure": false,
                                 "successful_response_is_sse": false,
@@ -162,7 +163,7 @@ mod tests {
             let manifest = PluginManifest {
                 id: id.into(),
                 version: "1.0.0".into(),
-                protocol_version: 3,
+                protocol_version: 4,
                 operations: vec!["responses".into()],
                 commands: attempt_commands
                     .into_iter()
@@ -179,6 +180,7 @@ mod tests {
                 artifact_digest: String::new(),
                 generation_id: String::new(),
                 settings: None,
+                observer: None,
             }
         };
 

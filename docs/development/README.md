@@ -16,7 +16,7 @@
 | 修改 Codex 生命周期与宿主适配 | [Codex 设计记录](codex-oauth-connector.md) |
 | 修改 Images generation/edit | [Images 转发](openai-images.md) |
 | 实现同格式 JSON/SSE 响应适配 | [响应适配 SDK](connector-response-adapters.md) |
-| 修改用量解析与缓存计数 | [usage 规范化](usage-normalization.md) |
+| 修改响应观测、终态与缓存计数 | [上游响应观测与 usage 规范化](usage-normalization.md) |
 | 修改受限变换 | [Transform DSL](transform-dsl.md) |
 
 公共请求策略以[请求策略 JSON](../reference/request-allowlists.json)为准；供应商特有隐私和

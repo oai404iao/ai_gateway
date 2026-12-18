@@ -22,7 +22,7 @@ use crate::{
         ErrorKeywordMatcher, RequestBillingFactors, RequestLogSink,
         diagnostics::{BoundedBodyCapture, StreamTailBuffer},
         request_billing,
-        usage::{ResponseErrorDetails, SseTerminalOutcome, UsageCollector, UsageParserConfig},
+        usage::{ObservationConfig, ResponseErrorDetails, ResponseObservation, SseTerminalOutcome},
     },
     domain::{
         ApiFormat, ApiOperation, AutomaticDisableSettings, AutomaticDisableTrigger,
@@ -286,7 +286,7 @@ pub(super) struct CompletionContext {
     first_byte_at: Option<Duration>,
     upstream_status: Option<u16>,
     client_visible_status: Option<u16>,
-    usage: UsageCollector,
+    usage: ResponseObservation,
     price_snapshot: ModelPriceSnapshot,
     advanced_billing: CompiledAdvancedBilling,
     billing_multiplier: Decimal,
@@ -300,6 +300,26 @@ pub(super) struct CompletionContext {
     dispatch_attempts: u32,
     error_details: Option<ResponseErrorDetails>,
     diagnostics: DiagnosticsCaptureState,
+}
+
+impl CompletionContext {
+    fn configure_response_capture(&mut self, streaming: bool, upstream_succeeded: bool) {
+        let settings = self.diagnostics.settings;
+        let full_body = self
+            .diagnostics
+            .should_capture_full_body(self.api_operation);
+        if settings.capture_anomalies() || full_body {
+            self.usage.capture_diagnostics();
+        }
+        if full_body || (settings.capture_anomalies() && !upstream_succeeded) {
+            self.diagnostics.body_capture =
+                Some(BoundedBodyCapture::new(settings.max_response_body_bytes()));
+        }
+        if streaming && settings.capture_anomalies() {
+            self.diagnostics.stream_tail =
+                Some(StreamTailBuffer::new(settings.stream_tail_bytes()));
+        }
+    }
 }
 
 struct DiagnosticsCaptureState {
@@ -454,7 +474,7 @@ impl CompletionGuard {
                 first_byte_at: None,
                 upstream_status: None,
                 client_visible_status: None,
-                usage: UsageCollector::for_route(api_operation, channel.connector_kind()),
+                usage: ResponseObservation::new(ObservationConfig::for_operation(api_operation)),
                 price_snapshot: rule.price_snapshot().clone(),
                 advanced_billing: rule.advanced_billing().clone(),
                 billing_multiplier: channel.billing_multiplier(),
@@ -549,7 +569,7 @@ impl CompletionGuard {
             context.upstream_status = None;
             context.client_visible_status = None;
             context.usage =
-                UsageCollector::for_route(context.api_operation, channel.connector_kind());
+                ResponseObservation::new(ObservationConfig::for_operation(context.api_operation));
             context.price_snapshot = rule.price_snapshot().clone();
             context.advanced_billing = rule.advanced_billing().clone();
             context.billing_multiplier = channel.billing_multiplier();
@@ -629,18 +649,19 @@ impl CompletionGuard {
         }
     }
 
-    pub(super) fn set_usage_parser(&mut self, parser: UsageParserConfig) {
+    pub(super) fn set_observation_config(&mut self, parser: ObservationConfig) {
         if let Some(context) = &mut self.context {
-            context.usage.set_parser(parser);
+            context.usage = ResponseObservation::new(parser);
         }
     }
 
     pub(super) fn configure_usage_collector(&mut self, sse: bool, capture_error_body: bool) {
         if let Some(context) = &mut self.context {
-            context.usage.reset(sse);
-            if capture_error_body {
-                context.usage.capture_error_body();
-            }
+            context.usage.configure_http(
+                context.upstream_status.unwrap_or(200),
+                sse,
+                capture_error_body,
+            );
         }
     }
 
@@ -665,19 +686,7 @@ impl CompletionGuard {
                 )
             })
             .collect();
-        let settings = context.diagnostics.settings;
-        if context
-            .diagnostics
-            .should_capture_full_body(context.api_operation)
-            || (settings.capture_anomalies() && !upstream_succeeded)
-        {
-            context.diagnostics.body_capture =
-                Some(BoundedBodyCapture::new(settings.max_response_body_bytes()));
-        }
-        if is_sse && settings.capture_anomalies() {
-            context.diagnostics.stream_tail =
-                Some(StreamTailBuffer::new(settings.stream_tail_bytes()));
-        }
+        context.configure_response_capture(is_sse, upstream_succeeded);
     }
 
     pub(super) fn configure_websocket_diagnostics(&mut self) {
@@ -687,18 +696,7 @@ impl CompletionGuard {
         if !context.diagnostics.recorder.is_enabled() {
             return;
         }
-        let settings = context.diagnostics.settings;
-        if context
-            .diagnostics
-            .should_capture_full_body(context.api_operation)
-        {
-            context.diagnostics.body_capture =
-                Some(BoundedBodyCapture::new(settings.max_response_body_bytes()));
-        }
-        if settings.capture_anomalies() {
-            context.diagnostics.stream_tail =
-                Some(StreamTailBuffer::new(settings.stream_tail_bytes()));
-        }
+        context.configure_response_capture(true, true);
     }
 
     pub(super) fn observe_diagnostic_body_chunk(&mut self, bytes: &[u8]) {
@@ -750,16 +748,23 @@ impl CompletionGuard {
         }
     }
 
-    pub(super) fn observe_websocket_usage(
+    pub(super) fn observe_websocket(
         &mut self,
         bytes: &Bytes,
-        matching_interrupt: bool,
-    ) -> Option<SseTerminalOutcome> {
-        self.context.as_mut().and_then(|context| {
-            context
-                .usage
-                .observe_websocket_event(bytes, matching_interrupt)
-        })
+    ) -> Result<
+        (
+            ai_gateway_connector_sdk::WebSocketEvent,
+            Option<SseTerminalOutcome>,
+        ),
+        (),
+    > {
+        self.context.as_mut().ok_or(())?.usage.websocket(bytes)
+    }
+    pub(super) fn discard_observation(&mut self) {
+        if let Some(context) = &mut self.context {
+            context.usage =
+                ResponseObservation::new(ObservationConfig::for_operation(context.api_operation));
+        }
     }
 
     pub(super) fn observe_upstream_error_body(&mut self, bytes: &Bytes) {
@@ -789,21 +794,21 @@ impl CompletionGuard {
     pub(super) fn finish_transport(&mut self, upstream_succeeded: bool) {
         if let Some(terminal) = self.finalize_usage() {
             self.finish(sse_terminal_request_outcome(terminal, upstream_succeeded));
-        } else if upstream_succeeded && self.requires_responses_terminal() {
+        } else if upstream_succeeded && self.missing_terminal() {
             self.finish_with_message(
                 RequestOutcome::UpstreamBodyError,
                 None,
-                "The upstream Responses stream ended before a terminal event.",
+                "The upstream stream ended before a terminal event.",
             );
         } else {
             self.finish(completed_transport_outcome(upstream_succeeded));
         }
     }
 
-    pub(super) fn requires_responses_terminal(&self) -> bool {
-        self.context.as_ref().is_some_and(|context| {
-            context.api_operation == ApiOperation::Responses && context.usage.is_sse()
-        })
+    pub(super) fn missing_terminal(&self) -> bool {
+        self.context
+            .as_ref()
+            .is_some_and(|context| context.usage.missing_terminal())
     }
 
     pub(super) fn is_openai_responses(&self) -> bool {
@@ -839,7 +844,7 @@ impl CompletionGuard {
     }
 
     pub(super) fn finish(&mut self, outcome: RequestOutcome) {
-        let Some(context) = self.context.take() else {
+        let Some(mut context) = self.context.take() else {
             return;
         };
         let log_outcome = outcome.log_outcome();
@@ -973,7 +978,7 @@ impl CompletionGuard {
                     upstream_body_encoding,
                     upstream_body_bytes,
                     upstream_body_truncated,
-                    terminal_frame: context.usage.terminal_frame().map(str::to_owned),
+                    terminal_frame: context.usage.take_terminal_frame(),
                     stream_tail,
                     usage_diagnostic,
                     request_body,

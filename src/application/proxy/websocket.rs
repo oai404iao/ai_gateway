@@ -7,6 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use ai_gateway_connector_sdk::{WebSocketEvent, WebSocketStateError};
 use axum::{
     extract::ws::{
         CloseFrame, Message as ClientMessage, Utf8Bytes as ClientUtf8Bytes, WebSocket, close_code,
@@ -25,10 +26,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     admission::AdmissionError,
-    application::usage::{
-        PREVIOUS_RESPONSE_NOT_FOUND_CODE, SseTerminalOutcome,
-        WEBSOCKET_CONNECTION_LIMIT_REACHED_CODE,
-    },
+    application::usage::SseTerminalOutcome,
     domain::{
         ApiFormat, ApiKeyPermission, ApiOperation, CompiledAdvancedBilling, CompiledApiKey,
         CompiledChannel, RequestLogSource, RequestProtocol,
@@ -58,6 +56,7 @@ use lifecycle::WebSocketSessionGuard;
 const OPENAI_RESPONSES_FORMAT: ApiFormat = ApiFormat::OpenAiResponses;
 const OPENAI_RESPONSES_WEBSOCKET_BETA: &str = "responses_websockets=2026-02-06";
 const DOWNSTREAM_CONTROL_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+const PREVIOUS_RESPONSE_NOT_FOUND_CODE: &str = "previous_response_not_found";
 const PREVIOUS_RESPONSE_NOT_FOUND_MESSAGE: &str =
     "Previous response was not found. Retrying the full request.";
 
@@ -642,7 +641,8 @@ impl ResponsesWebSocketSession {
                 }
             };
             completion.set_preserve_affinity_on_failure(connector.preserves_affinity_on_failure());
-            completion.set_usage_parser(connector.usage_parser(ApiOperation::ResponsesWebSocket));
+            let observation = connector.observation_config(ApiOperation::ResponsesWebSocket);
+            completion.set_observation_config(observation.clone());
             let prepared = match self.prepare_upstream_attempt(
                 &original_body,
                 &parsed,
@@ -701,6 +701,7 @@ impl ResponsesWebSocketSession {
                         current_channel.upstream_policy(),
                         prepared.policy,
                         MAX_UPSTREAM_MESSAGE_BYTES,
+                        observation,
                     )
                     .await
                     {
@@ -1141,7 +1142,7 @@ async fn relay_upstream_response(
                             RequestOutcome::UpstreamBodyError,
                             Some("upstream_websocket_closed"),
                             &format!(
-                                "The upstream WebSocket failed before response.completed: {error}"
+                                "The upstream WebSocket failed before a terminal event: {error}"
                             ),
                         );
                         send_error(
@@ -1149,7 +1150,7 @@ async fn relay_upstream_response(
                             502,
                             "api_error",
                             "upstream_websocket_closed",
-                            "The upstream WebSocket closed before response.completed.",
+                            "The upstream WebSocket closed before a terminal event.",
                             None,
                         ).await;
                         return SessionAction::Close;
@@ -1159,14 +1160,14 @@ async fn relay_upstream_response(
                         completion.finish_with_message(
                             RequestOutcome::UpstreamBodyError,
                             Some("upstream_websocket_closed"),
-                            "The upstream WebSocket closed before response.completed.",
+                            "The upstream WebSocket closed before a terminal event.",
                         );
                         send_error(
                             client,
                             502,
                             "api_error",
                             "upstream_websocket_closed",
-                            "The upstream WebSocket closed before response.completed.",
+                            "The upstream WebSocket closed before a terminal event.",
                             None,
                         ).await;
                         return SessionAction::Close;
@@ -1175,13 +1176,24 @@ async fn relay_upstream_response(
                 match message {
                     UpstreamMessage::Text(text) => {
                         let original: Bytes = text.into();
-                        completion.observe_diagnostic_body_chunk(&original);
-                        completion.observe_diagnostic_body_chunk(b"\n");
-                        let event = inspect_event(&original);
-                        if event.control.is_some_and(|control| upstream.connection.discard_detached_control(control, event.response_id)) {
+                        if upstream.connection.discard_detached_event(&original) {
                             continue;
                         }
-                        if upstream.connection.has_detached_interrupt(event.response_id) {
+                        completion.observe_diagnostic_body_chunk(&original);
+                        completion.observe_diagnostic_body_chunk(b"\n");
+                        let Ok((event, terminal)) = completion.observe_websocket(&original) else {
+                            completion.discard_observation();
+                            completion.finish_with_message(
+                                RequestOutcome::UpstreamBodyError,
+                                Some("invalid_upstream_websocket_message"),
+                                "The upstream WebSocket event could not be classified.",
+                            );
+                            close_client(client, close_code::ERROR, "invalid upstream event").await;
+                            return SessionAction::Close;
+                        };
+                        let response_id = response_id_digest(event.response_id.as_deref());
+                        if upstream.connection.has_detached_interrupt(response_id) {
+                            completion.discard_observation();
                             completion.finish_with_message(RequestOutcome::UpstreamBodyError, Some("ambiguous_response_id"), "The upstream reused a response ID with an outstanding interrupt.");
                             close_client(client, close_code::ERROR, "ambiguous response identity").await;
                             return SessionAction::Close;
@@ -1190,10 +1202,11 @@ async fn relay_upstream_response(
                         received_text = true;
                         completion.record_first_byte();
                         if event.created && interrupt == InterruptState::None {
-                            created_id = event.response_id;
+                            created_id = response_id;
                         }
                         let ack = event.control.filter(|control| *control != InterruptControl::Metadata);
-                        if !interrupt.accepts_event(&event, created_id, connector.uses_codex_websocket_protocol()) {
+                        if !interrupt.accepts_event(&event, response_id, created_id) {
+                            completion.discard_observation();
                             completion.finish_with_message(
                                 RequestOutcome::UpstreamBodyError,
                                 Some("invalid_interrupt_event"),
@@ -1202,8 +1215,11 @@ async fn relay_upstream_response(
                             close_client(client, close_code::ERROR, "unexpected interruption event").await;
                             return SessionAction::Close;
                         }
-                        let active_interrupt = interrupt != InterruptState::None && event.response_id == created_id;
-                        let terminal = completion.observe_websocket_usage(&original, active_interrupt);
+                        let terminal = terminal.map(|outcome| match outcome {
+                            SseTerminalOutcome::Interrupted if interrupt != InterruptState::None && response_id == created_id => SseTerminalOutcome::Completed,
+                            SseTerminalOutcome::Interrupted => SseTerminalOutcome::Failed,
+                            other => other,
+                        });
                         if let Some(status) =
                             event.status.filter(|status| terminal.is_some()
                                 && (100..600).contains(status) && !(200..300).contains(status))
@@ -1213,10 +1229,11 @@ async fn relay_upstream_response(
                                 connector.observe_response(status_code);
                             }
                         }
-                        if event.state_error.is_none() {
+                        let state_lost = event.state_error != WebSocketStateError::None;
+                        if !state_lost {
                             completion.observe_upstream_error_body(&original);
                         }
-                        let transformed = match if event.state_error.is_some() || ack.is_some() {
+                        let transformed = match if state_lost || ack.is_some() {
                             Ok(original)
                         } else {
                             apply_websocket_event_plan(original, response_plan)
@@ -1256,10 +1273,10 @@ async fn relay_upstream_response(
                             }
                         };
                         let succeeded = terminal == Some(SseTerminalOutcome::Completed)
-                            && event.state_error.is_none();
+                            && !state_lost;
                         if succeeded {
                             // Register ownership before the client can act on this terminal frame.
-                            clients.observe_websocket_completion(&upstream.key, &mut upstream.connection, event.response_id);
+                            clients.observe_websocket_completion(&upstream.key, &mut upstream.connection, response_id);
                         }
                         if !matches!(
                             tokio::time::timeout(
@@ -1280,13 +1297,13 @@ async fn relay_upstream_response(
                                 return relay_late_interrupt_ack(client, upstream, created_id.expect("validated interrupt response ID"), response_plan, idle_timeout).await;
                             }
                             upstream.reusable = succeeded;
-                            let outcome = if event.state_error.is_some() {
+                            let outcome = if state_lost {
                                 RequestOutcome::WebSocketStateLost
                             } else {
                                 sse_terminal_request_outcome(terminal, true)
                             };
                             completion.finish(outcome);
-                            if succeeded && interrupt == InterruptState::None && let Some(id) = created_id && event.response_id == Some(id) {
+                            if succeeded && interrupt == InterruptState::None && let Some(id) = created_id && response_id == Some(id) {
                                 return SessionAction::JustCompleted(id);
                             }
                             return SessionAction::Continue;
@@ -1320,14 +1337,14 @@ async fn relay_upstream_response(
                         completion.finish_with_message(
                             RequestOutcome::UpstreamBodyError,
                             Some("upstream_websocket_closed"),
-                            "The upstream WebSocket closed before response.completed.",
+                            "The upstream WebSocket closed before a terminal event.",
                         );
                         send_error(
                             client,
                             502,
                             "api_error",
                             "upstream_websocket_closed",
-                            "The upstream WebSocket closed before response.completed.",
+                            "The upstream WebSocket closed before a terminal event.",
                             None,
                         ).await;
                         return SessionAction::Close;
@@ -1451,14 +1468,17 @@ async fn relay_late_interrupt_ack(
                     return SessionAction::Close;
                 };
                 let bytes: Bytes = text.into();
-                let event = inspect_event(&bytes);
-                if event.control.is_some_and(|control| upstream.connection.discard_detached_control(control, event.response_id)) {
-                    continue;
-                }
-                let Some(control) = event.control.filter(|control| control.matches(event.response_id, response_id, true)) else {
+                let Some((control, id)) = upstream.connection.inspect_control(&bytes) else {
                     close_client(client, close_code::ERROR, "unexpected interruption event").await;
                     return SessionAction::Close;
                 };
+                if upstream.connection.discard_detached_control(control, id) {
+                    continue;
+                }
+                if id != Some(response_id) && !(control == InterruptControl::Metadata && id.is_none()) {
+                    close_client(client, close_code::ERROR, "unexpected interruption event").await;
+                    return SessionAction::Close;
+                }
                 if !send_interrupt_event(client, bytes, control == InterruptControl::Metadata, response_plan, idle_timeout).await {
                     return SessionAction::Close;
                 }
@@ -1522,9 +1542,9 @@ enum InterruptState {
 impl InterruptState {
     fn accepts_event(
         self,
-        event: &EventInspection,
+        event: &WebSocketEvent,
+        response_id: Option<[u8; 32]>,
         created_id: Option<[u8; 32]>,
-        codex: bool,
     ) -> bool {
         if self != Self::None && !event.parsed {
             false
@@ -1532,11 +1552,11 @@ impl InterruptState {
             event.control,
             Some(InterruptControl::Accepted | InterruptControl::Rejected)
         ) {
-            self == Self::Pending && event.response_id == created_id
+            self == Self::Pending && response_id == created_id
         } else if self != Self::None
-            && (event.completion || (!codex && event.cancelled) || event.response_id.is_some())
+            && (event.completion || event.cancelled || response_id.is_some())
         {
-            event.response_id == created_id
+            response_id == created_id
         } else {
             true
         }
@@ -1570,105 +1590,6 @@ fn matching_interrupt_id(
         );
     }
     Some(frame.response_id)
-}
-
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
-enum WebSocketStateError {
-    #[default]
-    None,
-    ConnectionLimitReached,
-    PreviousResponseNotFound,
-}
-
-impl WebSocketStateError {
-    const fn is_none(self) -> bool {
-        matches!(self, Self::None)
-    }
-
-    const fn is_some(self) -> bool {
-        !self.is_none()
-    }
-}
-
-#[derive(Default)]
-struct EventInspection {
-    parsed: bool,
-    created: bool,
-    completion: bool,
-    cancelled: bool,
-    control: Option<InterruptControl>,
-    status: Option<u16>,
-    state_error: WebSocketStateError,
-    response_id: Option<[u8; 32]>,
-}
-
-#[derive(Deserialize)]
-struct EventInspectionProbe<'a> {
-    #[serde(borrow, rename = "type")]
-    kind: Option<&'a str>,
-    #[serde(default, borrow)]
-    response_id: Option<std::borrow::Cow<'a, str>>,
-    #[serde(default, alias = "status_code")]
-    status: Option<u16>,
-    #[serde(default, borrow)]
-    error: Option<EventErrorProbe<'a>>,
-    #[serde(default, borrow)]
-    response: Option<&'a serde_json::value::RawValue>,
-}
-
-#[derive(Deserialize)]
-struct EventResponseProbe<'a> {
-    #[serde(default, borrow)]
-    id: Option<std::borrow::Cow<'a, str>>,
-}
-
-#[derive(Deserialize)]
-struct EventErrorProbe<'a> {
-    #[serde(borrow)]
-    code: Option<&'a str>,
-}
-
-fn inspect_event(bytes: &[u8]) -> EventInspection {
-    let Ok(probe) = serde_json::from_slice::<EventInspectionProbe<'_>>(bytes) else {
-        return EventInspection::default();
-    };
-    let state_error = if probe.kind == Some("error") {
-        match probe.error.and_then(|error| error.code) {
-            Some(WEBSOCKET_CONNECTION_LIMIT_REACHED_CODE) => {
-                WebSocketStateError::ConnectionLimitReached
-            }
-            Some(PREVIOUS_RESPONSE_NOT_FOUND_CODE) => WebSocketStateError::PreviousResponseNotFound,
-            _ => WebSocketStateError::None,
-        }
-    } else {
-        WebSocketStateError::None
-    };
-    let control = InterruptControl::from_kind(probe.kind);
-    let completion = matches!(
-        probe.kind,
-        Some("response.completed" | "response.incomplete" | "response.failed")
-    );
-    EventInspection {
-        parsed: true,
-        created: probe.kind == Some("response.created"),
-        completion,
-        cancelled: probe.kind == Some("response.cancelled"),
-        control,
-        status: probe.status,
-        state_error,
-        response_id: if control.is_some() {
-            response_id_digest(probe.response_id.as_deref())
-        } else if completion || probe.response.is_some() {
-            probe
-                .response
-                .and_then(|response| {
-                    serde_json::from_str::<EventResponseProbe<'_>>(response.get()).ok()
-                })
-                .and_then(|response| response_id_digest(response.id.as_deref()))
-        } else {
-            response_id_digest(probe.response_id.as_deref())
-        },
-    }
 }
 
 fn record_connection_failure(error: UpstreamWebSocketError, completion: &mut CompletionGuard) {

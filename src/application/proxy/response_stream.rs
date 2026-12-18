@@ -185,8 +185,7 @@ pub(super) async fn response_from_upstream(
             adapted
         };
         completion.record_first_byte();
-        completion.finalize_usage();
-        completion.finish(RequestOutcome::Succeeded);
+        completion.finish_transport(upstream_status.is_success());
         let mut response = Response::new(Body::from(adapted));
         *response.status_mut() = status;
         *response.headers_mut() = headers;
@@ -605,7 +604,8 @@ fn finish_stream(state: &mut StreamState) -> Option<BodyStreamError> {
     if let Some(adapter) = &mut state.response_adapter
         && adapter.finish().is_err()
     {
-        if state.completion.requires_responses_terminal() {
+        state.completion.finalize_usage();
+        if state.completion.missing_terminal() {
             state.completion.finish_transport(state.upstream_succeeded);
         }
         return Some(fail_response_adapter(state));
@@ -619,10 +619,13 @@ fn adapt_stream_frame(
     frame: &Bytes,
 ) -> Result<(), crate::application::response_adapter::ResponseAdaptationError> {
     state.completion.observe_upstream_error_body(frame);
-    let terminal = state
-        .completion
-        .observe_usage(frame)
-        .or_else(|| state.completion.finalize_usage());
+    let terminal = state.completion.observe_usage(frame).or_else(|| {
+        if state.upstream.is_none() {
+            state.completion.finalize_usage()
+        } else {
+            None
+        }
+    });
     let adapter = state.response_adapter.as_mut().expect("response adapter");
     let frames = adapter.adapt_frame(frame)?;
     for frame in frames {
@@ -684,10 +687,10 @@ pub(super) const fn sse_terminal_request_outcome(
 ) -> RequestOutcome {
     match (terminal, upstream_succeeded) {
         (SseTerminalOutcome::Completed, true) => RequestOutcome::Succeeded,
-        (SseTerminalOutcome::Failed, true) => RequestOutcome::UpstreamSseError,
-        (SseTerminalOutcome::Completed | SseTerminalOutcome::Failed, false) => {
-            RequestOutcome::UpstreamHttpError
+        (SseTerminalOutcome::Failed | SseTerminalOutcome::Interrupted, true) => {
+            RequestOutcome::UpstreamSseError
         }
+        (_, false) => RequestOutcome::UpstreamHttpError,
     }
 }
 

@@ -1,4 +1,4 @@
-"""Connector-selected pure usage normalization with unchanged wire response bytes."""
+"""Connector-selected response observation with unchanged wire response bytes."""
 
 from collections import Counter
 from decimal import Decimal
@@ -42,8 +42,8 @@ def prepare_usage_fixture(resources):
             return package.extractfile(found[0]).read(limit + 1)
         manifest = json.loads(read_member("manifest.json", 65536))
         build = json.loads(read_member("build-info.json", 65536))
-        check(manifest["id"] == PLUGIN_ID and manifest["protocol_version"] == 3
-              and "responses" in manifest["operations"] and "usage.parse/v1" in manifest["commands"]
+        check(manifest["id"] == PLUGIN_ID and manifest["protocol_version"] == 4
+              and "responses" in manifest["operations"] and "attempt.describe/v2" in manifest["commands"]
               and not any(command.startswith("response.") for command in manifest["commands"]),
               "usage parser manifest mismatch")
         check(build["library_sha256"] == fixture["sha256"], "usage parser package digest mismatch")
@@ -72,9 +72,9 @@ def verify_usage_settlement(data, key_id, baseline, capability_id):
         nonlocal logs
         logs = request(data["console"], f"/console/v1/request-logs?api_key_id={key_id}",
                        token=data["token"])[0]["items"]
-        return len(logs) == 5 and all(log["billed_at"] for log in logs)
+        return len(logs) == 6 and all(log["billed_at"] for log in logs)
     wait_until(ready)
-    check(Counter(log["request_protocol"] for log in logs) == {"non_stream": 3, "sse": 2},
+    check(Counter(log["request_protocol"] for log in logs) == {"non_stream": 3, "sse": 3},
           "usage normalization protocol count mismatch")
     for log in logs:
         check(log["outcome"] == "succeeded" and log["response_status_code"] == 200
@@ -85,7 +85,7 @@ def verify_usage_settlement(data, key_id, baseline, capability_id):
         check(all(log[field] == value for field, value in CANONICAL.items()),
               "connector/interface canonical usage mismatch")
         check(Decimal(log["cost_amount"]) == Decimal("0.000006"), "usage normalization cost mismatch")
-    cost = Decimal("0.000030")
+    cost = Decimal("0.000036")
     me = request(data["console"], "/console/v1/me", token=data["token"])[0]
     key = request(data["console"], f"/console/v1/api-keys/{key_id}", token=data["token"])[0]
     check(Decimal(me["balance_amount"]) == baseline - cost, "usage normalization balance mismatch")
@@ -146,18 +146,17 @@ def exercise_usage_normalization(resources, data, fixture):
             "allowed_group_ids": [group["id"]], "allowed_channel_ids": []})
         resources.secret_values.append(key["secret"])
         scenarios = []
-        for parser_profile, streams in (("openai", (False, True)), ("anthropic", (False, True)),
-                                        ("custom", (False,))):
+        for parser_profile in ("openai", "anthropic", "custom"):
             settings, headers = api(path + "/settings")
             write(path + "/settings", "PUT", {
                 "schema_version": settings["schema_version"], "values": {"profile": parser_profile}},
                 headers["ETag"])
             upstream.profile = parser_profile
-            for stream in streams:
+            for stream in (False, True):
                 expected = fixture_payload(parser_profile, stream)
                 verify_usage_passthrough(*usage_request(data, key["secret"], stream), expected)
                 scenarios.append({"id": f"plugin-usage-{parser_profile}-{'sse' if stream else 'json'}",
                                   "status": "passed"})
-        check(len(upstream.evidence) == 5 and not upstream.errors, "usage fixture dispatch mismatch")
+        check(len(upstream.evidence) == 6 and not upstream.errors, "usage fixture dispatch mismatch")
         settlement = verify_usage_settlement(data, key["id"], baseline, capability["id"])
         return scenarios, settlement

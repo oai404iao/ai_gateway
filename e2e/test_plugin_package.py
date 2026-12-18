@@ -20,16 +20,16 @@ SPEC.loader.exec_module(PACKAGE)
 
 
 class PluginPackageTests(unittest.TestCase):
-    def invoke(self, library, source, output, fixture_id):
-        manifest = {"id": fixture_id, "version": "0.2.0", "protocol_version": 3,
-                    "operations": ["responses"], "commands": ["attempt.describe/v1"]}
+    def invoke(self, library, source, output, fixture_id, *, protocol=4, observer=True):
+        manifest = {"id": fixture_id, "version": "0.2.0", "protocol_version": protocol,
+                    "operations": ["responses"], "commands": ["attempt.describe/v2"]}
         payload = json.dumps(manifest).encode()
         buffer = ctypes.create_string_buffer(payload)
         descriptor = PACKAGE.Descriptor(
             1, ctypes.sizeof(PACKAGE.Descriptor),
             PACKAGE.ByteSlice(ctypes.addressof(buffer), len(payload)), 1, 1,
         )
-        native = Mock()
+        native = Mock(spec=["ai_gateway_connector_entry_v1"] + (["ai_gateway_connector_observer_v1"] if observer else []))
         native.ai_gateway_connector_entry_v1.return_value = ctypes.pointer(descriptor)
         args = ["package-test-plugin.py", str(library), str(source), str(output)]
         if fixture_id != "codex":
@@ -43,6 +43,15 @@ class PluginPackageTests(unittest.TestCase):
         finally:
             os.umask(previous)
         return manifest
+
+    def test_refuses_stale_protocol_and_missing_native_observer_before_packaging(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for fixture_id in ("codex", "example-usage-parser"):
+                with self.assertRaisesRegex(ValueError, "protocol 4"):
+                    self.invoke(root / "fixture.so", root, root, fixture_id, protocol=3)
+                with self.assertRaisesRegex(ValueError, "observer_v1"):
+                    self.invoke(root / "fixture.so", root, root, fixture_id, observer=False)
 
     def assert_package(self, directory, archive, library, license_file, manifest):
         expected_build = {

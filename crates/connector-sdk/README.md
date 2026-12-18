@@ -1,10 +1,11 @@
 # Connector SDK
 
-> Status: Current native ABI v1 contract.
+> Status: Current command protocol 4, native ABI v1.
 
 Build native connector libraries with this SDK, or use its C header to implement
-the same ABI in another language. A connector prepares provider-specific requests;
-the gateway still owns transport, admission, persistence and billing. The built-in
+the same ABI in another language. A connector prepares provider-specific requests and
+interprets upstream responses. The gateway owns transport, admission,
+persistence and billing. The built-in
 `general` connector needs no separate library.
 
 Start with a runnable example, then read the ownership and installation rules
@@ -16,7 +17,7 @@ and match any provider-specific host adapter.
 | --- | --- |
 | Forward Responses without body reserialization | [Responses example](examples/responses.rs) |
 | Adapt same-format Chat/Responses JSON or SSE text | [Response adapter example](examples/response_adapter.rs) |
-| Normalize actual upstream usage without rewriting responses | [Usage parser example](examples/usage_parser.rs) |
+| Observe raw responses without rewriting them | [Observer example](examples/usage_parser.rs) |
 | Implement the native boundary directly | [C ABI and allocation](#c-abi-and-allocation) and [C header](include/ai_gateway_connector.h) |
 | Install and activate a trusted artifact | [Installation and trust](#installation-and-trust) |
 
@@ -49,7 +50,7 @@ configured base URL (including any base path); for example,
 `https://upstream.example` becomes `https://upstream.example/v1/responses`.
 It supports `non_stream` and `sse`, not WebSocket or Images.
 
-The [response adapter example](examples/response_adapter.rs) declares protocol 3
+The [response adapter example](examples/response_adapter.rs) declares protocol 4
 and explicitly opts into same-format Chat Completions and Responses JSON/SSE
 response adaptation:
 
@@ -67,39 +68,46 @@ invalid **test fixtures**, not examples of permissible production adaptation.
 Normal mode modifies content text only, keeps usage/terminal events unchanged,
 and emits no events on finish. JSON uses `label + text`; SSE text deltas use
 `label + request-local text-event count + ":" + text`, starting at 1.
-See the [response contract](docs/commands.md#bounded-response-adaptation-protocol-3)
+See the [response contract](docs/commands.md#bounded-response-adaptation-protocol-4)
 and [host design](../../docs/development/connector-response-adapters.md) for
 limits, state isolation, and implementation status.
 
-## Usage normalization
+## Response observation
 
-`parse_general_usage(UsageFormat, &usage_object)` is a pure shared parser for
-OpenAI Chat Completions, Responses, Images, and Anthropic Messages usage.
-Its `CanonicalUsage` preserves the gateway's five token counters; it does not
-return prices, balances, settlement instructions, or other financial facts.
-Input totals include cache reads/writes, and output totals include reasoning.
-Invalid or incomplete counters return `None`, not an inferred total.
+Return an `observation` plan from `attempt.describe/v2` for every operation.
+Choose it by the upstream interface, independently of the `response` mode:
 
-A protocol-3 `AttemptDescriptor` may select `usage: {"parser":"general",
-"format":"anthropic_messages"}` or a custom `usage.parse/v1` parser. Select the
-actual upstream interface for this connector and operation, not the client's
-requested format. Plugins can reuse the shared general parser instead of
-duplicating provider counter arithmetic. Omission preserves the host's existing
-default. Usage selection is independent of JSON/SSE response adaptation;
-Codex protocol 3 can select usage while retaining response pass-through.
-See [the usage command contract](docs/commands.md#usage-normalization).
+- For a standard format, use `{"parser":"general","format":"open_ai_responses"}`.
+  The host runs `GeneralObserver` locally. You do not need an observer export.
+- For custom semantics, use `{"parser":"native","interface":"vendor.events/v1"}`.
+  Export `export_observer!(factory)` alongside `export_plugin!(manifest, dispatch)`.
+  The factory receives `ObserverStart` and returns `Option<Box<dyn ResponseObserver>>`.
+  This box stays in the plugin. The host gets an opaque handle, never a Rust object.
 
-The [usage parser example](examples/usage_parser.rs), ID
-`example-usage-parser`, supports both Chat and Responses with response
-pass-through. Its `profile` setting selects `openai`, `anthropic`, `custom`, or
-the deliberately invalid test mode `invalid_custom`; the default is `openai`.
-The custom profile delegates its raw usage object to the general Anthropic
-parser rather than duplicating token arithmetic.
+A plugin can use `GeneralObserver::new` with `with_classifier` to replace
+terminal rules, `with_projection_keys` to keep extra fields in oversized SSE
+frames, and `with_websocket_controls` for additional control events. For a
+different envelope, implement `ResponseObserver::push` directly. Reuse
+`GeneralUsageObserver` for cumulative counters or `parse_general_usage` for
+one complete usage object. Do not estimate missing counts or return prices.
+
+The [observer example](examples/usage_parser.rs), ID `example-usage-parser`,
+forwards Chat and Responses unchanged. Its `profile` setting selects a local
+OpenAI observer by default. `anthropic` selects the local Anthropic observer.
+`custom` opens the same Anthropic observer inside the plugin through the
+native table. The tests split input across calls and reject an unknown
+interface. See the [observation contract](docs/commands.md#response-observation)
+for snapshot semantics, error handling and limits.
 
 ```sh
 cargo build --locked -p ai-gateway-connector-sdk --example usage_parser
 cargo test --locked -p ai-gateway-connector-sdk --example usage_parser
+cargo test --locked -p ai-gateway-connector-host observer::tests
 ```
+
+For an unpublished SDK, follow the [local Codex build steps](../../docs/development/connector-plugins.md#验收边界).
+Pin the SDK commit in the connector repository before building a release.
+Upgrade or roll back the gateway and connector together.
 
 ## Dispatch ownership
 
@@ -113,14 +121,18 @@ the ABI.
 ## C ABI and allocation
 
 [`include/ai_gateway_connector.h`](include/ai_gateway_connector.h) defines the
-single exported symbol, `ai_gateway_connector_entry_v1`. The entry function
+required entry point, `ai_gateway_connector_entry_v1`. The entry function
 returns an immutable process-lived descriptor containing ABI version, exact
 structure size, manifest JSON bytes, dispatch, and buffer release pointers.
 The descriptor and functions must remain valid for the process lifetime.
 The host and library must target the same platform architecture and C calling
 convention; the ABI is not a wire protocol.
 
-Lengths are unsigned 64-bit integers. Inputs are borrowed until dispatch
+The optional `ai_gateway_connector_observer_v1` entry point returns a separate
+[observer table](docs/commands.md#native-observer-abi). Its output slices are
+borrowed, not dispatch allocations. Never pass them to `free_buffer`.
+
+For dispatch, lengths are unsigned 64-bit integers. Inputs are borrowed until dispatch
 returns. A zero-length input may have a null pointer. Dispatch initializes
 both output buffers on **every** return path. Empty output buffers must use
 `{NULL, 0}`; nonempty buffers must be distinct allocations, readable for their
@@ -154,8 +166,9 @@ doing so can expose credentials embedded in panic payloads.
 
 ## Sensitive data lifetime
 
-The host zeroizes its serialized metadata scratch bytes, and validated plugin
-output byte allocations are wiped before release. The SDK wipes owned output
+The host zeroizes its serialized metadata scratch bytes and wipes validated
+dispatch output allocations before release. The SDK owns and wipes its native
+observation output buffer on replacement or session drop. The SDK wipes owned output
 JSON strings/keys and temporary output bodies after serialization or rejection.
 `PluginOutput` debug formatting is redacted.
 
@@ -185,7 +198,7 @@ malformed foreign pointer, or native plugin misbehavior can bypass cleanup.
 These ABI ceilings do not replace the smaller settings, usage and response
 limits in the [command contract](docs/commands.md).
 
-All manifests require `id`, `version`, `protocol_version: 3`, `operations`, and
+All manifests require `id`, `version`, `protocol_version: 4`, `operations`, and
 `commands`; omitted or unknown fields fail closed. Each routable plugin supplies
 a descriptor for every declared operation. The native C ABI remains version 1.
 IDs match `[a-z][a-z0-9_-]{0,63}`; `general` is reserved. Version is

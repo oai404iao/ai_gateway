@@ -1,11 +1,11 @@
-//! Pure usage normalization fixture; response bytes and all transport remain host-owned.
+//! Passthrough fixture with settings-selected SDK and native observers.
 
 use ai_gateway_connector_sdk::{
-    ATTEMPT_DESCRIBE, AttemptCapabilities, AttemptDescriptor, ConnectorProtocol, PluginCallError,
-    PluginManifest, PluginOutput, PluginSettingsDescriptor, PluginSettingsDocument,
-    ProtocolCapability, ResponseMode, SETTINGS_COMPILE, SETTINGS_DESCRIBE, SETTINGS_VALIDATE,
-    USAGE_PARSE, UsageDescriptor, UsageFormat, UsageParseInput, UsageParseOutput, export_plugin,
-    parse_general_usage, zeroize_json,
+    ATTEMPT_DESCRIBE, AttemptCapabilities, AttemptDescriptor, ConnectorProtocol, GeneralObserver,
+    ObservationPlan, ObserverStart, PluginCallError, PluginManifest, PluginOutput,
+    PluginSettingsDescriptor, PluginSettingsDocument, ProtocolCapability, ResponseMode,
+    ResponseObserver, SETTINGS_COMPILE, SETTINGS_DESCRIBE, SETTINGS_VALIDATE, UsageFormat,
+    export_observer, export_plugin, zeroize_json,
 };
 use serde_json::{Value, json};
 
@@ -13,7 +13,7 @@ const INTERFACE: &str = "fixture.anthropic/v1";
 
 fn manifest() -> PluginManifest {
     PluginManifest {
-        protocol_version: 3,
+        protocol_version: 4,
         id: "example-usage-parser".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         operations: vec!["chat_completion".into(), "responses".into()],
@@ -22,7 +22,6 @@ fn manifest() -> PluginManifest {
             "attempt.body",
             "attempt.target",
             "attempt.headers",
-            USAGE_PARSE,
             SETTINGS_DESCRIBE,
             SETTINGS_VALIDATE,
             SETTINGS_COMPILE,
@@ -41,8 +40,7 @@ fn settings_descriptor() -> PluginSettingsDescriptor {
             "options":[
                 {"value":"openai","label":{"en":"General OpenAI"}},
                 {"value":"anthropic","label":{"en":"General Anthropic"}},
-                {"value":"custom","label":{"en":"Custom pure parser"}},
-                {"value":"invalid_custom","label":{"en":"Invalid canonical counters"}}
+                {"value":"custom","label":{"en":"Native observer"}}
             ]}],
         "defaults":{"profile":"openai"}
     }))
@@ -106,18 +104,18 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
     let defaults = settings_descriptor().defaults;
     let settings = metadata.get("settings").unwrap_or(&defaults);
     let profile = settings["profile"].as_str().ok_or_else(invalid)?;
-    let usage = match profile {
-        "openai" => UsageDescriptor::General {
+    let observation = match profile {
+        "openai" => ObservationPlan::General {
             format: if operation == "chat_completion" {
                 UsageFormat::OpenAiChatCompletions
             } else {
                 UsageFormat::OpenAiResponses
             },
         },
-        "anthropic" => UsageDescriptor::General {
+        "anthropic" => ObservationPlan::General {
             format: UsageFormat::AnthropicMessages,
         },
-        "custom" | "invalid_custom" => UsageDescriptor::Plugin {
+        "custom" => ObservationPlan::Native {
             interface: INTERFACE.into(),
         },
         _ => return Err(invalid()),
@@ -132,8 +130,9 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
                     response: ResponseMode::Passthrough,
                 })
                 .collect(),
-            usage: Some(usage),
+            observation,
             auth_mode: Default::default(),
+            websocket_limit_header: None,
             context_headers: Vec::new(),
         }),
         "attempt.body" => Ok(PluginOutput {
@@ -162,27 +161,6 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
             }
             output(json!({"url":url}))
         }
-        USAGE_PARSE => {
-            if !matches!(profile, "custom" | "invalid_custom") {
-                return Err(invalid());
-            }
-            let input = UsageParseInput {
-                operation: operation.into(),
-                interface: metadata["interface"].as_str().ok_or_else(invalid)?.into(),
-            };
-            if input.interface != INTERFACE || !input.validate_bounds(body) {
-                return Err(invalid());
-            }
-            let mut raw: Value = serde_json::from_slice(body).map_err(|_| invalid())?;
-            let mut usage = parse_general_usage(UsageFormat::AnthropicMessages, &raw);
-            zeroize_json(&mut raw);
-            if profile == "invalid_custom"
-                && let Some(usage) = usage.as_mut()
-            {
-                usage.cached_input_tokens = usage.input_tokens.saturating_add(1);
-            }
-            output(UsageParseOutput { usage })
-        }
         _ => Err(PluginCallError::new(
             "unsupported_command",
             "Command is not implemented",
@@ -190,17 +168,28 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
     }
 }
 
+fn observer(start: ObserverStart) -> Option<Box<dyn ResponseObserver>> {
+    if start.interface != INTERFACE
+        || !matches!(start.operation.as_str(), "chat_completion" | "responses")
+    {
+        return None;
+    }
+    Some(Box::new(GeneralObserver::new(
+        UsageFormat::AnthropicMessages,
+        start,
+    )))
+}
+
 export_plugin!(manifest, dispatch);
+export_observer!(observer);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ai_gateway_connector_sdk::{
-        ByteSlice, CallOutput, CanonicalUsage, MAX_USAGE_BYTES, STATUS_OK,
-    };
+    use ai_gateway_connector_sdk::{CanonicalUsage, ObservationInput, ObservationWire};
 
     fn metadata(profile: &str) -> Value {
-        json!({"operation":"responses","interface":INTERFACE,"settings":{"profile":profile}})
+        json!({"operation":"responses","settings":{"profile":profile}})
     }
 
     fn canonical() -> CanonicalUsage {
@@ -226,19 +215,19 @@ mod tests {
         for (profile, expected) in [
             (
                 "openai",
-                UsageDescriptor::General {
+                ObservationPlan::General {
                     format: UsageFormat::OpenAiResponses,
                 },
             ),
             (
                 "anthropic",
-                UsageDescriptor::General {
+                ObservationPlan::General {
                     format: UsageFormat::AnthropicMessages,
                 },
             ),
             (
                 "custom",
-                UsageDescriptor::Plugin {
+                ObservationPlan::Native {
                     interface: INTERFACE.into(),
                 },
             ),
@@ -246,7 +235,7 @@ mod tests {
             let result = dispatch(ATTEMPT_DESCRIBE, metadata(profile), &[]).unwrap();
             let result: AttemptDescriptor = serde_json::from_value(result.metadata).unwrap();
             assert!(result.validate_for_operation("responses"));
-            assert_eq!(result.usage, Some(expected));
+            assert_eq!(result.observation, expected);
             assert!(
                 result
                     .protocols
@@ -257,68 +246,53 @@ mod tests {
         }
     }
 
-    #[test]
-    fn custom_parser_reuses_general_pure_parser_and_never_fabricates_unknown_usage() {
-        let raw = br#"{"input_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":0,"output_tokens":2}"#;
-        let result = dispatch(USAGE_PARSE, metadata("custom"), raw).unwrap();
-        assert!(result.body.is_empty());
-        let result: UsageParseOutput = serde_json::from_value(result.metadata).unwrap();
-        assert_eq!(result.usage, Some(canonical()));
-        assert!(result.validate_bounds());
-        let malformed = br#"{"input_tokens":-1,"output_tokens":2}"#;
-        let result = dispatch(USAGE_PARSE, metadata("custom"), malformed).unwrap();
-        let result: UsageParseOutput = serde_json::from_value(result.metadata).unwrap();
-        assert!(result.usage.is_none());
-        let result = dispatch(USAGE_PARSE, metadata("invalid_custom"), raw).unwrap();
-        let result: UsageParseOutput = serde_json::from_value(result.metadata).unwrap();
-        assert!(!result.validate_bounds());
-        assert!(result.usage.unwrap().cached_input_tokens > canonical().input_tokens);
-        assert!(dispatch(USAGE_PARSE, metadata("custom"), b"[]").is_err());
-        assert!(
-            dispatch(
-                USAGE_PARSE,
-                metadata("custom"),
-                &vec![b' '; MAX_USAGE_BYTES + 1]
-            )
-            .is_err()
-        );
-        assert!(dispatch(USAGE_PARSE, metadata("openai"), raw).is_err());
-        let mut wrong = metadata("custom");
-        wrong["interface"] = json!("wrong.interface/v1");
-        assert!(dispatch(USAGE_PARSE, wrong, raw).is_err());
+    fn start(wire: ObservationWire) -> ObserverStart {
+        ObserverStart {
+            operation: "responses".into(),
+            interface: INTERFACE.into(),
+            wire,
+            status: 200,
+            capture_diagnostics: false,
+        }
     }
 
     #[test]
-    fn exported_custom_parser_returns_only_counters_through_native_abi() {
-        let descriptor = unsafe { ai_gateway_connector_entry_v1().as_ref() }.unwrap();
-        for profile in ["custom", "invalid_custom"] {
-            let metadata = serde_json::to_vec(&metadata(profile)).unwrap();
-            let mut result = CallOutput::default();
-            let status = unsafe {
-                descriptor.dispatch.unwrap()(
-                    ByteSlice::new(USAGE_PARSE.as_bytes()),
-                    ByteSlice::new(&metadata),
-                    ByteSlice::new(
-                        br#"{"input_tokens":2,"cache_read_input_tokens":3,"output_tokens":2}"#,
-                    ),
-                    &mut result,
-                )
-            };
-            assert_eq!(status, STATUS_OK);
-            assert_eq!(result.body.len, 0);
-            let bytes = unsafe {
-                std::slice::from_raw_parts(result.metadata.ptr, result.metadata.len as usize)
-            };
-            let parsed: UsageParseOutput = serde_json::from_slice(bytes).unwrap();
-            if profile == "custom" {
-                assert_eq!(parsed.usage, Some(canonical()));
-            } else {
-                assert!(!parsed.validate_bounds());
+    fn native_observer_requires_the_declared_interface() {
+        let mut input = start(ObservationWire::Json);
+        input.interface = "unknown/v1".into();
+        assert!(observer(input).is_none());
+    }
+
+    #[test]
+    fn native_observer_handles_split_json_and_sse_and_rejects_bad_counters() {
+        for (wire, body, expected) in [
+            (
+                ObservationWire::Json,
+                r#"{"usage":{"input_tokens":2,"cache_read_input_tokens":3,"output_tokens":2}}"#,
+                Some(canonical()),
+            ),
+            (
+                ObservationWire::Sse,
+                "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":3,\"output_tokens\":2}}}\n\n",
+                Some(canonical()),
+            ),
+            (
+                ObservationWire::Json,
+                r#"{"usage":{"input_tokens":-1,"output_tokens":2}}"#,
+                None,
+            ),
+        ] {
+            let mut session = observer(start(wire)).unwrap();
+            let mut usage = None;
+            for part in body.as_bytes().chunks(3) {
+                if let Some(update) = session.push(ObservationInput::Bytes(part)) {
+                    usage = update.usage;
+                }
             }
-            unsafe {
-                descriptor.free_buffer.unwrap()(result.metadata);
-                descriptor.free_buffer.unwrap()(result.body);
+            if let Some(update) = session.push(ObservationInput::Eof) {
+                usage = update.usage;
             }
+            assert_eq!(usage, expected);
         }
     }
 }

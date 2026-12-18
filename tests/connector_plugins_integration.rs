@@ -644,44 +644,50 @@ fn malformed_semantic_descriptors_fail_closed_with_sanitized_cached_errors() {
 }
 
 #[test]
-fn upstream_usage_contracts_require_only_the_selected_parser_command() {
-    use ai_gateway_connector_sdk::{UsageDescriptor, UsageFormat};
+fn protocol_three_plugins_are_rejected_before_preflight() {
+    let (_directory, path, hash) = fixture_with_flags(1, &[r#"-DFIXTURE_PROTOCOL_VERSION="3""#]);
+    assert!(matches!(
+        Plugin::load(&path, &hash, "fixture"),
+        Err(PluginError::Manifest)
+    ));
+}
 
-    let general = r#"-DFIXTURE_USAGE_DESCRIPTOR=",\"usage\":{\"parser\":\"general\",\"format\":\"anthropic_messages\"}""#;
-    let custom = r#"-DFIXTURE_USAGE_DESCRIPTOR=",\"usage\":{\"parser\":\"plugin\",\"interface\":\"vendor.messages/v1\"}""#;
-    for (usage, command, valid) in [
-        (general, false, true),
-        (custom, false, false),
-        (custom, true, true),
-    ] {
-        let mut flags = vec![
+#[test]
+fn passthrough_requires_an_observer_but_no_response_adapter_commands() {
+    use ai_gateway_connector_sdk::{ObservationPlan, UsageFormat};
+
+    let general = r#"-DFIXTURE_OBSERVATION=",\"observation\":{\"parser\":\"general\",\"format\":\"anthropic_messages\"}""#;
+    let native_without_export = r#"-DFIXTURE_OBSERVATION=",\"observation\":{\"parser\":\"native\",\"interface\":\"vendor.messages/v1\"}""#;
+    let missing = r#"-DFIXTURE_OBSERVATION="""#;
+    for plan in [general, native_without_export, missing] {
+        let flags = [
             "-DFIXTURE_RESPONSE_ADAPTER",
             "-DFIXTURE_DESCRIPTOR_MODE=10",
             "-DFIXTURE_OMIT_RESPONSE_JSON",
             "-DFIXTURE_OMIT_RESPONSE_EVENT",
-            usage,
+            plan,
         ];
-        if command {
-            flags.push("-DFIXTURE_USAGE_PARSE");
-        }
         let (_directory, path, hash) = fixture_with_flags(1, &flags);
         let plugin = Plugin::load(&path, &hash, "fixture").unwrap();
         let descriptor = plugin.attempt_descriptor("responses");
-        assert_eq!(descriptor.is_ok(), valid);
-        if usage == general {
+        if plan == general {
             assert_eq!(
-                descriptor.unwrap().usage,
-                Some(UsageDescriptor::General {
-                    format: UsageFormat::AnthropicMessages,
-                })
+                descriptor.unwrap().observation,
+                ObservationPlan::General {
+                    format: UsageFormat::AnthropicMessages
+                }
+            );
+        } else {
+            assert!(
+                matches!(descriptor, Err(PluginError::InvalidCapabilities)),
+                "{plan}"
             );
         }
     }
 }
 
 #[test]
-fn codex_protocol_three_uses_descriptor_and_declared_response_commands() {
-    let usage = r#"-DFIXTURE_USAGE_DESCRIPTOR=",\"usage\":{\"parser\":\"general\",\"format\":\"open_ai_responses\"}""#;
+fn codex_uses_descriptor_and_declared_response_commands() {
     let cases: [(&[&str], bool); 3] = [
         (
             &[
@@ -697,7 +703,6 @@ fn codex_protocol_three_uses_descriptor_and_declared_response_commands() {
         let mut flags = vec![
             "-DFIXTURE_RESPONSE_ADAPTER",
             "-DFIXTURE_PLUGIN_ID=\"codex\"",
-            usage,
         ];
         flags.extend_from_slice(options);
         let (_directory, path, hash) = fixture_with_flags(1, &flags);

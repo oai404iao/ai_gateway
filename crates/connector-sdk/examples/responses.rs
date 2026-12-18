@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 fn manifest() -> PluginManifest {
     PluginManifest {
-        protocol_version: 3,
+        protocol_version: 4,
         id: "example-responses".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         operations: vec!["responses".into()],
@@ -59,6 +59,7 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
                 "successful_response_is_sse":false,
                 "changes_request_body":false
             },
+            "observation":{"parser":"general","format":"open_ai_responses"},
             "protocols":[
                 {"protocol":"non_stream","response":"passthrough"},
                 {"protocol":"sse","response":"passthrough"}

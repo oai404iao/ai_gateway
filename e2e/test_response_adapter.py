@@ -123,7 +123,7 @@ class ResponseAdapterTests(unittest.TestCase):
             digest = hashlib.sha256(library.read_bytes()).hexdigest()
             archive = library.parent / f"{PLUGIN_ID}-test.tar.gz"
             for fault in (None, "id", "protocol", "digest", "library", "duplicate"):
-                manifest = {"id": PLUGIN_ID, "protocol_version": 3,
+                manifest = {"id": PLUGIN_ID, "protocol_version": 4,
                             "operations": ["chat_completion"]}
                 build = {"library": library.name, "library_sha256": digest}
                 if fault == "id":
