@@ -2,17 +2,17 @@
 
 use ai_gateway_connector_sdk::{
     ATTEMPT_DESCRIBE, AttemptCapabilities, AttemptDescriptor, ConnectorProtocol,
-    MAX_RESPONSE_JSON_BYTES, PluginCallError, PluginManifest, PluginOutput,
+    MAX_RESPONSE_JSON_BYTES, ObservationPlan, PluginCallError, PluginManifest, PluginOutput,
     PluginSettingsDescriptor, PluginSettingsDocument, ProtocolCapability, RESPONSE_EVENT,
     RESPONSE_JSON, ResponseEvent, ResponseEventInput, ResponseEventOutput, ResponseMode,
-    ResponsePhase, SETTINGS_COMPILE, SETTINGS_DESCRIBE, SETTINGS_VALIDATE, export_plugin,
-    zeroize_json,
+    ResponsePhase, SETTINGS_COMPILE, SETTINGS_DESCRIBE, SETTINGS_VALIDATE, UsageFormat,
+    export_plugin, zeroize_json,
 };
 use serde_json::{Value, json};
 
 fn manifest() -> PluginManifest {
     PluginManifest {
-        protocol_version: 3,
+        protocol_version: 4,
         id: "example-response-adapter".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         operations: vec!["chat_completion".into(), "responses".into()],
@@ -163,8 +163,15 @@ fn process(command: &str, metadata: &Value, body: &[u8]) -> Result<PluginOutput,
                 serde_json::to_value(AttemptDescriptor {
                     capabilities: capabilities(),
                     protocols,
-                    usage: None,
+                    observation: ObservationPlan::General {
+                        format: if operation == "chat_completion" {
+                            UsageFormat::OpenAiChatCompletions
+                        } else {
+                            UsageFormat::OpenAiResponses
+                        },
+                    },
                     auth_mode: Default::default(),
+                    websocket_limit_header: None,
                     context_headers: Vec::new(),
                 })
                 .map_err(|_| invalid())?,

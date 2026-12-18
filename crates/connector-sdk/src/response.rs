@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const ATTEMPT_DESCRIBE: &str = "attempt.describe/v1";
+pub const ATTEMPT_DESCRIBE: &str = "attempt.describe/v2";
 pub const RESPONSE_JSON: &str = "response.json/v1";
 pub const RESPONSE_EVENT: &str = "response.event/v1";
 pub const MAX_RESPONSE_JSON_BYTES: usize = 8 * 1024 * 1024;
@@ -59,8 +59,9 @@ pub struct AttemptCapabilities {
 pub struct AttemptDescriptor {
     pub capabilities: AttemptCapabilities,
     pub protocols: Vec<ProtocolCapability>,
+    pub observation: crate::ObservationPlan,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usage: Option<crate::UsageDescriptor>,
+    pub websocket_limit_header: Option<String>,
     #[serde(default)]
     pub auth_mode: AttemptAuthMode,
     #[serde(default)]
@@ -77,9 +78,14 @@ impl AttemptDescriptor {
             "web_search" | "images_generation" | "images_edit" => &[ConnectorProtocol::NonStream],
             _ => return false,
         };
-        self.usage
-            .as_ref()
-            .is_none_or(crate::UsageDescriptor::validate_bounds)
+        self.websocket_limit_header.as_ref().is_none_or(|name| {
+            operation == "responses-ws"
+                && !name.is_empty()
+                && name.len() <= 128
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        }) && self.observation.validate_bounds()
             && !self.protocols.is_empty()
             && self.protocols.len() <= allowed.len()
             && self.protocols.iter().enumerate().all(|(index, entry)| {
@@ -217,8 +223,11 @@ mod tests {
 
     fn descriptor() -> AttemptDescriptor {
         AttemptDescriptor {
-            usage: None,
+            observation: crate::ObservationPlan::General {
+                format: crate::UsageFormat::OpenAiResponses,
+            },
             auth_mode: AttemptAuthMode::HostOauth,
+            websocket_limit_header: None,
             context_headers: vec!["session-id".into()],
             capabilities: AttemptCapabilities {
                 preserves_affinity_on_failure: false,
@@ -283,8 +292,23 @@ mod tests {
     }
 
     #[test]
-    fn legacy_attempt_descriptors_default_new_fields() {
+    fn descriptors_require_an_explicit_observation_plan() {
+        let mut encoded = serde_json::to_value(descriptor()).unwrap();
+        assert_eq!(
+            encoded["observation"],
+            json!({"parser":"general","format":"open_ai_responses"})
+        );
+        encoded.as_object_mut().unwrap().remove("observation");
+        assert!(serde_json::from_value::<AttemptDescriptor>(encoded.clone()).is_err());
+        encoded["observation"] = json!({"parser":"native","interface":""});
+        let invalid: AttemptDescriptor = serde_json::from_value(encoded).unwrap();
+        assert!(!invalid.validate_for_operation("responses"));
+    }
+
+    #[test]
+    fn optional_auth_and_retry_fields_default_to_standard_and_disabled() {
         let descriptor: AttemptDescriptor = serde_json::from_value(json!({
+            "observation": {"parser":"general", "format":"open_ai_responses"},
             "capabilities": {
                 "preserves_affinity_on_failure": true,
                 "successful_response_is_sse": false,

@@ -1,6 +1,6 @@
 # Gateway connector commands
 
-> Status: Current SDK 0.2 command contract, native ABI v1.
+> Status: Current command protocol 4, native ABI v1.
 
 Use this reference when implementing a native connector. The [SDK guide](../README.md)
 explains how to build and install a library; this page defines the commands the
@@ -15,11 +15,11 @@ features your connector needs:
 | Declare operations and required commands | [Names and common rules](#names-and-common-rules) |
 | Choose metadata compatibility | [Protocol versions](#protocol-versions) |
 | Add administrator-configured settings | [Declarative settings](#declarative-settings) |
-| Advertise transport and adaptation support | [`attempt.describe/v1`](#attemptdescribev1-protocol-3) |
+| Advertise transport and adaptation support | [`attempt.describe/v2`](#attemptdescribev2-protocol-4) |
 | Prepare outbound request bytes, target and headers | [`attempt.body`](#attemptbody), [`attempt.target`](#attempttarget), [`attempt.headers`](#attemptheaders) |
 | Plan replayable multipart edits | [Images edit planning](#images-edit-planning) |
-| Adapt same-format JSON or SSE content | [Response adaptation](#bounded-response-adaptation-protocol-3) |
-| Select or implement a pure usage parser | [Usage normalization](#usage-normalization) |
+| Adapt same-format JSON or SSE content | [Response adaptation](#bounded-response-adaptation-protocol-4) |
+| Observe original responses and normalize counters | [Response observation](#response-observation), [Usage normalization](#usage-normalization) |
 | Declare host-managed OAuth support | [Host-managed OAuth](#host-managed-oauth) |
 | Implement the provider-specific Codex lifecycle | [Codex control adapter](#codex-control-adapter) |
 
@@ -31,10 +31,11 @@ separate compatibility layers:
 | Layer | Version and behavior |
 | --- | --- |
 | Native ABI | `v1`: exported descriptor, buffers, dispatch and release functions |
-| Manifest protocol 3 | Explicit transport descriptors, bounded response adaptation and optional usage selection |
+| Manifest protocol 4 | Required observation plan per operation and independent adaptation modes per transport |
+| Observer ABI | `v1`: separate session table for native observers |
 | Versioned commands | Suffixes such as `/v1` define that command's schema, not the native ABI |
 
-Every manifest must explicitly declare `protocol_version: 3`. Missing and unsupported versions fail before dispatch.
+Every manifest must explicitly declare `protocol_version: 4`. Missing and unsupported versions fail before dispatch.
 
 ## Names and common rules
 
@@ -56,15 +57,15 @@ create an access, capability, route, or authorization grant.
 Every routable external connector declares and implements:
 
 ```text
-attempt.describe/v1
+attempt.describe/v2
 attempt.body
 attempt.target
 attempt.headers
 ```
 
 `response.json/v1` and `response.event/v1` are required only when explicitly
-selected by a protocol-3 descriptor. `usage.parse/v1` is required only when
-that descriptor selects a plugin usage parser.
+selected by the descriptor's response modes. Native observation requires a
+separate exported symbol, not a command in `manifest.commands`.
 
 Images edit has the additional contract below. Calls are synchronous and may
 occur concurrently; do not rely on a particular previous call, mutable
@@ -140,7 +141,7 @@ Each logical request or maintenance operation pins one instance throughout its
 execution. New publications cannot change an in-flight instance, and native
 libraries remain resident for the process lifetime even after deactivation.
 
-## `attempt.describe/v1` (protocol 3)
+## `attempt.describe/v2` (protocol 4)
 
 Input is `{"operation":"chat_completion"}` with an empty raw body. Return an
 `AttemptDescriptor` directly and an empty raw body:
@@ -157,6 +158,7 @@ Input is `{"operation":"chat_completion"}` with an empty raw body. Return an
     {"protocol":"non_stream","response":"json"},
     {"protocol":"sse","response":"sse"}
   ],
+  "observation": {"parser":"general","format":"open_ai_chat_completions"},
   "auth_mode": "channel_standard",
   "context_headers": []
 }
@@ -179,12 +181,13 @@ The descriptor also accepts three optional fields:
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `auth_mode` | `"channel_standard"` | Use the channel's standard authentication or declare `"host_oauth"` to require the [host-managed OAuth commands](#host-managed-oauth). |
+| `websocket_limit_header` | absent | For `responses-ws` only. Optional lowercase upstream handshake header containing the maximum request size in bytes. The host enforces the limit. |
 | `context_headers` | `[]` | List of incoming header names eligible for inclusion in the `attempt.context` input. |
 | `capabilities.allows_automatic_retry` | `false` | Opt into HTTP retry subject to the operation, host retry policy and budget, and the affinity rule above. |
 
-The host applies these defaults when reading older descriptors. The Rust SDK
-emits all three fields when serializing `AttemptDescriptor`, even at their
-defaults. Earlier protocol-3 hosts reject these fields as unknown.
+The Rust SDK emits these fields even at their defaults. The
+[observation plan](#response-observation) is mandatory. The host rejects
+unknown descriptor fields and does not infer an observer from `protocols`.
 
 Preflight checks the `host_oauth` command declarations. The host selects
 credentials and applies retry policy. The descriptor controls the projection
@@ -352,11 +355,12 @@ and `service_tier` must not appear. Do not use these commands to log image
 contents, filenames, multipart fields, or credentials. This contract does not
 provide arbitrary plugin-authored multipart transformations.
 
-## Bounded response adaptation (protocol 3)
+## Bounded response adaptation (protocol 4)
 
 These commands are synchronous, pure, and bounded. Do not perform I/O, retain
 response content, or use per-request global state. The host owns status,
-headers, framing, authentication, route selection, usage collection and billing.
+headers, framing, authentication, route selection and billing. It observes
+original upstream input separately, before any response adaptation.
 No adapter grants retry permission after upstream dispatch.
 
 ### `response.json/v1`
@@ -370,9 +374,8 @@ Input metadata:
 The raw input body is the complete bounded upstream JSON response. Return
 metadata `{}` and the adapted JSON in the separate raw output body. Both input
 and output must be JSON objects no larger than `MAX_RESPONSE_JSON_BYTES`
-(8 MiB). The host buffers only an explicitly opted-in JSON response; pass-through
-and streaming paths remain streaming. The operation and client-visible format
-must stay unchanged.
+(8 MiB). This buffer belongs to the JSON adapter. Observation does not
+require one. The operation and client-visible format must stay unchanged.
 
 ### `response.event/v1`
 
@@ -430,7 +433,7 @@ replace host validation of raw-body emptiness or protected semantics.
 
 Adapters may modify content text, not metering or completion semantics.
 The host compares independently observed upstream and adapted protected
-semantics. Recursive `usage`, `id`, `model`, `type`, `status`, `error`,
+semantics. Recursive `usage`, `service_tier`, `id`, `model`, `type`, `status`, `error`,
 `finish_reason`, `index`, `call_id`, `name`, `namespace`, and `role` fields cannot
 be added, removed or changed. Inputs containing usage, terminal, sequence-number
 or tool-call semantics must produce one corresponding output, not fan-out or
@@ -442,22 +445,159 @@ body; an error before headers flush can close the connection without an HTTP
 status. Neither path retries or changes candidates. Native plugins remain
 administrator-trusted code, not a sandbox.
 
-## Usage normalization
+## Response observation
 
-An optional `AttemptDescriptor.usage` selects the actual upstream usage
-interface for the pinned connector and operation. This selection does not
-change the client format, persisted financial counters, billing formulas, or
-historical facts. It does not require response-adapter commands:
+`AttemptDescriptor.observation` applies to every transport of one operation.
+Select a single `ObservationPlan` for the actual upstream format. Missing,
+null or unknown plans fail preflight. The adapter mode is independent:
+`passthrough` still runs the observer. The observer sees original upstream
+bytes, not the adapter's output, and cannot replace bytes or authorize retries.
+
+| Plan | Implementation |
+| --- | --- |
+| `{"parser":"general","format":"anthropic_messages"}` | Host runs the SDK's `GeneralObserver` without calling a plugin for each input. |
+| `{"parser":"native","interface":"vendor.events/v1"}` | Plugin exports `ai_gateway_connector_observer_v1`. Preflight rejects a missing export. |
+
+General formats are `open_ai_chat_completions`, `open_ai_responses`,
+`open_ai_images` and `anthropic_messages`. The native `interface` identifies
+an implementation inside the plugin. It must match `[a-z][a-z0-9_./-]{0,63}`.
+It is not a filesystem path or a URL.
+
+### Native observer ABI
+
+`export_observer!(factory)` exports a separate `ObserverDescriptor`. It does
+not extend the dispatch descriptor. The host checks ABI version 1, the exact
+table size and non-null `open`, `push` and `close` pointers. See
+the [C header](../include/ai_gateway_connector.h) for the table layout and status values.
+
+`open` receives borrowed `ObserverStart` JSON. Return a new opaque handle or
+null on failure. Choose the factory implementation from the declared
+`interface`, operation and actual response wire. The host passes no request
+credentials, pricing data or compiled settings through this table. Select a
+settings-dependent interface in `attempt.describe/v2`.
 
 ```json
-{"parser":"general","format":"anthropic_messages"}
+{
+  "operation": "responses",
+  "interface": "vendor.events/v1",
+  "wire": "sse",
+  "status": 200,
+  "capture_diagnostics": false
+}
 ```
 
-The supported `UsageFormat` values are `open_ai_chat_completions`,
-`open_ai_responses`, `open_ai_images`, and `anthropic_messages`. Missing or null
-`usage` retains the host's existing connector/operation default. The host must
-not infer an interface from similarly named usage fields or select one merely
-because of the client's API format.
+`ObservationWire` serializes as `json`, `sse` or `web_socket`. The last value
+is distinct from the descriptor protocol `websocket`. An operation that
+normally streams can still receive a JSON error response.
+
+| `push` kind | Rust input | Boundary |
+| --- | --- | --- |
+| 0 | `ObservationInput::Bytes` | Borrowed JSON or SSE bytes. A chunk can split a field or contain several events. |
+| 1 | `ObservationInput::WebSocket` | One complete message. A nonempty snapshot must include its `websocket` event. |
+| 2 | `ObservationInput::Eof` | Empty input at clean HTTP EOF. Finish any unterminated SSE frame and report missing required terminals. |
+
+Input pointers expire on return. On success, `push` returns status 0 and a
+borrowed `ByteSlice` containing a complete `Observation` snapshot. Return
+`{NULL, 0}` if nothing changed. For WebSocket this means a fresh ordinary
+parsed message, not a replay of the previous event. It changes neither the
+active response identity nor metering. Always return a snapshot for control,
+identity, state error, terminal, or unparseable messages.
+
+The host reads the slice before the next `push` or `close`. It must not free
+or modify it. A nonzero status indicates session failure. To report missing
+usage, return a valid snapshot with `usage:null`. The SDK bounds each
+input slice to 512 MiB and each start document and output snapshot to 1 MiB.
+These are per-call ceilings, not response size limits.
+
+The host pins the plugin generation, serializes access to one handle and may
+move it between threads. Distinct attempts may run concurrently. After EOF or
+failure only `close` is legal. The host closes each opened handle once, including
+on retry, cancellation or disconnect. A separate short-lived session may
+classify late WebSocket controls without changing accounting. `close` frees plugin-owned state and
+must not synthesize a terminal or commit charges. Native code runs with host
+privileges. No callback may block on I/O or unwind across the ABI.
+
+### Snapshot contract
+
+`ResponseObserver::push` returns `Option<&Observation>`. A new snapshot
+replaces the previous one; it is not a patch. Accumulate deltas with checked
+arithmetic inside the session. Replace cumulative counters instead of adding
+them. Do not reuse state across attempts. Both sides validate native output.
+
+| Field | Meaning and constraints |
+| --- | --- |
+| `model` | Actual upstream response model, trimmed, nonempty, no controls, at most 300 characters. It does not replace the priced client model. |
+| `service_tier` | Explicit observed tier matching `[a-z][a-z0-9_-]{0,31}`. Omit `auto`. The host resolves the effective tier against the outbound request. |
+| `usage`, `usage_invalid`, `usage_clamped` | Canonical counters or null. Set `usage_invalid` with null for malformed counts. Mark clamped subsets separately. Never invent zero usage. |
+| `terminal`, `missing_terminal` | `completed`, `failed`, `interrupted` or null. Set `missing_terminal` only without a terminal. Only WebSocket can report `interrupted`. The host checks the interrupt correlation. |
+| `error` | Optional `code` up to 100 bytes and `summary` up to 16 KiB. Strip control characters except tabs and newlines in summaries. Do not include secrets. |
+| `websocket` | Current `WebSocketEvent`, not the previous message. Include identity, status, creation, completion, cancellation, control or state-loss facts as appropriate. |
+| `oversized_sse_frame` | An event exceeded the ordinary frame buffer. This flag alone is not a failure. |
+| `raw_usage`, `terminal_frame` | Diagnostic evidence only. Leave absent unless `capture_diagnostics` is true. The general observer omits evidence above 64 KiB per item. |
+
+A successful SSE terminal with unknown usage can return this snapshot:
+
+```json
+{
+  "model": null,
+  "service_tier": null,
+  "usage": null,
+  "usage_clamped": false,
+  "usage_invalid": false,
+  "oversized_sse_frame": false,
+  "error": null,
+  "terminal": "completed",
+  "websocket": null,
+  "missing_terminal": false
+}
+```
+
+A `WebSocketEvent` with `parsed:false` must otherwise be empty. Do not combine
+conflicting roles. `created` can also be `metadata_only`. An optional status
+must be 100 to 599. A response ID must be nonempty, free of controls and at
+most 1024 bytes. `control` reports `accepted`, `rejected` or `metadata`.
+`state_error` distinguishes `none`, `connection_limit_reached` and
+`previous_response_not_found`. The host owns interrupt matching, connection
+reuse, timeouts, cancellation and the final request outcome.
+
+### Extending the general observer
+
+`GeneralObserver::new(format, start)` handles incremental JSON, SSE framing,
+WebSocket events, metadata, error summaries and usage. For successful
+Responses and Anthropic SSE it reports `missing_terminal` on clean EOF without a terminal.
+The first terminal freezes accounting. Failure to parse usage alone does not
+stop a safely forwardable response or select another parser.
+
+- `with_classifier` replaces event classification for decoded SSE JSON and
+  WebSocket messages. Return `Ignore`, `Metadata`, `Progress`, `Complete`,
+  `Failed`, `Invalid` or `Interrupted`. `Invalid` reports failure without
+  accepting the event's counters. Classifiers do not receive non-JSON SSE
+  sentinels. Implement `ResponseObserver` directly for other wire grammars.
+- `with_projection_keys` adds `(parent, key)` pairs for oversized SSE JSON.
+  Include intermediate parents as well as leaf fields. The general observer
+  buffers at most 8 MiB of one SSE frame before switching to incremental
+  projection. Large WebSocket messages use the same projection. Include fields
+  required by your classifier in both transports.
+- `with_text_deltas()` lets a custom classifier skip plain Responses text deltas.
+  Text, item ID, indices, sequence number and obfuscation padding are allowed.
+  Any other field forces classification.
+- `with_websocket_controls` maps additional event names to `InterruptControl`.
+  It does not authorize connection reuse or change the client protocol.
+
+For JSON, `GeneralJsonScanner::next_field` emits model, tier or usage without
+buffering the whole body. Drain the input until `None`, then call `finish`
+only at clean EOF. A captured usage object above `MAX_USAGE_BYTES` (2 MiB)
+invalidates usage. The scanner is not a whole-document validator.
+`SseFrame::decode` borrows a single data line from a complete frame and joins
+multiple data lines with newlines. A custom parser must bound its own state.
+
+## Usage normalization
+
+All five `CanonicalUsage` counters are nonnegative `i64` values. Each of
+`cached_input_tokens` and `cache_write_tokens` must be at most `input_tokens`.
+`reasoning_tokens` must be at most `output_tokens`. `CanonicalUsage::validate`
+checks these relationships. No observation can supply a price or settlement
+instruction. An invalid final summary must not restore an older valid count.
 
 `parse_general_usage(format, &usage_object)` consumes a usage JSON object, not
 an entire response. OpenAI input/output totals remain inclusive: cache and
@@ -469,9 +609,9 @@ never replace the authoritative `prompt_tokens` total.
 Anthropic normalization adds `input_tokens`, `cache_read_input_tokens`, and
 `cache_creation_input_tokens` with checked arithmetic. Missing optional
 cache/detail counters default to zero. Missing mandatory totals, malformed
-present counters, negative values, overflow, or counters exceeding their
-respective totals return unknown usage (`None`). No cache-based guessing or
-subtraction repairs invalid counters.
+present counters, negative values and overflow return unknown usage (`None`).
+The general parser clamps subset counters to their respective totals and
+reports `was_clamped` through `parse_general_usage_with_diagnostics`.
 
 The external counter semantics were verified on 2026-10-10:
 [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
@@ -482,56 +622,10 @@ defines prompt totals as cache hits plus misses; and
 defines its input count as excluding cache reads and writes. Those provider
 definitions are distinct from the gateway's canonical counters and billing.
 
-### `usage.parse/v1`
-
-For a provider-specific parser, declare the command and select:
-
-```json
-{"parser":"plugin","interface":"vendor.messages/v1"}
-```
-
-The host accepts `parser=plugin` only when the manifest also declares
-`usage.parse/v1`; otherwise the protocol-3 descriptor is invalid.
-
-`interface` is a nonempty identifier of at most 64 ASCII bytes, beginning with
-a lowercase letter and containing lowercase letters, digits, `_`, `-`, `.`,
-or `/`. It identifies an upstream interface, not a filesystem path or URL.
-Input metadata is `UsageParseInput`:
-
-```json
-{"operation":"responses","interface":"vendor.messages/v1"}
-```
-
-The raw body is one usage JSON object of at most `MAX_USAGE_BYTES` (2 MiB).
-The host owns bounded usage extraction, stream aggregation, and terminal
-state. Parsing is synchronous and pure: no I/O, request-global state,
-credentials, monetary calculations, or settlement side effects.
-An immutable configured generation is pinned throughout the request.
-
-Return `UsageParseOutput` metadata with an empty raw body:
-
-```json
-{
-  "usage": {
-    "input_tokens": 102,
-    "cached_input_tokens": 90,
-    "cache_write_tokens": 10,
-    "output_tokens": 4,
-    "reasoning_tokens": 0
-  }
-}
-```
-
-Return `{"usage":null}` for unknown usage. All five `CanonicalUsage` counters
-are required nonnegative `i64` integers. Input totals include cached-input and
-cache-write counters; output totals include reasoning. Cached input and cache
-write must each be at most input, and reasoning at most output, preserving
-the existing canonical validation contract. Invalid custom output is unknown,
-not a raw-usage fallback or a new financial interpretation.
-The SDK exposes `CanonicalUsage::validate`, `UsageDescriptor::validate_bounds`,
-`UsageParseInput::validate_bounds`, and `UsageParseOutput::validate_bounds`.
-The host independently checks output body emptiness and never accepts monetary
-fields in the counter-only result.
+`GeneralUsageObserver::observe` merges the Anthropic stream's initial input
+and cache counters with subsequent cumulative output totals. Use one instance
+per attempt. `take_general_usage` moves a usage object out of a decoded event
+without cloning it. Neither helper changes the client response.
 
 ## Host-managed OAuth
 
@@ -588,8 +682,8 @@ Do not encode arbitrary errors as successful metadata.
 
 Respect the [ABI allocation, limits, panic, and sensitive-lifetime
 rules](../README.md). In particular, input bytes are borrowed only during the
-call, output allocations are separately owned and writable, and the host wipes
-them before plugin release. Semantic `PluginOutput` fields transferred to a
+call. Dispatch outputs are separately owned and writable. The host wipes
+them before plugin release. Observer output is borrowed as described above. Semantic `PluginOutput` fields transferred to a
 caller are not automatically secret-erased; use `zeroize_json` and existing
 secret wrappers when their owned contents are no longer needed.
 
@@ -602,5 +696,5 @@ secret wrappers when their owned contents are no longer needed.
 - [Multipart host adapter](../../../src/application/request_body.rs)
 - [Runnable Responses example](../examples/responses.rs)
 - [Runnable response adapter example](../examples/response_adapter.rs)
-- [Runnable usage parser example](../examples/usage_parser.rs)
+- [Runnable observer example](../examples/usage_parser.rs)
 - [Response adapter host design](../../../docs/development/connector-response-adapters.md)
