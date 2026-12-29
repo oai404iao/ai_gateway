@@ -18,7 +18,12 @@ type Pricing struct {
 
 // Apply retains observed usage and tier even when the effective price is unknown.
 func (p Pricing) Apply(e *ledger.Event, f upstream.Facts, body []byte) error {
-	e.ServiceTier = billing.EffectiveTier(f.ServiceTier, e.RequestedServiceTier)
+	observed := f.ServiceTier
+	// Codex always reports "default" in upstream responses; bill and record the requested tier.
+	if e.ProviderKind == "codex" {
+		observed = ""
+	}
+	e.ServiceTier = billing.EffectiveTier(observed, e.RequestedServiceTier)
 	var input int64
 	if f.Usage != nil && !f.UsageInvalid {
 		e.Usage = new(ledger.Usage(*f.Usage))
