@@ -69,6 +69,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
+          --tmpfs /var/lib/postgresql:rw,noexec,nosuid,size=1g
           --health-cmd "pg_isready -U ai_gateway -d postgres"
           --health-interval 2s --health-timeout 5s --health-retries 20
     steps:
@@ -185,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *resources
@@ -194,7 +195,7 @@ jobs:
       - *store
       - *restore_pnpm
       - *install
-      - run: pnpm --dir web/console test --shard=${{ matrix.shard }}/2
+      - run: pnpm --dir web/console test --shard=${{ matrix.shard }}/3
 
   console-browser:
     runs-on: ubuntu-24.04
@@ -202,7 +203,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - *checkout
       - *resources
@@ -226,7 +227,7 @@ jobs:
         id: spa
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/spa.json"
-          pnpm --dir web/console e2e --shard=${{ matrix.shard }}/2 --workers="$PW_WORKERS" --reporter=line,json
+          pnpm --dir web/console e2e --shard=${{ matrix.shard }}/4 --workers="$PW_WORKERS" --reporter=line,json
       - name: Report first attempts and retries
         if: ${{ !cancelled() && steps.spa.outcome != 'skipped' }}
         run: |
@@ -234,7 +235,7 @@ jobs:
             echo '::warning::Missing Playwright JSON report'
             exit 1
           fi
-          jq -r '"### SPA (shard ${{ matrix.shard }}/2): \(.stats.expected) first pass, \(.stats.flaky) passed on retry, \(.stats.unexpected) failed, \(.stats.skipped) skipped",
+          jq -r '"### SPA (shard ${{ matrix.shard }}/4): \(.stats.expected) first pass, \(.stats.flaky) passed on retry, \(.stats.unexpected) failed, \(.stats.skipped) skipped",
             (.. | objects | select(has("tests")) | .file as $file | .title as $title | .tests[] |
             select(.results | length > 1) | "- \($file): \($title) · \([.results[].status] | join(" → "))")' \
             "$RUNNER_TEMP/spa.json" >> "$GITHUB_STEP_SUMMARY"
