@@ -239,7 +239,17 @@ jobs:
       - &chromium
         id: chromium
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: pnpm --dir web/console exec playwright install --with-deps chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.pw_cache.outputs.cache-hit }}" == "true" ]]; then
+            bin=$(find ~/.cache/ms-playwright -maxdepth 4 -type f \( -name chrome -o -name chrome-headless-shell \) 2>/dev/null | head -n 1 || true)
+            if [[ -n "$bin" ]] && ! ldd "$bin" 2>/dev/null | grep -q 'not found'; then
+              echo "Playwright Chromium cache hit and shared libraries OK: $bin"
+              exit 0
+            fi
+          fi
+          pnpm --dir web/console exec playwright install --with-deps chromium
       - name: SPA scenarios
         id: spa
         run: |
@@ -298,19 +308,40 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          make build-console > "$RUNNER_TEMP/build-console.log" 2>&1 &
+          run_timed() {
+            local name="$1"; shift
+            local log="$RUNNER_TEMP/${name}.log"
+            local t0=$SECONDS
+            "$@" > "$log" 2>&1
+            local status=$?
+            printf '%s: %ds (exit %d)\n' "$name" "$((SECONDS - t0))" "$status" > "$RUNNER_TEMP/${name}.time"
+            return "$status"
+          }
+          run_timed build-console make build-console &
           pid_console=$!
-          (python3 -m venv "$RUNNER_TEMP/checks" && "$RUNNER_TEMP/checks/bin/python" -m pip install --require-hashes -r e2e/requirements.txt) > "$RUNNER_TEMP/pip.log" 2>&1 &
+          run_timed pip bash -c 'python3 -m venv "$RUNNER_TEMP/checks" && "$RUNNER_TEMP/checks/bin/python" -m pip install --require-hashes -r e2e/requirements.txt' &
           pid_pip=$!
-          pnpm --dir web/console exec playwright install --with-deps chromium > "$RUNNER_TEMP/pw.log" 2>&1 &
+          run_timed playwright bash -c '
+            if [[ "${{ steps.pw_cache.outputs.cache-hit }}" == "true" ]]; then
+              bin=$(find ~/.cache/ms-playwright -maxdepth 4 -type f \( -name chrome -o -name chrome-headless-shell \) 2>/dev/null | head -n 1 || true)
+              if [[ -n "$bin" ]] && ! ldd "$bin" 2>/dev/null | grep -q "not found"; then
+                echo "Playwright Chromium cache hit and shared libraries OK: $bin"
+                exit 0
+              fi
+            fi
+            pnpm --dir web/console exec playwright install --with-deps chromium
+          ' &
           pid_pw=$!
-          (docker pull "$PG_IMAGE" && docker tag "$PG_IMAGE" postgres:18.4-alpine) > "$RUNNER_TEMP/pg-pull.log" 2>&1 &
+          run_timed postgres-pull bash -c 'docker pull "$PG_IMAGE" && docker tag "$PG_IMAGE" postgres:18.4-alpine' &
           pid_pg=$!
           rc=0
           wait "$pid_console" || { echo "::group::build-console (FAILED)"; cat "$RUNNER_TEMP/build-console.log"; echo "::endgroup::"; rc=1; }
-          wait "$pid_pip"     || { echo "::group::pip install (FAILED)";   cat "$RUNNER_TEMP/pip.log";           echo "::endgroup::"; rc=1; }
-          wait "$pid_pw"      || { echo "::group::playwright (FAILED)";    cat "$RUNNER_TEMP/pw.log";            echo "::endgroup::"; rc=1; }
-          wait "$pid_pg"      || { echo "::group::postgres pull (FAILED)"; cat "$RUNNER_TEMP/pg-pull.log";       echo "::endgroup::"; rc=1; }
+          wait "$pid_pip"     || { echo "::group::pip (FAILED)";           cat "$RUNNER_TEMP/pip.log";           echo "::endgroup::"; rc=1; }
+          wait "$pid_pw"      || { echo "::group::playwright (FAILED)";    cat "$RUNNER_TEMP/playwright.log";    echo "::endgroup::"; rc=1; }
+          wait "$pid_pg"      || { echo "::group::postgres-pull (FAILED)"; cat "$RUNNER_TEMP/postgres-pull.log"; echo "::endgroup::"; rc=1; }
+          for name in build-console pip playwright postgres-pull; do
+            cat "$RUNNER_TEMP/${name}.time" 2>/dev/null || true
+          done
           echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
           exit "$rc"
       - id: gateway
