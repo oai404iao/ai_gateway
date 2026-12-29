@@ -17,8 +17,8 @@ route each name to upstream models, grant access, and set usage prices.
 The [local quickstart](docs/user/quickstart.md) takes you from a fresh PostgreSQL database
 to a Chat Completions reply through your own upstream. Bring its base URL, model ID and API key.
 
-The Go gateway has not shipped yet. On a server, [build a local candidate from source with Docker Compose](docs/user/production-deployment.md).
-The existing `v0.15.3` tag is the Rust gateway, not this build.
+On a server, deploy the `v0.16.0` Go gateway release image or [build a local candidate from source with Docker Compose](docs/user/production-deployment.md).
+The older `v0.15.3` tag is the legacy Rust gateway, not this build.
 
 Using a Linux archive? Check `sha256sum -c SHA256SUMS` alongside the downloaded archive,
 then extract it and run `./ai-gateway --version` in the extracted directory. It includes the Console.
