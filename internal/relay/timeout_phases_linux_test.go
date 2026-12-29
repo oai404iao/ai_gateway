@@ -11,6 +11,7 @@ import (
 )
 
 func TestHeaderWaitAfterConnect(t *testing.T) {
+	t.Parallel()
 	for _, dial := range []time.Duration{0, 500 * time.Millisecond} {
 		t.Run(dial.String(), func(t *testing.T) {
 			var received atomic.Int32

@@ -35,6 +35,7 @@ func (p timeoutProvider) Descriptor() provider.Descriptor {
 }
 
 func TestOAuthRefreshTimeouts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		op     string
 		headMS int

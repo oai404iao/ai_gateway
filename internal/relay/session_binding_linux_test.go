@@ -11,6 +11,7 @@ import (
 )
 
 func TestSessionBindingCAS(t *testing.T) {
+	t.Parallel()
 	db, _ := testutil.ParityDB(t, "http://127.0.0.1:1", "responses-ws")
 	var key, first string
 	if err := db.QueryRow(`SELECT api_keys.id,upstream_channels.id FROM api_keys CROSS JOIN upstream_channels`).Scan(&key, &first); err != nil {

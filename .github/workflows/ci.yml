@@ -70,7 +70,7 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U ai_gateway -d postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-interval 2s --health-timeout 5s --health-retries 20
     steps:
       - &checkout
         id: checkout
@@ -83,7 +83,7 @@ jobs:
           python3 --version
           docker --version
       - &go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -103,7 +103,10 @@ jobs:
           path: &go_dirs |
             ${{ steps.paths.outputs.modules }}
             ${{ steps.paths.outputs.build }}
-          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-
+            go-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ github.job }}-
       - &tag_postgres
         name: Provide pinned short tag for isolated tests
         run: docker tag "$PG_IMAGE" postgres:18.4-alpine
@@ -179,6 +182,10 @@ jobs:
   console-unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - *checkout
       - *resources
@@ -187,11 +194,15 @@ jobs:
       - *store
       - *restore_pnpm
       - *install
-      - run: make test-console
+      - run: pnpm --dir web/console test -- --shard=${{ matrix.shard }}/2
 
   console-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - *checkout
       - *resources
@@ -215,7 +226,7 @@ jobs:
         id: spa
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/spa.json"
-          pnpm --dir web/console e2e --workers="$PW_WORKERS" --reporter=line,json
+          pnpm --dir web/console e2e --shard=${{ matrix.shard }}/2 --workers="$PW_WORKERS" --reporter=line,json
       - name: Report first attempts and retries
         if: ${{ !cancelled() && steps.spa.outcome != 'skipped' }}
         run: |
@@ -223,7 +234,7 @@ jobs:
             echo '::warning::Missing Playwright JSON report'
             exit 1
           fi
-          jq -r '"### SPA: \(.stats.expected) first pass, \(.stats.flaky) passed on retry, \(.stats.unexpected) failed, \(.stats.skipped) skipped",
+          jq -r '"### SPA (shard ${{ matrix.shard }}/2): \(.stats.expected) first pass, \(.stats.flaky) passed on retry, \(.stats.unexpected) failed, \(.stats.skipped) skipped",
             (.. | objects | select(has("tests")) | .file as $file | .title as $title | .tests[] |
             select(.results | length > 1) | "- \($file): \($title) · \([.results[].status] | join(" → "))")' \
             "$RUNNER_TEMP/spa.json" >> "$GITHUB_STEP_SUMMARY"
@@ -232,11 +243,11 @@ jobs:
         if: ${{ failure() && steps.spa.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: spa-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          name: spa-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}-shard${{ matrix.shard }}
           path: web/console/test-results/
           if-no-files-found: warn
           retention-days: 7
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pw_cache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.pw_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -258,15 +269,29 @@ jobs:
       - *install
       - id: assets
         run: make build-console
-      - run: make check-embedded
       - id: gateway
+        name: Build gateway, check embedded assets, and pull Postgres
         if: ${{ !cancelled() && steps.assets.outcome == 'success' }}
-        run: make build-gateway
-      - id: postgres_image
-        if: ${{ !cancelled() && steps.gateway.outcome == 'success' }}
+        shell: bash
         run: |
-          docker pull "$PG_IMAGE"
-          docker tag "$PG_IMAGE" postgres:18.4-alpine
+          set -uo pipefail
+          make check-embedded > "$RUNNER_TEMP/check-embedded.log" 2>&1 &
+          pid_emb=$!
+          make build-gateway > "$RUNNER_TEMP/build-gateway.log" 2>&1 &
+          pid_gw=$!
+          (docker pull "$PG_IMAGE" && docker tag "$PG_IMAGE" postgres:18.4-alpine) > "$RUNNER_TEMP/pg-pull.log" 2>&1 &
+          pid_pg=$!
+          rc=0
+          wait "$pid_emb" || { echo "::group::check-embedded (FAILED)"; cat "$RUNNER_TEMP/check-embedded.log"; echo "::endgroup::"; rc=1; }
+          wait "$pid_gw"  || { echo "::group::build-gateway (FAILED)";  cat "$RUNNER_TEMP/build-gateway.log";  echo "::endgroup::"; rc=1; }
+          wait "$pid_pg"  || { echo "::group::postgres pull (FAILED)";  cat "$RUNNER_TEMP/pg-pull.log";        echo "::endgroup::"; rc=1; }
+          exit "$rc"
+      - &restore_pip
+        id: pip_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('e2e/requirements.txt') }}
       - &python
         id: python
         name: Install system E2E dependencies
@@ -277,19 +302,32 @@ jobs:
           echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
       - *restore_pw
       - *chromium
-      - id: sqlite
+      - id: system_e2e
+        name: Run SQLite E2E, PostgreSQL E2E, and parity in parallel
         if: ${{ !cancelled() && steps.gateway.outcome == 'success' && steps.chromium.outcome == 'success' && steps.python.outcome == 'success' }}
-        run: python3 e2e/run.py --backend sqlite --browser --output target/system-e2e/sqlite
-      - id: postgres
-        if: ${{ !cancelled() && steps.gateway.outcome == 'success' && steps.chromium.outcome == 'success' && steps.python.outcome == 'success' && steps.postgres_image.outcome == 'success' }}
-        run: python3 e2e/run.py --backend postgres --browser --output target/system-e2e/postgres
-      - id: parity
-        if: ${{ !cancelled() && steps.gateway.outcome == 'success' && steps.postgres_image.outcome == 'success' }}
-        run: make test-parity
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 e2e/run.py --backend sqlite --browser --output target/system-e2e/sqlite > "$RUNNER_TEMP/e2e-sqlite.log" 2>&1 &
+          pid_sqlite=$!
+          python3 e2e/run.py --backend postgres --browser --output target/system-e2e/postgres > "$RUNNER_TEMP/e2e-postgres.log" 2>&1 &
+          pid_pg=$!
+          make test-parity > "$RUNNER_TEMP/test-parity.log" 2>&1 &
+          pid_parity=$!
+          rc=0
+          if wait "$pid_sqlite"; then echo "sqlite=success" >> "$GITHUB_OUTPUT"; else echo "sqlite=failure" >> "$GITHUB_OUTPUT"; rc=1; fi
+          if wait "$pid_pg";     then echo "postgres=success" >> "$GITHUB_OUTPUT"; else echo "postgres=failure" >> "$GITHUB_OUTPUT"; rc=1; fi
+          if wait "$pid_parity"; then echo "parity=success" >> "$GITHUB_OUTPUT"; else echo "parity=failure" >> "$GITHUB_OUTPUT"; rc=1; fi
+          for name in e2e-sqlite e2e-postgres test-parity; do
+            echo "::group::$name"
+            cat "$RUNNER_TEMP/$name.log"
+            echo "::endgroup::"
+          done
+          exit "$rc"
       - name: System test results
         if: ${{ !cancelled() }}
         run: |
-          echo '### Embedded: build ${{ steps.gateway.outcome }}, SQLite ${{ steps.sqlite.outcome }}, PostgreSQL ${{ steps.postgres.outcome }}, parity ${{ steps.parity.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+          echo '### Embedded: build ${{ steps.gateway.outcome }}, SQLite ${{ steps.system_e2e.outputs.sqlite || steps.system_e2e.outcome }}, PostgreSQL ${{ steps.system_e2e.outputs.postgres || steps.system_e2e.outcome }}, parity ${{ steps.system_e2e.outputs.parity || steps.system_e2e.outcome }}' >> "$GITHUB_STEP_SUMMARY"
           missing=0
           for db in sqlite postgres; do
             if [[ ! -s target/system-e2e/$db/report.json ]]; then
@@ -309,6 +347,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - *save_go
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pip_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ${{ steps.pip_cache.outputs.cache-primary-key }}
 
   scripts:
     runs-on: ubuntu-24.04
@@ -317,6 +360,7 @@ jobs:
       - *checkout
       - *resources
       - *node
+      - *restore_pip
       - *python
       - run: python3 -m pip install PyYAML==6.0.3
       - run: python3 scripts/test-ci.py
@@ -334,8 +378,27 @@ jobs:
       - *go_paths
       - *restore_go
       - run: cargo --version && rustc --version
+      - name: Restore Cargo cache
+        id: cargo_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &cargo_dirs |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            transport/target
+          key: transport-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('transport/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            transport-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('transport/Cargo.lock') }}-
+            transport-${{ runner.os }}-${{ runner.arch }}-
       - run: make verify-transport
       - *save_go
+      - name: Save Cargo cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *cargo_dirs
+          key: ${{ steps.cargo_cache.outputs.cache-primary-key }}
 
   dependency-review:
     name: dependency-review
@@ -370,6 +433,7 @@ jobs:
           cache-from: |
             type=gha,scope=ci-image-amd64
             type=gha,scope=release-image-amd64
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=ci-image-amd64' || '' }}
           build-args: |
             VERSION=ci
             REVISION=${{ github.sha }}

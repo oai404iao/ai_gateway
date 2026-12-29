@@ -18,6 +18,7 @@ import (
 )
 
 func TestConcurrentTimeoutWrites(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("AI_GATEWAY_LEDGER_TEST_POSTGRES") == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}

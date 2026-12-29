@@ -259,6 +259,7 @@ func TestWSReloadBilling(t *testing.T) {
 }
 
 func TestWSReloadChannelUserAgent(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	publishChange(t, f.s, `INSERT INTO config_templates(id,name,document) VALUES('06a05221-ae22-49e4-9555-445349ae73ed','ua',
  '{"version":2,"api_format":"open_ai_responses","request_headers":{"rename":{"User-Agent":"X-Original"}}}');

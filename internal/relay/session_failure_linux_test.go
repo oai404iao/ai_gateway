@@ -57,6 +57,7 @@ func sessionReceipts(t *testing.T, s *relay.Service, want int, cost float64) {
 }
 
 func TestSessionStoreFailures(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, code string
 		fail       func(*testing.T, *relay.Service)
@@ -88,6 +89,7 @@ func TestSessionStoreFailures(t *testing.T) {
 }
 
 func TestSessionReadFailure(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := publicationService(t, up.server(t, &up).URL)
@@ -106,6 +108,7 @@ func TestSessionReadFailure(t *testing.T) {
 const resumeFirst = `{"type":"response.create","model":"client-model","previous_response_id":"resp1"}`
 
 func TestSessionResumeAfterStoreFailure(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		fail func(*testing.T, *relay.Service) string
@@ -141,6 +144,7 @@ const disableBResponsesHTTP = `UPDATE channel_capabilities SET enabled=FALSE,upd
  WHERE operation='responses' AND channel_id=(SELECT id FROM upstream_channels WHERE name='B')`
 
 func TestSessionResumeAfterPendingPublication(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	b := &pauseOnce{admissionBarrier: admissionBarrier{slog.DiscardHandler, make(chan struct{}), make(chan struct{})}}
 	b.first.Store(true)
@@ -175,6 +179,7 @@ func TestSessionResumeAfterPendingPublication(t *testing.T) {
 }
 
 func TestSessionResumeAfterBusy(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	h := http.Header{"Session-Id": {"moving"}}
 	f.dial(t, h)
@@ -215,6 +220,7 @@ func (b sessionConfirmationBarrier) Handle(_ context.Context, r slog.Record) err
 }
 
 func TestSessionRevokeAfterCommit(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer up.Close()
@@ -246,6 +252,7 @@ func TestSessionRevokeAfterCommit(t *testing.T) {
 }
 
 func TestSessionRetryFrozenPrice(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	type observation struct {
 		id, model string
@@ -305,6 +312,7 @@ func TestSessionRetryFrozenPrice(t *testing.T) {
 }
 
 func TestSessionStaleRetry(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	body := sessionRejection + strings.Repeat(" ", (64<<10)-len(sessionRejection))
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -348,6 +356,7 @@ func TestSessionStaleRetry(t *testing.T) {
 }
 
 func TestSessionStaleDial(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(500) }))
 	defer up.Close()
@@ -390,6 +399,7 @@ func TestSessionStaleDial(t *testing.T) {
 }
 
 func TestSessionLockedConnectionFailure(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	alternative := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer alternative.Close()
@@ -411,6 +421,7 @@ func TestSessionLockedConnectionFailure(t *testing.T) {
 }
 
 func TestSessionQuotaBeforeLockedRoute(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := publicationService(t, up.server(t, &up).URL)
@@ -440,6 +451,7 @@ func TestSessionQuotaBeforeLockedRoute(t *testing.T) {
 }
 
 func TestSessionQuotaBeforeRevokedTarget(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := publicationService(t, up.server(t, &up).URL)
@@ -470,6 +482,7 @@ func TestSessionQuotaBeforeRevokedTarget(t *testing.T) {
 }
 
 func TestSessionListedTierBeforeLock(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := publicationService(t, up.server(t, &up).URL)

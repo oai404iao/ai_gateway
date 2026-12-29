@@ -24,6 +24,7 @@ func clientModels(h http.Handler, ua string) string {
 }
 
 func TestClientScopeHTTP(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := publicationService(t, up.server(t, &up).URL)
@@ -61,6 +62,7 @@ func TestClientScopeHTTP(t *testing.T) {
 }
 
 func TestClientScopeWS(t *testing.T) {
+	t.Parallel()
 	f := newWSReload(t, publicationService)
 	f.turn(t, "", 1, 1, .006)
 	retryBackup(t, f.s)
@@ -79,6 +81,7 @@ func TestClientScopeWS(t *testing.T) {
 }
 
 func TestClientScopeModels(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:9")
 	h := s.Handler()
 	t.Cleanup(s.Close)
@@ -94,6 +97,7 @@ func TestClientScopeModels(t *testing.T) {
 }
 
 func TestClientScopeAffinityAndRetry(t *testing.T) {
+	t.Parallel()
 	var restricted, public atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Model string }
@@ -140,6 +144,7 @@ func TestClientScopeAffinityAndRetry(t *testing.T) {
 }
 
 func TestClientScopeRevokeAfterIntent(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer up.Close()
@@ -169,6 +174,7 @@ func TestClientScopeRevokeAfterIntent(t *testing.T) {
 }
 
 func TestClientScopeInvalidPublication(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := publicationService(t, up.server(t, &up).URL)

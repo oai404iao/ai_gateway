@@ -23,8 +23,12 @@ RUN pnpm --dir web/console build \
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS builder
 WORKDIR /workspace
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/*
 COPY go.mod go.sum ./
-RUN go mod download && go mod verify
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download && go mod verify
 COPY cmd ./cmd
 COPY internal ./internal
 COPY migrations ./migrations
@@ -32,16 +36,16 @@ COPY docs/reference ./docs/reference
 COPY --from=console-builder /workspace/web/console ./web/console
 ARG TARGETOS
 ARG TARGETARCH
-RUN --mount=type=cache,target=/root/.cache/go-build \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -tags console \
       -o /out/ai-gateway ./cmd/gateway
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends python3 \
-    && rm -rf /var/lib/apt/lists/*
 COPY scripts/generate-third-party-notices.py ./scripts/
 COPY LICENSE ./
 COPY LICENSES ./LICENSES
-RUN python3 scripts/generate-third-party-notices.py --output /out/licenses --binary /out/ai-gateway
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download \
+    && python3 scripts/generate-third-party-notices.py --output /out/licenses --binary /out/ai-gateway
 
 FROM debian:bookworm-slim AS runtime
 ARG VERSION=dev

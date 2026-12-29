@@ -20,18 +20,8 @@ import (
 	"github.com/google/uuid"
 	sqlite "github.com/ncruces/go-sqlite3"
 	sqliteDriver "github.com/ncruces/go-sqlite3/driver"
-	_ "github.com/ncruces/go-sqlite3/embed"
-	"github.com/tetratelabs/wazero"
 	"golang.org/x/sys/unix"
 )
-
-func init() {
-	if testing.Testing() && sqlite.RuntimeConfig == nil {
-		if cache, err := wazero.NewCompilationCacheWithDir(filepath.Join(os.TempDir(), "ai-gateway-wazero-cache")); err == nil {
-			sqlite.RuntimeConfig = wazero.NewRuntimeConfig().WithCompilationCache(cache)
-		}
-	}
-}
 
 var errIdentity = errors.New("unsafe SQLite path or database identity mismatch")
 

@@ -365,6 +365,7 @@ func (f *sessionFlow) checkLogClient(t *testing.T, id, wantKind, wantSource stri
 }
 
 func TestSessionDiagnostics(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	read := enableDiagnostics(t, f.s)
 	refusal := func(status int, code, reason, source string, session any) {
@@ -404,6 +405,7 @@ func TestSessionDiagnostics(t *testing.T) {
 }
 
 func TestSessionDiagnosticsWS(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	read := enableDiagnostics(t, f.s)
 	publishChange(t, f.s, `UPDATE upstream_channels SET upstream_session_header='Session-Id',updated_at=ag_now()`)
@@ -437,6 +439,7 @@ func TestSessionDiagnosticsWS(t *testing.T) {
 }
 
 func TestSessionDiagnosticsFormat(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	read := lifecycleReader(t, f.s)
 	publishChange(t, f.s, `UPDATE upstream_channels SET upstream_session_header='Session-Id',updated_at=ag_now()`)
@@ -452,6 +455,7 @@ func TestSessionDiagnosticsFormat(t *testing.T) {
 }
 
 func TestSessionDiagnosticsWriteFailure(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := publicationService(t, u.server(t, &u).URL)
@@ -466,6 +470,7 @@ func TestSessionDiagnosticsWriteFailure(t *testing.T) {
 }
 
 func TestSessionDiagnosticsRetryFallback(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -639,6 +644,7 @@ func TestLifecycleUnavailable(t *testing.T) {
 }
 
 func TestDiagnosticPolicy(t *testing.T) {
+	t.Parallel()
 	const frame = `{"type":"error","error":{"code":"bad_input","message":"UPSTREAM_MARKER"}}`
 	const stream = "data: " + frame + "\n\n"
 	const prompt = `{"model":"client-model","input":"REQUEST_MARKER"}`
@@ -803,6 +809,7 @@ func TestDiagnosticPolicy(t *testing.T) {
 }
 
 func TestDiagnosticWriteFailure(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := singleSlotService(t, u.server(t, &u).URL)
