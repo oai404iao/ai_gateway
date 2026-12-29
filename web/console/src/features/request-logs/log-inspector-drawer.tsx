@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Check, Copy, Download, ExternalLink } from "lucide-react";
 import { Link } from "react-router";
 import type { RequestLogDiagnostics, RequestLogView } from "@/api/types";
@@ -16,10 +16,13 @@ import { formatDateTime } from "@/lib/dates";
 import { formatBytes, formatDurationMs, formatInteger } from "@/lib/formatters";
 import { apiOperationLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
+import { RequestLifecycle } from "./request-lifecycle";
 import {
+  requestAmount,
   RequestCost,
   RequestDuration,
   RequestModel,
+  RequestSession,
   requestProtocolLabel,
   TokenUsage,
 } from "./request-logs-cells";
@@ -43,6 +46,50 @@ function downloadDiagnosticsJson(record: RequestLogDiagnostics) {
   anchor.download = `diagnostics-${record.request_id}.json`;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+function DiagnosticHeaders({
+  title,
+  headers,
+  emptyMessage,
+}: {
+  title: string;
+  headers: RequestLogDiagnostics["upstream_headers"];
+  emptyMessage: string;
+}) {
+  const { t } = useI18n();
+  const titleId = useId();
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h3 id={titleId} className="text-xs font-medium text-muted-foreground">
+        {title}
+      </h3>
+      {headers.length > 0 ? (
+        <div className="max-h-48 overflow-auto rounded-md border">
+          <table aria-labelledby={titleId} className="w-full border-collapse text-xs">
+            <thead className="sticky top-0 bg-muted/80 text-left">
+              <tr className="border-b">
+                <th className="px-2.5 py-1.5 font-medium">{t("Name")}</th>
+                <th className="px-2.5 py-1.5 font-medium">{t("Value")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y font-mono">
+              {headers.map(([name, value], idx) => (
+                <tr key={`${name}-${idx}`}>
+                  <td className="px-2.5 py-1 align-top whitespace-nowrap text-muted-foreground">
+                    {name}
+                  </td>
+                  <td className="px-2.5 py-1 align-top break-all whitespace-pre-wrap">{value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{emptyMessage}</p>
+      )}
+    </section>
+  );
 }
 
 function RequestLogDiagnosticsPanel({
@@ -126,67 +173,61 @@ function RequestLogDiagnosticsPanel({
             </div>
           </div>
 
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-lg border bg-muted/20 p-3">
-            <DetailField label={t("Trigger kind")} value={query.data.trigger_kind} mono />
-            <DetailField label={t("Captured at")} value={formatDateTime(query.data.captured_at)} />
-            <DetailField
-              label={t("Upstream status")}
-              value={query.data.upstream_status ?? "—"}
-              mono
-            />
-            <DetailField
-              label={t("Response size")}
-              value={`${formatBytes(query.data.upstream_body_bytes)} (${formatInteger(query.data.upstream_body_bytes)} B)`}
-              mono
-            />
-          </dl>
+          {query.data.lifecycle && <RequestLifecycle life={query.data.lifecycle} />}
+          {query.data.trigger_kind !== "lifecycle" && (
+            <>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-3 rounded-lg border bg-muted/20 p-3">
+                <DetailField label={t("Trigger kind")} value={query.data.trigger_kind} mono />
+                <DetailField
+                  label={t("Captured at")}
+                  value={formatDateTime(query.data.captured_at)}
+                />
+                <DetailField
+                  label={t("Upstream status")}
+                  value={query.data.upstream_status ?? "—"}
+                  mono
+                />
+                <DetailField
+                  label={t("Response size")}
+                  value={`${formatBytes(query.data.upstream_body_bytes)} (${formatInteger(query.data.upstream_body_bytes)} B)`}
+                  mono
+                />
+              </dl>
 
-          <section className="flex flex-col gap-1.5">
-            <h3 className="text-xs font-medium text-muted-foreground">{t("Upstream headers")}</h3>
-            {query.data.upstream_headers.length > 0 ? (
-              <div className="max-h-48 overflow-auto rounded-md border">
-                <table className="w-full border-collapse text-xs">
-                  <thead className="sticky top-0 bg-muted/80 text-left">
-                    <tr className="border-b">
-                      <th className="px-2.5 py-1.5 font-medium">{t("Header")}</th>
-                      <th className="px-2.5 py-1.5 font-medium">{t("Value")}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y font-mono">
-                    {query.data.upstream_headers.map(([name, value], idx) => (
-                      <tr key={`${name}-${idx}`}>
-                        <td className="px-2.5 py-1 align-top whitespace-nowrap text-muted-foreground">
-                          {name}
-                        </td>
-                        <td className="px-2.5 py-1 align-top break-all">{value}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">{t("No upstream headers captured.")}</p>
-            )}
-          </section>
+              {query.data.request_headers && (
+                <DiagnosticHeaders
+                  title={t("Client request headers")}
+                  headers={query.data.request_headers}
+                  emptyMessage={t("No client request headers captured.")}
+                />
+              )}
+              <DiagnosticHeaders
+                title={t("Upstream response headers")}
+                headers={query.data.upstream_headers}
+                emptyMessage={t("No upstream headers captured.")}
+              />
 
-          <section className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-medium text-muted-foreground">{t("Upstream body")}</h3>
-              {query.data.upstream_body_encoding === "base64" ? (
-                <Badge variant="secondary" className="font-mono text-[10px]">
-                  base64
-                </Badge>
-              ) : null}
-            </div>
-            {query.data.upstream_body ? (
-              <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
-                {query.data.upstream_body}
-              </pre>
-            ) : (
-              <p className="text-xs text-muted-foreground">{t("No upstream body captured.")}</p>
-            )}
-          </section>
-
+              <section className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-medium text-muted-foreground">
+                    {t("Upstream body")}
+                  </h3>
+                  {query.data.upstream_body_encoding === "base64" ? (
+                    <Badge variant="secondary" className="font-mono text-[10px]">
+                      base64
+                    </Badge>
+                  ) : null}
+                </div>
+                {query.data.upstream_body ? (
+                  <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                    {query.data.upstream_body}
+                  </pre>
+                ) : (
+                  <p className="text-xs text-muted-foreground">{t("No upstream body captured.")}</p>
+                )}
+              </section>
+            </>
+          )}
           {query.data.terminal_frame ? (
             <section className="flex flex-col gap-1.5">
               <h3 className="text-xs font-medium text-muted-foreground">{t("Terminal frame")}</h3>
@@ -227,6 +268,11 @@ function RequestLogDiagnosticsPanel({
                   <Badge variant="destructive">{t("Request truncated")}</Badge>
                 ) : null}
               </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Client headers reflect the incoming request. Request multipliers use channel JSON after transforms and metadata filtering. The provider may still rewrite the request before sending it.",
+                )}
+              </p>
               <pre className="max-h-48 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-xs break-all whitespace-pre-wrap">
                 {query.data.request_body}
               </pre>
@@ -245,7 +291,7 @@ function LatencyBreakdown({ log }: { log: RequestLogView }) {
 
   const hasTtft = log.ttft_ms != null && log.ttft_ms >= 0;
   const ttftMs = hasTtft ? Math.min(log.ttft_ms!, totalMs) : null;
-  const generationMs = ttftMs != null ? Math.max(0, totalMs - ttftMs) : null;
+  const remainingMs = ttftMs != null ? Math.max(0, totalMs - ttftMs) : null;
   const ttftPercent = ttftMs != null ? Math.min(100, (ttftMs / totalMs) * 100) : 0;
 
   return (
@@ -259,7 +305,7 @@ function LatencyBreakdown({ log }: { log: RequestLogView }) {
             {formatDurationMs(totalMs)}
           </span>
         </div>
-        {ttftMs != null && generationMs != null ? (
+        {ttftMs != null && remainingMs != null ? (
           <>
             <div
               className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-muted"
@@ -271,11 +317,11 @@ function LatencyBreakdown({ log }: { log: RequestLogView }) {
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
-                {t("Time to first token")}: {formatDurationMs(ttftMs)}
+                {t("Recorded TTFT")}: {formatDurationMs(ttftMs)}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-full bg-info/70" aria-hidden="true" />
-                {t("Generation")}: {formatDurationMs(generationMs)}
+                {t("After TTFT")}: {formatDurationMs(remainingMs)}
               </span>
             </div>
           </>
@@ -378,8 +424,9 @@ export function LogInspectorDrawer({
                 />
               ) : null}
               <DetailField
-                label={t("Channel group")}
-                value={detail.data.channel_group_name ?? "—"}
+                className="col-span-2"
+                label={t("Client / session")}
+                value={<RequestSession log={detail.data} />}
               />
               {isSystemView ? (
                 <>
@@ -399,6 +446,39 @@ export function LogInspectorDrawer({
                         "—"
                       )
                     }
+                  />
+                  <DetailField
+                    label={t("Credential")}
+                    value={detail.data.upstream_credential_id ?? t("Unknown")}
+                    mono
+                  />
+                  <DetailField
+                    label={t("Provider")}
+                    value={detail.data.provider_kind ?? t("Unknown")}
+                  />
+                  <DetailField
+                    label={t("Allow extra Credits")}
+                    value={t(
+                      detail.data.allow_extra_credits == null
+                        ? "Unknown"
+                        : detail.data.allow_extra_credits
+                          ? "Enabled"
+                          : "Disabled",
+                    )}
+                  />
+                  <DetailField
+                    label={t("Routing basis")}
+                    value={t(
+                      detail.data.expected_funding_source?.replaceAll("_", " ") ?? "Unknown",
+                    )}
+                  />
+                  <DetailField
+                    label={t("Provider-reported source")}
+                    value={t(detail.data.actual_funding_source?.replaceAll("_", " ") ?? "Unknown")}
+                  />
+                  <DetailField
+                    label={t("Provider-reported Credits cost")}
+                    value={`${detail.data.credits_cost ?? t("Unknown")} · ${detail.data.credits_unit ?? t("Unknown")}`}
                   />
                   <DetailField
                     label={t("User")}
@@ -428,9 +508,39 @@ export function LogInspectorDrawer({
                 }
               />
               <DetailField label={t("Tokens")} value={<TokenUsage log={detail.data} />} />
-              <DetailField label={t("Cost")} value={<RequestCost log={detail.data} />} />
+              {isSystemView && (
+                <>
+                  <DetailField
+                    label="Upstream outcome"
+                    value={detail.data.upstream_outcome ?? "—"}
+                    mono
+                  />
+                  <DetailField
+                    label="Delivery outcome"
+                    value={detail.data.delivery_outcome ?? "—"}
+                    mono
+                  />
+                  <DetailField
+                    label="Upstream status"
+                    value={detail.data.upstream_status_code ?? "—"}
+                  />
+                  <DetailField label="Usage state" value={detail.data.usage_state ?? "—"} mono />
+                  <DetailField
+                    label="Gateway estimate"
+                    value={requestAmount(detail.data.calculated_amount)}
+                  />
+                  <DetailField label="Amount due" value={requestAmount(detail.data.cost_amount)} />
+                </>
+              )}
+              <DetailField
+                label={isSystemView ? "Customer charge" : "Cost"}
+                value={<RequestCost log={detail.data} exact={isSystemView} />}
+              />
               <DetailField label={t("Duration")} value={<RequestDuration log={detail.data} />} />
-              <DetailField label={t("HTTP")} value={detail.data.response_status_code ?? "—"} />
+              <DetailField
+                label={isSystemView ? "Client status" : "HTTP"}
+                value={detail.data.response_status_code ?? "—"}
+              />
               <DetailField label={t("Error code")} value={detail.data.error_code ?? "—"} mono />
               <DetailField
                 label={t("Error detail")}
@@ -489,7 +599,7 @@ export function LogInspectorDrawer({
         </div>
       ) : null}
 
-      {isAdmin ? (
+      {isSystemView && isAdmin ? (
         <Tabs
           value={currentTab}
           onValueChange={(value) => setActiveTab(value as "overview" | "diagnostics")}

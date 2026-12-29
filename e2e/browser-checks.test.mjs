@@ -16,7 +16,7 @@ test("rotation failures do not expose refresh values in diagnostic artifacts", (
 });
 
 test("each storage is checked for session credentials under ordinary keys or in values", () => {
-  const secrets = ["synthetic-access", "synthetic-refresh", "synthetic-plugin-authorization"];
+  const secrets = ["synthetic-access", "synthetic-refresh", "synthetic-provider-authorization"];
   const local = { "console-theme": "dark", preference: "local" };
   const session = { preference: "session" };
   assert.equal(credentialsPersisted({ secrets, local, session }), false);

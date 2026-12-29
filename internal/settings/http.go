@@ -1,19 +1,24 @@
 package settings
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
-	"io"
 	"net/http"
-	"runtime/debug"
-	"strings"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/forwarding"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/relay"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
@@ -21,56 +26,42 @@ import (
 const objectID = "6ed3d02b-bda1-4d85-85b9-3f9d73625001"
 const getSettings = `SELECT value,updated_at FROM system_settings WHERE setting_key='forwarding_policy'`
 
-func Ensure(ctx context.Context, db *sql.DB) error {
-	_, err := db.ExecContext(ctx, `INSERT INTO system_settings(setting_key,value) VALUES('forwarding_policy',$1) ON CONFLICT(setting_key) DO NOTHING`, defaults)
-	return err
-}
+type object = map[string]any
 
 type service struct {
 	db           *sql.DB
 	sqlite       bool
 	authenticate func(*http.Request) (auth.Principal, error)
 	reload       func(context.Context) error
-	codex        bool
-	relay        *relay.Service
-	mu           sync.Mutex
+
+	relay *relay.Service
+	mu    sync.Mutex
 }
 
-func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error, codexEnabled bool, runtime *relay.Service) {
-	s := &service{db: db, sqlite: sqlite, authenticate: svc.Authenticate, reload: reload, codex: codexEnabled, relay: runtime}
+func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error, runtime *relay.Service) {
+	s := &service{db: db, sqlite: sqlite, authenticate: svc.Authenticate, reload: reload, relay: runtime}
 	s.register(m)
 }
 
 func (s *service) register(m *http.ServeMux) {
-	for _, pattern := range []string{"GET /console/v1/system/settings", "PATCH /console/v1/system/settings/{section}", "POST /console/v1/system/settings/{section}/reset", "POST /console/v1/system/reload", "GET /console/v1/system/load", "GET /console/v1/system/connectors"} {
+	for _, pattern := range []string{"GET /console/v1/system/settings", "PATCH /console/v1/system/settings/{section}", "POST /console/v1/system/settings/{section}/reset", "POST /console/v1/system/reload", "GET /console/v1/system/load", "GET /console/v1/system/providers"} {
 		m.HandleFunc(pattern, s.handle)
 	}
 }
 
 func (s *service) handle(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	respond := func(status int, v any) { w.WriteHeader(status); _ = json.NewEncoder(w).Encode(v) }
-	fail := func(status int) { respond(status, object{"error": http.StatusText(status)}) }
-	p, err := s.authenticate(r)
-	if errors.Is(err, auth.ErrPasswordChangeRequired) {
-		fail(403)
+	fail := func(status int) { consolehttp.Error(w, status, http.StatusText(status)) }
+	p, admitted := auth.RequireAdmin(w, r, s.authenticate)
+	if !admitted {
 		return
 	}
-	if err != nil || p.UserID == "" {
-		fail(401)
-		return
-	}
-	if p.Role != "admin" {
-		fail(403)
-		return
-	}
+
 	if r.Method == "GET" || r.Method == "HEAD" {
 		switch r.Pattern {
-		case "GET /console/v1/system/connectors":
-			respond(200, s.connectors())
+		case "GET /console/v1/system/providers":
+			consolehttp.Write(w, 200, providers(builtin.From(r.Context())))
 		case "GET /console/v1/system/load":
-			respond(200, s.load(r.Context()))
+			consolehttp.Write(w, 200, s.load(r.Context()))
 		default:
 			v, tag, err := read(s.db.QueryRowContext(r.Context(), getSettings))
 			if err != nil {
@@ -79,42 +70,73 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 			}
 			v["updated_at"] = tag
 			w.Header().Set("ETag", `"`+tag+`"`)
-			respond(200, v)
+			consolehttp.Write(w, 200, v)
 		}
 		return
 	}
 	section := r.PathValue("section")
-	if section != "" && sections[section] == nil {
+	if section != "" && !forwarding.KnownSection(section) {
 		fail(404)
 		return
 	}
-	var patch object
-	if r.Method == "PATCH" {
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 262144))
-		if decoder.Decode(&patch) != nil || patch == nil || decoder.Decode(new(any)) != io.EOF {
+	var expected time.Time
+	if section != "" {
+		var ok bool
+		expected, ok = consolehttp.IfMatch(r)
+		if !ok {
 			fail(422)
 			return
 		}
 	}
-	result, status := s.mutate(r.Context(), p, section, r.Header.Get("If-Match"), patch)
+	var patch object
+	if r.Method == "PATCH" {
+		raw, err := consolehttp.Body(r, consolehttp.BodyLimit)
+		if consolehttp.RequestError(w, err) {
+			return
+		}
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		if !jsontext.Value(raw).IsValid() || decoder.Decode(&patch) != nil || patch == nil {
+			fail(422)
+			return
+		}
+	}
+	result, status := s.mutate(r.Context(), p, section, expected, patch)
 	if status != 200 {
 		fail(status)
 		return
 	}
-	respond(200, result)
+	consolehttp.Write(w, 200, result)
 }
 
-func (s *service) connectors() []object {
-	version := "devel"
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		version = info.Main.Version
+func providers(reg *provider.Registry) []object {
+	views := []object{}
+	for _, d := range reg.List() {
+		p, _ := reg.Lookup(d.ID)
+		_, oauth := p.Provider().(provider.OAuth)
+		_, read := p.Provider().(provider.QuotaReader)
+		_, reset := p.Provider().(provider.QuotaResetter)
+		_, discovery := p.Provider().(provider.ModelDiscovery)
+		_, importer := p.Provider().(provider.CredentialImporter)
+		_, settings := p.Provider().(provider.SettingsValidator)
+		specs := object{}
+		ops, kinds := []string{}, []string{}
+		anonymous := false
+		for op, spec := range d.Operations {
+			ops = append(ops, op)
+			kinds = append(kinds, spec.Credentials...)
+			anonymous = anonymous || spec.Anonymous
+			specs[op] = object{"credential_kinds": append([]string{}, spec.Credentials...), "allow_anonymous": spec.Anonymous, "stream": spec.Stream}
+		}
+		slices.Sort(ops)
+		slices.Sort(kinds)
+		views = append(views, object{
+			"id": d.ID, "display_name": d.DisplayName, "built_in": true, "default_base": d.DefaultBase,
+			"operations": ops, "operation_specs": specs, "credential_kinds": slices.Compact(kinds), "allow_anonymous": anonymous,
+			"capabilities": object{"oauth": oauth, "quota_read": read, "quota_reset": reset, "model_discovery": discovery, "credential_import": importer, "settings": settings},
+		})
 	}
-	ops := []string{"chat_completion", "responses", "responses-ws", "web_search", "images_edit", "images_generation"}
-	out := []object{{"id": "general", "built_in": true, "abi_version": 1, "version": version, "operations": ops}}
-	if s.codex {
-		out = append(out, object{"id": "codex", "built_in": false, "abi_version": 1, "version": "ipc-v1", "operations": ops[1:]})
-	}
-	return out
+	return views
 }
 
 func read(row *sql.Row) (object, string, error) {
@@ -136,57 +158,16 @@ func read(row *sql.Row) (object, string, error) {
 	default:
 		return nil, "", errors.New("invalid settings time")
 	}
-	var stored object
-	if err := json.Unmarshal(raw, &stored); err != nil {
-		return nil, "", err
-	}
-	values := defaultValues()
-	for k, old := range stored {
-		if _, ok := values[k]; !ok {
-			return nil, "", errors.New("unknown system setting")
-		}
-		m, isMap := values[k].(object)
-		child, ok := old.(object)
-		if isMap && ok {
-			for name, v := range child {
-				m[name] = v
-			}
-		} else {
-			values[k] = old
-		}
-	}
-	if !valid(values) {
-		return nil, "", errors.New("invalid forwarding policy")
-	}
-	return values, t.UTC().Format("2006-01-02T15:04:05.000000Z"), nil
+	_, values, err := forwarding.Parse(raw)
+	return values, t.UTC().Format(consolehttp.Micros), err
 }
 
-func change(v object, section string, patch object) bool {
-	keys := sections[section]
-	if patch == nil {
-		d := defaultValues()
-		for _, k := range keys {
-			v[k] = d[k]
-		}
-	} else if section == "general" || section == "reliability" {
-		if len(patch) != len(keys) {
-			return false
-		}
-		for _, k := range keys {
-			v[k] = patch[k]
-		}
-	} else {
-		v[keys[0]] = patch
-	}
-	return valid(v)
-}
-
-func audit(v object) string {
+func auditSettings(v object) string {
 	b, _ := json.Marshal(object{"setting_key": "forwarding_policy", "value": v})
 	return string(b)
 }
 
-func (s *service) mutate(ctx context.Context, p auth.Principal, section, tag string, patch object) (object, int) {
+func (s *service) mutate(ctx context.Context, p auth.Principal, section string, expected time.Time, patch object) (object, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.reload == nil {
@@ -196,22 +177,21 @@ func (s *service) mutate(ctx context.Context, p auth.Principal, section, tag str
 	if s.sqlite {
 		opts = nil
 	}
-	tx, err := s.db.BeginTx(ctx, opts)
+	if section != "" {
+		routing.Writing(ctx)
+	}
+	write, err := routing.BeginConditionalWrite(ctx, s.db, opts, section != "")
 	if err != nil {
 		return nil, 500
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	if s.sqlite {
 		if _, err = tx.ExecContext(ctx, `SELECT ag_set_time($1)`, time.Now().UnixMicro()); err != nil {
 			return nil, 500
 		}
 	}
-	check := `SELECT 1 FROM users WHERE id=$1 AND role='admin' AND status='active' AND deleted_at IS NULL AND auth_version=$2 AND NOT password_change_required`
-	if !s.sqlite {
-		check += " FOR SHARE"
-	}
-	var permitted int
-	if err = tx.QueryRowContext(ctx, check, p.UserID, p.AuthVersion).Scan(&permitted); err == sql.ErrNoRows {
+	if err := auth.CheckAdmin(ctx, tx, s.sqlite, p, auth.ShareAdmin); errors.Is(err, auth.ErrForbidden) {
 		return nil, 403
 	} else if err != nil {
 		return nil, 500
@@ -220,13 +200,6 @@ func (s *service) mutate(ctx context.Context, p auth.Principal, section, tag str
 	resp := object{"correlation_id": corr}
 	action, kind, id, before, after := "reload", "runtime_config", uuid.Nil.String(), "{}", "{}"
 	if section != "" {
-		if !strings.HasPrefix(tag, `"`) || !strings.HasSuffix(tag, `Z"`) {
-			return nil, 422
-		}
-		expected, err := time.Parse(time.RFC3339Nano, tag[1:len(tag)-1])
-		if err != nil {
-			return nil, 422
-		}
 		query := getSettings
 		if !s.sqlite {
 			query += " FOR UPDATE"
@@ -235,14 +208,14 @@ func (s *service) mutate(ctx context.Context, p auth.Principal, section, tag str
 		if err != nil {
 			return nil, 500
 		}
-		if expected.Nanosecond()%1000 != 0 || expected.Format("2006-01-02T15:04:05.000000Z") != actual {
+		if expected.Nanosecond()%1000 != 0 || expected.Format(consolehttp.Micros) != actual {
 			return nil, 409
 		}
-		action, kind, id, before = "update", "system_settings", objectID, audit(v)
-		if !change(v, section, patch) {
+		action, kind, id, before = "update", "system_settings", objectID, auditSettings(v)
+		if !forwarding.Replace(v, section, patch) {
 			return nil, 422
 		}
-		after = audit(v)
+		after = auditSettings(v)
 		encoded, _ := json.Marshal(v)
 		update := `UPDATE system_settings SET value=$1 WHERE setting_key='forwarding_policy' AND updated_at=$2`
 		if s.sqlite {
@@ -252,22 +225,38 @@ func (s *service) mutate(ctx context.Context, p auth.Principal, section, tag str
 		if err != nil {
 			return nil, 500
 		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return nil, 500
+		}
+		if n != 1 {
 			return nil, 409
 		}
 		resp["id"] = id
 	}
 	if err = routing.Validate(ctx, tx, s.sqlite); err != nil {
+		if !errors.Is(err, routing.ErrInvalidConfig) {
+			return nil, 500
+		}
 		return nil, 422
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_user_id,actor_type,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id) VALUES($1,$2,'user','admin',$3,$4,$5,$6,$7,$8)`, uuid.NewString(), p.UserID, action, kind, id, before, after, corr)
+	err = audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.User(p.UserID, p.Role),
+		Action: action, ObjectType: kind, ObjectID: id,
+		CorrelationID: corr,
+		Before:        before, After: after,
+	})
 	if err != nil {
 		return nil, 500
 	}
-	if err = tx.Commit(); err != nil {
+	commit := tx.Commit
+	if section != "" {
+		commit = func() error { return routing.Commit(ctx, write) }
+	}
+	if err = commit(); err != nil {
 		return nil, 500
 	}
-	publish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	publish, cancel := routing.CompletionContext(ctx, 15*time.Second)
 	defer cancel()
 	if s.reload(publish) != nil {
 		return nil, 503

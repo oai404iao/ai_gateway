@@ -1,3 +1,4 @@
+import { ChannelPolicySummary } from "./channel-policy";
 import { useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
@@ -32,8 +33,8 @@ export function LogicalChannelsPage({ embedded = false }: { embedded?: boolean }
     () => new Map((groups.data ?? []).map((group) => [group.id, group.name])),
     [groups.data],
   );
-  const accessNames = useMemo(
-    () => new Map((accesses.data ?? []).map((access) => [access.id, access.name])),
+  const accessById = useMemo(
+    () => new Map((accesses.data ?? []).map((access) => [access.id, access])),
     [accesses.data],
   );
   const credentialNames = useMemo(
@@ -56,7 +57,7 @@ export function LogicalChannelsPage({ embedded = false }: { embedded?: boolean }
         [
           channel.name,
           groupNames.get(channel.group_id),
-          accessNames.get(channel.access_id),
+          accessById.get(channel.access_id)?.name,
           credentialNames.get(channel.credential_id ?? ""),
         ].join(" ")
       }
@@ -110,7 +111,7 @@ export function LogicalChannelsPage({ embedded = false }: { embedded?: boolean }
           key: "access",
           header: t("Upstream access"),
           render: (channel) =>
-            accessNames.get(channel.access_id) ?? t("Upstream access unavailable"),
+            accessById.get(channel.access_id)?.name ?? t("Upstream access unavailable"),
         },
         {
           key: "credential",
@@ -119,6 +120,16 @@ export function LogicalChannelsPage({ embedded = false }: { embedded?: boolean }
             channel.credential_id
               ? (credentialNames.get(channel.credential_id) ?? t("Credential unavailable"))
               : t("No authentication"),
+        },
+        {
+          key: "policy",
+          header: t("Clients and sessions"),
+          render: (channel) => (
+            <ChannelPolicySummary
+              channel={channel}
+              codex={accessById.get(channel.access_id)?.provider_kind === "codex"}
+            />
+          ),
         },
         {
           key: "enabled",

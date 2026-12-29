@@ -8,11 +8,11 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 )
 
-const liveRows = ` FROM codex_oauth_credentials c JOIN upstream_credentials u ON c.channel_id=u.id WHERE c.plugin_id='codex' AND u.connector_kind='codex' AND u.kind='codex_oauth' AND c.deleted_at IS NULL AND u.deleted_at IS NULL `
-const statusPrefix = `CASE WHEN NOT $2 THEN 'disabled' `
-const statusQuota = `WHEN quota_allowed=false OR quota_limit_reached THEN 'unavailable' WHEN primary_used_percent >= $3 OR secondary_used_percent >= $3 THEN 'draining' ELSE 'active' END`
+const liveRows = ` FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id WHERE c.provider_kind=u.provider_kind AND u.kind='oauth' AND c.deleted_at IS NULL AND u.deleted_at IS NULL `
 
 type settings struct {
 	Label     string  `json:"label"`
@@ -22,7 +22,7 @@ type settings struct {
 }
 
 func (s settings) valid() bool {
-	return s.Label != "" && len(s.Label) <= 100 && strings.IndexFunc(s.Label, unicode.IsControl) < 0 && s.Threshold >= 1 && s.Threshold <= 100 && (s.Proxy == nil || validID(*s.Proxy))
+	return s.Label != "" && len(s.Label) <= 100 && strings.IndexFunc(s.Label, unicode.IsControl) < 0 && s.Threshold >= 1 && s.Threshold <= 100 && (s.Proxy == nil || consolehttp.ValidID(*s.Proxy))
 }
 
 type target struct {
@@ -80,7 +80,7 @@ func (x mutation) change(r *http.Request, op string, raw []byte) ([]string, erro
 	seen := map[string]bool{}
 	ids := make([]string, 0, len(items))
 	for _, t := range items {
-		if !validID(t.ID) || t.Stamp.IsZero() || seen[t.ID] {
+		if !consolehttp.ValidID(t.ID) || t.Stamp.IsZero() || seen[t.ID] {
 			return nil, invalid
 		}
 		seen[t.ID] = true
@@ -100,9 +100,9 @@ func (x mutation) apply(t target, op string, change *settings) error {
 		lock = ""
 	}
 	var before settings
-	var rev string
+	var rev, kind string
 	var stamp any
-	if err := x.tx.QueryRowContext(x.ctx, `SELECT c.label,c.enabled,c.quota_threshold_percent,c.proxy_id,u.revision,c.updated_at`+liveRows+` AND c.channel_id=$1`+lock, t.ID).Scan(&before.Label, &before.Enabled, &before.Threshold, &before.Proxy, &rev, &stamp); err != nil {
+	if err := x.tx.QueryRowContext(x.ctx, `SELECT c.provider_kind,c.label,u.enabled,u.quota_threshold_percent,c.proxy_id,u.revision,c.updated_at`+liveRows+` AND c.credential_id=$1`+lock, t.ID).Scan(&kind, &before.Label, &before.Enabled, &before.Threshold, &before.Proxy, &rev, &stamp); err != nil {
 		return err
 	}
 	ts, _ := stamp.(time.Time)
@@ -120,7 +120,7 @@ func (x mutation) apply(t target, op string, change *settings) error {
 		if bound {
 			return invalid
 		}
-		if err := x.one(`UPDATE codex_oauth_credentials SET enabled=false,runtime_status='disabled',reauth_required=false,id_token='deleted',access_token='deleted',refresh_token='deleted',access_token_expires_at=NULL,quota_allowed=NULL,quota_limit_reached=NULL,primary_used_percent=NULL,primary_window_seconds=NULL,primary_reset_at=NULL,secondary_used_percent=NULL,secondary_window_seconds=NULL,secondary_reset_at=NULL,quota_reset_credits_available=NULL,quota_checked_at=NULL,last_error_code=NULL,last_error_summary=NULL,proxy_id=NULL,deleted_at=`+x.now+`,updated_at=`+x.now+` WHERE channel_id=$1 AND updated_at=$2 AND deleted_at IS NULL`, t.ID, stamp); err != nil {
+		if err := x.one(`UPDATE oauth_credentials SET refresh_state='idle',reauth_required=false,provider_data='{}',id_token='deleted',access_token='deleted',refresh_token='deleted',access_token_expires_at=NULL,last_error_code=NULL,last_error_summary=NULL,proxy_id=NULL,deleted_at=`+x.now+`,updated_at=`+x.now+` WHERE credential_id=$1 AND updated_at=$2 AND deleted_at IS NULL`, t.ID, stamp); err != nil {
 			return err
 		}
 		if err := x.one(`UPDATE upstream_credentials SET enabled=false,revision=$1,deleted_at=`+x.now+`,updated_at=`+x.now+` WHERE id=$2 AND deleted_at IS NULL`, uuid.NewString(), t.ID); err != nil {
@@ -134,13 +134,16 @@ func (x mutation) apply(t target, op string, change *settings) error {
 	} else {
 		next.Enabled = op == "enable"
 	}
-	if err := x.one(`UPDATE codex_oauth_credentials SET label=$1,enabled=$2,quota_threshold_percent=$3,proxy_id=$4,runtime_status=`+statusPrefix+`WHEN reauth_required THEN 'unavailable' `+statusQuota+`,updated_at=`+x.now+` WHERE channel_id=$5 AND updated_at=$6 AND deleted_at IS NULL`, next.Label, next.Enabled, next.Threshold, next.Proxy, t.ID, stamp); err != nil {
+	if _, ok := builtin.From(x.ctx).Lookup(kind); next.Enabled && !ok {
+		return invalid
+	}
+	if err := x.one(`UPDATE oauth_credentials SET label=$1,proxy_id=$2,updated_at=`+x.now+` WHERE credential_id=$3 AND updated_at=$4 AND deleted_at IS NULL`, next.Label, next.Proxy, t.ID, stamp); err != nil {
 		return err
 	}
 	if next.Enabled != before.Enabled {
 		rev = uuid.NewString()
 	}
-	if err := x.one(`UPDATE upstream_credentials SET name=$1,enabled=$2,revision=$3,updated_at=`+x.now+` WHERE id=$4 AND deleted_at IS NULL`, next.Label, next.Enabled, rev, t.ID); err != nil {
+	if err := x.one(`UPDATE upstream_credentials SET name=$1,enabled=$2,revision=$3,quota_threshold_percent=$4,updated_at=`+x.now+` WHERE id=$5 AND deleted_at IS NULL`, next.Label, next.Enabled, rev, next.Threshold, t.ID); err != nil {
 		return err
 	}
 	return x.audit(t.ID, "update", before, next)

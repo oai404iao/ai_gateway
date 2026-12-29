@@ -28,6 +28,13 @@ updates:
     commit-message:
       prefix: chore(deps)
 
+  - package-ecosystem: cargo
+    directory: /transport
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+
   - package-ecosystem: npm
     directory: /web/console
     schedule:

@@ -71,13 +71,13 @@ describe("PageFinder (Command Palette 2.0)", () => {
     render(<Harness admin={false} />);
 
     const input = await screen.findByPlaceholderText("Search pages, entities, or commands…");
-    await user.type(input, "codex quotas");
+    await user.type(input, "subscription quotas");
 
-    const option = await screen.findByRole("option", { name: /Codex quotas/i });
+    const option = await screen.findByRole("option", { name: /Subscription quotas/i });
     await user.click(option);
 
     await waitFor(() => {
-      expect(screen.getByTestId("location")).toHaveTextContent("/codex-quotas");
+      expect(screen.getByTestId("location")).toHaveTextContent("/quotas");
     });
   });
 

@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { useModelSyncPreview } from "@/features/admin/api";
 import { modelLabel } from "@/features/admin/models/model-label";
+import { copyAdvancedBilling } from "@/features/admin/models/model-pricing-schema";
 import { formatPricingTokens } from "@/features/admin/models/pricing-tokens";
 import { isNonNegativeRustDecimal } from "@/lib/decimal";
 import { formatUsdAmount } from "@/lib/formatters";
@@ -241,7 +242,15 @@ export function OnboardingPricing({
                   <Select
                     value={copy?.id ?? ""}
                     onValueChange={(value) => {
-                      setCopy(models.find((m) => m.id === value) ?? null);
+                      const source = models.find((m) => m.id === value);
+                      setCopy(
+                        source
+                          ? {
+                              ...source,
+                              advanced_billing: copyAdvancedBilling(source.advanced_billing),
+                            }
+                          : null,
+                      );
                       onEdit();
                     }}
                   >

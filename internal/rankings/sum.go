@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"iter"
+	"math"
 	"math/big"
 	"strings"
 
@@ -15,6 +16,9 @@ func installSum(conn *sql.Conn) error {
 		c, ok := raw.(interface{ Raw() *sqlite.Conn })
 		if !ok {
 			return errors.New("unsupported SQLite connection")
+		}
+		if err := c.Raw().CreateAggregateFunction("ag_token_sum", 2, sqlite.DETERMINISTIC|sqlite.INNOCUOUS, tokenSum); err != nil {
+			return err
 		}
 		return c.Raw().CreateAggregateFunction("ag_spend_sum", 1, sqlite.DETERMINISTIC|sqlite.INNOCUOUS, sum)
 	})
@@ -33,4 +37,14 @@ func sum(ctx *sqlite.Context, rows iter.Seq[[]sqlite.Value]) {
 		total.Add(&total, &value)
 	}
 	ctx.ResultText(strings.TrimRight(strings.TrimRight(total.FloatString(8), "0"), "."))
+}
+
+func tokenSum(ctx *sqlite.Context, rows iter.Seq[[]sqlite.Value]) {
+	var total int64
+	for args := range rows {
+		for _, v := range args {
+			total += min(v.Int64(), math.MaxInt64-total)
+		}
+	}
+	ctx.ResultInt64(total)
 }

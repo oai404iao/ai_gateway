@@ -3,9 +3,8 @@
 // assert on stable ids/timestamps.
 
 import type {
-  ConnectorPluginView,
-  PluginView,
-  PluginSettingsView,
+  ProviderView,
+  ProviderSettingsView,
   AdminApiKeyView,
   ApiKeyPolicyView,
   ApiKeyView,
@@ -25,8 +24,8 @@ import type {
   RegistrationInvitationCodeView,
   RequestLogView,
   SelfApiKeyOptions,
-  SelfCodexQuotaCredentialView,
-  SelfCodexQuotaWindowHistory,
+  SelfQuotaCredentialView,
+  SelfQuotaHistory,
   SessionAffinityCacheReport,
   SpendLeaderboardReport,
   SystemLoadReport,
@@ -40,12 +39,53 @@ import type {
   OperationRuleView,
 } from "@/api/types";
 
-export const CONNECTOR_PLUGINS: ConnectorPluginView[] = [
-  {
-    id: "general",
-    version: "builtin",
-    abi_version: 1,
+function providerFixture(input: Omit<ProviderView, "operation_specs" | "built_in">): ProviderView {
+  return {
+    ...input,
     built_in: true,
+    operation_specs: Object.fromEntries(
+      input.operations.map((operation) => [
+        operation,
+        {
+          credential_kinds: input.credential_kinds,
+          allow_anonymous: input.allow_anonymous,
+          stream: "optional",
+        },
+      ]),
+    ),
+  };
+}
+export const SUBSCRIPTION = providerFixture({
+  id: "test_subscription",
+  display_name: "Test Subscription",
+  operations: ["responses"],
+  default_base: "https://subscription.test",
+  credential_kinds: ["oauth"],
+  allow_anonymous: false,
+  capabilities: {
+    oauth: true,
+    quota_read: true,
+    quota_reset: false,
+    model_discovery: false,
+    credential_import: false,
+    settings: false,
+  },
+});
+export const PROVIDERS: ProviderView[] = [
+  providerFixture({
+    id: "general",
+    display_name: "General",
+    default_base: "",
+    credential_kinds: ["bearer", "header"],
+    allow_anonymous: true,
+    capabilities: {
+      oauth: false,
+      quota_read: false,
+      quota_reset: false,
+      model_discovery: true,
+      credential_import: false,
+      settings: false,
+    },
     operations: [
       "chat_completion",
       "responses",
@@ -54,50 +94,32 @@ export const CONNECTOR_PLUGINS: ConnectorPluginView[] = [
       "images_generation",
       "images_edit",
     ],
-  },
-  {
+  }),
+  providerFixture({
     id: "codex",
-    version: "1.0.0",
-    abi_version: 1,
-    built_in: false,
+    display_name: "Codex",
+    default_base: "https://codex.test",
+    credential_kinds: ["oauth"],
+    allow_anonymous: false,
+    capabilities: {
+      oauth: true,
+      quota_read: true,
+      quota_reset: true,
+      model_discovery: true,
+      credential_import: true,
+      settings: true,
+    },
     operations: ["responses", "responses-ws", "web_search", "images_generation", "images_edit"],
-  },
+  }),
 ];
 
-export const PLUGIN: PluginView = {
-  id: "codex",
-  built_in: false,
-  supports_host_oauth: true,
-  enabled: true,
-  revision: 3,
-  artifact_digest: "a".repeat(64),
-  version: null,
-  status: "active",
-  artifacts: [],
-  error_code: null,
-};
-
-export const BUILT_IN_PLUGIN: PluginView = {
-  id: "general",
-  built_in: true,
-  supports_host_oauth: false,
-  enabled: true,
-  revision: 0,
-  artifact_digest: null,
-  version: null,
-  status: "active",
-  artifacts: [],
-  error_code: null,
-};
-
-export const PLUGIN_SETTINGS: PluginSettingsView = {
-  plugin_id: PLUGIN.id,
-  artifact_digest: PLUGIN.artifact_digest!,
+export const PROVIDER_SETTINGS: ProviderSettingsView = {
+  provider: "codex",
   schema_version: 1,
-  revision: PLUGIN.revision,
+  revision: 3,
   descriptor: {
     schema_version: 1,
-    title: { en: "Example connector settings", "zh-CN": "示例连接器设置" },
+    title: { en: "Example provider settings", "zh-CN": "示例提供商设置" },
     fields: [
       {
         key: "client_label",
@@ -139,7 +161,8 @@ export const PLUGIN_SETTINGS: PluginSettingsView = {
 export const UPSTREAM_ACCESS: UpstreamAccessView = {
   id: "00000000-0000-0000-0000-000000001401",
   name: "Primary access",
-  connector_kind: "general",
+  provider_kind: "general",
+  transport_kind: "go",
   base_url: "https://api.example.test",
   proxy_id: null,
   connect_timeout_ms: null,
@@ -312,7 +335,6 @@ export const OWN_API_KEY: ApiKeyView = {
   secret: NEW_API_KEY_SECRET,
   status: "active",
   expires_at: "2027-01-01T00:00:00.000Z",
-  permissions: ["proxy", "models.read"],
   allowed_group_ids: ["00000000-0000-0000-0000-000000000021"],
   allowed_channel_ids: [],
   requests_per_minute: 60,
@@ -338,40 +360,48 @@ export const CHANNEL_GROUP: RoutingGroupView = {
   updated_at: "2026-01-02T00:00:00.000Z",
 };
 
-export const OWN_CODEX_QUOTA: SelfCodexQuotaCredentialView = {
+export const OWN_QUOTA: SelfQuotaCredentialView = {
   id: "00000000-0000-0000-0000-00000000c010",
   name: "00000000-0000-0000-0000-00000000c010",
   channel_ids: ["00000000-0000-0000-0000-00000000c011"],
   plan_type: "plus",
-  primary_used_percent: 42,
-  primary_window_seconds: 10_800,
-  primary_reset_at: "2026-08-03T15:00:00.000Z",
-  primary_window_cost_amount: "3.2174",
-  secondary_used_percent: 12,
-  secondary_window_seconds: 604_800,
-  secondary_reset_at: "2026-08-10T12:00:00.000Z",
-  secondary_window_cost_amount: "28.9103",
-  quota_checked_at: "2026-08-03T12:00:00.000Z",
+  observed_at: "2026-08-03T12:00:00Z",
+  fresh_until: "2026-08-03T13:00:00Z",
+  limits: [
+    {
+      id: "rolling-limit",
+      scope: {},
+      period: { kind: "rolling", duration_seconds: 10800 },
+      state: "draining",
+      used_ratio: "0.96",
+      unit: { kind: "ratio" },
+    },
+    {
+      id: "weekly-limit",
+      scope: { models: ["alpha"] },
+      period: { kind: "rolling", duration_seconds: 604800 },
+      state: "available",
+      used_ratio: "0.12",
+      unit: { kind: "ratio" },
+    },
+  ],
 };
 
-export const OWN_CODEX_QUOTA_HISTORY: SelfCodexQuotaWindowHistory = {
-  credential_id: OWN_CODEX_QUOTA.id,
-  name: OWN_CODEX_QUOTA.name,
-  channel_ids: OWN_CODEX_QUOTA.channel_ids,
-  plan_type: OWN_CODEX_QUOTA.plan_type,
+export const OWN_QUOTA_HISTORY: SelfQuotaHistory = {
+  credential_id: OWN_QUOTA.id,
+  name: OWN_QUOTA.name,
+  channel_ids: OWN_QUOTA.channel_ids,
+  plan_type: OWN_QUOTA.plan_type,
   periods: [
     {
-      window_kind: "primary",
-      window_seconds: 10_800,
-      started_at: "2026-08-03T09:00:00.000Z",
-      scheduled_reset_at: "2026-08-03T12:00:00.000Z",
-      ended_at: "2026-08-03T12:00:00.000Z",
-      reset_reason: "natural",
-      initial_used_percent: 5,
-      last_used_percent: 42,
-      first_observed_at: "2026-08-03T09:01:00.000Z",
-      last_observed_at: "2026-08-03T11:59:00.000Z",
-      cost_amount: "3.2174",
+      resource_id: "rolling-limit",
+      credential_id: OWN_QUOTA.id,
+      provider_kind: "codex",
+      period_start: "2026-08-03T09:00:00Z",
+      period_end: "2026-08-03T12:00:00Z",
+      observed_at: "2026-08-03T11:59:00Z",
+      used_ratio: "0.96",
+      unit: { kind: "ratio" },
     },
   ],
 };
@@ -384,15 +414,23 @@ export const CHANNEL: LogicalChannelView = {
   name: "upstream-a",
   enabled: true,
   deleted_at: null,
+  allow_extra_credits: false,
+  allowed_clients: [],
+  lock_session: false,
+  upstream_session_header: null,
+  filter_client_metadata: false,
+  upstream_user_agent: "",
+  route_decisions: [],
   binding_revision: "00000000-0000-0000-0000-000000000024",
   created_at: "2026-01-02T00:00:00.000Z",
   updated_at: "2026-01-02T00:00:00.000Z",
 };
 
 export const UPSTREAM_CREDENTIAL = {
+  quota_threshold_percent: 95,
   id: CHANNEL.credential_id!,
   name: "Shared upstream identity",
-  connector_kind: "general" as const,
+  provider_kind: "general" as const,
   kind: "bearer" as const,
   header_name: null,
   allowed_base_urls: [UPSTREAM_ACCESS.base_url],
@@ -476,6 +514,9 @@ export const REQUEST_LOG: RequestLogView = {
   api_format: "open_ai_chat_completions",
   api_operation: "chat_completion",
   request_protocol: "sse",
+  client_kind: "other",
+  session_source: "none",
+  session_id: null,
   client_model: MODEL_RULE.client_model,
   reasoning_effort: "high",
   requested_service_tier: "priority",
@@ -497,6 +538,7 @@ export const REQUEST_LOG: RequestLogView = {
   cache_write_tokens: 0,
   output_tokens: 4,
   reasoning_tokens: 1,
+  charged_amount: "0.0001",
   cost_amount: "0.0001",
   peak_pricing: false,
   error_code: null,
@@ -569,6 +611,7 @@ export const CONFIG_TEMPLATE_DETAIL: ConfigTemplateDetailView = {
 export const SYSTEM_SETTINGS: SystemSettings = {
   api_hosts: ["https://api.example.test/v1"],
   upstream: {
+    maintenance_transport: "go",
     connect_timeout_seconds: 10,
     response_header_timeout_seconds: 30,
     images_response_header_timeout_seconds: 300,
@@ -586,12 +629,12 @@ export const SYSTEM_SETTINGS: SystemSettings = {
   },
   automatic_disable: {
     enabled: true,
-    error_status_codes: [429, 500],
+    error_status_codes: [302, 500],
     error_message_keywords: ["quota exceeded"],
   },
   scheduled_testing: {
-    mode: "global",
-    auto_recover: true,
+    mode: "off",
+    auto_recover: false,
     interval_minutes: 5,
     prompt: "reply '1'",
   },
@@ -613,7 +656,7 @@ export const SYSTEM_SETTINGS: SystemSettings = {
     image_edit_file_bytes: 134_217_728,
   },
   diagnostics: {
-    capture_anomalies: true,
+    capture_anomalies: false,
     capture_upstream_response: false,
     skip_image_operations: true,
     max_response_body_bytes: 4_194_304,
@@ -862,6 +905,15 @@ export const SESSION_AFFINITY_CACHE_REPORT: SessionAffinityCacheReport = {
 };
 
 export const SYSTEM_LOAD_REPORT: SystemLoadReport = {
+  http_pool: {
+    active_resources: 7,
+    retired_resources_total: 1_234,
+    go_transports: 3,
+    go_idle_connections: 0,
+    go_leases: 5,
+    rust_idle_connections: null,
+    rust_leases: null,
+  },
   sampled_at: "2026-07-22T10:00:00.000Z",
   started_at: "2026-07-22T08:00:00.000Z",
   uptime_seconds: 7_200,
@@ -893,37 +945,37 @@ export const SYSTEM_LOAD_REPORT: SystemLoadReport = {
     session_affinity_entries: 128,
   },
   queues: {
-    request_log_notifications: {
-      depth: 128,
-      capacity: 1_024,
-      utilization_percent: 12.5,
-    },
-    request_log_projection: {
-      depth: 1,
-      capacity: 1,
-      utilization_percent: 100,
-    },
     automatic_disable: {
       depth: 0,
       capacity: 1_024,
       utilization_percent: 0,
     },
   },
+  configuration: {
+    price_pending: false,
+    available: true,
+    generation: 12,
+    last_success: "2026-01-01T00:00:00Z",
+    last_error: "",
+    changing: 0,
+    revision: 3,
+    applied: 3,
+    unknown: false,
+  },
+  accounting: {
+    active_intents: 12,
+    pending_financial_retries: 0,
+    reconciliation_required: 1,
+    settled_total: 19_742,
+    settlement_failures_total: 3,
+    accounting_available: true,
+  },
   request_log: {
-    spool_pending_bytes: 2_097_152,
-    ingress_backlog_rows_estimate: 240,
-    ingress_oldest_age_seconds: 12,
-    settlement_backlog_rows: 18,
-    settlement_oldest_age_seconds: 4,
-    recorded_total: 20_000,
-    spooled_total: 20_000,
-    projected_rows_total: 19_760,
-    projection_deferred_total: 0,
-    settled_rows_total: 19_742,
-    spool_append_failures_total: 0,
-    ingress_failures_total: 0,
-    projection_failures_total: 0,
-    settlement_failures_total: 0,
+    queue_depth: 8,
+    queue_capacity: 256,
+    written_total: 19_760,
+    dropped_total: 7,
+    write_failures_total: 2,
   },
   websocket: {
     active_downstream_sessions: 3,
@@ -979,6 +1031,13 @@ export const LOGICAL_CHANNEL: LogicalChannelView = {
   credential_id: UPSTREAM_CREDENTIAL.id,
   name: "Primary channel",
   enabled: true,
+  allow_extra_credits: false,
+  allowed_clients: [],
+  lock_session: false,
+  upstream_session_header: null,
+  filter_client_metadata: false,
+  upstream_user_agent: "",
+  route_decisions: [],
   binding_revision: "00000000-0000-0000-0000-000000001602",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-02T00:00:00Z",

@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/billing"
 	"github.com/oai404iao/ai_gateway/internal/catalog"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/topologywrite"
 )
-
-var errRole = errors.New("administrator session no longer active")
 
 type change struct {
 	ctx                          context.Context
@@ -25,24 +25,19 @@ type change struct {
 }
 
 func apply(ctx context.Context, db *sql.DB, sqlite bool, user auth.Principal, in request) (string, error) {
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	routing.Writing(ctx)
+	write, err := routing.BeginWrite(ctx, db, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	x := change{ctx: ctx, tx: tx, sqlite: sqlite, now: "now()", lock: " FOR UPDATE", user: user.UserID, correlation: uuid.NewString()}
 	if sqlite {
 		x.now = "ag_now()"
 		x.lock = ""
 	}
-	var live int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM users u JOIN user_sessions s ON s.user_id=u.id
- WHERE u.id=$1 AND s.id=$2 AND u.auth_version=$3 AND u.role='admin' AND u.status='active' AND u.deleted_at IS NULL
- AND NOT u.password_change_required AND s.purpose='normal' AND s.revoked_at IS NULL AND s.expires_at>`+x.now+x.lock, user.UserID, user.SessionID, user.AuthVersion).Scan(&live)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", errRole
-	}
-	if err != nil {
+	if err := auth.CheckAdmin(ctx, tx, sqlite, user, auth.UpdateAdmin); err != nil {
 		return "", err
 	}
 	var id string
@@ -99,9 +94,9 @@ func apply(ctx context.Context, db *sql.DB, sqlite bool, user auth.Principal, in
 		}
 	}
 	if err = routing.Validate(ctx, tx, sqlite); err != nil {
-		return "", catalog.ErrInvalid
+		return "", err
 	}
-	return id, tx.Commit()
+	return id, routing.Commit(ctx, write)
 }
 
 func same(t time.Time, s string) bool {
@@ -121,9 +116,12 @@ func (x change) audit(kind, action, id string, before, after any) error {
 	if err != nil {
 		return err
 	}
-	_, err = x.tx.ExecContext(x.ctx, `INSERT INTO audit_logs(id,actor_type,actor_user_id,actor_role,action,object_type,object_id,correlation_id,before_redacted,after_redacted)
- VALUES($1,'user',$2,'admin',$3,$4,$5,$6,$7,$8)`, uuid.NewString(), x.user, action, kind, id, x.correlation, string(b), string(a))
-	return err
+	return audit.Insert(x.ctx, x.tx, audit.Entry{
+		Actor:  audit.User(x.user, "admin"),
+		Action: action, ObjectType: kind, ObjectID: id,
+		CorrelationID: x.correlation,
+		Before:        string(b), After: string(a),
+	})
 }
 
 func (x change) register(op operation, p billing.Price, policy billing.Advanced) error {
@@ -141,16 +139,20 @@ func (x change) register(op operation, p billing.Price, policy billing.Advanced)
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		var updated, operation, multiplier string
+		var channel, updated, operation, multiplier string
 		var raw []byte
-		err := x.tx.QueryRowContext(x.ctx, `SELECT updated_at,operation,CAST(billing_multiplier AS TEXT),`+read+` FROM channel_capabilities WHERE id=$1 AND deleted_at IS NULL`+x.lock, id).Scan(&updated, &operation, &multiplier, &raw)
+		err := x.tx.QueryRowContext(x.ctx, `SELECT channel_id,updated_at,operation,CAST(billing_multiplier AS TEXT),`+read+` FROM channel_capabilities WHERE id=$1 AND deleted_at IS NULL`+x.lock, id).Scan(&channel, &updated, &operation, &multiplier, &raw)
 		if err != nil {
 			return err
 		}
 		if !same(grouped[id][0].Updated, updated) {
 			return catalog.ErrConflict
 		}
-		if operation != op.Name || policy.ValidatePrice(p, multiplier) != nil {
+		allowed, err := topologywrite.Allows(x.ctx, x.tx, channel, operation)
+		if err != nil {
+			return err
+		}
+		if operation != op.Name || !allowed || policy.ValidatePrice(p, multiplier) != nil {
 			return catalog.ErrInvalid
 		}
 		var current []string

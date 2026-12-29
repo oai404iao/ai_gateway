@@ -12,13 +12,13 @@ import (
 )
 
 func TestInvalidConsoleOrigins(t *testing.T) {
-	db, cfg := consoleConfig(t)
+	_, cfg := consoleConfig(t)
 	for _, origins := range [][]string{
 		{"*"}, {"null"}, {"ftp://example.test"}, {"https://user@example.test"},
 		{"https://example.test/path"}, {"https://example.test", "https://example.test"},
 	} {
 		cfg.Console.Origins = origins
-		if _, err := Handler(db, true, cfg, nil, nil, nil); err == nil {
+		if _, err := Prepare(cfg); err == nil {
 			t.Errorf("accepted invalid console origins %q", origins)
 		}
 	}
@@ -71,7 +71,7 @@ func TestConsoleCORS(t *testing.T) {
 			}
 			if tc.method == "OPTIONS" {
 				req.Header.Set("Access-Control-Request-Method", "PATCH")
-				req.Header.Set("Access-Control-Request-Headers", "authorization, if-match, x-plugin-authorization")
+				req.Header.Set("Access-Control-Request-Headers", "authorization, if-match, x-provider-authorization")
 			}
 			res, err := srv.Client().Do(req)
 			if err != nil {
@@ -103,7 +103,7 @@ func TestConsoleCORS(t *testing.T) {
 				t.Fatalf("missing trusted credentials: %v", res.Header)
 			}
 			if tc.method == "OPTIONS" {
-				if !strings.Contains(res.Header.Get("Access-Control-Allow-Methods"), "PATCH") || !strings.Contains(res.Header.Get("Access-Control-Allow-Headers"), "X-Plugin-Authorization") {
+				if !strings.Contains(res.Header.Get("Access-Control-Allow-Methods"), "PATCH") || !strings.Contains(res.Header.Get("Access-Control-Allow-Headers"), "X-Provider-Authorization") {
 					t.Errorf("preflight: %v", res.Header)
 				}
 			} else if !strings.Contains(res.Header.Get("Access-Control-Expose-Headers"), "ETag") {

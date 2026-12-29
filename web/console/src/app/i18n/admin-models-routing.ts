@@ -102,6 +102,49 @@ export const adminModelsRoutingZhCN = {
   "Could not delete logical channel.": "无法删除逻辑渠道。",
   "Logical channel": "逻辑渠道",
   "Channel settings": "渠道设置",
+  "Copy channel": "复制渠道",
+  "Enter a new name. Only the saved channel settings are copied, not capabilities or session bindings.":
+    "请填写新名称。仅复制已保存的渠道设置，不复制接口能力和会话绑定。",
+  "Clients and sessions": "客户端与会话",
+  "Unrestricted clients": "客户端不限",
+  "Lock on entry": "进入后锁定",
+  "No new locks": "不新增锁定",
+  "Client scope": "客户端范围",
+  Unrestricted: "不限",
+  "Selected clients": "指定客户端",
+  Other: "其他",
+  "Select at least one client.": "请至少选择一个客户端。",
+  "Other covers unrecognized clients only. Selecting all excludes future clients and conflicting client signals.":
+    "“其他”仅指未识别的客户端。全选仍会排除未来新增的客户端和识别信号冲突的请求。",
+  "Lock sessions to this channel on entry": "进入后锁定渠道",
+  "Requests without a session ID are rejected. Sessions lock only when the gateway next commits to this channel before dispatch. Failed calls and turning this off do not release a lock.":
+    "不接收缺少会话 ID 的业务请求。已有会话不会立即锁定。下次派发前确认选用此渠道后，会话便不能换渠道。调用失败或关闭开关都不会解锁。",
+  "When enabled, this channel rejects requests without a session ID. Turning it off lets unlocked sessions change channels but does not release existing locks.":
+    "开启后不接收缺少会话 ID 的业务请求。关闭只影响尚未锁定的会话，已锁定的会话仍不能换渠道。",
+  "Metadata filtering on": "元数据过滤已开启",
+  "Metadata filtering off": "元数据过滤已关闭",
+  "Filter client metadata": "过滤客户端元数据",
+  "Upstream User-Agent": "上游 User-Agent",
+  "General sends this value even with metadata filtering or header transforms. Leave blank to keep the existing rules.":
+    "General 使用此值覆盖上游 User-Agent，不受元数据过滤或请求头变换影响。留空沿用原有规则。",
+  "Codex always uses the User-Agent from Codex identity or its built-in default. This channel value is saved but never used by Codex.":
+    "Codex 始终优先使用「Codex 身份配置」中的 User-Agent，未配置时使用内置默认值。渠道值会保存，但 Codex 不会使用。",
+  "Use one line of up to 1024 printable ASCII characters.":
+    "请填写单行可打印 ASCII 字符，最多 1024 个。",
+  "This credential uses User-Agent for authentication. Clear this field or choose another credential.":
+    "此凭证使用 User-Agent 进行认证。请清空此项或更换凭证。",
+  "Only affects requests sent through this channel. General removes client session and tracing tags. Codex keeps required protocol fields. Gateway session bindings, URL queries and file contents are unchanged. Removed fields no longer match request multipliers.":
+    "仅过滤发往本渠道的请求。General 去除客户端会话和追踪标签，Codex 保留协议所需字段。网关会话绑定、URL 查询参数和文件内容不变。已删除的字段不再命中请求倍率。",
+  "Codex adapts sessions even with filtering off and no extra header. Native Codex clients keep valid protocol IDs. For other clients, the same key and channel map each real session to a stable ID. Without a session ID, they share an ID that rotates every seven days.":
+    "即使关闭过滤、留空上游会话头，Codex 也会自动适配会话。原生 Codex 保留合法协议身份。其他客户端在同一 Key 和渠道下，有真实会话 ID 时稳定转换，缺少时共用一个每七天轮换的标识。",
+  "Upstream session header": "上游会话 Header",
+  "Enter a header name only, or leave blank to add none. Without a session ID, requests with the same key and channel share a value per fixed seven-day window. This does not isolate sessions.":
+    "只填头名，留空则不额外添加。缺少会话 ID 时，同一 Key 和渠道在固定的七天窗口内共用一个值，不能隔离会话。",
+  "Enter a header name without spaces, a colon or a value.":
+    "请只填写头名，不要包含空格、冒号或字段值。",
+  "Invalid routing configuration. Check for a reserved header or a conflict with the credential, provider or transforms.":
+    "路由配置无效。请检查头名是否保留，或与凭证、供应商或变换规则冲突。",
+  "Could not reload the channel. Your edits are still here.": "无法重新加载渠道，已保留你的修改。",
   "Pick an access": "选择接入",
   "Choose an access": "选择接入",
   "Choose a credential": "选择凭证",
@@ -120,11 +163,13 @@ export const adminModelsRoutingZhCN = {
   "Capability deleted": "接口能力已删除",
   "Capability recovered": "接口能力已恢复",
   "Could not recover capability.": "无法恢复接口能力。",
+  "Scheduled tests cannot run with these settings. Recover this capability manually.":
+    "当前配置无法定时探测，请人工恢复此接口能力。",
   "Recover capability": "恢复接口能力",
   Recover: "恢复",
   "Automatically disabled": "自动禁用",
-  "Clear automatic-disable state without changing the explicit enabled setting or API key grants.":
-    "清除自动禁用状态，不改变手动启用设置或 API Key 授权。",
+  "Clear only the automatic disable. Manual settings, API key grants and active cooldowns remain unchanged.":
+    "仅清除自动禁用状态，不改变手动设置、API Key 授权或仍生效的冷却。",
   "Capabilities updated": "接口能力已更新",
   "Could not update capabilities.": "无法更新接口能力。",
   "Batch edit capabilities": "批量编辑接口能力",
@@ -153,7 +198,8 @@ export const adminModelsRoutingZhCN = {
     "转换仅作用于当前渠道的此项接口能力。先执行模板规则，再执行下方的覆盖规则。",
   "Probe test model": "探测测试模型",
   "Probe pricing model": "探测计价模型",
-  "Both probe fields are set or cleared together.": "两个探测字段必须同时设置或同时清空。",
+  "Set or clear both probe fields together. Only Responses HTTP and Chat Completions support scheduled tests.":
+    "两个探测字段必须同时设置或清空。仅 Responses HTTP 和 Chat Completions 支持定时测活。",
   "Save capability": "保存接口能力",
   "Deleting this capability removes its routing candidates and disables rules left without candidates.":
     "删除接口能力会自动解绑对应路由候选，并停用已无候选的路由规则。",
@@ -183,8 +229,8 @@ export const adminModelsRoutingZhCN = {
   "Create operation rule": "创建接口操作规则",
   "Save operation rule": "保存接口操作规则",
   "Operation routing tiers": "接口操作路由层级",
-  "Lower priority tiers are tried first. Every candidate names a capability and one of its advertised upstream models.":
-    "优先级数字较小的层级先尝试。每个候选都指定一个接口能力及其上架的上游模型。",
+  "Start with the lowest numbered tier that has eligible candidates. Within it, prefer a session match, then use the weighted policy. Strict sessions stay on their original candidate across tiers or fail if it is unavailable.":
+    "先选有可用候选且优先级数字最小的层。层内优先匹配会话，否则按权重分配。严格会话跨层沿用原候选，原候选不可用时请求失败。",
   "{count} routing candidates": "{count} 个路由候选",
   "Capability/model candidates": "接口能力/模型候选",
   Capability: "接口能力",
@@ -195,8 +241,8 @@ export const adminModelsRoutingZhCN = {
   "Add at least one capability/model candidate.": "请至少添加一个接口能力/模型候选。",
   "Upstream credential": "上游凭证",
   "New credential": "新建凭证",
-  "Connector registry unavailable.": "无法加载连接器列表。",
-  "Choose an available connector.": "请选择可用的连接器。",
+  "Provider registry unavailable.": "无法加载提供商列表。",
+  "Choose an available provider.": "请选择可用的提供商。",
   "Credential settings": "凭证设置",
   "Authentication type": "认证类型",
   "Credential secret": "凭证密钥",
@@ -269,15 +315,18 @@ export const adminModelsRoutingZhCN = {
   "UTC price windows": "UTC 峰谷时段",
   "Configure pricing": "配置价格",
   "Configure pricing for {model}": "配置 {model} 的价格",
-  "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the final outbound request body after request transforms; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.":
-    "使用 long_context_tiers 配置达到 Token 阈值后整次请求的输入、缓存及可选输出价格；使用 request_multipliers 对经请求变换后实际发往上游的请求体进行 JSON Pointer 精确匹配；使用 time_multipliers 配置按请求开始时间选择且互不重叠的每周 UTC 时段。",
+  "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on channel JSON after transforms and metadata filtering, before provider rewrites; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.":
+    "使用 long_context_tiers 配置达到 Token 阈值后整次请求的输入、缓存及可选输出价格；request_multipliers 按渠道变换和元数据过滤后的 JSON 精确匹配 JSON Pointer，所有命中项相乘。供应商后续改写的内容不参与匹配。使用 time_multipliers 配置按请求开始时间选择且互不重叠的每周 UTC 时段。",
   "Model pricing": "模型价格",
   "Service tiers": "服务档位（service_tiers）",
-  "Configure allowed service_tier values and actual-tier billing multipliers. Requests for unconfigured or disabled tiers are rejected with HTTP 400.":
-    "配置允许的 service_tier 值及实际执行档位的计费倍率。请求未配置或已禁用的档位将返回 HTTP 400。",
+  "Set access and pricing for each tier. Requests with auto or no tier use default. An explicit upstream tier determines the final price.":
+    "配置各档位的权限与倍率。请求指定 auto 或未指定档位时按 default 校验。上游返回具体档位时按该档位计费。",
+  "Remove auto from service_tiers. It uses default access and pricing.":
+    "请从 service_tiers 中移除 auto。它沿用 default 的权限与倍率。",
   "Add custom tier": "添加自定义档位",
   "No per-model service tiers configured": "未配置模型级 service_tier",
-  "Only default is accepted until service tiers are added.": "在添加服务档位前，仅允许 default。",
+  "The default tier is enabled at 1× unless configured otherwise.":
+    "未配置时，default 已启用，倍率为 1。",
   "Service tier {number}": "服务档位 {number}",
   "Service tier ID": "档位 ID",
   "Tier multiplier": "档位倍率",
@@ -638,13 +687,15 @@ export const adminModelsRoutingZhCN = {
   "Conditional merge example": "条件合并示例",
   "Shallow-merge safe metadata only when the target is an object.":
     "仅当目标是对象时，浅合并安全元数据。",
-  Connector: "连接器",
+  Transport: "传输方式",
+  "Maintenance transport": "维护请求传输方式",
+  "Used for maintenance requests independently of access transport.":
+    "仅用于维护请求，与接入的传输方式相互独立。",
   "Add a JSON Patch for the selected streaming event.": "为所选流式事件添加 JSON Patch。",
   "Could not load proxies.": "无法加载代理列表。",
   Event: "事件",
-  "Native plugin": "原生插件",
   "No proxy": "不使用代理",
-  "The connector does not support this operation.": "该连接器不支持此操作。",
+  "The provider does not support this operation.": "该提供商不支持此操作。",
   Tiers: "层级",
   existing: "现有",
   "Topology overview": "拓扑概览",

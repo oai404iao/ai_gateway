@@ -1,32 +1,45 @@
-# Codex 子进程与本地协议
+# 内置供应商与可选传输
 
-> 状态：当前。仅 Codex 需要独立程序，`general` 随 Go 网关构建。
+> 状态：当前。
 
-Go 网关负责客户端认证、凭证范围、选路、计量和数据库写入。Rust 连接器负责供应商协议、OAuth 网络操作、代理连接、TLS、上游 HTTP 和 WebSocket。连接器不接收客户端 API Key，也不计算价格。部署步骤见[安装连接器](../user/connector-plugins.md)。
+Go 网关在编译时注册 `general` 和 `codex`。供应商决定如何表达请求和解释结果，传输决定如何连接上游。[两项配置](../user/connector-plugins.md)相互独立。两种供应商都能使用进程内的 Go 传输或独立的 Rust 传输服务。网关不启动、重启或监管 Rust 服务。
 
-## 启动与校验
+转发时，供应商准备协议消息，不自行发送请求。这样网关能在发送前统一检查目标、请求头和派发许可，并根据传输结果判断能否安全换路。
 
-[进程管理器](../../internal/connector/client.go) 打开 `[plugins].executable`，拒绝符号链接、非常规文件、属主不符或允许组和其他用户写入的文件。它将可执行文件的 SHA-256 与 `[plugins].sha256` 比较，再通过已验证的文件描述符启动进程。两个配置项都省略时，网关不启动子进程。
+## 注册一个供应商
 
-连接器与网关同 UID，能看到上游凭证。独立进程不构成安全沙箱。摘要只证明文件与指定内容一致，不能证明来源可信。不要单独启动服务，也不要通过 Console 安装程序。
+在 `internal/provider/` 下实现供应商接口。`Descriptor` 声明 ID、显示名和每个操作的凭证类型、匿名权限、流式要求、重试和会话策略。ID 匹配 `^[a-z][a-z0-9_-]{0,63}$`。在 `internal/provider/builtin` 静态注册一次。未注册的供应商保留配置和凭证，但不参与调度，也不会转为 `general`。
 
-## 请求与响应
+按需实现 OAuth、额度读取、额度重置、模型发现、凭证导入或设置校验接口。注册表从接口推导维护能力。供应商声明固定维护目标，网关校验并注入限定目标的发送器。OAuth 凭证的 `provider_data` 由供应商解析为快照内的私有数据。示例见 [providertest](../../internal/provider/providertest/)。
 
-进程管理器在私有目录创建 Unix 套接字路径，连接双方校验对端身份。握手检查版本和操作列表。每次 HTTP 尝试或控制命令使用独立连接。每条上游 WS 连接对应一个专用的[本地会话](../../internal/connector/socket.go)。
+## 一次尝试
 
-帧以大端 `u32` 表示后续长度，包含一个类型字节。控制帧最多携带 256 KiB，数据块最多 64 KiB。HTTP 先传请求元数据，再传请求体和结束标记。Rust 在相应响应数据之前发送变更的观测快照，WS 另有消息结束标记。帧损坏或派发后丢失连接时，网关不能推断上游未收到请求。保留日志意图待核对，不自动重发。
+1. 网关按[请求计划](architecture.md#从请求到上游)选择候选，把渠道、凭证和代理信息交给转发器。转发器应用管理员配置的变换。
+2. `Provider.Prepare(ctx, input)` 生成最终的 `*http.Request`，包含目标、协议头和认证。网关复核目标和请求头，为本次尝试取得派发许可后再调用传输。供应商不读库、不选路，也不创建自己的网络客户端。
+3. 网关解码响应，供应商解析原始响应或 SSE 事件。[计量](usage-normalization.md)使用显示变换前的事实。网关决定重试、熔断、连接复用和结算。
 
-## 设置与切换
+WebSocket 通过 `Dialer.Dial` 建连。传输读写消息，供应商解释事件与控制信号，网关管理连接池、续接和每条请求的准入。
 
-[插件管理 API](../../internal/pluginadmin/) 提供只读进程状态、设置描述和设置编辑。更新时复核管理员身份、一次性再认证和版本。设置由子进程解释和校验，Go 在事务中保存 `plugin_settings` 与脱敏审计，再发布运行快照。更换二进制需要成对更新路径和摘要并重启网关。
+## 维护与设置
+
+网关调度令牌刷新、额度操作和模型发现，向供应商注入 `http.RoundTripper`。供应商准备请求并解析结果。并发控制、凭证存储和[轮换结果不确定时的处理](sqlite-codex.md)留在网关。
+
+管理员通过 `GET /console/v1/system/providers` 查看供应商、操作限制和维护能力。读取 `/console/v1/providers/{provider}/settings` 时保留 ETag。保存前向 `/console/v1/providers/reauth` POST 管理员密码，再向设置地址 PUT 完整设置，携带 `If-Match` 和 `X-Provider-Authorization`。授权绑定当前会话，五分钟内仅可用一次。设置存入 `provider_settings`。请求格式见 [Console OpenAPI](../openapi/console-v1.yaml)。
+
+## 传输失败
+
+Rust 服务通过 Unix 套接字接收方法、URL、头、数据流、代理、超时和池范围。它不解释供应商 JSON，不注入认证，不跟随重定向，也不执行应用层重试。流式传输须传递背压和取消。
+
+`PrepareFailed` 不消耗发送预算。默认 `NoReplay` 禁止重放，`StrictAffinity` 禁止放弃已有绑定。即使操作允许提交前重试，网关仍须核对请求体、会话、提交状态、发送预算和候选。
+
+`NotSent` 表示确认未发送，是否换路仍由网关决定。`Uncertain` 表示无法确认是否发送，不能当作未发送。`Responded` 表示已收到响应，不等于业务成功或计量完整。流中断不能合成成功终态。
 
 ## 验收边界
 
-在 [ai-gateway-connectors](https://github.com/oai404iao/ai-gateway-connectors) 仓库运行 `make check` 和 `make verify-child`。该仓库的 `docs/child.md` 记录帧、控制命令和归档验证。Gateway 仓库只需要受信任的预编译程序。
-
 ```sh
-export GATEWAY_TEST_CONNECTOR=/absolute/path/to/codex-connector
-go test -count=1 -race ./internal/connector ./internal/ws ./internal/relay ./internal/pluginadmin
+go test -race ./internal/provider/... ./internal/transport ./internal/relay ./internal/ws ./internal/provideradmin
 ```
 
-未设置环境变量时，依赖真实进程的用例跳过。回环测试覆盖流式响应、续接、中断、子进程中断和设置，不证明供应商账号可用。
+运行 `make verify-transport` 可构建 `bin/gateway-transport`，检查 Rust 格式、Clippy 和测试，再用该程序跑 Go 的传输契约和 `TestSubscription`。测试自行启动临时套接字，不需要常驻服务。
+
+单独调试时，设置 `GATEWAY_TRANSPORT_BIN` 为本地 Rust 可执行文件绝对路径，运行 `go test -count=1 -v ./internal/console -run ^TestSubscription$`，可用临时 SQLite 和本地上游检查注册、OAuth 登录、双传输转发和结算。未设置时只测 Go。按[系统测试](system-e2e.md)准备模拟上游，用 `--transport-socket` 指定已启动的测试服务。不要使用生产套接字或真实凭证。

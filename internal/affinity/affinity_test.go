@@ -39,15 +39,18 @@ func TestMatch(t *testing.T) {
 		h.Set("session_id", tc.header)
 		h.Set("thread_id", tc.thread)
 		h.Set("X-Session-ID", "fallback")
-		got, ttl, ok := p.Match(tc.op, tc.model, h, []byte(tc.body))
-		if ok != (tc.want != "") || ttl != time.Duration(tc.ttl)*time.Second || ok && got != sha256.Sum256([]byte(tc.want)) {
-			t.Errorf("%s %s %s: %x, %s, %t", tc.op, tc.model, tc.body, got, ttl, ok)
+		got, ok := p.Resolve(tc.op, tc.model, h, []byte(tc.body))
+		if ok != (tc.want != "") || got.TTL != time.Duration(tc.ttl)*time.Second || ok && got.Digest != sha256.Sum256([]byte(tc.want)) {
+			t.Errorf("%s %s %s: %x, %s, %t", tc.op, tc.model, tc.body, got.Digest, got.TTL, ok)
 		}
 	}
 }
 
 func TestDisabledAndMissing(t *testing.T) {
-	for _, raw := range []string{`{}`, fixture, strings.Replace(fixture, `"enabled":true`, `"enabled":false`, 1), strings.ReplaceAll(fixture, `"enabled":true`, `"enabled":false`)} {
+	if _, err := Parse([]byte(`{}`)); err == nil {
+		t.Fatal("accepted missing limits")
+	}
+	for _, raw := range []string{fixture, strings.Replace(fixture, `"enabled":true`, `"enabled":false`, 1), strings.ReplaceAll(fixture, `"enabled":true`, `"enabled":false`)} {
 		p, err := Parse([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -56,7 +59,7 @@ func TestDisabledAndMissing(t *testing.T) {
 		if raw != fixture {
 			h.Set("session_id", "ok-match")
 		}
-		if _, _, ok := p.Match("responses", "gpt-a", h, nil); ok {
+		if _, ok := p.Resolve("responses", "gpt-a", h, nil); ok {
 			t.Fatal("unexpected affinity")
 		}
 	}
@@ -66,9 +69,9 @@ func TestCacheScope(t *testing.T) {
 	p, _ := Parse([]byte(fixture))
 	q, _ := Parse([]byte(strings.Replace(fixture, `"ttl_seconds":12`, `"ttl_seconds":13`, 1)))
 	body := []byte(`{"prompt_cache_key":"ok-same"}`)
-	a, _, ok := p.MatchKey("responses", "gpt-a", nil, body)
-	b, _, ok2 := q.MatchKey("responses", "gpt-a", nil, body)
-	if !ok || !ok2 || a == b {
+	a, ok := p.Resolve("responses", "gpt-a", nil, body)
+	b, ok2 := q.Resolve("responses", "gpt-a", nil, body)
+	if !ok || !ok2 || a.CacheKey == b.CacheKey {
 		t.Fatal("stale binding survived fixture change")
 	}
 }

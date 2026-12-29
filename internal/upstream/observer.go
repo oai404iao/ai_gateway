@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"regexp"
 	"strings"
@@ -10,6 +11,15 @@ import (
 )
 
 type Facts struct {
+	ModelError        bool            `json:"-"`
+	ChatFinished      bool            `json:"-"`
+	ChatSummary       bool            `json:"-"`
+	Events            int             `json:"events,omitempty"`
+	ProtocolEvent     bool            `json:"protocol_event,omitempty"`
+	Output            bool            `json:"output,omitempty"`
+	InvalidProtocol   bool            `json:"-"`
+	Malformed         bool            `json:"malformed,omitempty"`
+	UsageState        string          `json:"usage_state"`
 	TerminalFrame     string          `json:"terminal_frame,omitempty"`
 	RawUsage          json.RawMessage `json:"raw_usage,omitempty"`
 	Usage             *Usage          `json:"usage,omitempty"`
@@ -17,11 +27,40 @@ type Facts struct {
 	ServiceTier       string          `json:"service_tier,omitempty"`
 	Terminal          string          `json:"terminal,omitempty"`
 	ErrorCode         string          `json:"error_code,omitempty"`
-	ErrorSummary      string          `json:"error_summary,omitempty"`
-	UsageClamped      bool            `json:"usage_clamped"`
-	UsageInvalid      bool            `json:"usage_invalid"`
-	OversizedSSEFrame bool            `json:"oversized_sse_frame"`
-	MissingTerminal   bool            `json:"missing_terminal"`
+	failureCode       string
+	disableCode       string
+	ErrorSummary      string `json:"error_summary,omitempty"`
+	UsageClamped      bool   `json:"usage_clamped"`
+	UsageInvalid      bool   `json:"usage_invalid"`
+	OversizedSSEFrame bool   `json:"oversized_sse_frame"`
+	MissingTerminal   bool   `json:"missing_terminal"`
+}
+
+// FailureCode is the provider's routing signal; ErrorCode preserves the wire code for diagnostics.
+func (f Facts) FailureCode() string { return cmp.Or(f.failureCode, f.ErrorCode) }
+
+var structuredCode = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,99}$`)
+
+// DisableCode excludes display text, input validation echoes and incomplete evidence.
+func (f Facts) DisableCode() string {
+	if f.Malformed || f.OversizedSSEFrame {
+		return ""
+	}
+	return f.disableCode
+}
+
+func modelRejection(value any) bool {
+	code, _ := value.(string)
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "model_not_found", "model_not_supported", "unsupported_model", "invalid_model", "model_unavailable":
+		return true
+	}
+	return false
+}
+
+func modelError(fields object) bool {
+	param, _ := fields["param"].(string)
+	return strings.EqualFold(strings.TrimSpace(param), "model") || modelRejection(fields["code"]) || modelRejection(fields["type"])
 }
 
 type format uint8
@@ -35,10 +74,40 @@ const (
 	maxError = 16 << 10
 )
 
+type Disposition int
+
+const (
+	Ignore Disposition = iota
+	Metadata
+	Complete
+	Interrupted
+	Failed
+	Invalid
+)
+
+type Observation interface {
+	SetStatus(int)
+	SetChatRequest([]byte)
+	CaptureDiagnostics()
+	Push([]byte)
+	PushEvent([]byte) int
+	Snapshot() Facts
+	Finish() Facts
+	WebSocket([]byte) Facts
+	IsMetadataControl(string) bool
+}
+
 type Observer struct {
+	FailureCode                         func(code, errorType string) string
+	Classify                            func(map[string]any) Disposition
+	MetadataControl                     func(string) bool
+	CompareUsageSources                 bool
 	format                              format
 	sse, success, finished, summarySeen bool
 	capture                             bool
+	expectedChoices                     int64
+	finishedChoices                     map[int64]bool
+	invalidChoices, invalidTier         bool
 	facts                               Facts
 	cumulative                          Usage
 	json                                projection
@@ -48,10 +117,14 @@ type Observer struct {
 }
 
 func NewObserver(operation string, sse bool) *Observer {
-	o := &Observer{success: true, sse: sse, cumulative: Usage{InputTokens: -1, OutputTokens: -1}}
+	o := &Observer{facts: Facts{UsageState: "missing"}, success: true, sse: sse, cumulative: Usage{InputTokens: -1, OutputTokens: -1}}
 	switch operation {
+	case "responses-ws":
+		o.Classify = webSocketDisposition
 	case "chat_completion", "chat_completions", "open_ai_chat_completions", "chat", "/v1/chat/completions":
 		o.format = chat
+		o.expectedChoices = 1
+		o.json.chat = true
 	case "images_generation", "images_edit", "open_ai_images", "images", "/v1/images/generations", "/v1/images/edits":
 		o.format = images
 	case "anthropic_messages", "messages", "/v1/messages":
@@ -60,15 +133,81 @@ func NewObserver(operation string, sse bool) *Observer {
 	return o
 }
 
+func webSocketDisposition(m object) Disposition {
+	switch m["type"] {
+	case "response.created", "response.in_progress":
+		return Metadata
+	case "response.completed":
+		return Complete
+	case "response.incomplete":
+		response, _ := m["response"].(object)
+		details, _ := response["incomplete_details"].(object)
+		if details["reason"] == "interrupted" {
+			return Interrupted
+		}
+		return Failed
+	case "response.failed", "response.cancelled", "error":
+		return Failed
+	}
+	return Ignore
+}
+
+func (o *Observer) IsMetadataControl(kind string) bool {
+	return o.MetadataControl != nil && o.MetadataControl(kind)
+}
+
+func (o *Observer) WebSocket(b []byte) Facts {
+	if o.stopped() {
+		return o.facts
+	}
+	o.facts.Events++
+	m, _ := decode(b).(object)
+	o.frame.data = b
+	o.observe(m, "", false, false)
+	o.frame.data = nil
+	if o.capture && o.facts.Terminal != "" && len(b) <= 64<<10 {
+		o.facts.TerminalFrame = string(b)
+	}
+	return o.facts
+}
 func (o *Observer) CaptureDiagnostics() { o.capture = true }
 
 func (o *Observer) SetStatus(status int) { o.success = status >= 200 && status < 300 }
 
-func (o *Observer) Snapshot() Facts { return o.facts }
+func (o *Observer) Snapshot() Facts {
+	f := o.facts
+	// Parsed model errors can veto a disable without confirming delivery of the envelope.
+	if !o.success && !o.sse && !o.finished {
+		_, _, model := errorDetails(o.json.root)
+		f.ModelError = model || o.json.overflowModelError()
+	}
+	return f
+}
+
+func (p *projection) overflowModelError() bool {
+	f := p.overflowFields
+	return f != nil && f.errorFields && modelError(f.root)
+}
+
+func (o *Observer) stopped() bool {
+	return o.finished || o.facts.Terminal != "" || o.facts.Malformed
+}
 
 func (o *Observer) Push(b []byte) {
-	if o.finished || o.facts.Terminal != "" {
-		return
+	for len(b) > 0 {
+		n := o.PushEvent(b)
+		if n == 0 {
+			return
+		}
+		b = b[n:]
+	}
+}
+
+// PushEvent consumes at most one SSE frame, including comment-only frames.
+// A zero return on nonempty input means the observer has stopped.
+func (o *Observer) PushEvent(b []byte) int {
+	if o.stopped() {
+		return 0
 	}
 	if !o.sse {
 		if !o.success {
@@ -77,13 +216,9 @@ func (o *Observer) Push(b []byte) {
 		for _, c := range b {
 			o.json.push(c)
 		}
-		if o.json.done && !o.json.bad && o.json.root != nil {
-			o.observe(o.json.root, "", false, false)
-			o.json.root = nil
-		}
-		return
+		return len(b)
 	}
-	for _, c := range b {
+	for i, c := range b {
 		skip := o.afterCR && c == '\n'
 		if o.capture && (!skip || len(o.frame.raw) > 0) && len(o.frame.raw) <= 64<<10 {
 			o.frame.raw = append(o.frame.raw, c)
@@ -100,39 +235,54 @@ func (o *Observer) Push(b []byte) {
 		if c == '\n' || c == '\r' {
 			if e.column == 0 {
 				o.dispatch()
-				if o.facts.Terminal != "" {
-					return
+				if c == '\r' && i+1 < len(b) && b[i+1] == '\n' {
+					o.afterCR = false
+					return i + 2
 				}
-			} else {
-				e.endLine()
+				return i + 1
 			}
+			e.endLine()
 		} else {
 			e.push(c)
 		}
 	}
+	return len(b)
 }
 
+// Finish signals a clean EOF. On read failure or cancellation use Snapshot.
 func (o *Observer) Finish() Facts {
 	if o.finished {
 		return o.facts
 	}
 	o.finished = true
 	if o.sse {
-		if o.frame.size > 0 && o.facts.Terminal == "" {
+		if o.frame.size > 0 && o.facts.Terminal == "" && !o.facts.Malformed {
 			o.frame.endLine()
 			o.dispatch()
 		}
-		o.facts.MissingTerminal = o.success && o.facts.Terminal == "" && (o.format == responses || o.format == anthropic)
-	} else {
-		if o.json.bad || !o.json.done {
-			if o.facts.Usage != nil || o.json.field == "usage" {
-				o.recordUsage(nil, false)
-			}
+		if o.facts.ChatFinished && o.facts.Terminal == "" && !o.facts.Malformed {
+			o.facts.Terminal = "completed"
 		}
-		if !o.success && len(o.body) > 0 {
-			o.describeError(decode(o.body), o.body)
+	} else if o.json.bad || !o.json.done {
+		o.facts.Malformed = true
+		// Completed model fields can veto a disable even if the sample ends inside the message.
+		if o.json.overflowModelError() {
+			o.facts.ModelError = true
+		}
+		if _, ok := o.json.root["usage"]; ok || o.json.field == "usage" {
+			o.recordUsage(nil, false)
+		}
+	} else {
+		o.facts.Events++
+		o.observe(o.json.root, "", false, false)
+	}
+	if !o.success {
+		o.facts.Terminal = "failed"
+		if len(o.body) > 0 {
+			o.describeError(o.json.root, o.body)
 		}
 	}
+	o.facts.MissingTerminal = o.facts.Terminal == "incomplete" || o.facts.Terminal == "" && !(o.sse && o.format == images)
 	return o.facts
 }
 
@@ -214,6 +364,9 @@ func (e *event) payload(c byte) {
 
 func (o *Observer) dispatch() {
 	e := &o.frame
+	if e.size > 1 {
+		o.facts.Events++
+	}
 	var m object
 	if p := e.projected; p != nil {
 		if !p.bad && p.done {
@@ -222,8 +375,9 @@ func (o *Observer) dispatch() {
 	} else if e.hasData {
 		m, _ = decode(e.data).(object)
 	}
-	if e.hasData || len(e.name) > 0 {
-		o.observe(m, string(e.name), bytes.Equal(e.data, []byte("[DONE]")), e.size > maxFrame)
+	name := string(e.name)
+	if e.hasData || name == "error" || name == "message_stop" || failedKind(name) {
+		o.observe(m, name, bytes.Equal(bytes.TrimSpace(e.data), []byte("[DONE]")), e.size > maxFrame)
 	}
 	if o.capture && o.facts.Terminal != "" && len(e.raw) <= 64<<10 {
 		o.facts.TerminalFrame = string(bytes.TrimRight(e.raw, "\r\n"))
@@ -237,75 +391,149 @@ func (o *Observer) dispatch() {
 
 var tierPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
 
+func (o *Observer) observeTier(m, response, message object) {
+	usage, _ := m["usage"].(object)
+	responseUsage, _ := response["usage"].(object)
+	msgUsage, _ := message["usage"].(object)
+	tierValid := true
+	tier := ""
+	for _, src := range []object{m, response, message, usage, responseUsage, msgUsage} {
+		if src["service_tier"] == nil {
+			continue
+		}
+		raw, _ := src["service_tier"].(string)
+		trimmed := strings.TrimSpace(raw)
+		if !tierPattern.MatchString(trimmed) {
+			tierValid = false
+			continue
+		}
+		v := strings.ToLower(trimmed)
+		if v == "auto" {
+			continue
+		}
+		if tier != "" && tier != v {
+			tierValid = false
+			continue
+		}
+		tier = v
+	}
+	if !tierValid && o.CompareUsageSources {
+		o.invalidTier = true
+		o.facts.ServiceTier = ""
+	} else if tier != "" {
+		o.invalidTier = false
+		o.facts.ServiceTier = tier
+	}
+}
+
 func (o *Observer) observe(m object, eventName string, done, oversized bool) {
+	kind, _ := m["type"].(string)
 	response, _ := m["response"].(object)
 	message, _ := m["message"].(object)
+	if done && eventName != "error" && !failedKind(eventName) {
+		if o.format == chat {
+			o.facts.ProtocolEvent = true
+			if !o.chatComplete() {
+				o.facts.Terminal = "incomplete"
+				o.facts.MissingTerminal = true
+				return
+			}
+			o.facts.Terminal = "completed"
+		}
+		return
+	}
+	if (heartbeat(kind) || heartbeat(eventName)) && m["error"] == nil && eventName != "error" && kind != "error" {
+		return
+	}
+	if m == nil && eventName != "error" && !failedKind(eventName) && !(o.format == anthropic && eventName == "message_stop") {
+		o.facts.Malformed = true
+		o.recordUsage(nil, false)
+		return
+	}
+	o.facts.ProtocolEvent = true
+	output := generated(m, cmp.Or(kind, eventName))
+	o.facts.Output = o.facts.Output || output
+	disposition := o.disposition(m, response, kind, eventName)
+	if o.sse && o.Classify != nil && disposition == Ignore && !output {
+		return
+	}
 	for _, src := range []object{response, m, message} {
 		if model, ok := src["model"].(string); ok && utf8.RuneCountInString(model) <= 300 && strings.IndexFunc(model, unicode.IsControl) < 0 && strings.TrimSpace(model) != "" {
 			o.facts.Model = strings.TrimSpace(model)
 			break
 		}
 	}
-	if oversized && o.format == chat {
+	if oversized && o.format == chat && disposition != Failed {
 		return
 	}
-	usage, _ := m["usage"].(object)
-	msgUsage, _ := message["usage"].(object)
-	for _, src := range []object{m, response, usage, msgUsage} {
-		raw, _ := src["service_tier"].(string)
-		tier := strings.TrimSpace(raw)
-		if tierPattern.MatchString(tier) && !strings.EqualFold(tier, "auto") {
-			o.facts.ServiceTier = strings.ToLower(tier)
-			break
+	o.observeTier(m, response, message)
+	if o.format == chat && (disposition == Complete || o.sse && disposition == Ignore) {
+		o.observeChoices(m)
+		if disposition == Complete && !o.chatComplete() {
+			disposition = Ignore
 		}
 	}
-	terminal := false
-	if o.sse {
-		kind, _ := m["type"].(string)
-		failed := m["error"] != nil || kind == "error" || eventName == "error"
-		if o.format == responses || o.format == anthropic {
-			for _, name := range []string{kind, eventName} {
-				switch name {
-				case "response.completed":
-					done = true
-				case "message_stop":
-					done = done || o.format == anthropic
-				case "response.failed", "response.incomplete", "response.cancelled":
-					failed = true
-				}
-			}
-		}
-		if failed {
-			o.facts.Terminal = "failed"
+	switch disposition {
+	case Metadata:
+		return
+	case Complete:
+		o.facts.Terminal = "completed"
+	case Interrupted:
+		o.facts.Terminal = "interrupted"
+	case Invalid, Failed:
+		o.facts.Terminal = "failed"
+		if o.sse || o.success {
 			o.describeError(m, o.frame.data)
-		} else if done {
-			o.facts.Terminal = "completed"
-			if m == nil && !bytes.Equal(o.frame.data, []byte("[DONE]")) && !(o.format == anthropic && eventName == "message_stop") {
-				o.recordUsage(nil, true)
-				return
-			}
 		}
-		terminal = o.facts.Terminal != ""
-		if choices, ok := m["choices"].([]any); ok && o.format == chat {
-			terminal = terminal || len(choices) == 0
-			for _, item := range choices {
-				choice, _ := item.(object)
-				terminal = terminal || choice["finish_reason"] != nil
-			}
+		if disposition == Invalid {
+			o.facts.InvalidProtocol = true
+			o.recordUsage(nil, true)
+			return
 		}
+	}
+	terminal := o.facts.Terminal != ""
+	chatDelta := false
+	if o.format == chat && o.sse && !terminal {
+		choices, ok := m["choices"].([]any)
+		chatDelta = len(choices) > 0
+		terminal = ok && o.chatComplete() && (!chatDelta || o.facts.ChatFinished)
+		if ok {
+			o.facts.ChatSummary = false
+		}
+	}
+	if terminal && o.CompareUsageSources {
+		var previous *Usage
+		valid, clamped := !o.invalidTier, false
+		for _, src := range []object{m, response, message} {
+			value, ok := src["usage"]
+			if !ok {
+				continue
+			}
+			o.captureUsage(value)
+			o.recordUsage(value, true)
+			clamped = clamped || o.facts.UsageClamped
+			valid = valid && o.facts.UsageState == "final" && (previous == nil || previous.sameBillableTokens(*o.facts.Usage))
+			previous = o.facts.Usage
+		}
+		o.facts.UsageClamped = o.facts.UsageClamped || clamped
+		if !valid && o.facts.UsageState == "final" {
+			o.facts.UsageState = "partial"
+		}
+		return
 	}
 	present := false
 	for _, src := range []object{m, response, message} {
 		if value, ok := src["usage"]; ok {
-			if o.capture {
-				o.facts.RawUsage = nil
-				if raw, err := json.Marshal(value); err == nil && len(raw) <= 64<<10 {
-					o.facts.RawUsage = raw
-				}
+			if value == nil && chatDelta {
+				continue
 			}
+			o.captureUsage(value)
 			present = true
 			if value != nil {
 				o.recordUsage(value, terminal)
+				if o.format == chat && o.sse && !chatDelta && terminal && m["choices"] != nil {
+					o.facts.ChatSummary = o.facts.UsageState == "final"
+				}
 				return
 			}
 		}
@@ -313,16 +541,44 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 	if present {
 		o.recordUsage(nil, terminal)
 	}
+	if !present && o.format == anthropic && disposition == Complete && o.facts.Usage != nil {
+		o.recordUsage(object{}, true)
+	}
 }
 
-func (o *Observer) describeError(v any, data []byte) {
-	m, _ := v.(object)
+func (o *Observer) captureUsage(value any) {
+	if !o.capture {
+		return
+	}
+	o.facts.RawUsage = nil
+	if raw, err := json.Marshal(value); err == nil && len(raw) <= 64<<10 {
+		o.facts.RawUsage = raw
+	}
+}
+
+func errorDetails(m object) (object, string, bool) {
 	r, _ := m["response"].(object)
 	nested := m["error"]
 	if nested == nil {
 		nested = r["error"]
 	}
 	err, _ := nested.(object)
+	msg, _ := nested.(string)
+	return err, msg, modelError(err) || modelRejection(m["code"])
+}
+
+func (o *Observer) describeError(v any, data []byte) {
+	m, _ := v.(object)
+	err, msg, model := errorDetails(m)
+	code, _ := err["code"].(string)
+	typ, _ := err["type"].(string)
+	if model {
+		o.facts.ModelError = true
+	}
+	_, codeOverflow := err["code"].(projectedStringOverflow)
+	if id := cmp.Or(code, typ); !codeOverflow && err["param"] == nil && structuredCode.MatchString(id) {
+		o.facts.disableCode = id
+	}
 	for _, key := range []any{err["code"], err["type"], m["code"]} {
 		switch k := key.(type) {
 		case string:
@@ -334,7 +590,9 @@ func (o *Observer) describeError(v any, data []byte) {
 			break
 		}
 	}
-	msg, _ := nested.(string)
+	if o.FailureCode != nil {
+		o.facts.failureCode = o.FailureCode(o.facts.ErrorCode, typ)
+	}
 	if msg == "" {
 		msg, _ = err["message"].(string)
 	}

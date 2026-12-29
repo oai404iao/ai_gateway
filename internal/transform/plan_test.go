@@ -2,8 +2,10 @@ package transform_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -174,6 +176,41 @@ func TestRecoveryAndCurrent(t *testing.T) {
 	}
 	p = plan(t, nil, doc(`"request_json":[{"op":"array_append","path":"/items","value":{"$ref":"current"}},{"op":"replace","path":"/meta","value":{"$template":"{{value}}"}}]`))
 	if out, err := p.RequestJSON([]byte(`{"items":[1,2],"meta":{"a":"<x>"}}`)); err != nil || string(out) != `{"items":[1,2,[1,2]],"meta":"{\"a\":\"<x>\"}"}` {
+		t.Fatal(string(out), err)
+	}
+}
+
+func TestChannelCannotChangeRequestControls(t *testing.T) {
+	for _, field := range []string{
+		`"request_json":[{"op":"add","path":"/previous_response_id","value":"r"}]`,
+		`"request_json":[{"op":"remove","path":"/service_tier"}]`,
+		`"request_json":[{"op":"replace","path":"/StReAm","value":false}]`,
+		`"request_json":[{"op":"add","path":"/type","value":"response.interrupt"}]`,
+		`"request_headers":{"set":{"OpenAI-Service-Tier":"priority"}}`,
+		`"request_headers":{"rename":{"X-Source":"x-API-key"}}`,
+		`"request_headers":{"remove":["X-Codex-Routing-Hint"]}`,
+		`"request_headers":{"set":{"X-Forwarded-Host":"elsewhere"}}`,
+	} {
+		if _, err := transform.Compile(format, "responses-ws", nil, doc(field)); err == nil {
+			t.Errorf("accepted %s", field)
+		}
+	}
+}
+
+func TestChannelKeepsRequestControls(t *testing.T) {
+	p := plan(t,
+		doc(`"request_json":[{"op":"add","path":"/instructions","value":"short"},{"op":"add","path":"/reasoning","value":{"effort":"low"}}]`),
+		doc(`"request_json":[{"op":"add","path":"/temperature","value":0.5}]`))
+	out, err := p.RequestJSON([]byte(`{"model":"wire","previous_response_id":"prior","stream":true,"service_tier":"default"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"model": "wire", "previous_response_id": "prior", "stream": true, "service_tier": "default",
+		"instructions": "short", "reasoning": map[string]any{"effort": "low"}, "temperature": 0.5,
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal(string(out), err)
 	}
 }

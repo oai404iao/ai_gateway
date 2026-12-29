@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
@@ -124,7 +126,7 @@ func (s *service) keys(r *http.Request, p auth.Principal) (any, error) {
 			var input struct {
 				Reason string `json:"reason"`
 			}
-			if err := decode(r, &input); err != nil {
+			if err := consolehttp.Bind(r, consolehttp.BodyLimit, &input); err != nil {
 				return nil, err
 			}
 			if strings.TrimSpace(input.Reason) == "" || len([]rune(input.Reason)) > 500 {
@@ -136,7 +138,7 @@ func (s *service) keys(r *http.Request, p auth.Principal) (any, error) {
 		action = "self_update"
 	}
 	if action == "self_create" || action == "self_update" {
-		if err := decode(r, &in); err != nil {
+		if err := consolehttp.Bind(r, consolehttp.BodyLimit, &in); err != nil {
 			return nil, err
 		}
 		if !in.valid() {
@@ -152,11 +154,13 @@ func (s *service) keys(r *http.Request, p auth.Principal) (any, error) {
 		}
 	}
 	ctx := r.Context()
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	routing.Writing(ctx)
+	write, err := routing.BeginWrite(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	var current keyInput
 	before := "{}"
 	correlation := uuid.NewString()
@@ -171,12 +175,8 @@ func (s *service) keys(r *http.Request, p auth.Principal) (any, error) {
 		}
 		before = text(current)
 		if action != "self_revoke" {
-			tag := r.Header.Get("If-Match")
-			if len(tag) < 3 || tag[0] != '"' || !strings.HasSuffix(tag, `Z"`) {
-				return nil, invalid
-			}
-			expected, e := time.Parse(time.RFC3339Nano, tag[1:len(tag)-1])
-			if e != nil {
+			expected, ok := consolehttp.IfMatch(r)
+			if !ok {
 				return nil, invalid
 			}
 			actual, e := time.Parse(time.RFC3339Nano, updated)
@@ -206,7 +206,7 @@ func (s *service) keys(r *http.Request, p auth.Principal) (any, error) {
 	if in.Expiry != nil {
 		expiry = in.Expiry.UTC()
 		if s.sqlite {
-			expiry = in.Expiry.UTC().Format("2006-01-02T15:04:05.000000Z")
+			expiry = in.Expiry.UTC().Format(consolehttp.Micros)
 		}
 	}
 	var res sql.Result
@@ -216,11 +216,7 @@ func (s *service) keys(r *http.Request, p auth.Principal) (any, error) {
 		rand.Read(key[:])
 		secret := "sk-" + hex.EncodeToString(key[:])
 		result["secret"] = secret
-		permissions := `'{proxy,models.read}'`
-		if s.sqlite {
-			permissions = `'["proxy","models.read"]'`
-		}
-		res, err = tx.ExecContext(ctx, `INSERT INTO api_keys(id,user_id,name,secret_value,status,expires_at,permissions,allowed_group_ids,allowed_channel_ids,requests_per_minute,max_concurrent_requests,quota_limit_amount) VALUES($1,$2,$3,$4,'active',$5,`+permissions+`,`+s.ids("$6")+`,`+s.ids("$7")+`,$8,$9,$10)`, id, p.UserID, in.Name, secret, expiry, text(in.Groups), text(in.Channels), in.RPM, in.Concurrent, in.Quota)
+		res, err = tx.ExecContext(ctx, `INSERT INTO api_keys(id,user_id,name,secret_value,status,expires_at,allowed_group_ids,allowed_channel_ids,requests_per_minute,max_concurrent_requests,quota_limit_amount) VALUES($1,$2,$3,$4,'active',$5,`+s.ids("$6")+`,`+s.ids("$7")+`,$8,$9,$10)`, id, p.UserID, in.Name, secret, expiry, text(in.Groups), text(in.Channels), in.RPM, in.Concurrent, in.Quota)
 	case "self_update":
 		res, err = tx.ExecContext(ctx, `UPDATE api_keys SET name=$1,status=$2,expires_at=$3,allowed_group_ids=`+s.ids("$4")+`,allowed_channel_ids=`+s.ids("$5")+`,requests_per_minute=$6,max_concurrent_requests=$7,quota_limit_amount=$8,updated_at=`+s.now+` WHERE id=$9 AND user_id=$10 AND NOT is_system AND deleted_at IS NULL AND status<>'revoked'`, in.Name, in.Status, expiry, text(in.Groups), text(in.Channels), in.RPM, in.Concurrent, in.Quota, id, p.UserID)
 	case "self_revoke":
@@ -258,17 +254,25 @@ func (s *service) keys(r *http.Request, p auth.Principal) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_user_id,actor_type,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id,reason) VALUES($1,$2,'user',$3,$4,'api_key',$5,$6,$7,$8,$9)`, uuid.NewString(), p.UserID, p.Role, action, id, before, text(after), correlation, reason)
+	err = audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.User(p.UserID, p.Role),
+		Action: action, ObjectType: "api_key", ObjectID: id,
+		CorrelationID: correlation,
+		Before:        before, After: text(after), Reason: reason,
+	})
 	if err != nil {
 		return nil, err
 	}
 	if err = routing.Validate(ctx, tx, s.sqlite); err != nil {
+		if !errors.Is(err, routing.ErrInvalidConfig) {
+			return nil, err
+		}
 		return nil, problem{422, "routing_dependency_invalid"}
 	}
-	if err = tx.Commit(); err != nil {
+	if err = routing.Commit(ctx, write); err != nil {
 		return nil, err
 	}
-	publish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	publish, cancel := routing.CompletionContext(ctx, 10*time.Second)
 	defer cancel()
 	if err = s.reload(publish); err != nil {
 		return nil, errors.New("configuration reload failed after commit")

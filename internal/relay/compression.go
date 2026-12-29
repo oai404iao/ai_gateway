@@ -70,17 +70,32 @@ func compression(next http.Handler) http.Handler {
 		}
 		out := &encodedResponse{ResponseWriter: w, coding: coding}
 		next.ServeHTTP(out, r)
-		if out.encoder != nil {
-			if err := out.encoder.Close(); err != nil {
-				panic(http.ErrAbortHandler)
-			}
-		} else if !out.sent {
-			out.send()
-			if len(out.prefix) > 0 {
-				_, _ = w.Write(out.prefix)
-			}
+		if r.Context().Err() != nil {
+			return
+		}
+		if err := out.finish(); err != nil {
+			panic(http.ErrAbortHandler)
 		}
 	})
+}
+
+func (w *encodedResponse) finish() error {
+	if w.encoder != nil {
+		enc := w.encoder
+		w.encoder = nil
+		return enc.Close()
+	}
+	if !w.sent {
+		w.send()
+		if len(w.prefix) > 0 {
+			n, err := w.ResponseWriter.Write(w.prefix)
+			if err == nil && n != len(w.prefix) {
+				return io.ErrShortWrite
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 // Keep only the first KiB until we know whether compression is worthwhile.

@@ -29,7 +29,7 @@ Header helper 只在 account ID 非空时发送 chatgpt-account-id。
 
 ## 原生 Bundle
 
-`ai-gateway-codex-credentials` 的导入和导出都使用数字版本 `3`。版本不符时不创建凭证或代理草稿。Bundle 包含凭证和可选维护代理；渠道绑定、模型和路由权重由管理员在导入后配置。
+默认导出 `ai-gateway-oauth-credentials` v4。仅备份 Codex 时，可在 `POST /console/v1/routing/upstream-credentials/oauth/export` 指定 `version: 3`，导出 `ai-gateway-codex-credentials`。导入仍支持 v3。版本不符时不创建凭证或代理草稿。Bundle 包含凭证和可选维护代理；渠道绑定、模型和路由权重由管理员在导入后配置。
 
 ## 身份、去重与验证
 

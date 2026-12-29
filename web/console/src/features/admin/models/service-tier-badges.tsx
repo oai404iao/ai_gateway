@@ -4,12 +4,14 @@ import type { ServiceTierConfig } from "@/api/types";
 export function ServiceTierBadges({
   tiers,
   compact = false,
+  empty,
 }: {
   tiers?: readonly ServiceTierConfig[];
   compact?: boolean;
+  empty?: string;
 }) {
-  const enabledTiers = (tiers ?? []).filter((tier) => tier.enabled !== false);
-  if (enabledTiers.length === 0) return null;
+  const enabledTiers = (tiers ?? []).filter((tier) => tier.id !== "auto" && tier.enabled !== false);
+  if (enabledTiers.length === 0) return empty ?? null;
 
   return (
     <span className="flex flex-wrap gap-1">

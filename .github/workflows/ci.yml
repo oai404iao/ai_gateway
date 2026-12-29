@@ -53,7 +53,7 @@ jobs:
             git diff --name-only "$base" "$head" -- > "$RUNNER_TEMP/changed-files"
           fi
 
-          if grep -Eq '^(go\.(mod|sum)$|web/console/pnpm-lock\.yaml$|e2e/requirements\.txt$|e2e/clients\.json$)' "$RUNNER_TEMP/changed-files"; then
+          if grep -Eq '^(go\.(mod|sum)$|transport/Cargo\.(toml|lock)$|web/console/pnpm-lock\.yaml$|e2e/requirements\.txt$|e2e/clients\.json$)' "$RUNNER_TEMP/changed-files"; then
             echo "deps=true" >> "$GITHUB_OUTPUT"
           else
             echo "deps=false" >> "$GITHUB_OUTPUT"
@@ -64,6 +64,17 @@ jobs:
     uses: ./.github/workflows/reusable-quality.yml
     with:
       save_cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make verify-transport
 
   dependency-review:
     name: dependency-review
@@ -109,6 +120,7 @@ jobs:
     needs:
       - changes
       - quality
+      - transport
       - dependency-review
       - image
     runs-on: ubuntu-24.04
@@ -116,11 +128,13 @@ jobs:
     env:
       CHANGES_RESULT: ${{ needs.changes.result }}
       QUALITY_RESULT: ${{ needs.quality.result }}
+      TRANSPORT_RESULT: ${{ needs.transport.result }}
       DEPENDENCY_REVIEW_RESULT: ${{ needs.dependency-review.result }}
       IMAGE_RESULT: ${{ needs.image.result }}
     steps:
       - name: Evaluate CI
         shell: bash
         run: |
+          [[ "$TRANSPORT_RESULT" == success ]]
           [[ "$CHANGES_RESULT" == success && "$QUALITY_RESULT" == success && "$IMAGE_RESULT" == success ]]
           [[ "$DEPENDENCY_REVIEW_RESULT" == success || "$DEPENDENCY_REVIEW_RESULT" == skipped ]]

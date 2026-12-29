@@ -1,13 +1,11 @@
 package auth
 
 import (
-	"encoding/json"
-	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 const refreshCookie = "__Host-ai_gateway_refresh"
@@ -20,52 +18,39 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /console/v1/me", s.handleMe)
 }
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func reject(w http.ResponseWriter, code int, msg string) {
-	writeJSON(w, code, map[string]string{"error": msg})
-}
-
 func fail(w http.ResponseWriter, err error) {
 	switch err {
 	case errUnauthorized:
-		reject(w, 401, "unauthorized")
+		consolehttp.Error(w, 401, "unauthorized")
 	case errRateLimited:
-		reject(w, 429, err.Error())
+		consolehttp.Error(w, 429, err.Error())
 	case ErrPasswordChangeRequired:
-		reject(w, 403, err.Error())
+		consolehttp.Error(w, 403, err.Error())
 	default:
-		reject(w, 500, "Console operation failed")
+		consolehttp.Error(w, 500, "Console operation failed")
 	}
 }
 
-func (s *Service) readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || typ != "application/json" {
-		reject(w, 415, "request rejected")
-		return false
+func RequireSession(w http.ResponseWriter, r *http.Request, authenticate func(*http.Request) (Principal, error)) (Principal, bool) {
+	p, err := authenticate(r)
+	if err != nil {
+		fail(w, err)
+		return Principal{}, false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, s.cfg.AuthBodyBytes))
-	dec.DisallowUnknownFields()
-	err = dec.Decode(v)
-	if err == nil {
-		err = dec.Decode(new(any))
-		if err == io.EOF {
-			return true
-		}
+	if p.UserID == "" {
+		fail(w, errUnauthorized)
+		return Principal{}, false
 	}
-	var large *http.MaxBytesError
-	if errors.As(err, &large) {
-		reject(w, 413, "request rejected")
-	} else {
-		reject(w, 422, "request rejected")
+	return p, true
+}
+
+func RequireAdmin(w http.ResponseWriter, r *http.Request, authenticate func(*http.Request) (Principal, error)) (Principal, bool) {
+	p, ok := RequireSession(w, r, authenticate)
+	if ok && p.Role != "admin" {
+		consolehttp.Error(w, 403, "forbidden")
+		return Principal{}, false
 	}
-	return false
+	return p, ok
 }
 
 func sessionAgent(r *http.Request) any {
@@ -86,7 +71,7 @@ func respondSession(w http.ResponseWriter, i issued, err error) {
 		return
 	}
 	writeCookie(w, i.refresh, max(1, int(time.Until(i.refreshExpiry).Seconds())))
-	writeJSON(w, 200, i)
+	consolehttp.Write(w, 200, i)
 }
 
 func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -94,12 +79,12 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
-	if !s.readJSON(w, r, &in) {
+	if !consolehttp.Read(w, r, s.cfg.AuthBodyBytes, &in) {
 		return
 	}
 	in.Email = strings.TrimSpace(in.Email)
 	if len(in.Email) > 320 || !strings.Contains(in.Email, "@") || strings.ContainsAny(in.Email, " \n\r\t\v\f\x00") || !validPassword(in.Password) {
-		reject(w, 422, "request rejected")
+		consolehttp.Error(w, 422, "request rejected")
 		return
 	}
 	i, err := s.login(r.Context(), in.Email, in.Password, sessionAgent(r))
@@ -133,14 +118,13 @@ func (s *Service) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
-	p, err := s.Authenticate(r)
-	if err != nil {
-		fail(w, err)
+	p, ok := RequireSession(w, r, s.Authenticate)
+	if !ok {
 		return
 	}
 	var email *string
 	var name, status, amount, created, updated string
-	err = s.db.QueryRowContext(r.Context(), `SELECT email,display_name,status,CAST(balance_amount AS TEXT),created_at,updated_at FROM users WHERE id=$1 AND status='active' AND auth_version=$2 AND deleted_at IS NULL`, p.UserID, p.AuthVersion).Scan(&email, &name, &status, &amount, &created, &updated)
+	err := s.db.QueryRowContext(r.Context(), `SELECT email,display_name,status,CAST(balance_amount AS TEXT),created_at,updated_at FROM users WHERE id=$1 AND status='active' AND auth_version=$2 AND deleted_at IS NULL`, p.UserID, p.AuthVersion).Scan(&email, &name, &status, &amount, &created, &updated)
 	if err != nil {
 		fail(w, err)
 		return
@@ -150,12 +134,12 @@ func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 	} else if s.sqlite {
 		whole, frac, _ := strings.Cut(amount, ".")
 		if len(frac) > 8 {
-			reject(w, 500, "Console operation failed")
+			consolehttp.Error(w, 500, "Console operation failed")
 			return
 		}
 		amount = whole + "." + frac + strings.Repeat("0", 8-len(frac))
 	}
-	writeJSON(w, 200, map[string]any{"id": p.UserID, "email": email, "display_name": name, "role": p.Role, "status": status, "balance_amount": amount, "created_at": created, "updated_at": updated})
+	consolehttp.Write(w, 200, map[string]any{"id": p.UserID, "email": email, "display_name": name, "role": p.Role, "status": status, "balance_amount": amount, "created_at": created, "updated_at": updated})
 }
 func (s *Service) Login(w http.ResponseWriter, r *http.Request, email, password string) {
 	i, err := s.login(r.Context(), email, password, sessionAgent(r))

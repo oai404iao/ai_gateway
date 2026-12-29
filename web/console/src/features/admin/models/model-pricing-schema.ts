@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type {
+  AdvancedBilling,
   BillingWeekday,
   ControlPlaneModel,
   ModelClientCapabilities,
@@ -10,6 +11,8 @@ import { isNonNegativeDecimal, isNonNegativeRustDecimal } from "@/lib/decimal";
 
 const UTC_TIME_PATTERN = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const SERVICE_TIER_ID_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
+export const AUTO_TIER_ERROR =
+  "Remove auto from service_tiers. It uses default access and pricing.";
 const POSITIVE_INT_PATTERN = /^[1-9][0-9]*$/;
 const MINUTES_PER_DAY = 24 * 60;
 const MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY;
@@ -132,6 +135,11 @@ export function clientCapabilitiesFormForModel(
 
 export function hasClientCapabilityOverrides(caps?: ModelClientCapabilities): boolean {
   return Boolean(caps && Object.keys(caps).length > 0);
+}
+
+export function copyAdvancedBilling(policy: AdvancedBilling): AdvancedBilling {
+  if (!policy.service_tiers) return policy;
+  return { ...policy, service_tiers: policy.service_tiers.filter((tier) => tier.id !== "auto") };
 }
 
 export function serializeServiceTiers(tiers: PricingForm["service_tiers"]): ServiceTierConfig[] {
@@ -278,7 +286,8 @@ const serviceTierSchema = z.object({
     .regex(
       SERVICE_TIER_ID_PATTERN,
       "Use lowercase letters, digits, underscores, or hyphens starting with a letter.",
-    ),
+    )
+    .refine((id) => id !== "auto", AUTO_TIER_ERROR),
   enabled: z.boolean(),
   multiplier: positiveMultiplierSchema,
   description: z.string().max(256, "Description must be at most 256 characters."),

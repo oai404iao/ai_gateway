@@ -288,8 +288,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Returns only request logs owned by the authenticated user. Concrete
-         *     channel identity and the user display name are redacted for every
+         * @description Logs may be incomplete if storage fails. Settlement records determine charges.
+         *     Returns only request logs owned by the authenticated user. Channel and
+         *     channel group fields are omitted and user_name is null for every
          *     self-service caller, including administrators. The owner comes from the
          *     authenticated session. A `user_id` query parameter returns `400`.
          */
@@ -310,9 +311,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Returns an owner-scoped request log. Concrete channel identity and the
-         *     user display name are redacted for every self-service caller,
-         *     including administrators.
+         * @description Returns an owner-scoped request log. Channel and channel group fields
+         *     are omitted and user_name is null even for administrators.
          */
         get: operations["getOwnRequestLog"];
         put?: never;
@@ -344,7 +344,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/me/codex-quotas": {
+    "/me/quotas": {
         parameters: {
             query?: never;
             header?: never;
@@ -352,14 +352,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Returns current quota-window snapshots for Codex credentials in the
+         * @description Returns current quota-window snapshots for subscription credentials in the
          *     canonical routing groups granted to the authenticated
          *     user's user group. Credential labels and account identity are never
-         *     returned; `name` is the credential UUID string. Window costs aggregate
-         *     all priced requests routed through the credential's Responses and
-         *     Images projections, regardless of the requesting user.
+         *     returned; `name` is the credential UUID string.
          */
-        get: operations["listOwnCodexQuotas"];
+        get: operations["listOwnQuotas"];
         put?: never;
         post?: never;
         delete?: never;
@@ -368,7 +366,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/me/codex-quotas/{id}/windows": {
+    "/me/quotas/{id}/history": {
         parameters: {
             query?: never;
             header?: never;
@@ -376,13 +374,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Returns read-only primary and secondary quota-window history only
-         *     when the credential belongs to a Codex channel group granted through
+         * @description Returns read-only quota history only
+         *     when the credential belongs to a quota-enabled channel group granted through
          *     the authenticated user's user group. Hidden and missing credentials
-         *     both return `404`. Each period's cost is credential-wide rather than
-         *     scoped to the authenticated user.
+         *     both return `404`.
          */
-        get: operations["getOwnCodexQuotaWindowHistory"];
+        get: operations["getOwnQuotaHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -532,7 +529,7 @@ export interface paths {
         /**
          * @description Irreversibly hides a custom group. Existing members move to the
          *     built-in group matching their role, associated registration codes are
-         *     disabled, and Codex quota visibility assignments are removed. The
+         *     disabled, and subscription quota visibility assignments are removed. The
          *     built-in default user and administrator groups are protected.
          */
         delete: operations["deleteUserGroup"];
@@ -796,7 +793,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getUpstreamAccess"];
-        /** @description Connector kind is immutable. Target scope is checked against every non-deleted binding, including disabled channels. Changes invalidate the access revision without changing grants or capability configuration. */
+        /** @description Provider kind is immutable. Target scope is checked against every non-deleted binding, including disabled channels. Changes invalidate the access revision without changing grants or capability configuration. */
         put: operations["updateUpstreamAccess"];
         post?: never;
         delete?: never;
@@ -851,7 +848,7 @@ export interface paths {
         /** @description Administrator-only canonical logical channels, excluding tombstones. */
         get: operations["listLogicalChannels"];
         put?: never;
-        /** @description Binds one access and at most one credential to a group. Keys authorizing this group include the new channel; capabilities and routes are configured separately. */
+        /** @description Binds one access and at most one credential to a group. Keys authorizing this group include the new channel; capabilities and routes are configured separately. By default all clients are allowed, session locking and metadata filtering are off, and no extra session header or User-Agent override is applied. A null or non-boolean filter_client_metadata or an invalid upstream_user_agent returns 422. */
         post: operations["createLogicalChannel"];
         delete?: never;
         options?: never;
@@ -867,7 +864,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getLogicalChannel"];
-        /** @description Replaces the group/access/credential binding. Moving a channel changes its group-derived access on snapshot publication. Direct channel grants are independent. `credential_id` is required and nullable; rebinding invalidates connection identity. */
+        /** @description Replaces the binding and channel policies. Moving a channel changes its group-derived access on snapshot publication. Direct channel grants are independent. Rebinding invalidates connection identity. Supply filter_client_metadata as a boolean and upstream_user_agent as a string. Missing required policy fields, invalid values or conflicting session headers return 422; a stale If-Match returns 409. */
         put: operations["updateLogicalChannel"];
         post?: never;
         /** @description Soft-deletes the logical channel. Shared credentials and accesses are never deleted with it. */
@@ -1073,10 +1070,10 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getUpstreamCredential"];
-        /** @description Updates all referencing channels atomically. Kind is immutable. Omitting secret preserves it; null is rejected. Codex identities require provider-specific management. */
+        /** @description Updates all referencing channels atomically. Kind is immutable. Omitting secret preserves it; null is rejected. OAuth identities require managed credential endpoints. */
         put: operations["updateUpstreamCredential"];
         post?: never;
-        /** @description Clears a static secret and preserves the identity tombstone. Any non-deleted referencing channel, including disabled channels, blocks deletion. Codex identities require provider-specific management. */
+        /** @description Clears a static secret and preserves the identity tombstone. Any non-deleted referencing channel, including disabled channels, blocks deletion. OAuth identities require managed credential endpoints. */
         delete: operations["deleteUpstreamCredential"];
         options?: never;
         head?: never;
@@ -1092,7 +1089,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Fetches the selected credential's upstream model list without persisting any channel changes. Ordinary credentials use an OpenAI-compatible `GET /v1/models` request built from the unsaved channel draft's base URL, proxy, timeout, request-header transforms, and upstream authentication. Provider-managed Codex OAuth credentials instead fetch the Codex backend model catalog with the credential's OAuth token, proxy, and connector outbound identity. */
+        /** @description Fetches the selected credential's upstream model list without persisting any channel changes. Ordinary credentials use an OpenAI-compatible `GET /v1/models` request built from the unsaved channel draft's base URL, proxy, timeout, request-header transforms, and upstream authentication. Provider-managed OAuth credentials instead fetch the provider model catalog with the credential's OAuth token, proxy, and provider outbound identity. */
         post: operations["discoverChannelModels"];
         delete?: never;
         options?: never;
@@ -1100,23 +1097,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex": {
+    "/routing/upstream-credentials/oauth": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["listCodexOAuthCredentials"];
+        get: operations["listOAuthCredentials"];
         put?: never;
-        post: operations["importCodexOAuthCredential"];
+        post: operations["importOAuthCredential"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/export": {
+    "/routing/upstream-credentials/oauth/export": {
         parameters: {
             query?: never;
             header?: never;
@@ -1125,15 +1122,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Exports selected or all Codex credentials, including raw OAuth tokens and optionally their maintenance proxy definitions. The response is a sensitive portable backup and is never cached. */
-        post: operations["exportCodexOAuthCredentials"];
+        /** @description Exports selected or all OAuth credentials, including raw OAuth tokens and optionally their maintenance proxy definitions. The response is a sensitive portable backup and is never cached. */
+        post: operations["exportOAuthCredentials"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/batch": {
+    "/routing/upstream-credentials/oauth/batch": {
         parameters: {
             query?: never;
             header?: never;
@@ -1142,109 +1139,93 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Atomically enables, disables, or deletes up to 100 selected independent Codex credentials. A live channel binding blocks deletion. */
-        post: operations["updateCodexOAuthCredentialsBatch"];
+        /** @description Atomically enables, disables, or deletes up to 100 selected independent OAuth credentials. A live channel binding blocks deletion. */
+        post: operations["updateOAuthCredentialsBatch"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/oauth/flows": {
+    "/routing/upstream-credentials/{provider}/oauth/flows": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                provider: components["parameters"]["Provider"];
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        post: operations["startCodexOAuthFlow"];
+        post: operations["startOAuthFlow"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/oauth/flows/{id}/complete": {
+    "/routing/upstream-credentials/{provider}/oauth/flows/{id}/complete": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                provider: components["parameters"]["Provider"];
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        post: operations["completeCodexOAuthFlow"];
+        post: operations["completeOAuthFlow"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/{id}": {
+    "/routing/upstream-credentials/oauth/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["getCodexOAuthCredential"];
-        put: operations["updateCodexOAuthCredential"];
+        get: operations["getOAuthCredential"];
+        put: operations["updateOAuthCredential"];
         post?: never;
         /** @description Removes the credential from management and routing, clears its stored OAuth tokens, and retains non-secret managed-channel tombstones for historical references. */
-        delete: operations["deleteCodexOAuthCredential"];
+        delete: operations["deleteOAuthCredential"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/{id}/refresh": {
+    "/routing/upstream-credentials/{provider}/{id}/refresh": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                provider: components["parameters"]["Provider"];
+            };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        post: operations["refreshCodexOAuthCredential"];
+        post: operations["refreshOAuthCredential"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/{id}/quota/refresh": {
+    "/routing/upstream-credentials/{id}/quota": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        post: operations["refreshCodexOAuthQuota"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/routing/upstream-credentials/codex/{id}/quota/windows": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * @description Returns the most recent primary and secondary quota periods for one
-         *     managed credential. `limit` is applied independently to each window.
-         *     Completed periods identify natural rollover, a reset credit consumed
-         *     through this Console, or an early provider-side OpenAI reset.
-         */
-        get: operations["getCodexOAuthQuotaWindowHistory"];
+        get: operations["getCredentialQuota"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1253,7 +1234,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/routing/upstream-credentials/codex/{id}/quota/reset": {
+    "/routing/upstream-credentials/{id}/quota/refresh": {
         parameters: {
             query?: never;
             header?: never;
@@ -1262,12 +1243,41 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * @description Consumes one available OpenAI Codex rate-limit reset credit. The
-         *     operation is audited, then the gateway refreshes quota and attributes
-         *     any resulting primary or secondary window rollover to a manual reset.
-         */
-        post: operations["resetCodexOAuthQuota"];
+        post: operations["refreshCredentialQuota"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{id}/quota/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Most recent observed periods for this credential, newest first. */
+        get: operations["getQuotaHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/upstream-credentials/{id}/quota/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Redeem a reset benefit after explicit confirmation and refresh the snapshot. Do not retry automatically. */
+        post: operations["resetCredentialQuota"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1363,7 +1373,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Administrator-only global request logs, including current user and
+         * @description Logs may be incomplete if storage fails. Settlement records determine charges.
+         *     Administrator-only global request logs, including current user and
          *     channel display names.
          */
         get: operations["listAllRequestLogs"];
@@ -1403,8 +1414,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Administrator-only zero-redaction raw upstream response and anomaly
-         *     diagnostics record for a request log entry. Returns 404 when no
+         * @description Administrator-only lifecycle summary and optional unredacted capture.
+         *     The lifecycle trigger contains no raw headers, bodies or frames. Returns 404 when no
          *     diagnostic record was captured or diagnostic persistence is disabled.
          */
         get: operations["getRequestLogDiagnostics"];
@@ -1495,7 +1506,7 @@ export interface paths {
         };
         /**
          * @description Available to every authenticated Console user. Reads a periodically
-         *     refreshed snapshot instead of aggregating request logs at request time.
+         *     refreshed snapshot of settled spending.
          *     Rankings use Asia/Shanghai boundaries: a day is 00:00 inclusive through
          *     the following 00:00 exclusive; a week is Monday through Sunday; and a
          *     month is the 1st through its final day. Client requests participate;
@@ -1557,7 +1568,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/system/connectors": {
+    "/system/providers": {
         parameters: {
             query?: never;
             header?: never;
@@ -1565,11 +1576,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description Administrator-only. Lists the built-in general connector and the native
-         *     plugins available for new requests. Native lifecycle management uses
-         *     the separate /plugins endpoints.
+         * @description Administrator-only. Lists registered providers. Missing providers are unavailable,
+         *     not aliases for another provider. Credential kinds and anonymous access are
+         *     unions; use operation_specs for the constraints of a particular operation.
          */
-        get: operations["listConnectorPlugins"];
+        get: operations["listProviders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1578,24 +1589,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/plugins": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Administrator-only installed plugin inventory, including read-only general. */
-        get: operations["listPlugins"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/plugins/reauth": {
+    "/providers/reauth": {
         parameters: {
             query?: never;
             header?: never;
@@ -1609,58 +1603,26 @@ export interface paths {
          *     bound to the user and Console session, is single-use, expires after five minutes,
          *     and must remain in browser memory only.
          */
-        post: operations["authorizePluginManagement"];
+        post: operations["authorizeProviderManagement"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/plugins/{id}": {
+    "/providers/{provider}/settings": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                provider: components["parameters"]["Provider"];
+            };
             cookie?: never;
         };
-        /** @description Administrator-only plugin detail. ETag binds the revision and selected artifact. */
-        get: operations["getPlugin"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/plugins/{id}/workspace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Administrator-only plugin workspace aggregate (plugin, settings, and ETags). */
-        get: operations["getPluginWorkspace"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/plugins/{id}/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Administrator-only descriptor and non-secret scalar settings. No provider-specific fields are defined by the host. */
-        get: operations["getPluginSettings"];
-        /** @description Administrator-only complete settings replacement, validated by the selected plugin before atomic publication. */
-        put: operations["updatePluginSettings"];
+        /** @description Administrator-only provider settings and field descriptor. */
+        get: operations["getProviderSettings"];
+        /** @description Administrator-only complete settings replacement, validated by the selected provider before saving and reloading. */
+        put: operations["updateProviderSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1679,13 +1641,12 @@ export interface paths {
          * @description Administrator-only.
          *     Returns a current-instance operational snapshot for the gateway
          *     process and its host. Linux resource values are sampled from procfs;
-         *     unsupported values and temporarily unavailable backlog queries are
-         *     null. CPU percentages are deltas between samples, so the first sample
-         *     after process start may be null. Queue depth, durable request-log
-         *     backlog, runtime in-flight state, Responses WebSocket sessions and
-         *     pool counters, Images edit temporary-body spool capacity/counters, and
-         *     database pool pressure are process-local except for PostgreSQL-backed
-         *     backlog counts.
+         *     unsupported values are null. CPU percentages are deltas between samples,
+         *     so the first sample after process start may be null. Active intents
+         *     and reconciliation counts are null if their database queries fail.
+         *     Request-log queue and write counters are independent of accounting.
+         *     Capacity and pressure counters cover this process only. Totals reset
+         *     on restart. Older gateways may omit the resource protection fields.
          */
         get: operations["getSystemLoad"];
         put?: never;
@@ -1766,7 +1727,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Updates one section of system settings while preserving all other sections. Requires `If-Match` from the preceding GET. */
+        /**
+         * @description Replaces the entire named section without merging fields or changing other sections.
+         *     Send the section object directly, including all required fields, even when false, zero or empty.
+         *     Missing, extra or mistyped fields return `422`. Requires `If-Match` from the preceding GET.
+         */
         patch: operations["patchSystemSettingsSection"];
         trace?: never;
     };
@@ -1779,7 +1744,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Restores server defaults for one section and preserves all other settings. Requires `If-Match` from the preceding GET. */
+        /**
+         * @description Send no body. Replaces only the named section with server defaults and validates the entire
+         *     result against policy and instance limits. Requires `If-Match` from the preceding GET.
+         *     Resetting testing stops scheduled tests and disables automatic recovery. Resetting diagnostics
+         *     disables both anomaly capture and raw upstream response capture.
+         */
         post: operations["resetSystemSettingsSection"];
         delete?: never;
         options?: never;
@@ -1807,41 +1777,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        PluginDigest: string;
-        PluginArtifact: {
-            digest: components["schemas"]["PluginDigest"];
-            version: string;
-        };
-        PluginView: {
-            id: components["schemas"]["ConnectorKind"];
-            built_in: boolean;
-            /** @description At least one operation of the active plugin uses host-managed OAuth. */
-            supports_host_oauth: boolean;
-            enabled: boolean;
-            /** Format: int64 */
-            revision: number;
-            artifact_digest: string | null;
-            version: string | null;
-            /** @enum {string} */
-            status: "active" | "disabled" | "unavailable" | "not_installed";
-            artifacts: components["schemas"]["PluginArtifact"][];
-            error_code: string | null;
-        };
-        PluginAuthorization: {
+        ProviderAuthorization: {
             token: string;
             expires_at: components["schemas"]["DateTime"];
         };
-        PluginLocalizedText: {
+        ProviderLocalizedText: {
             [key: string]: string;
         };
-        PluginSettingScalar: string | number | boolean;
-        PluginSettingsValues: {
-            [key: string]: components["schemas"]["PluginSettingScalar"];
+        ProviderSettingScalar: string | number | boolean;
+        ProviderSettingsValues: {
+            [key: string]: components["schemas"]["ProviderSettingScalar"];
         };
-        PluginSettingField: {
+        ProviderSettingField: {
             key: string;
-            label: components["schemas"]["PluginLocalizedText"];
-            description?: components["schemas"]["PluginLocalizedText"];
+            label: components["schemas"]["ProviderLocalizedText"];
+            description?: components["schemas"]["ProviderLocalizedText"];
             required: boolean;
         } & ({
             /** @constant */
@@ -1860,33 +1810,28 @@ export interface components {
             type: "enum";
             options: {
                 value: string;
-                label: components["schemas"]["PluginLocalizedText"];
+                label: components["schemas"]["ProviderLocalizedText"];
             }[];
         });
-        PluginSettingsDescriptor: {
+        ProviderSettingsDescriptor: {
             schema_version: number;
-            title: components["schemas"]["PluginLocalizedText"];
-            fields: components["schemas"]["PluginSettingField"][];
-            defaults: components["schemas"]["PluginSettingsValues"];
+            title: components["schemas"]["ProviderLocalizedText"];
+            fields: components["schemas"]["ProviderSettingField"][];
+            defaults: components["schemas"]["ProviderSettingsValues"];
         };
-        PluginSettingsInput: {
+        ProviderSettingsInput: {
             schema_version: number;
-            values: components["schemas"]["PluginSettingsValues"];
+            values: components["schemas"]["ProviderSettingsValues"];
         };
-        PluginSettingsView: {
-            plugin_id: components["schemas"]["ConnectorKind"];
-            artifact_digest: components["schemas"]["PluginDigest"];
+        ProviderSettingsView: {
+            provider: components["schemas"]["ProviderKind"];
+            /** @description The saved settings failed to reload on this instance. */
+            reload_failed?: boolean;
             schema_version: number;
             /** Format: int64 */
             revision: number;
-            descriptor: components["schemas"]["PluginSettingsDescriptor"];
-            values: components["schemas"]["PluginSettingsValues"];
-        };
-        PluginWorkspaceView: {
-            plugin: components["schemas"]["PluginView"];
-            plugin_etag: string;
-            settings?: components["schemas"]["PluginSettingsView"] | null;
-            settings_etag?: string | null;
+            descriptor: components["schemas"]["ProviderSettingsDescriptor"];
+            values: components["schemas"]["ProviderSettingsValues"];
         };
         ModelWorkspaceView: {
             model: components["schemas"]["ControlPlaneModel"];
@@ -1914,12 +1859,33 @@ export interface components {
         ApiOperation: "chat_completion" | "responses" | "responses-ws" | "web_search" | "images_edit" | "images_generation";
         /** @enum {string} */
         SelectionStrategy: "weighted_random" | "weighted_round_robin";
-        /** @description Registered connector ID. general is built in; other IDs require a configured native plugin. */
-        ConnectorKind: string;
-        ConnectorPluginView: {
-            id: components["schemas"]["ConnectorKind"];
-            version: string;
-            abi_version: number;
+        ProviderKind: string;
+        /** @enum {string} */
+        TransportKind: "go" | "rust";
+        CredentialKinds: ("bearer" | "header" | "oauth")[];
+        ProviderOperationSpec: {
+            credential_kinds: components["schemas"]["CredentialKinds"];
+            allow_anonymous: boolean;
+            /** @enum {string} */
+            stream: "optional" | "required" | "forbidden";
+        };
+        ProviderView: {
+            display_name: string;
+            default_base: string;
+            credential_kinds: components["schemas"]["CredentialKinds"];
+            allow_anonymous: boolean;
+            operation_specs: {
+                [key: string]: components["schemas"]["ProviderOperationSpec"];
+            };
+            capabilities: {
+                oauth: boolean;
+                quota_read: boolean;
+                quota_reset: boolean;
+                model_discovery: boolean;
+                credential_import: boolean;
+                settings: boolean;
+            };
+            id: components["schemas"]["ProviderKind"];
             built_in: boolean;
             operations: components["schemas"]["ApiOperation"][];
         };
@@ -2064,6 +2030,7 @@ export interface components {
             correlation_id: string;
         };
         SystemUpstreamSettings: {
+            maintenance_transport: components["schemas"]["TransportKind"];
             /** Format: int64 */
             connect_timeout_seconds: number;
             /** Format: int64 */
@@ -2097,7 +2064,7 @@ export interface components {
             /**
              * @description Explicit upstream HTTP statuses that may fail over to another
              *     untried channel/model candidate. Empty by default. Images,
-             *     Responses WebSocket messages, and connectors that forbid replay
+             *     Responses WebSocket messages, and providers that forbid replay
              *     remain non-retryable.
              * @default []
              */
@@ -2111,17 +2078,30 @@ export interface components {
         SystemAutomaticDisableSettings: {
             /** @description Enables automatic temporary channel disablement for matching upstream errors. */
             enabled: boolean;
-            /** @description Upstream HTTP statuses that trigger temporary disablement. */
+            /**
+             * @description Only scheduled tests report 3xx. Forwarded requests and scheduled tests can
+             *     report 4xx and 5xx. Older settings may include 1xx, 2xx, 401 or 429. These
+             *     codes never trigger automatic disablement. Remove them before saving reliability settings.
+             */
             error_status_codes: number[];
             /** @description Case-insensitive upstream error-message substrings that trigger temporary disablement. */
             error_message_keywords: string[];
         };
-        /** @enum {string} */
-        ScheduledTestingMode: "global" | "failure_only";
+        /**
+         * @default off
+         * @enum {string}
+         */
+        ScheduledTestingMode: "off" | "global" | "failure_only";
         SystemScheduledTestingSettings: {
-            /** @description Global tests all enabled channels; failure_only tests only temporarily disabled channels. */
+            /**
+             * @description `off` schedules no tests. `global` tests all eligible capabilities. `failure_only` tests
+             *     only automatically disabled capabilities. Both enabled modes can incur upstream charges.
+             */
             mode: components["schemas"]["ScheduledTestingMode"];
-            /** @description Clears a temporary automatic disable after a successful scheduled test. */
+            /**
+             * @description Clears a temporary automatic disable after a successful scheduled test.
+             * @default false
+             */
             auto_recover: boolean;
             /**
              * Format: int64
@@ -2183,7 +2163,6 @@ export interface components {
             idle_timeout_seconds: number;
             /**
              * Format: int64
-             * @description Must be greater than idle_timeout_seconds.
              * @default 3300
              */
             max_connection_age_seconds: number;
@@ -2194,7 +2173,6 @@ export interface components {
             /** @description Maximum message and frame size for new WebSocket connections. */
             websocket_message_bytes: number;
             image_edit_body_bytes: number;
-            /** @description Must not exceed image_edit_body_bytes. */
             image_edit_file_bytes: number;
         };
         SystemModelsSyncSettings: {
@@ -2209,9 +2187,15 @@ export interface components {
             max_selections: number;
         };
         SystemDiagnosticsSettings: {
-            /** @default true */
+            /**
+             * @description May save unredacted request and response headers and bodies on anomalies even when capture_upstream_response is false. Excludes the inbound Authorization header.
+             * @default false
+             */
             capture_anomalies: boolean;
-            /** @default false */
+            /**
+             * @description May save unredacted client headers except Authorization, JSON request bodies, and upstream response headers and bodies for completed requests.
+             * @default false
+             */
             capture_upstream_response: boolean;
             /** @default true */
             skip_image_operations: boolean;
@@ -2222,19 +2206,91 @@ export interface components {
             retention_days: number;
         };
         /** @enum {string} */
-        DiagnosticTriggerKind: "completed_upstream_capture" | "succeeded_without_usage" | "usage_clamped" | "upstream_http_error" | "stream_terminal_error" | "plugin_or_policy_error" | "oversized_sse_frame";
+        DiagnosticTriggerKind: "completed_upstream_capture" | "succeeded_without_usage" | "usage_clamped" | "upstream_http_error" | "stream_terminal_error" | "plugin_or_policy_error" | "oversized_sse_frame" | "lifecycle";
+        RequestAttemptSummary: {
+            number: number;
+            channel_id: string;
+            provider: string;
+            upstream_model: string;
+            transport: string;
+            started_at: components["schemas"]["DateTime"];
+            duration_ms: number;
+            dispatch_state: string;
+            /** @description Upstream status code. */
+            status_code?: number;
+            error_code?: string;
+            retry_reason?: string;
+            priority?: number;
+            pick?: string;
+            /** @description Path, execution or both at selection. */
+            half_open?: string;
+            failure_kind?: string;
+            failure_scope?: string;
+            cooldown_until?: components["schemas"]["DateTime"];
+            retry?: string;
+            stop_reason?: string;
+        };
+        /**
+         * @description Times through delivery_end_ms are offsets from request start. TTFE marks the first
+         *     protocol event and TTFT the first generated output. Remaining times are durations.
+         *     TTFB runs from dispatch to the first upstream byte. Omitted timings are unknown.
+         */
+        RequestLifecycle: {
+            /** @enum {string} */
+            client_kind?: "codex" | "claude_code" | "opencode" | "pi" | "grok_build" | "zcode" | "omp" | "dsh" | "other" | "conflict";
+            /** @description Fixed source label, none if absent, or ws_resume for an exact WebSocket continuation. Never the session ID. */
+            session_source?: string;
+            /** @enum {string} */
+            binding_decision?: "no_session" | "unconfirmed" | "bound" | "retained" | "migrated" | "locked" | "session_id_required" | "session_channel_unavailable" | "session_route_busy" | "session_routing_unavailable";
+            /**
+             * @description Session header mode on the final attempt.
+             * @enum {string}
+             */
+            upstream_session_mode?: "not_prepared" | "none" | "real" | "format";
+            /** @description When truncated, includes the first 15 attempts and the last attempt. */
+            attempts: components["schemas"]["RequestAttemptSummary"][];
+            attempts_truncated: boolean;
+            /** @description Counts of rejected entries across routing passes, by reason. */
+            excluded?: {
+                [key: string]: number;
+            };
+            earliest_retry_at?: components["schemas"]["DateTime"];
+            /** @description Reason no initial attempt was selected. */
+            routing_stop?: string;
+            drain_reason?: string;
+            usage_source?: string;
+            admitted_ms?: number;
+            routed_ms?: number;
+            dispatched_ms?: number;
+            upstream_headers_ms?: number;
+            ttfe_ms?: number;
+            ttft_ms?: number;
+            first_write_ms?: number;
+            upstream_terminal_ms?: number;
+            delivery_end_ms?: number;
+            prepare_ms?: number;
+            ttfb_ms?: number;
+            generation_ms?: number;
+            delivery_ms?: number;
+            drain_ms?: number;
+        };
+        DiagnosticHeaderPair: string[];
         RequestLogDiagnostics: {
             /** Format: uuid */
             request_id: string;
             captured_at: components["schemas"]["DateTime"];
+            lifecycle?: components["schemas"]["RequestLifecycle"];
             trigger_kind: components["schemas"]["DiagnosticTriggerKind"];
             client_model: string;
             upstream_model?: string | null;
             api_operation: string;
             request_protocol: string;
             outcome: string;
+            /** @description Inbound client headers, one pair per value with a lowercase name. Only Authorization is omitted. Older captures and lifecycle summaries lack this field. */
+            request_headers?: components["schemas"]["DiagnosticHeaderPair"][];
             upstream_status?: number | null;
-            upstream_headers: string[][];
+            /** @description Upstream response headers, one pair per value. */
+            upstream_headers: components["schemas"]["DiagnosticHeaderPair"][];
             upstream_body?: string | null;
             /** @enum {string} */
             upstream_body_encoding: "utf8" | "base64";
@@ -2298,7 +2354,23 @@ export interface components {
             process: components["schemas"]["SystemProcessLoad"];
             runtime: components["schemas"]["SystemRuntimeLoad"];
             queues: components["schemas"]["SystemQueuesLoad"];
+            configuration: {
+                price_pending: boolean;
+                available: boolean;
+                /** Format: int64 */
+                generation: number;
+                last_success: components["schemas"]["DateTime"];
+                last_error: string;
+                changing: number;
+                /** Format: int64 */
+                revision: number;
+                /** Format: int64 */
+                applied: number;
+                unknown: boolean;
+            };
+            accounting: components["schemas"]["SystemAccountingLoad"];
             request_log: components["schemas"]["SystemRequestLogLoad"];
+            http_pool?: components["schemas"]["SystemHTTPPoolLoad"];
             websocket: components["schemas"]["SystemWebSocketLoad"];
             /** @description Present on binaries with multipart Images edit support. */
             image_body_spool?: components["schemas"]["SystemImageBodySpoolLoad"];
@@ -2337,35 +2409,107 @@ export interface components {
             /** Format: int64 */
             threads: number | null;
         };
+        /**
+         * @description In-flight counts admitted HTTP requests and WebSocket creates once,
+         *     including retries and cancellation drains. Image calls are a subset.
+         *     Decoded input is reserved logical HTTP JSON and downstream WebSocket
+         *     bytes, not resident memory. Rejections count instance limits, not Key limits.
+         */
         SystemRuntimeLoad: {
             /** Format: int64 */
-            tracked_api_keys: number;
+            tracked_api_keys: number | null;
             /** Format: int64 */
-            requests_in_current_windows: number;
+            requests_in_current_windows: number | null;
             /** Format: int64 */
-            in_flight_requests: number;
+            in_flight_requests: number | null;
             /** Format: int64 */
-            routing_in_flight_requests: number;
+            max_in_flight_requests?: number | null;
             /** Format: int64 */
-            tracked_channels: number;
+            in_flight_image_requests?: number | null;
             /** Format: int64 */
-            cooling_down_channels: number;
+            max_image_requests?: number | null;
+            /** Format: int64 */
+            decoded_input_bytes?: number | null;
+            /** Format: int64 */
+            max_decoded_input_bytes?: number | null;
+            /** Format: int64 */
+            rejected_in_flight_total?: number | null;
+            /** Format: int64 */
+            rejected_images_total?: number | null;
+            /** Format: int64 */
+            rejected_input_total?: number | null;
+            /** Format: int64 */
+            skipped_probe_rounds_total?: number | null;
+            /** Format: int64 */
+            upload_idle_timeout_seconds?: number | null;
+            /** Format: int64 */
+            upload_timeouts_total?: number | null;
+            /** Format: int64 */
+            draining_requests?: number | null;
+            /** @description Cancellation drain stops since startup. Missing reasons count as zero; null means unavailable. */
+            drain_stops_total?: {
+                /** Format: int64 */
+                completed?: number;
+                /** Format: int64 */
+                failed?: number;
+                /** Format: int64 */
+                incomplete?: number;
+                /** Format: int64 */
+                interrupted?: number;
+                /** Format: int64 */
+                usage?: number;
+                /** Format: int64 */
+                malformed?: number;
+                /** Format: int64 */
+                events?: number;
+                /** Format: int64 */
+                bytes?: number;
+                /** Format: int64 */
+                upstream_closed?: number;
+                /** Format: int64 */
+                shutdown?: number;
+                /** Format: int64 */
+                request_deadline?: number;
+                /** Format: int64 */
+                timeout?: number;
+                /** Format: int64 */
+                idle?: number;
+                /** Format: int64 */
+                interrupt_write_failed?: number;
+                /** Format: int64 */
+                invalid_interrupt_event?: number;
+            } | null;
+            /** Format: int64 */
+            routing_in_flight_requests: number | null;
+            /** Format: int64 */
+            tracked_channels: number | null;
+            /** Format: int64 */
+            cooling_down_channels: number | null;
             /** Format: int64 */
             half_open_channels: number | null;
             /** Format: int64 */
-            session_affinity_entries: number;
+            session_affinity_entries: number | null;
+        };
+        /**
+         * @description Business traffic only. Older gateways omit this object. Null means unavailable,
+         *     including remote Rust pool counts. Current Go counts exclude retired pools,
+         *     pending dials and connections upgraded to WebSocket.
+         */
+        SystemHTTPPoolLoad: {
+            /** @description Distinct published HTTP resources for Go and Rust, including those used for WebSocket handshakes and those not yet used. */
+            active_resources: number | null;
+            /** @description Resource removals since process start, not closed connections. */
+            retired_resources_total: number | null;
+            /** @description Go transport instances created on demand for current resources. */
+            go_transports: number | null;
+            /** @description Idle physical connections in current Go pools. */
+            go_idle_connections: number | null;
+            /** @description Active Go leases. Each HTTP/2 stream counts separately. */
+            go_leases: number | null;
+            rust_idle_connections: number | null;
+            rust_leases: number | null;
         };
         SystemQueuesLoad: {
-            request_log_notifications: components["schemas"]["SystemQueueLoad"];
-            /** @description All values are null when projection has no independent queue. */
-            request_log_projection: {
-                /** Format: int64 */
-                depth: number | null;
-                /** Format: int64 */
-                capacity: number | null;
-                /** Format: double */
-                utilization_percent: number | null;
-            };
             automatic_disable: components["schemas"]["SystemQueueLoad"];
         };
         SystemQueueLoad: {
@@ -2376,63 +2520,90 @@ export interface components {
             /** Format: double */
             utilization_percent: number | null;
         };
+        SystemAccountingLoad: {
+            /**
+             * Format: int64
+             * @description Current requests and in-memory financial retries only.
+             */
+            active_intents: number | null;
+            /** Format: int64 */
+            pending_financial_retries: number;
+            /**
+             * Format: int64
+             * @description Includes orphaned intents from previous processes and failed settlements with terminal evidence.
+             */
+            reconciliation_required: number | null;
+            /** Format: int64 */
+            settled_total: number;
+            /** Format: int64 */
+            settlement_failures_total: number;
+            accounting_available: boolean;
+        };
         SystemRequestLogLoad: {
             /** Format: int64 */
-            spool_pending_bytes: number;
+            queue_depth: number;
             /** Format: int64 */
-            ingress_backlog_rows_estimate: number | null;
+            queue_capacity: number;
             /** Format: int64 */
-            ingress_oldest_age_seconds: number | null;
+            written_total: number;
             /** Format: int64 */
-            settlement_backlog_rows: number | null;
+            dropped_total: number;
             /** Format: int64 */
-            settlement_oldest_age_seconds: number | null;
-            /** Format: int64 */
-            recorded_total: number;
-            /** Format: int64 */
-            spooled_total: number;
-            /** Format: int64 */
-            projected_rows_total: number | null;
-            /** Format: int64 */
-            projection_deferred_total: number | null;
-            /** Format: int64 */
-            settled_rows_total: number | null;
-            /** Format: int64 */
-            spool_append_failures_total: number;
-            /** Format: int64 */
-            ingress_failures_total: number | null;
-            /** Format: int64 */
-            projection_failures_total: number | null;
-            /** Format: int64 */
-            settlement_failures_total: number | null;
+            write_failures_total: number;
         };
+        /**
+         * @description Downstream sessions include admitted handshakes and open clients.
+         *     Downstream idle time applies only between turns or before the first.
+         *     Pool capacity, idle_timeout_seconds and maximum age are upstream only.
+         */
         SystemWebSocketLoad: {
             /** Format: int64 */
-            active_downstream_sessions: number;
+            active_downstream_sessions: number | null;
             /** Format: int64 */
-            idle_upstream_connections: number;
+            max_downstream_sessions?: number | null;
             /** Format: int64 */
-            leased_upstream_connections: number;
+            rejected_downstream_sessions_total?: number | null;
             /** Format: int64 */
-            pool_capacity: number;
+            downstream_idle_timeout_seconds?: number | null;
+            /** Format: int64 */
+            downstream_idle_timeouts_total?: number | null;
+            /** Format: int64 */
+            idle_upstream_connections: number | null;
+            /** Format: int64 */
+            leased_upstream_connections: number | null;
+            /** Format: int64 */
+            pool_capacity: number | null;
             /** Format: double */
             idle_pool_utilization_percent: number | null;
             /** Format: int64 */
-            pool_hits_total: number;
+            pool_hits_total: number | null;
             /** Format: int64 */
-            pool_misses_total: number;
+            pool_misses_total: number | null;
             /** Format: int64 */
-            pool_discarded_total: number;
+            pool_discarded_total: number | null;
             /** Format: int64 */
-            idle_timeout_seconds: number;
+            idle_timeout_seconds: number | null;
             /** Format: int64 */
-            max_connection_age_seconds: number;
+            max_connection_age_seconds: number | null;
         };
+        /**
+         * @description Original uploads and converted outputs share one process budget.
+         *     Active bytes are written; reserved bytes are pending writes. Their sum
+         *     is bounded by capacity_bytes. Available bytes are filesystem space
+         *     before the min_free_bytes guard, or null when unavailable. Storage
+         *     failures include capacity and free space refusals as well as I/O errors.
+         */
         SystemImageBodySpoolLoad: {
             /** Format: int64 */
             active_files: number;
             /** Format: int64 */
             active_bytes: number;
+            /** Format: int64 */
+            reserved_bytes?: number;
+            /** Format: int64 */
+            capacity_bytes?: number;
+            /** Format: int64 */
+            min_free_bytes?: number;
             /** Format: int64 */
             available_bytes: number | null;
             /** Format: int64 */
@@ -2441,7 +2612,7 @@ export interface components {
             spooled_bytes_total: number;
             /** Format: int64 */
             storage_failures_total: number;
-        };
+        } | null;
         SystemDatabaseLoad: {
             control_plane: components["schemas"]["SystemDatabasePoolLoad"];
             request_log: components["schemas"]["SystemDatabasePoolLoad"];
@@ -2508,7 +2679,7 @@ export interface components {
              */
             total?: number | null;
         };
-        /** @description Access is the union of current members of the selected groups and independently granted logical channels. Group membership changes take effect when the updated snapshot is published; the key need not be edited. */
+        /** @description Valid keys can list visible models and request authorized models. Access is the union of current members of the selected groups and independently granted logical channels. Group membership changes take effect when the updated snapshot is published; the key need not be edited. */
         ApiKeyView: {
             /** Format: uuid */
             id: string;
@@ -2517,7 +2688,6 @@ export interface components {
             secret: string;
             status: string;
             expires_at: components["schemas"]["DateTimeNullable"];
-            permissions: string[];
             allowed_group_ids: string[];
             allowed_channel_ids: string[];
             requests_per_minute: number | null;
@@ -2616,9 +2786,9 @@ export interface components {
             /** Format: uuid */
             default_api_key_policy_id: string | null;
             /**
-             * @description Canonical routing groups with Codex pools whose credential
+             * @description Canonical routing groups whose credential
              *     quota windows are visible to members through the read-only
-             *     `/me/codex-quotas` endpoints.
+             *     `/me/quotas` endpoints.
              */
             visible_codex_quota_group_ids: string[];
             /**
@@ -2654,7 +2824,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            connector_kind: components["schemas"]["ConnectorKind"];
+            provider_kind: components["schemas"]["ProviderKind"];
+            transport_kind: components["schemas"]["TransportKind"];
             base_url: string;
             /** Format: uuid */
             proxy_id: string | null;
@@ -2669,9 +2840,11 @@ export interface components {
             /** Format: date-time */
             deleted_at: string | null;
         };
+        /** @description Omitting transport_kind selects go on creation and preserves the current transport on update. Null and unsupported values are rejected. */
         UpstreamAccessInput: {
             name: string;
-            connector_kind: components["schemas"]["ConnectorKind"];
+            provider_kind: components["schemas"]["ProviderKind"];
+            transport_kind?: components["schemas"]["TransportKind"];
             base_url: string;
             /** Format: uuid */
             proxy_id?: string | null;
@@ -2694,7 +2867,50 @@ export interface components {
             name: string;
             enabled: boolean;
         };
+        /** @description Current routing for a new session, before client grants. Only available permits a new session. The provider determines actual charges. */
+        ChannelRouteDecision: {
+            operation: string;
+            model: string;
+            /** @enum {string} */
+            state: "available" | "draining" | "exhausted" | "unknown" | "cooling" | "expired";
+            /** @enum {string} */
+            funding_kind: "subscription" | "extra_credits" | "";
+            reason: string;
+            retry_at: components["schemas"]["DateTimeNullable"];
+        };
+        /**
+         * @description Empty allows all clients. An explicit list excludes conflicting signals and future kinds even when all current kinds are selected. Other means unrecognized clients only. Responses follow the enum order.
+         * @default []
+         */
+        AllowedClients: ("codex" | "claude_code" | "opencode" | "pi" | "grok_build" | "zcode" | "omp" | "dsh" | "other")[];
+        /**
+         * @description Reject business requests without a stable session ID and lock sessions when dispatch to this channel is committed. Disabling does not release existing locks.
+         * @default false
+         */
+        LockSession: boolean;
+        /**
+         * @description HTTP field name only. Null disables injection. Reserved names and conflicts with authentication, provider headers or transforms are rejected. Without a real session ID the generated value is shared per key, channel and fixed seven-day window.
+         * @default null
+         */
+        UpstreamSessionHeader: string | null;
+        /**
+         * @description Filter outbound client metadata for this channel only. General removes client session and tracking tags. Codex keeps protocol fields and adapts session identity regardless of this setting. Does not change gateway session bindings.
+         * @default false
+         */
+        FilterClientMetadata: boolean;
+        /**
+         * @description Trim leading and trailing spaces and horizontal tabs. Accept up to 1024 printable ASCII characters after trimming. Empty keeps existing behavior. General overrides the final User-Agent even with metadata filtering or header transforms. A nonempty value conflicts with a User-Agent authentication header (422). Codex always uses its required provider setting or built-in default, never this value.
+         * @default
+         */
+        UpstreamUserAgent: string;
         LogicalChannelView: {
+            allow_extra_credits: boolean;
+            allowed_clients: components["schemas"]["AllowedClients"];
+            lock_session: components["schemas"]["LockSession"];
+            upstream_session_header: components["schemas"]["UpstreamSessionHeader"];
+            filter_client_metadata: components["schemas"]["FilterClientMetadata"];
+            upstream_user_agent: components["schemas"]["UpstreamUserAgent"];
+            route_decisions: components["schemas"]["ChannelRouteDecision"][];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2716,6 +2932,16 @@ export interface components {
             deleted_at: string | null;
         };
         LogicalChannelInput: {
+            /**
+             * @description Permit routing on extra credits after subscription exhaustion. Does not control upstream billing.
+             * @default false
+             */
+            allow_extra_credits: boolean;
+            allowed_clients?: components["schemas"]["AllowedClients"];
+            lock_session?: components["schemas"]["LockSession"];
+            upstream_session_header?: components["schemas"]["UpstreamSessionHeader"];
+            filter_client_metadata?: components["schemas"]["FilterClientMetadata"];
+            upstream_user_agent?: components["schemas"]["UpstreamUserAgent"];
             /** Format: uuid */
             group_id: string;
             /** Format: uuid */
@@ -2728,6 +2954,7 @@ export interface components {
             name: string;
             enabled: boolean;
         };
+        LogicalChannelUpdateInput: WithRequired<components["schemas"]["LogicalChannelInput"], "allowed_clients" | "lock_session" | "upstream_session_header" | "filter_client_metadata" | "upstream_user_agent">;
         CapabilitySettings: {
             operation: components["schemas"]["ApiOperation"];
             enabled: boolean;
@@ -2812,12 +3039,13 @@ export interface components {
             updated_at: components["schemas"]["DateTime"];
         };
         UpstreamCredentialView: {
+            quota_threshold_percent: number;
             /** Format: uuid */
             id: string;
             name: string;
-            connector_kind: components["schemas"]["ConnectorKind"];
+            provider_kind: components["schemas"]["ProviderKind"];
             /** @enum {string} */
-            kind: "bearer" | "header" | "codex_oauth" | "host_oauth";
+            kind: "bearer" | "header" | "oauth";
             header_name: string | null;
             allowed_base_urls: string[];
             enabled: boolean;
@@ -2830,14 +3058,15 @@ export interface components {
             secret: string | null;
         };
         UpstreamCredentialInput: {
+            quota_threshold_percent?: number;
             name: string;
             /** @enum {string} */
             kind: "bearer" | "header";
             /**
-             * @description Immutable connector identity, independent of authentication material. codex requires its dedicated OAuth workflow.
+             * @description Immutable provider identity, independent of authentication material. OAuth credentials use the managed workflow.
              * @default general
              */
-            connector_kind: components["schemas"]["ConnectorKind"];
+            provider_kind: components["schemas"]["ProviderKind"];
             header_name?: string | null;
             /** @description Omit to preserve the existing secret. Null and blank secrets are rejected. */
             secret?: string;
@@ -2848,9 +3077,116 @@ export interface components {
         UpstreamCredentialCreateInput: components["schemas"]["UpstreamCredentialInput"] & {
             secret: string;
         };
+        CredentialQuota: {
+            /** Format: uuid */
+            credential_id: string;
+            provider_kind: components["schemas"]["ProviderKind"];
+            snapshot: components["schemas"]["QuotaSnapshot"] | null;
+            fresh_until: components["schemas"]["DateTimeNullable"];
+            last_error_code: string | null;
+        };
+        /** @description Provider observation, not a billing ledger. Omitted resource lists are empty. Omitted quantities are unknown. */
+        QuotaSnapshot: {
+            observed_at: components["schemas"]["DateTime"];
+            limits?: components["schemas"]["QuotaLimit"][];
+            balances?: components["schemas"]["QuotaBalance"][];
+            benefits?: components["schemas"]["QuotaBenefit"][];
+            funding?: components["schemas"]["FundingSource"][];
+        };
+        /** @description Empty filters match all upstream models and operations. Unmapped metered groups do not match by default. */
+        QuotaScope: {
+            /** @enum {string} */
+            kind?: "account" | "workspace";
+            models?: string[];
+            operations?: string[];
+            metered_limit_name?: string;
+        };
+        QuotaUnit: {
+            /** @enum {string} */
+            kind: "ratio" | "credit" | "currency" | "request" | "token" | "unknown";
+            /** @description Required for currency. */
+            currency?: string;
+            /** @description Provider unit identifier required for credits. */
+            credit_id?: string;
+        };
+        QuotaPeriod: {
+            /** @enum {string} */
+            kind: "rolling" | "calendar" | "billing_cycle" | "fixed" | "unknown";
+            /** Format: int64 */
+            duration_seconds?: number;
+            start?: components["schemas"]["DateTime"];
+            reset_at?: components["schemas"]["DateTime"];
+        };
         /** @enum {string} */
-        CodexCredentialStatus: "active" | "draining" | "unavailable" | "disabled";
-        CodexCredentialView: {
+        QuotaState: "available" | "draining" | "exhausted" | "unknown";
+        QuotaLimit: {
+            id: string;
+            scope: components["schemas"]["QuotaScope"];
+            label?: string;
+            period: components["schemas"]["QuotaPeriod"];
+            used?: components["schemas"]["Decimal"];
+            capacity?: components["schemas"]["Decimal"];
+            remaining?: components["schemas"]["Decimal"];
+            remaining_percent?: string;
+            unlimited?: boolean;
+            /** @description Decimal fraction between 0 and 1. */
+            used_ratio?: string;
+            unit: components["schemas"]["QuotaUnit"];
+            state: components["schemas"]["QuotaState"];
+        };
+        QuotaBalance: {
+            id: string;
+            scope: components["schemas"]["QuotaScope"];
+            /** @enum {string} */
+            kind: "included" | "purchased" | "promotional" | "workspace" | "unknown";
+            label?: string;
+            unit: components["schemas"]["QuotaUnit"];
+            remaining?: components["schemas"]["Decimal"];
+            unlimited?: boolean;
+            has_credits?: boolean;
+            allows_debt?: boolean;
+            expires_at?: components["schemas"]["DateTime"];
+        };
+        QuotaBenefit: {
+            /** @enum {string} */
+            status: "available" | "redeeming" | "redeemed" | "expired" | "unknown";
+            id: string;
+            scope: components["schemas"]["QuotaScope"];
+            /** @description Provider benefit kind. The known value `quota_reset` identifies a quota reset benefit. */
+            kind: string;
+            /** Format: int64 */
+            available_count?: number;
+            expires_at?: components["schemas"]["DateTime"];
+        };
+        FundingSource: {
+            id: string;
+            /** @enum {string} */
+            kind: "subscription" | "extra_credits";
+            scope: components["schemas"]["QuotaScope"];
+            limit_ids?: string[];
+            balance_ids?: string[];
+            availability: components["schemas"]["QuotaState"];
+        };
+        QuotaWindowHistory: {
+            periods: components["schemas"]["QuotaWindowPeriod"][];
+        };
+        QuotaWindowPeriod: {
+            provider_kind: components["schemas"]["ProviderKind"];
+            /** Format: uuid */
+            credential_id: string;
+            resource_id: string;
+            period_start?: components["schemas"]["DateTime"];
+            period_end?: components["schemas"]["DateTime"];
+            used?: components["schemas"]["Decimal"];
+            capacity?: components["schemas"]["Decimal"];
+            used_ratio?: components["schemas"]["Decimal"];
+            unit: components["schemas"]["QuotaUnit"];
+            observed_at: components["schemas"]["DateTime"];
+        };
+        /** @enum {string} */
+        OAuthCredentialStatus: "valid" | "reauth_required" | "uncertain" | "expired";
+        OAuthCredentialView: {
+            provider_kind: components["schemas"]["ProviderKind"];
             /** Format: uuid */
             id: string;
             /** @description Live logical channels explicitly referencing this independent credential. */
@@ -2866,35 +3202,7 @@ export interface components {
             access_token_expires_at: components["schemas"]["DateTimeNullable"];
             last_refreshed_at: components["schemas"]["DateTime"];
             quota_threshold_percent: number;
-            runtime_status: components["schemas"]["CodexCredentialStatus"];
-            quota_allowed: boolean | null;
-            quota_limit_reached: boolean | null;
-            primary_used_percent: number | null;
-            primary_window_seconds: number | null;
-            primary_reset_at: components["schemas"]["DateTimeNullable"];
-            /**
-             * @description Gateway-calculated USD cost of all priced requests routed through
-             *     this logical credential during its current stored primary period,
-             *     across all logical channels and operations. Null when no current
-             *     primary period has been stored.
-             */
-            primary_window_cost_amount: components["schemas"]["DecimalNullable"];
-            secondary_used_percent: number | null;
-            secondary_window_seconds: number | null;
-            secondary_reset_at: components["schemas"]["DateTimeNullable"];
-            /**
-             * @description Gateway-calculated USD cost of all priced requests routed through
-             *     this logical credential during its current stored secondary period,
-             *     across all logical channels and operations. Null when no current
-             *     secondary period has been stored.
-             */
-            secondary_window_cost_amount: components["schemas"]["DecimalNullable"];
-            /**
-             * Format: int64
-             * @description Available OpenAI rate-limit reset credits reported by the usage endpoint.
-             */
-            quota_reset_credits_available: number | null;
-            quota_checked_at: components["schemas"]["DateTimeNullable"];
+            auth_status: components["schemas"]["OAuthCredentialStatus"];
             last_error_code: string | null;
             last_error_summary: string | null;
             /** Format: uuid */
@@ -2905,138 +3213,64 @@ export interface components {
             created_at: components["schemas"]["DateTime"];
             updated_at: components["schemas"]["DateTime"];
         };
-        /** @enum {string} */
-        CodexQuotaWindowKind: "primary" | "secondary";
-        /**
-         * @description `natural` means the next observed period began at or after the prior
-         *     scheduled reset. `manual` means a reset credit consumed through this
-         *     Console was matched to the rollover. `openai_official` means the
-         *     provider began a new period before the scheduled reset without a
-         *     matching Console reset-credit event.
-         * @enum {string}
-         */
-        CodexQuotaResetReason: "natural" | "manual" | "openai_official";
-        CodexQuotaWindowPeriod: {
+        SelfQuotaCredentialView: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            credential_id: string;
-            window_kind: components["schemas"]["CodexQuotaWindowKind"];
-            window_seconds: number;
-            started_at: components["schemas"]["DateTime"];
-            scheduled_reset_at: components["schemas"]["DateTime"];
-            ended_at: components["schemas"]["DateTimeNullable"];
-            /** @description Null only for the current observed period. */
-            reset_reason: components["schemas"]["CodexQuotaResetReason"] | null;
-            initial_used_percent: number;
-            last_used_percent: number;
-            first_observed_at: components["schemas"]["DateTime"];
-            last_observed_at: components["schemas"]["DateTime"];
-            /**
-             * @description Gateway-calculated USD cost of all priced requests routed through
-             *     the logical credential during this period, across both Responses
-             *     and Images projections.
-             */
-            cost_amount: components["schemas"]["Decimal"];
-        };
-        CodexQuotaWindowHistory: {
-            /** Format: uuid */
-            credential_id: string;
-            periods: components["schemas"]["CodexQuotaWindowPeriod"][];
-        };
-        /**
-         * @description Sanitized, read-only Codex quota snapshot. The stored credential
-         *     label and account identity are deliberately omitted.
-         */
-        SelfCodexQuotaCredentialView: {
-            /** Format: uuid */
-            id: string;
-            /** @description Credential UUID rendered as a name; never the administrator label. */
-            name: string;
-            /** @description Referencing logical channels visible through the user's quota visibility groups. */
-            channel_ids: string[];
-            /** @description Provider-reported subscription tier. */
-            plan_type: string | null;
-            primary_used_percent: number | null;
-            primary_window_seconds: number | null;
-            primary_reset_at: components["schemas"]["DateTimeNullable"];
-            /**
-             * @description Credential-wide Gateway-calculated USD cost for the current stored
-             *     primary period. This includes every requesting user and logical
-             *     channel; null means no stored period.
-             */
-            primary_window_cost_amount: components["schemas"]["DecimalNullable"];
-            secondary_used_percent: number | null;
-            secondary_window_seconds: number | null;
-            secondary_reset_at: components["schemas"]["DateTimeNullable"];
-            /**
-             * @description Credential-wide Gateway-calculated USD cost for the current stored
-             *     secondary period. This includes every requesting user and logical
-             *     channel; null means no stored period.
-             */
-            secondary_window_cost_amount: components["schemas"]["DecimalNullable"];
-            quota_checked_at: components["schemas"]["DateTimeNullable"];
-        };
-        /** @description Sanitized quota-window period without internal row identifiers. */
-        SelfCodexQuotaWindowPeriod: {
-            window_kind: components["schemas"]["CodexQuotaWindowKind"];
-            window_seconds: number;
-            started_at: components["schemas"]["DateTime"];
-            scheduled_reset_at: components["schemas"]["DateTime"];
-            ended_at: components["schemas"]["DateTimeNullable"];
-            reset_reason: components["schemas"]["CodexQuotaResetReason"] | null;
-            initial_used_percent: number;
-            last_used_percent: number;
-            first_observed_at: components["schemas"]["DateTime"];
-            last_observed_at: components["schemas"]["DateTime"];
-            /**
-             * @description Credential-wide Gateway-calculated USD cost for this period,
-             *     including every requesting user and logical channel.
-             */
-            cost_amount: components["schemas"]["Decimal"];
-        };
-        SelfCodexQuotaWindowHistory: {
-            /** Format: uuid */
-            credential_id: string;
-            /** @description Credential UUID rendered as a name; never the administrator label. */
             name: string;
             channel_ids: string[];
             plan_type: string | null;
-            periods: components["schemas"]["SelfCodexQuotaWindowPeriod"][];
+            fresh_until: components["schemas"]["DateTimeNullable"];
+            observed_at: components["schemas"]["DateTimeNullable"];
+            limits: components["schemas"]["QuotaLimit"][];
+        };
+        SelfQuotaHistory: {
+            /** Format: uuid */
+            credential_id: string;
+            name: string;
+            channel_ids: string[];
+            plan_type: string | null;
+            periods: components["schemas"]["QuotaWindowPeriod"][];
         };
         /** @enum {string} */
-        CodexQuotaResetOutcome: "reset" | "nothing_to_reset" | "no_credit" | "already_redeemed";
-        CodexQuotaResetResponse: {
-            outcome: components["schemas"]["CodexQuotaResetOutcome"];
+        QuotaResetOutcome: "reset" | "nothing_to_reset" | "no_credit" | "already_redeemed" | "unknown";
+        QuotaResetResponse: {
+            outcome: components["schemas"]["QuotaResetOutcome"];
             windows_reset: number;
             /** @description Whether the immediate follow-up usage refresh succeeded. */
             quota_refreshed: boolean;
             /** Format: uuid */
             correlation_id: string;
         };
-        CodexCredentialSettings: {
+        OAuthCredentialSettings: {
             label: string;
             /** Format: uuid */
             proxy_id?: string | null;
             /** @default 95 */
             quota_threshold_percent: number;
         };
-        CodexOauthStartInput: components["schemas"]["CodexCredentialSettings"];
-        CodexOauthStartResponse: {
+        OAuthStartInput: components["schemas"]["OAuthCredentialSettings"];
+        OAuthStartResponse: {
             /** Format: uuid */
             flow_id: string;
             /** Format: uri */
             authorization_url: string;
             expires_at: components["schemas"]["DateTime"];
         };
-        CodexOauthCompleteInput: {
+        OAuthCompleteInput: {
             /**
              * Format: uri
              * @description Full `http://localhost:1455/auth/callback?...` URL copied after browser authorization.
              */
             callback_url: string;
         };
-        CodexCredentialImportInput: components["schemas"]["CodexCredentialSettings"] & {
+        OAuthCredentialImportInput: components["schemas"]["OAuthCredentialImportFields"] & {
+            provider_kind: components["schemas"]["ProviderKind"];
+        };
+        OAuthCredentialImportFields: components["schemas"]["OAuthCredentialSettings"] & {
+            provider_kind?: components["schemas"]["ProviderKind"];
+            provider_data?: {
+                [key: string]: unknown;
+            };
             /** @default true */
             enabled: boolean;
             /** @description Optional ID token. When omitted, identity claims are read from the access token. */
@@ -3048,25 +3282,43 @@ export interface components {
             /** @description Optional user fallback. Accountless credentials require a token or override user ID; mismatches are rejected. */
             user_id?: string | null;
         };
-        CodexCredentialExportInput: {
+        OAuthCredentialExportInput: {
             /**
-             * @description Empty exports every credential in the connector group.
+             * @description Version 3 exports Codex credentials only.
+             * @default 4
+             * @enum {integer}
+             */
+            version: 3 | 4;
+            /** @description Restricts the export to this provider, even if no longer registered. Selected IDs outside this scope return 404. */
+            provider_kind?: components["schemas"]["ProviderKind"];
+            /**
+             * @description Empty or omitted exports all credentials for provider_kind, or all providers when provider_kind is omitted.
              * @default []
              */
             credential_ids: string[];
             /** @default true */
             include_proxies: boolean;
         };
-        CodexCredentialExportBundle: {
+        OAuthCredentialExportBundle: {
+            /** @enum {string} */
+            type: "ai-gateway-oauth-credentials";
+            /** @enum {integer} */
+            version: 4;
+            exported_at: components["schemas"]["DateTime"];
+            proxies: components["schemas"]["OAuthCredentialExportProxy"][];
+            credentials: components["schemas"]["OAuthCredentialExportItem"][];
+        };
+        /** @deprecated */
+        LegacyCodexExportBundle: {
             /** @enum {string} */
             type: "ai-gateway-codex-credentials";
             /** @enum {integer} */
             version: 3;
             exported_at: components["schemas"]["DateTime"];
-            proxies: components["schemas"]["CodexCredentialExportProxy"][];
-            credentials: components["schemas"]["CodexCredentialExportItem"][];
+            proxies: components["schemas"]["OAuthCredentialExportProxy"][];
+            credentials: components["schemas"]["OAuthCredentialExportItem"][];
         };
-        CodexCredentialExportProxy: {
+        OAuthCredentialExportProxy: {
             /** Format: uuid */
             proxy_key: string;
             name: string;
@@ -3076,7 +3328,11 @@ export interface components {
             no_proxy_hosts: string[];
             enabled: boolean;
         };
-        CodexCredentialExportItem: {
+        OAuthCredentialExportItem: {
+            provider_kind: components["schemas"]["ProviderKind"];
+            provider_data: {
+                [key: string]: unknown;
+            };
             label: string;
             email: string | null;
             account_id: string | null;
@@ -3091,7 +3347,7 @@ export interface components {
             quota_threshold_percent: number;
             enabled: boolean;
         };
-        CodexCredentialUpdateInput: {
+        OAuthCredentialUpdateInput: {
             label: string;
             enabled: boolean;
             /** Format: uuid */
@@ -3099,18 +3355,18 @@ export interface components {
             quota_threshold_percent: number;
         };
         /** @enum {string} */
-        CodexCredentialBatchOperation: "enable" | "disable" | "delete";
-        CodexCredentialBatchTarget: {
+        OAuthCredentialBatchOperation: "enable" | "disable" | "delete";
+        OAuthCredentialBatchTarget: {
             /** Format: uuid */
             id: string;
             /** @description Version copied from the credential list response. */
             updated_at: components["schemas"]["DateTime"];
         };
-        CodexCredentialBatchInput: {
-            items: components["schemas"]["CodexCredentialBatchTarget"][];
-            operation: components["schemas"]["CodexCredentialBatchOperation"];
+        OAuthCredentialBatchInput: {
+            items: components["schemas"]["OAuthCredentialBatchTarget"][];
+            operation: components["schemas"]["OAuthCredentialBatchOperation"];
         };
-        CodexCredentialBatchResponse: {
+        OAuthCredentialBatchResponse: {
             updated_ids: string[];
             /** Format: uuid */
             correlation_id: string;
@@ -3172,7 +3428,29 @@ export interface components {
             /** @description Stored transform template document returned for administrator editing. */
             document: components["schemas"]["JsonValue"];
         };
+        /**
+         * @description Only administrator endpoints return upstream_outcome, delivery_outcome,
+         *     usage_state, upstream_status_code and calculated_amount.
+         *     Scheduled tests return null for client_kind, session_source and session_id.
+         */
         RequestLogView: {
+            /**
+             * Format: uuid
+             * @description Administrator only.
+             */
+            upstream_credential_id?: string | null;
+            /** @description Administrator only. */
+            provider_kind?: string | null;
+            /** @description Administrator only. */
+            allow_extra_credits?: boolean | null;
+            /** @description Administrator only. Routing basis rather than actual billing. */
+            expected_funding_source?: string | null;
+            /** @description Administrator only. Explicit provider observation. */
+            actual_funding_source?: string | null;
+            /** @description Administrator only. Provider-reported decimal independent of customer charges. */
+            credits_cost?: string | null;
+            /** @description Administrator only. */
+            credits_unit?: string | null;
             /** Format: uuid */
             id: string;
             started_at: components["schemas"]["DateTime"];
@@ -3187,8 +3465,14 @@ export interface components {
             api_format: components["schemas"]["ApiFormat"];
             api_operation: components["schemas"]["ApiOperation"];
             request_protocol: components["schemas"]["RequestProtocol"];
+            /** @description Detected inbound client kind, conflict for contradictory signals, or null if not recorded. */
+            client_kind: string | null;
+            /** @description Inbound session source label, such as session-id. A request without a session uses none. A digest-only WebSocket continuation uses ws_resume. Both have a null session_id. */
+            session_source: string | null;
+            /** @description Client-supplied session identifier (up to 512 bytes, standard UUIDs lowercased). Null when unavailable, including digest-only WebSocket continuations. Never a generated upstream ID or Console login session. */
+            session_id: string | null;
             client_model: string;
-            /** @description Normalized explicit reasoning effort extracted from the final outbound request body after transforms (or client request body for rejected or unrouted requests). */
+            /** @description Normalized explicit reasoning effort extracted from channel JSON after transforms and metadata filtering (or client request body for rejected or unrouted requests). */
             reasoning_effort: string | null;
             /** @description Normalized outbound service tier sent upstream, or client-requested tier for rejected or unrouted requests; null for unsupported operations. */
             requested_service_tier: string | null;
@@ -3199,22 +3483,38 @@ export interface components {
             response_model: string | null;
             /** Format: uuid */
             model_rule_id: string | null;
-            /** Format: uuid */
-            channel_group_id: string | null;
-            /** @description Current display name of the selected channel group. */
-            channel_group_name: string | null;
             /**
              * Format: uuid
-             * @description Historical dispatch identity (may identify a capability). Administrator-only; all self-service responses return null.
+             * @description Administrator only.
              */
-            channel_id: string | null;
-            /** @description Historical channel label for that dispatch identity. Administrator-only; all self-service responses return null. */
-            channel_name: string | null;
+            channel_group_id?: string | null;
+            /** @description Administrator only. Display name of the selected channel group. */
+            channel_group_name?: string | null;
+            /**
+             * Format: uuid
+             * @description Administrator only. Historical dispatch identity (may identify a capability).
+             */
+            channel_id?: string | null;
+            /** @description Administrator only. Historical channel label for that dispatch identity. */
+            channel_name?: string | null;
             outcome: string;
+            /** @enum {string|null} */
+            upstream_outcome?: "not_started" | "completed" | "interrupted" | "failed" | "incomplete" | "unknown" | null;
+            /** @enum {string|null} */
+            delivery_outcome?: "not_committed" | "delivered" | "disconnected" | "write_failed" | "transform_failed" | null;
+            /** @enum {string|null} */
+            usage_state?: "final" | "partial" | "missing" | "invalid" | null;
+            upstream_status_code?: number | null;
+            /** @description Estimate in USD at Gateway model prices, not an upstream charge. Null if unknown. */
+            calculated_amount?: components["schemas"]["DecimalNullable"];
+            /** @description Settled customer charge in USD from the receipt. Null without a receipt; zero for a confirmed zero charge. */
+            charged_amount: components["schemas"]["DecimalNullable"];
+            /** @description Client response status. */
             response_status_code: number | null;
+            /** @description Older records may measure the first response bytes or frame rather than the first generated output. */
             ttft_ms: number | null;
             total_duration_ms: number | null;
-            /** @description Output tokens divided by generation time in seconds (total duration minus TTFT). */
+            /** @description Output tokens divided by elapsed seconds after the recorded TTFT (total duration minus TTFT). */
             output_tokens_per_second: components["schemas"]["DecimalNullable"];
             input_tokens: number | null;
             cached_input_tokens: number | null;
@@ -3222,7 +3522,7 @@ export interface components {
             output_tokens: number | null;
             /** @description Subset of output_tokens spent on model reasoning, or null when usage is unavailable. */
             reasoning_tokens: number | null;
-            /** @description Final request cost in USD. Failed and cancelled requests are zero; other unpriced requests are null. */
+            /** @description Frozen amount due in USD before settlement. Null if unknown. See charged_amount for the actual debit. */
             cost_amount: components["schemas"]["DecimalNullable"];
             /** @description True when a weekly UTC time window selected a multiplier greater than one at request start. */
             peak_pricing: boolean;
@@ -3649,7 +3949,7 @@ export interface components {
             /** Format: uuid */
             default_api_key_policy_id: string | null;
             /**
-             * @description Canonical `codex_oauth` Responses channel groups whose shared
+             * @description Canonical `oauth` Responses channel groups whose shared
              *     credential quota windows may be read by group members.
              */
             visible_codex_quota_group_ids: string[];
@@ -3664,7 +3964,6 @@ export interface components {
             /** Format: uuid */
             user_id: string;
             name: string;
-            permissions: string[];
             allowed_group_ids: string[];
             allowed_channel_ids: string[];
             expires_at?: components["schemas"]["DateTimeNullable"];
@@ -3675,7 +3974,6 @@ export interface components {
         ApiKeyUpdateInput: {
             name: string;
             status: string;
-            permissions: string[];
             allowed_group_ids: string[];
             allowed_channel_ids: string[];
             expires_at?: components["schemas"]["DateTimeNullable"];
@@ -3702,18 +4000,18 @@ export interface components {
         AdvancedBilling: {
             /** @description Strictly ascending input-token thresholds. A threshold selects the complete request's tier prices, including an optional output price. */
             long_context_tiers: components["schemas"]["LongContextTier"][];
-            /** @description Exact JSON Pointer matches evaluated against the final outbound JSON request body after request transforms. `/service_tier` is rejected; configure `service_tiers` instead. */
+            /** @description Exact JSON Pointer matches evaluated against channel JSON after request transforms and metadata filtering, before provider-specific rewrites. `/service_tier` is rejected; configure `service_tiers` instead. */
             request_multipliers: components["schemas"]["RequestBillingMultiplier"][];
             /** @description Optional non-overlapping weekly UTC windows. Missing or empty means every time uses multiplier 1. */
             time_multipliers?: components["schemas"]["TimeBillingMultiplier"][];
-            /** @description Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted on client ingress. Billing uses the upstream executed tier when reported (treating upstream `"auto"` as unspecified and falling back to the post-transform outbound tier). */
+            /** @description Requests with `auto` or no tier use `default` for admission and fallback pricing. `default` is enabled at 1× unless configured otherwise. An explicit upstream tier overrides the admitted tier for billing. An upstream `auto` does not. */
             service_tiers?: components["schemas"]["ServiceTierConfig"][];
             /** @description Optional per-model overrides for Codex-compatible `/v1/models` capability metadata. */
             client_capabilities?: components["schemas"]["ModelClientCapabilities"];
         };
         /** @description One per-model `service_tier` entry governing request admission and actual-tier billing multiplier. */
         ServiceTierConfig: {
-            /** @description Canonical lowercase service tier identifier (e.g. `default`, `priority`, `flex`, `ultrafast`), unique per model. */
+            /** @description Lowercase tier identifier, unique per model. Writes reject `auto` because it is a request value only. Stored `auto` entries are ignored. */
             id: string;
             /**
              * @description Whether this service tier is currently accepted on incoming requests.
@@ -3740,6 +4038,7 @@ export interface components {
             description?: string;
             /** Format: int32 */
             priority?: number;
+            /** @description Client request hint, not a pricing rule. Model discovery omits a `default` or `auto` hint if `default` is disabled. */
             default_service_tier?: string;
             prefer_websockets?: boolean;
             /** Format: int64 */
@@ -3795,6 +4094,7 @@ export interface components {
             multiplier: components["schemas"]["Decimal"];
         };
         ChannelModelDiscoveryInput: {
+            provider_kind?: components["schemas"]["ProviderKind"];
             api_format: components["schemas"]["ApiFormat"];
             /**
              * Format: uri
@@ -3950,6 +4250,13 @@ export interface components {
             enabled_channel_count: number;
         };
         TopologyChannelSummary: {
+            allow_extra_credits: boolean;
+            allowed_clients: components["schemas"]["AllowedClients"];
+            lock_session: components["schemas"]["LockSession"];
+            upstream_session_header: components["schemas"]["UpstreamSessionHeader"];
+            filter_client_metadata: components["schemas"]["FilterClientMetadata"];
+            upstream_user_agent: components["schemas"]["UpstreamUserAgent"];
+            route_decisions: components["schemas"]["ChannelRouteDecision"][];
             /** Format: uuid */
             id: string;
             name: string;
@@ -3960,7 +4267,8 @@ export interface components {
             /** Format: uuid */
             access_id: string;
             access_name: string;
-            connector_kind?: components["schemas"]["ConnectorKind"];
+            provider_kind: components["schemas"]["ProviderKind"];
+            transport_kind: components["schemas"]["TransportKind"];
             /** Format: uuid */
             credential_id: string | null;
             credential_name: string | null;
@@ -3995,15 +4303,52 @@ export interface components {
         ConsoleSearchResponse: {
             items: components["schemas"]["ConsoleSearchItem"][];
         };
+        /**
+         * @description The path selects the body schema. `general` takes only `api_hosts`; `reliability` takes
+         *     `request_retry`, `passive_health` and `automatic_disable` together. For `testing` send the
+         *     contents of `scheduled_testing`, for `affinity` send `session_affinity`, and for the other
+         *     sections send the corresponding object without a wrapper.
+         */
         SystemSettingsSectionPatch: {
             api_hosts: string[];
         } | components["schemas"]["SystemUpstreamSettings"] | components["schemas"]["SystemWebSocketSettings"] | {
             request_retry: components["schemas"]["SystemRequestRetrySettings"];
             passive_health: components["schemas"]["SystemPassiveHealthSettings"];
-            automatic_disable: components["schemas"]["SystemAutomaticDisableSettings"];
+            automatic_disable: components["schemas"]["SystemAutomaticDisableSettings"] & {
+                error_status_codes?: number[];
+            };
         } | components["schemas"]["SystemScheduledTestingSettings"] | components["schemas"]["SystemSessionAffinitySettings"] | components["schemas"]["SystemDiagnosticsSettings"] | components["schemas"]["SystemRequestLimitsSettings"] | components["schemas"]["SystemModelsSyncSettings"];
     };
     responses: {
+        /** @description The stored forwarding policy could not be read or validated. */
+        SettingsReadError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
+        /** @description Cannot read or commit the settings. An unknown commit outcome requires verification before retrying. */
+        SettingsWriteError: {
+            headers: {
+                "X-Configuration-Outcome"?: "not_committed" | "unknown";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
+        /** @description Publication unavailable. A pending change was committed but not applied. */
+        SettingsPublicationUnavailable: {
+            headers: {
+                "X-Configuration-Outcome"?: "not_committed" | "pending" | "unknown";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
         /** @description Malformed or unrecognized query parameter. */
         InvalidQuery: {
             headers: {
@@ -4087,10 +4432,10 @@ export interface components {
         };
     };
     parameters: {
+        Provider: components["schemas"]["ProviderKind"];
         SystemSettingsSection: "general" | "upstream" | "websocket" | "request-limits" | "reliability" | "testing" | "affinity" | "diagnostics" | "models-sync";
-        PluginId: components["schemas"]["ConnectorKind"];
-        /** @description Single-use session-bound token issued by /plugins/reauth; expires in five minutes and must never persist in browser storage. */
-        PluginAuthorization: string;
+        /** @description Single-use session-bound token issued by /providers/reauth; expires in five minutes and must never persist in browser storage. */
+        ProviderAuthorization: string;
         PathId: string;
         /** @description ETag from the preceding GET; stale values yield `409`. */
         IfMatch: string;
@@ -4132,14 +4477,14 @@ export interface components {
         StatisticsGranularity: components["schemas"]["StatisticsGranularity"];
         /** @description Administrator-only logical channel identifier, not a capability identifier. */
         StatisticsChannelId: string;
-        /** @description Maximum periods returned independently for each window. */
-        CodexQuotaHistoryLimit: number;
+        /** @description Maximum number of periods returned. */
+        QuotaHistoryLimit: number;
         /** @description Exact session-affinity rule name. Omit to clear the whole cache. */
         SessionAffinityRuleName: string;
     };
     requestBodies: never;
     headers: {
-        /** @description Optimistic-concurrency version tag for `PUT` `If-Match`. */
+        /** @description Optimistic-concurrency version tag for `If-Match`. */
         ETag: string;
     };
     pathItems: never;
@@ -4578,6 +4923,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description The forwarding policy is missing. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            500: components["responses"]["SettingsReadError"];
         };
     };
     listModelOptions: {
@@ -4804,7 +5159,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
         };
     };
-    listOwnCodexQuotas: {
+    listOwnQuotas: {
         parameters: {
             query?: never;
             header?: never;
@@ -4813,23 +5168,23 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Read-only Codex quota snapshots visible to the current user. */
+            /** @description Read-only subscription quota snapshots visible to the current user. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SelfCodexQuotaCredentialView"][];
+                    "application/json": components["schemas"]["SelfQuotaCredentialView"][];
                 };
             };
             401: components["responses"]["Unauthorized"];
         };
     };
-    getOwnCodexQuotaWindowHistory: {
+    getOwnQuotaHistory: {
         parameters: {
             query?: {
-                /** @description Maximum periods returned independently for each window. */
-                limit?: components["parameters"]["CodexQuotaHistoryLimit"];
+                /** @description Maximum number of periods returned. */
+                limit?: components["parameters"]["QuotaHistoryLimit"];
             };
             header?: never;
             path: {
@@ -4845,7 +5200,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SelfCodexQuotaWindowHistory"];
+                    "application/json": components["schemas"]["SelfQuotaHistory"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -5693,6 +6048,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["SettingsReadError"];
             502: components["responses"]["BadGateway"];
         };
     };
@@ -5722,6 +6078,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+            500: components["responses"]["SettingsReadError"];
             502: components["responses"]["BadGateway"];
         };
     };
@@ -6201,6 +6558,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
         };
     };
     getLogicalChannel: {
@@ -6243,7 +6601,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LogicalChannelInput"];
+                "application/json": components["schemas"]["LogicalChannelUpdateInput"];
             };
         };
         responses: {
@@ -6261,6 +6619,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
         };
     };
     deleteLogicalChannel: {
@@ -6893,7 +7252,7 @@ export interface operations {
             502: components["responses"]["BadGateway"];
         };
     };
-    listCodexOAuthCredentials: {
+    listOAuthCredentials: {
         parameters: {
             query?: never;
             header?: never;
@@ -6902,20 +7261,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Independent Codex credentials, including credentials not yet referenced by a channel. */
+            /** @description Independent OAuth credentials, including credentials not yet referenced by a channel. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CodexCredentialView"][];
+                    "application/json": components["schemas"]["OAuthCredentialView"][];
                 };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
     };
-    importCodexOAuthCredential: {
+    importOAuthCredential: {
         parameters: {
             query?: never;
             header?: never;
@@ -6924,7 +7283,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodexCredentialImportInput"];
+                "application/json": components["schemas"]["OAuthCredentialImportInput"];
             };
         };
         responses: {
@@ -6954,7 +7313,7 @@ export interface operations {
             504: components["responses"]["GatewayTimeout"];
         };
     };
-    exportCodexOAuthCredentials: {
+    exportOAuthCredentials: {
         parameters: {
             query?: never;
             header?: never;
@@ -6963,17 +7322,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodexCredentialExportInput"];
+                "application/json": components["schemas"]["OAuthCredentialExportInput"];
             };
         };
         responses: {
-            /** @description Sensitive Codex credential bundle. */
+            /** @description Sensitive OAuth credential bundle. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CodexCredentialExportBundle"];
+                    "application/json": components["schemas"]["OAuthCredentialExportBundle"] | components["schemas"]["LegacyCodexExportBundle"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -6982,7 +7341,7 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    updateCodexOAuthCredentialsBatch: {
+    updateOAuthCredentialsBatch: {
         parameters: {
             query?: never;
             header?: never;
@@ -6991,7 +7350,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodexCredentialBatchInput"];
+                "application/json": components["schemas"]["OAuthCredentialBatchInput"];
             };
         };
         responses: {
@@ -7001,7 +7360,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CodexCredentialBatchResponse"];
+                    "application/json": components["schemas"]["OAuthCredentialBatchResponse"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -7011,16 +7370,18 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    startCodexOAuthFlow: {
+    startOAuthFlow: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                provider: components["parameters"]["Provider"];
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodexOauthStartInput"];
+                "application/json": components["schemas"]["OAuthStartInput"];
             };
         };
         responses: {
@@ -7030,7 +7391,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CodexOauthStartResponse"];
+                    "application/json": components["schemas"]["OAuthStartResponse"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -7038,18 +7399,19 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    completeCodexOAuthFlow: {
+    completeOAuthFlow: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                provider: components["parameters"]["Provider"];
                 id: components["parameters"]["PathId"];
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodexOauthCompleteInput"];
+                "application/json": components["schemas"]["OAuthCompleteInput"];
             };
         };
         responses: {
@@ -7088,7 +7450,7 @@ export interface operations {
             504: components["responses"]["GatewayTimeout"];
         };
     };
-    getCodexOAuthCredential: {
+    getOAuthCredential: {
         parameters: {
             query?: never;
             header?: never;
@@ -7099,14 +7461,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Codex OAuth credential metadata and current quota snapshot. */
+            /** @description OAuth credential metadata and authentication status. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CodexCredentialView"];
+                    "application/json": components["schemas"]["OAuthCredentialView"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -7114,7 +7476,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    updateCodexOAuthCredential: {
+    updateOAuthCredential: {
         parameters: {
             query?: never;
             header: {
@@ -7128,7 +7490,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CodexCredentialUpdateInput"];
+                "application/json": components["schemas"]["OAuthCredentialUpdateInput"];
             };
         };
         responses: {
@@ -7148,7 +7510,7 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    deleteCodexOAuthCredential: {
+    deleteOAuthCredential: {
         parameters: {
             query?: never;
             header: {
@@ -7178,11 +7540,12 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    refreshCodexOAuthCredential: {
+    refreshOAuthCredential: {
         parameters: {
             query?: never;
             header?: never;
             path: {
+                provider: components["parameters"]["Provider"];
                 id: components["parameters"]["PathId"];
             };
             cookie?: never;
@@ -7204,7 +7567,33 @@ export interface operations {
             504: components["responses"]["GatewayTimeout"];
         };
     };
-    refreshCodexOAuthQuota: {
+    getCredentialQuota: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Last observation, including stale data, or null if none is available. Check fresh_until before use. Does not contact the provider. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialQuota"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    refreshCredentialQuota: {
         parameters: {
             query?: never;
             header?: never;
@@ -7230,11 +7619,10 @@ export interface operations {
             504: components["responses"]["GatewayTimeout"];
         };
     };
-    getCodexOAuthQuotaWindowHistory: {
+    getQuotaHistory: {
         parameters: {
             query?: {
-                /** @description Maximum periods returned independently for each window. */
-                limit?: components["parameters"]["CodexQuotaHistoryLimit"];
+                limit?: number;
             };
             header?: never;
             path: {
@@ -7250,7 +7638,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CodexQuotaWindowHistory"];
+                    "application/json": components["schemas"]["QuotaWindowHistory"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -7259,7 +7647,7 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    resetCodexOAuthQuota: {
+    resetCredentialQuota: {
         parameters: {
             query?: never;
             header?: never;
@@ -7268,7 +7656,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    benefit_id: string;
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
         responses: {
             /** @description Reset-credit outcome and follow-up refresh state. */
             200: {
@@ -7276,12 +7672,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CodexQuotaResetResponse"];
+                    "application/json": components["schemas"]["QuotaResetResponse"];
                 };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
             502: components["responses"]["BadGateway"];
             504: components["responses"]["GatewayTimeout"];
@@ -7363,6 +7760,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             422: components["responses"]["Unprocessable"];
             429: components["responses"]["RateLimited"];
+            500: components["responses"]["SettingsReadError"];
             502: components["responses"]["BadGateway"];
             504: components["responses"]["GatewayTimeout"];
         };
@@ -7661,6 +8059,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Diagnostic storage is busy or the request was canceled. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     getChannelGroupStatusStatistics: {
@@ -7844,7 +8251,7 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
-    listConnectorPlugins: {
+    listProviders: {
         parameters: {
             query?: never;
             header?: never;
@@ -7853,42 +8260,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Available connector implementations and operation ceilings. */
+            /** @description Available provider implementations and operation ceilings. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConnectorPluginView"][];
+                    "application/json": components["schemas"]["ProviderView"][];
                 };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
         };
     };
-    listPlugins: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Installed plugins and their effective runtime state. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PluginView"][];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-        };
-    };
-    authorizePluginManagement: {
+    authorizeProviderManagement: {
         parameters: {
             query?: never;
             header?: never;
@@ -7904,115 +8289,77 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Short-lived native plugin management authorization. */
+            /** @description Short-lived provider settings authorization. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PluginAuthorization"];
+                    "application/json": components["schemas"]["ProviderAuthorization"];
                 };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description Expected application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["Unprocessable"];
             429: components["responses"]["RateLimited"];
         };
     };
-    getPlugin: {
+    getProviderSettings: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                id: components["parameters"]["PluginId"];
+                provider: components["parameters"]["Provider"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Plugin detail. */
+            /** @description Settings and descriptor. ETag binds revision and settings schema. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PluginView"];
+                    "application/json": components["schemas"]["ProviderSettingsView"];
                 };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    getPluginWorkspace: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["PluginId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Plugin workspace aggregate. */
-            200: {
+            /** @description Provider settings unavailable. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["PluginWorkspaceView"];
-                };
+                content?: never;
             };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
         };
     };
-    getPluginSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["PluginId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Settings and descriptor. ETag binds revision, selected artifact and settings schema. */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PluginSettingsView"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            422: components["responses"]["Unprocessable"];
-        };
-    };
-    updatePluginSettings: {
+    updateProviderSettings: {
         parameters: {
             query?: never;
             header: {
                 /** @description ETag from the preceding GET; stale values yield `409`. */
                 "If-Match": components["parameters"]["IfMatch"];
-                /** @description Single-use session-bound token issued by /plugins/reauth; expires in five minutes and must never persist in browser storage. */
-                "X-Plugin-Authorization": components["parameters"]["PluginAuthorization"];
+                /** @description Single-use session-bound token issued by /providers/reauth; expires in five minutes and must never persist in browser storage. */
+                "X-Provider-Authorization": components["parameters"]["ProviderAuthorization"];
             };
             path: {
-                id: components["parameters"]["PluginId"];
+                provider: components["parameters"]["Provider"];
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PluginSettingsInput"];
+                "application/json": components["schemas"]["ProviderSettingsInput"];
             };
         };
         responses: {
@@ -8027,9 +8374,22 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            /** @description Expected application/json. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             422: components["responses"]["Unprocessable"];
+            /** @description Settings unavailable, or settings_committed_reload_failed if saved but not applied. Read the current revision before retrying. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getSystemLoad: {
@@ -8137,7 +8497,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current database-backed system settings, including request limits, diagnostics and model sync. */
+            /** @description Validated stored settings and their version. This read never fills missing fields or writes defaults. A pending publication may prevent the stored version from taking effect. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -8149,6 +8509,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description Stored settings are missing, invalid or unreadable. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     patchSystemSettingsSection: {
@@ -8183,6 +8552,8 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+            500: components["responses"]["SettingsWriteError"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
         };
     };
     resetSystemSettingsSection: {
@@ -8213,6 +8584,8 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+            500: components["responses"]["SettingsWriteError"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
         };
     };
     reload: {
@@ -8238,3 +8611,6 @@ export interface operations {
         };
     };
 }
+type WithRequired<T, K extends keyof T> = T & {
+    [P in K]-?: T[P];
+};

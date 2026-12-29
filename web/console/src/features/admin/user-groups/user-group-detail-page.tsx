@@ -1,3 +1,4 @@
+import { useProviders } from "@/features/admin/providers/api";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { useReturnPath } from "@/lib/page-navigation";
@@ -78,6 +79,7 @@ export function UserGroupDetailPage({
   const channelGroups = useRoutingGroups();
   const channels = useLogicalChannels();
   const accesses = useUpstreamAccesses();
+  const providers = useProviders();
   const create = useCreateUserGroup();
   const update = useUpdateUserGroup(id);
   const remove = useDeleteUserGroup(id);
@@ -181,7 +183,11 @@ export function UserGroupDetailPage({
         (channel) =>
           channel.group_id === candidate.id &&
           accesses.data?.some(
-            (access) => access.id === channel.access_id && access.connector_kind === "codex",
+            (access) =>
+              access.id === channel.access_id &&
+              providers.data?.some(
+                (item) => item.id === access.provider_kind && item.capabilities.quota_read,
+              ),
           ),
       ),
   );
@@ -231,7 +237,7 @@ export function UserGroupDetailPage({
                   <DetailField label={t("Members")} value={group.member_count} />
                   <DetailField label={t("Default API key policy")} value={policyName} />
                   <DetailField
-                    label={t("Visible Codex quota groups")}
+                    label={t("Visible subscription quota groups")}
                     value={
                       <span className="tabular-nums">
                         {formatInteger(group.visible_codex_quota_group_ids.length)}
@@ -319,7 +325,9 @@ export function UserGroupDetailPage({
                       </FieldDescription>
                     </Field>
                     <FieldSet>
-                      <FieldLegend variant="label">{t("Visible Codex quota groups")}</FieldLegend>
+                      <FieldLegend variant="label">
+                        {t("Visible subscription quota groups")}
+                      </FieldLegend>
                       <FieldDescription>
                         {t(
                           "Members can view quota windows and subscription tiers, but not credential names.",
@@ -345,7 +353,7 @@ export function UserGroupDetailPage({
                         ))}
                         {codexGroups.length === 0 ? (
                           <FieldDescription>
-                            {t("No channel groups with Codex channels are configured.")}
+                            {t("No channel groups with quota-enabled channels are configured.")}
                           </FieldDescription>
                         ) : null}
                       </FieldGroup>
@@ -403,7 +411,7 @@ export function UserGroupDetailPage({
         onOpenChange={setDeleteOpen}
         title={t("Delete user group?")}
         description={t(
-          "This hides the group permanently, moves its members to their built-in role group, disables associated registration codes, and removes Codex quota visibility. This action cannot be undone.",
+          "This hides the group permanently, moves its members to their built-in role group, disables associated registration codes, and removes subscription quota visibility. This action cannot be undone.",
         )}
         confirmLabel={t("Delete user group")}
         destructive

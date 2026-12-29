@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/big"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -55,6 +55,7 @@ var tierID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 var pointer = regexp.MustCompile(`^(/([^~/]|~[01])*)*$`)
 
 const week = 7 * 24 * 60
+const maxRuleValueBytes = 4096
 
 func decode(raw []byte, out any) error {
 	if !utf8.Valid(raw) || !json.Valid(raw) {
@@ -85,6 +86,14 @@ type policyDocument struct {
 		Factor   json.Number     `json:"multiplier"`
 	} `json:"time_multipliers"`
 	Capabilities json.RawMessage `json:"client_capabilities"`
+}
+
+func ParseAdvancedInput(raw []byte) (Advanced, error) {
+	a, err := ParseAdvanced(raw)
+	if _, reserved := a.services["auto"]; reserved {
+		return Advanced{}, errPolicy
+	}
+	return a, err
 }
 
 func ParseAdvanced(raw []byte) (Advanced, error) {
@@ -119,13 +128,16 @@ func ParseAdvanced(raw []byte) (Advanced, error) {
 		if t.Enabled != nil && string(t.Enabled) != "true" && string(t.Enabled) != "false" {
 			return Advanced{}, errPolicy
 		}
-		if f.greater(a.maxTier) {
-			a.maxTier = f
-		}
 		if _, ok := a.services[t.ID]; ok {
 			return Advanced{}, errPolicy
 		}
 		a.services[t.ID] = t
+		if t.ID == "auto" {
+			continue
+		}
+		if f.greater(a.maxTier) {
+			a.maxTier = f
+		}
 		if string(t.Enabled) != "false" {
 			a.supported = append(a.supported, t.ID)
 		}
@@ -134,13 +146,14 @@ func ParseAdvanced(raw []byte) (Advanced, error) {
 		a.supported = append([]string{"default"}, a.supported...)
 	}
 
+	maxByPointer := make(map[string]decimal)
 	for _, rule := range cfg.Requests {
 		var value any
 		if rule.Pointer == nil || *rule.Pointer == "/service_tier" || len(*rule.Pointer) > 512 || !pointer.MatchString(*rule.Pointer) || decode(rule.Value, &value) != nil {
 			return Advanced{}, errPolicy
 		}
 		var compact bytes.Buffer
-		if json.Compact(&compact, rule.Value) != nil || compact.Len() > 4096 {
+		if json.Compact(&compact, rule.Value) != nil || compact.Len() > maxRuleValueBytes {
 			return Advanced{}, errPolicy
 		}
 		path := strings.Split(*rule.Pointer, "/")[1:]
@@ -148,7 +161,7 @@ func ParseAdvanced(raw []byte) (Advanced, error) {
 			path[i] = strings.ReplaceAll(strings.ReplaceAll(key, "~1", "/"), "~0", "~")
 		}
 		for _, r := range a.requests {
-			if reflect.DeepEqual(path, r.path) && reflect.DeepEqual(value, r.value) {
+			if slices.Equal(path, r.path) && equalRequestValue(value, r.value) {
 				return Advanced{}, errPolicy
 			}
 		}
@@ -156,13 +169,13 @@ func ParseAdvanced(raw []byte) (Advanced, error) {
 		if err != nil {
 			return Advanced{}, errPolicy
 		}
-		if factor.aboveOne() {
-			a.maxRequest, err = a.maxRequest.mul(factor)
-			if err != nil {
-				return Advanced{}, errPolicy
-			}
+		if best, ok := maxByPointer[*rule.Pointer]; factor.aboveOne() && (!ok || factor.greater(best)) {
+			maxByPointer[*rule.Pointer] = factor
 		}
 		a.requests = append(a.requests, requestRule{path, value, factor})
+	}
+	for _, factor := range maxByPointer {
+		a.maxRequest = a.maxRequest.mul(factor)
 	}
 	var covered [week]bool
 	labels := map[string]bool{}
@@ -295,7 +308,51 @@ func (r requestRule) matches(body any) bool {
 			return false
 		}
 	}
-	return reflect.DeepEqual(body, r.value)
+	return equalRequestValue(body, r.value)
+}
+
+func equalRequestValue(a, b any) bool {
+	switch x := a.(type) {
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		return ok && maps.EqualFunc(x, y, equalRequestValue)
+	case []any:
+		y, ok := b.([]any)
+		return ok && slices.EqualFunc(x, y, equalRequestValue)
+	case json.Number:
+		y, ok := b.(json.Number)
+		return ok && (x == y || requestNumberKey(x) == requestNumberKey(y))
+	default:
+		return a == b
+	}
+}
+
+// Compare signed significant digits and a decimal exponent without expanding powers of ten.
+func requestNumberKey(n json.Number) string {
+	s, negative := strings.CutPrefix(n.String(), "-")
+	var exponent string
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		s, exponent = s[:i], s[i+1:]
+	}
+	whole, fraction, _ := strings.Cut(s, ".")
+	digits := strings.TrimLeft(whole+fraction, "0")
+	if digits == "" {
+		return "0"
+	}
+	significant := strings.TrimRight(digits, "0")
+	power := big.NewInt(int64(len(digits) - len(significant) - len(fraction)))
+	if exponent != "" {
+		// An exponent with more significant digits than an entire rule cannot match one.
+		if len(strings.TrimLeft(exponent, "+-0")) > maxRuleValueBytes {
+			return ""
+		}
+		e, _ := new(big.Int).SetString(exponent, 10)
+		power.Add(power, e)
+	}
+	if negative {
+		significant = "-" + significant
+	}
+	return significant + "e" + power.String()
 }
 
 func (t contextTier) apply(p Price) Price {
@@ -313,10 +370,7 @@ func (a Advanced) ValidatePrice(p Price, channelMultiplier string) error {
 	}
 	for _, m := range []decimal{a.maxRequest, a.maxTier, a.maxTime} {
 		if m.n != nil {
-			factor, err = factor.mul(m)
-			if err != nil {
-				return err
-			}
+			factor = factor.mul(m)
 		}
 	}
 	if _, err := p.scaled(factor); err != nil {
@@ -355,41 +409,43 @@ func (a Advanced) Effective(p Price, input int64, at time.Time, body []byte, exe
 		}
 		for _, r := range a.requests {
 			if r.matches(value) {
-				request, err = request.mul(r.factor)
-				if err != nil {
-					return Price{}, false, err
-				}
+				request = request.mul(r.factor)
 			}
 		}
 	}
-	factor, err := channel.mul(request)
-	if err != nil {
-		return Price{}, false, err
-	}
+	factor := channel.mul(request)
 	id := normalize(executedTier)
 	if id == "" || id == "auto" {
 		id = "default"
 	}
 	if t, ok := a.service(id); ok {
 		f, _ := parse(t.Factor.String())
-		factor, err = factor.mul(f)
-		if err != nil {
-			return Price{}, false, err
-		}
+		factor = factor.mul(f)
 	}
 	utc := at.UTC()
 	minute := int(utc.Weekday())*1440 + utc.Hour()*60 + utc.Minute()
 	peak := false
 	for _, w := range a.windows {
 		if (minute-w.start+week)%week < w.duration {
-			factor, err = factor.mul(w.factor)
-			if err != nil {
-				return Price{}, false, err
-			}
+			factor = factor.mul(w.factor)
 			peak = w.factor.aboveOne()
 			break
 		}
 	}
 	scaled, err := p.scaled(factor)
 	return scaled, peak, err
+}
+
+// An explicit disabled tier can shadow an otherwise enabled alias.
+func (a Advanced) SameTierAccess(b Advanced) bool {
+	for _, ids := range [][]string{a.supported, b.supported, {"fast", "priority"}} {
+		for _, id := range ids {
+			left, _ := a.ValidateTier(id)
+			right, _ := b.ValidateTier(id)
+			if left != right {
+				return false
+			}
+		}
+	}
+	return true
 }

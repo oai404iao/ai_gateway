@@ -80,7 +80,8 @@ const TIME_RANGE_PRESETS = [
 function csvEscape(key: keyof RequestLogView, value: RequestLogView[keyof RequestLogView]): string {
   if (value === null || value === undefined) return "";
   const raw = String(value);
-  const text = key === "response_model" && /^\s*[=+@-]/.test(raw) ? `'${raw}` : raw;
+  const text =
+    (key === "response_model" || key === "session_id") && /^\s*[=+@-]/.test(raw) ? `'${raw}` : raw;
   if (/[",\n\r]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
   return text;
 }
@@ -111,7 +112,9 @@ function exportRowsAsCsv(rows: RequestLogView[], isSystemView: boolean) {
     "api_format",
     "api_operation",
     "request_protocol",
-    "channel_group_name",
+    "client_kind",
+    "session_source",
+    "session_id",
     ...(isSystemView ? (["channel_name", "user_name"] as const) : []),
     "outcome",
     "response_status_code",
@@ -123,6 +126,7 @@ function exportRowsAsCsv(rows: RequestLogView[], isSystemView: boolean) {
     "output_tokens",
     "reasoning_tokens",
     "cost_amount",
+    "charged_amount",
     "error_code",
     "error_summary",
   ];
@@ -134,8 +138,19 @@ function exportRowsAsCsv(rows: RequestLogView[], isSystemView: boolean) {
   triggerDownload(lines.join("\n"), "text/csv;charset=utf-8", "csv");
 }
 
-function exportRowsAsJsonl(rows: RequestLogView[]) {
-  const content = rows.map((row) => JSON.stringify(row)).join("\n");
+function exportRowsAsJsonl(rows: RequestLogView[], isSystemView: boolean) {
+  const content = rows
+    .map((row) => {
+      const record = { ...row };
+      delete record.channel_group_id;
+      delete record.channel_group_name;
+      if (!isSystemView) {
+        delete record.channel_id;
+        delete record.channel_name;
+      }
+      return JSON.stringify(record);
+    })
+    .join("\n");
   triggerDownload(content, "application/x-ndjson;charset=utf-8", "jsonl");
 }
 
@@ -646,7 +661,7 @@ export function LogFilterBar({
                   <DropdownMenuItem onClick={() => exportRowsAsCsv(visibleRows, isSystemView)}>
                     {t("Export CSV")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => exportRowsAsJsonl(visibleRows)}>
+                  <DropdownMenuItem onClick={() => exportRowsAsJsonl(visibleRows, isSystemView)}>
                     {t("Export JSONL")}
                   </DropdownMenuItem>
                 </DropdownMenuGroup>

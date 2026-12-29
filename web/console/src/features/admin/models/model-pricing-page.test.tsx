@@ -421,6 +421,16 @@ describe("ModelPricingPage", () => {
     expect(updateCount).toBe(0);
   });
 
+  it("rejects auto as a separately priced service tier", async () => {
+    seedAuthenticatedSession();
+    const user = userEvent.setup();
+    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    await user.click(await screen.findByRole("button", { name: "Add custom tier" }));
+    await user.type(screen.getByLabelText("Service tier ID"), "auto");
+    await user.click(screen.getByRole("button", { name: /save model pricing/i }));
+    expect(await screen.findByText(/remove auto from service_tiers/i)).toBeInTheDocument();
+  });
+
   it("adds service tier presets, edits fields, and serializes service_tiers on save", async () => {
     seedAuthenticatedSession();
     let submitted: ModelInput | undefined;

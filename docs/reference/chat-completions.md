@@ -52,7 +52,7 @@ curl "$GATEWAY_BASE_URL/v1/chat/completions" \
 
 **响应处理**：默认不重写上游状态和业务 body；HTTP 压缩由网关独立协商。
 无 SSE 变换时转发解码后的事件字节；有变换时按完整 frame 应用 Chat 专属规则。
-显式连接器响应适配属于额外配置，不是默认跨协议桥接。
+显式供应商响应适配属于额外配置，不是默认跨协议桥接。
 
 **usage 与终态**：
 
@@ -62,7 +62,7 @@ curl "$GATEWAY_BASE_URL/v1/chat/completions" \
 - 支持上述两类最终 usage chunk；两者都出现时采用后到达的最终汇总。
 - `[DONE]` 是日志识别成功结束的信号之一，不要求靠底层 EOF 才判断终态。
 
-供应商 usage 归一化与插件职责详见[usage 规范化](../development/usage-normalization.md)。
+各供应商的 usage 归一化规则详见[usage 规范化](../development/usage-normalization.md)。
 
 ## 接入检查
 

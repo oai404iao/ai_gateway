@@ -1,3 +1,4 @@
+import { TransportField } from "@/features/admin/providers/transport-field";
 import { type Control, type UseFormReturn } from "react-hook-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -64,7 +65,7 @@ export function SettingsChanges({ control }: { control: Control<SystemSettingsVa
         ))}
       </ul>
       <p className="mt-2 text-xs text-muted-foreground">
-        {t("Saving applies to new requests immediately.")}
+        {t("Changes apply to new requests once published.")}
       </p>
     </aside>
   );
@@ -115,13 +116,20 @@ export function SystemSettingsFormSections({
         <Card variant="section">
           <CardHeader>
             <CardDescription>
-              {t(
-                "Channel overrides take precedence. Header timeouts must exceed the connect timeout.",
-              )}
+              {t("Access timeouts override these defaults. Set each timeout in whole seconds.")}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <FieldGroup>
+              <TransportField
+                label={t(settingsLabels["upstream.maintenance_transport"])}
+                description={t("Used for maintenance requests independently of access transport.")}
+                disabled={fieldsLocked}
+                value={form.watch("upstream.maintenance_transport")}
+                onChange={(value) =>
+                  form.setValue("upstream.maintenance_transport", value, { shouldDirty: true })
+                }
+              />
               <Field
                 data-invalid={Boolean(form.formState.errors.upstream?.connect_timeout_seconds)}
               >
@@ -267,7 +275,7 @@ export function SystemSettingsFormSections({
             <CardTitle>{t("Request failover")}</CardTitle>
             <CardDescription>
               {t(
-                "Replayable requests can fail over after connection errors, response-header timeouts, or configured upstream status codes. A timed-out upstream may still process the original request.",
+                "Failover requires a replayable request and either proof it was not sent or a listed upstream HTTP status. Never retry after a response-header timeout following dispatch, after delivery starts, or for strict sessions or continuations.",
               )}
             </CardDescription>
           </CardHeader>
@@ -280,7 +288,7 @@ export function SystemSettingsFormSections({
                   </FieldLabel>
                   <FieldDescription>
                     {t(
-                      "Retries never reuse the same channel/model candidate. Another model on the same channel remains eligible.",
+                      "Retries skip every tier’s copies of the same capability and upstream model. A confirmed connection failure also rules out the same network path for this request.",
                     )}
                   </FieldDescription>
                 </FieldContent>
@@ -336,7 +344,7 @@ export function SystemSettingsFormSections({
                 />
                 <FieldDescription>
                   {t(
-                    "Comma-separated 4xx/5xx responses to discard and retry before anything is sent to the client. Leave empty to retry transport failures only.",
+                    "Separate 4xx/5xx codes with commas. Leave blank to retry only confirmed unsent requests. Status retries can run a request twice. Avoid input errors such as 400.",
                   )}
                 </FieldDescription>
                 {form.formState.errors.request_retry?.retryable_status_codes ? (
@@ -358,7 +366,7 @@ export function SystemSettingsFormSections({
             <CardTitle>{t("Passive health")}</CardTitle>
             <CardDescription>
               {t(
-                "After the configured number of pre-header connection failures, a channel enters cooldown before one half-open probe is allowed.",
+                "Network paths and model executions count consecutive failures separately. At the threshold, routing pauses for that scope. After cooldown, one incoming request can test it. Response headers prove reachability, but execution requires a complete successful response.",
               )}
             </CardDescription>
           </CardHeader>
@@ -418,7 +426,7 @@ export function SystemSettingsFormSections({
       {section === "reliability" ? (
         <Card variant="section">
           <CardHeader>
-            <CardTitle>{t("Automatic channel disable")}</CardTitle>
+            <CardTitle>{t("Automatic capability disable")}</CardTitle>
           </CardHeader>
           <CardContent>
             <FieldGroup>
@@ -427,6 +435,11 @@ export function SystemSettingsFormSections({
                   <FieldLabel htmlFor="automatic_disable_enabled">
                     {t(settingsLabels["automatic_disable.enabled"])}
                   </FieldLabel>
+                  <FieldDescription>
+                    {t(
+                      "Resource rules take precedence. Authentication, rate limit and quota rejections handled there (such as 401 or 429) do not trigger automatic disable. Neither do errors limited to one model.",
+                    )}
+                  </FieldDescription>
                 </FieldContent>
                 <Switch
                   id="automatic_disable_enabled"
@@ -448,7 +461,6 @@ export function SystemSettingsFormSections({
                 </FieldLabel>
                 <Input
                   id="automatic_disable_error_status_codes"
-                  placeholder="401, 429, 500"
                   aria-invalid={Boolean(
                     form.formState.errors.automatic_disable?.error_status_codes,
                   )}
@@ -456,7 +468,7 @@ export function SystemSettingsFormSections({
                 />
                 <FieldDescription>
                   {t(
-                    "Comma-separated upstream HTTP statuses. Matching a configured status disables an opted-in channel.",
+                    "Separate codes with commas. Only scheduled tests report 3xx. With both system and capability switches on, one matching 5xx can disable the entire capability until recovery. Prefer passive health for transient errors.",
                   )}
                 </FieldDescription>
                 {form.formState.errors.automatic_disable?.error_status_codes ? (
@@ -480,7 +492,7 @@ export function SystemSettingsFormSections({
                 }
                 placeholder={t("Enter an error keyword")}
                 description={t(
-                  "Case-insensitive upstream error-message substrings. Response bodies are inspected only in memory.",
+                  "For fully parsed errors with error.param absent or null, use error.code if it is a nonempty string. Otherwise use error.type. Match substrings case-insensitively in identifiers of 1–100 ASCII letters, digits, underscores, dots or hyphens. A dot or hyphen cannot come first. Free text and partial samples are ignored.",
                 )}
                 error={errorMessage(
                   form.formState.errors.automatic_disable?.error_message_keywords?.message,
@@ -496,17 +508,18 @@ export function SystemSettingsFormSections({
           <CardHeader>
             <CardDescription>
               {t(
-                "Tests use the channel’s test model and are billed to the system administrator key.",
+                "Scheduled tests call each capability’s test model using the system administrator key.",
               )}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <FieldGroup>
-              <Field>
+              <Field data-disabled={fieldsLocked}>
                 <FieldLabel htmlFor="scheduled_testing_mode">
                   {t(settingsLabels["scheduled_testing.mode"])}
                 </FieldLabel>
                 <Select
+                  disabled={fieldsLocked}
                   value={form.watch("scheduled_testing.mode")}
                   onValueChange={(value) =>
                     form.setValue("scheduled_testing.mode", value as ScheduledTestingMode, {
@@ -515,19 +528,23 @@ export function SystemSettingsFormSections({
                     })
                   }
                 >
-                  <SelectTrigger id="scheduled_testing_mode">
+                  <SelectTrigger
+                    id="scheduled_testing_mode"
+                    aria-describedby="scheduled_testing_help"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
+                      <SelectItem value="off">{t("Off")}</SelectItem>
                       <SelectItem value="global">{t("Global")}</SelectItem>
                       <SelectItem value="failure_only">{t("Failures only")}</SelectItem>
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                <FieldDescription>
+                <FieldDescription id="scheduled_testing_help">
                   {t(
-                    "Global tests all enabled channels; failures only tests temporarily auto-disabled channels.",
+                    "Off stops new scheduled tests. Global tests all eligible capabilities. Failures only targets automatically disabled capabilities. Both enabled modes can incur upstream charges.",
                   )}
                 </FieldDescription>
               </Field>
@@ -573,6 +590,11 @@ export function SystemSettingsFormSections({
                   <FieldLabel htmlFor="scheduled_testing_auto_recover">
                     {t(settingsLabels["scheduled_testing.auto_recover"])}
                   </FieldLabel>
+                  <FieldDescription>
+                    {t(
+                      "A successful scheduled test can clear the current automatic disable, not resource cooldowns. If testing is unavailable, recover the capability manually.",
+                    )}
+                  </FieldDescription>
                 </FieldContent>
                 <Switch
                   id="scheduled_testing_auto_recover"
@@ -664,7 +686,7 @@ export function SystemSettingsFormSections({
                     <Input
                       id="websocket_max_connection_age_seconds"
                       type="number"
-                      min={60}
+                      min={1}
                       max={3600}
                       aria-invalid={Boolean(
                         form.formState.errors.websocket?.max_connection_age_seconds,
@@ -815,9 +837,7 @@ export function SystemSettingsFormSections({
                     })}
                   />
                   <FieldDescription>
-                    {t(
-                      "Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728). Cannot exceed the image edit multipart body limit.",
-                    )}
+                    {t("Range: 1 B – 1 GiB (1,073,741,824 bytes). Default: 128 MiB (134,217,728).")}
                   </FieldDescription>
                   {form.formState.errors.request_limits?.image_edit_file_bytes ? (
                     <FieldError>
@@ -862,7 +882,7 @@ export function SystemSettingsFormSections({
           <CardHeader>
             <CardDescription>
               {t(
-                "Administrator-only zero-redaction diagnostic capture. Requires [diagnostics].directory to be configured on the gateway host.",
+                "Only administrators can view diagnostics. Both capture options exclude Authorization and save all other client request headers unredacted. Configure [diagnostics].directory on the gateway host to save captures.",
               )}
             </CardDescription>
           </CardHeader>
@@ -873,14 +893,15 @@ export function SystemSettingsFormSections({
                   <FieldLabel htmlFor="diagnostics_capture_anomalies">
                     {t(settingsLabels["diagnostics.capture_anomalies"])}
                   </FieldLabel>
-                  <FieldDescription>
+                  <FieldDescription id="diagnostics_anomalies_help">
                     {t(
-                      "Automatically persist raw diagnostic context on upstream HTTP errors, stream errors, clamped usage, or missing usage.",
+                      "Anomaly capture can save unredacted request and response bodies even if raw upstream response capture is off. Triggers include HTTP errors, stream errors, and missing or clamped usage.",
                     )}
                   </FieldDescription>
                 </FieldContent>
                 <Switch
                   id="diagnostics_capture_anomalies"
+                  aria-describedby="diagnostics_anomalies_help"
                   disabled={fieldsLocked}
                   checked={form.watch("diagnostics.capture_anomalies")}
                   onCheckedChange={(checked) =>
@@ -897,14 +918,15 @@ export function SystemSettingsFormSections({
                   <FieldLabel htmlFor="diagnostics_capture_upstream_response">
                     {t(settingsLabels["diagnostics.capture_upstream_response"])}
                   </FieldLabel>
-                  <FieldDescription>
+                  <FieldDescription id="diagnostics_upstream_help">
                     {t(
-                      "Save the JSON request, upstream response headers and body for every completed request. Changes apply without restarting the gateway.",
+                      "Save unredacted JSON requests, upstream response headers and bodies for completed requests. Turn off both capture options to avoid saving raw bodies.",
                     )}
                   </FieldDescription>
                 </FieldContent>
                 <Switch
                   id="diagnostics_capture_upstream_response"
+                  aria-describedby="diagnostics_upstream_help"
                   disabled={fieldsLocked}
                   checked={form.watch("diagnostics.capture_upstream_response")}
                   onCheckedChange={(checked) =>

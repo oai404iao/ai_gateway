@@ -2,22 +2,17 @@ package invitations_test
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/invitations"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func check(t *testing.T, err error) {
@@ -35,24 +30,11 @@ type fixture struct {
 }
 
 func setup(t *testing.T) *fixture {
-	dir := t.TempDir()
-	check(t, os.Chmod(dir, 0700))
 	ctx := t.Context()
-	db, err := store.Open(ctx, "sqlite://"+filepath.Join(dir, "test.db"))
-	check(t, err)
-	t.Cleanup(func() { db.Close() })
+	db := testutil.SQLite(t)
 	check(t, auth.BootstrapAdmin(ctx, db, true, "test@example.test", "owner", "correct horse battery"))
-	pub, key, err := ed25519.GenerateKey(nil)
-	check(t, err)
-	private, err := x509.MarshalPKCS8PrivateKey(key)
-	check(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	check(t, err)
-	cfg := auth.Config{Issuer: "issuer", Audience: "console", KeyID: "key", SigningKeyPath: filepath.Join(dir, "private.pem"), VerificationKeyPath: filepath.Join(dir, "public.pem"), AccessTokenTTLSeconds: 900, RefreshTokenTTLSeconds: 3600}
-	check(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600))
-	check(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
-	svc, err := auth.New(db, true, cfg)
-	check(t, err)
+	cfg := testutil.AuthConfig(t)
+	svc := testutil.Auth(t, db, true, cfg)
 	f := &fixture{db: db, mux: http.NewServeMux()}
 	svc.Register(f.mux)
 	invitations.Register(f.mux, db, true, svc, func(context.Context) error { f.reload++; return nil })

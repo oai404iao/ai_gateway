@@ -59,7 +59,9 @@ jobs:
       - run: pnpm --dir web/console install --frozen-lockfile
       - name: Tag pinned PostgreSQL for isolated tests
         run: docker tag postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 postgres:18.4-alpine
-      - run: make check-fast verify-console verify-go build verify-parity
+      - run: make check-fast verify-console verify-go
+      - name: Check database baselines, migration history and gateway parity
+        run: make verify-parity
       - name: Test release automation
         run: |
           python3 -m venv "$RUNNER_TEMP/release-checks"

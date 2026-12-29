@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, apiPut, apiSend } from "@/api/client";
+import { parseModelJson } from "@/api/model-json";
 import type {
   ControlPlaneModel,
   ModelImportRequest,
@@ -14,7 +15,7 @@ import type {
   OperationRuleView,
   RoutingProfileView,
 } from "@/api/types";
-import { CONNECTORS_KEY } from "@/features/admin/connectors/api";
+import { PROVIDERS_KEY } from "@/features/admin/providers/api";
 import {
   makeCreate,
   makeDetail,
@@ -35,12 +36,13 @@ export const modelKeys = {
 export const modelsQueryOptions = makeListQueryOptions<ControlPlaneModel, typeof modelKeys.all>(
   "/models",
   modelKeys.all,
+  parseModelJson,
 );
 
 export const modelQueryOptions = makeDetailQueryOptions<
   ControlPlaneModel,
   ReturnType<typeof modelKeys.detail>
->("/models", modelKeys.detail);
+>("/models", modelKeys.detail, parseModelJson);
 
 export const useModels = makeList(modelsQueryOptions);
 export const useModel = makeDetail(modelQueryOptions);
@@ -71,7 +73,7 @@ export function useReloadOnboarding() {
         routingKeys.accesses,
         routingKeys.routingGroups,
         routingKeys.credentials,
-        CONNECTORS_KEY,
+        PROVIDERS_KEY,
       ].map((queryKey) =>
         client.refetchQueries({ queryKey, exact: true, type: "all" }, { throwOnError: true }),
       ),

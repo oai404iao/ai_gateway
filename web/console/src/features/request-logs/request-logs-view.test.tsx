@@ -1,10 +1,16 @@
+import { resolveObjectURL } from "node:buffer";
 import { describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
+import type { RequestLogDiagnostics } from "@/api/types";
+import { translateFor } from "@/app/i18n";
+import { I18nProvider } from "@/app/i18n-provider";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
+import { RequestLifecycle } from "./request-lifecycle";
+import { exclusion, routingLabel, routingStop, stopReason } from "./routing-labels";
 import {
   ADMIN_API_KEY,
   CHANNEL,
@@ -38,7 +44,7 @@ describe("RequestLogsView", () => {
               ...REQUEST_LOG,
               input_tokens: 1_234_569,
               cached_input_tokens: 2,
-              cost_amount: "0.0000008",
+              charged_amount: "0.0000008",
             },
           ],
           next_cursor: null,
@@ -83,7 +89,7 @@ describe("RequestLogsView", () => {
       "Started",
       "Model",
       "Operation / protocol",
-      "Channel group",
+      "Client / session",
       "Outcome",
       "Tokens",
       "Cost",
@@ -93,10 +99,13 @@ describe("RequestLogsView", () => {
     expect(screen.getByText("Chat Completions")).toBeInTheDocument();
     const modelCell = screen.getByRole("cell", { name: /Requested model:/ });
     expect(modelCell).toHaveTextContent(`Requested model: ${log.client_model}`);
-    expect(modelCell).toHaveTextContent(
-      "Upstream model: upstream-only / Response model: response-only",
-    );
+    expect(modelCell).toHaveTextContent("Upstream model: upstream-only");
+    expect(modelCell).toHaveTextContent("Response model: response-only");
     expect(screen.getByText("SSE")).toBeInTheDocument();
+    const session = screen.getByRole("cell", { name: /Client kind:.*other/ });
+    expect(session).toHaveTextContent("Session source: none");
+    expect(session).toHaveTextContent("Session ID: —");
+    expect(within(session).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByText(CHANNEL.name)).not.toBeInTheDocument();
     expect(screen.queryByText(CHANNEL.id)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Uncached input: 10")).toHaveTextContent("10");
@@ -170,9 +179,8 @@ describe("RequestLogsView", () => {
 
     const modelCell = await screen.findByRole("cell", { name: /Requested model:/ });
     expect(modelCell).toHaveTextContent(`Requested model: ${REQUEST_LOG.client_model}`);
-    expect(modelCell).toHaveTextContent(
-      `Upstream model: ${REQUEST_LOG.client_model} / Response model: —`,
-    );
+    expect(modelCell).toHaveTextContent(`Upstream model: ${REQUEST_LOG.client_model}`);
+    expect(modelCell).toHaveTextContent("Response model: —");
     expect(screen.queryByLabelText(/Reasoning effort:/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Service tier:/)).not.toBeInTheDocument();
   });
@@ -232,7 +240,7 @@ describe("RequestLogsView", () => {
       "Started",
       "Model",
       "Operation / protocol",
-      "Channel group",
+      "Client / session",
       "Channel",
       "User",
       "Outcome",
@@ -241,7 +249,7 @@ describe("RequestLogsView", () => {
       "Duration",
       "View details",
     ]);
-    expect(screen.getByText(CHANNEL_GROUP.name)).toBeInTheDocument();
+    expect(screen.queryByText(CHANNEL_GROUP.name)).not.toBeInTheDocument();
     expect(screen.getByRole("cell", { name: CHANNEL.name })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: CONTROL_PLANE_USER.display_name })).toBeInTheDocument();
     expect(screen.queryByText(CHANNEL.id)).not.toBeInTheDocument();
@@ -305,17 +313,20 @@ describe("RequestLogsView", () => {
 
     await renderAppAt("/admin/request-logs");
 
-    const groupName = await screen.findByText(longGroupName);
+    const channelName = await screen.findByText(longChannelName);
+    expect(screen.queryByText(longGroupName)).not.toBeInTheDocument();
     expect(screen.getByRole("cell", { name: longChannelName })).toBeVisible();
     expect(screen.getByRole("cell", { name: longUserName })).toBeVisible();
 
     const user = userEvent.setup();
-    act(() => groupName.focus());
+    act(() => channelName.focus());
     await user.tab({ shift: true });
     await user.tab();
-    expect(groupName).toHaveFocus();
+    expect(channelName).toHaveFocus();
     await waitFor(() => {
-      const fullValue = screen.getAllByText(longGroupName).find((element) => element !== groupName);
+      const fullValue = screen
+        .getAllByText(longChannelName)
+        .find((element) => element !== channelName);
       expect(fullValue).toBeVisible();
     });
   });
@@ -324,13 +335,19 @@ describe("RequestLogsView", () => {
     seedAuthenticatedSession();
     const log = {
       ...REQUEST_LOG,
+      client_kind: "conflict",
+      session_source: "ws_resume",
       user_name: "System Request Owner",
-      request_source: "scheduled_test",
       api_format: "open_ai_responses",
       api_operation: "responses",
       request_protocol: "websocket",
       client_model: "detail-model",
       upstream_model: "upstream-detail-model",
+      expected_funding_source: "extra_credits",
+      actual_funding_source: null,
+      credits_cost: null,
+      credits_unit: null,
+      allow_extra_credits: true,
       response_model: "reported-detail-model",
       model_rule_id: null,
       channel_group_id: CHANNEL_GROUP.id,
@@ -368,6 +385,9 @@ describe("RequestLogsView", () => {
 
     const model = await screen.findByText("detail-model");
     expect(screen.queryByText(log.id.slice(0, 8))).not.toBeInTheDocument();
+    const session = screen.getByRole("cell", { name: /conflict/ });
+    expect(session).toHaveTextContent("ws_resume");
+    expect(within(session).queryByRole("button")).not.toBeInTheDocument();
     await user.click(model);
     expect(await screen.findByLabelText("Request ID")).toHaveTextContent(log.id);
     await screen.findByText("Completed", { selector: "dt" });
@@ -377,20 +397,37 @@ describe("RequestLogsView", () => {
     expect(detailModel).toHaveTextContent(`Requested model: ${log.client_model}`);
     expect(detailModel).toHaveTextContent(`Upstream model: ${log.upstream_model}`);
     expect(detailModel).toHaveTextContent("Response model: reported-detail-model");
+    const sessionField = screen.getByText("Client / session", { selector: "dt" }).parentElement;
+    expect(sessionField).toHaveTextContent("Session source: ws_resume");
+    expect(sessionField).toHaveTextContent("Session ID: —");
+    expect(screen.getByText("Routing basis").parentElement).toHaveTextContent("extra credits");
+    expect(screen.getByText("Provider-reported source").parentElement).toHaveTextContent("Unknown");
     expect([...document.querySelectorAll("dt")].map((label) => label.textContent)).toEqual([
       "Started",
       "Model",
       "Operation",
       "Protocol",
       "Service tier",
-      "Channel group",
+      "Client / session",
       "Channel",
+      "Credential",
+      "Provider",
+      "Allow extra Credits",
+      "Routing basis",
+      "Provider-reported source",
+      "Provider-reported Credits cost",
       "User",
       "Outcome",
       "Tokens",
-      "Cost",
+      "Upstream outcome",
+      "Delivery outcome",
+      "Upstream status",
+      "Usage state",
+      "Gateway estimate",
+      "Amount due",
+      "Customer charge",
       "Duration",
-      "HTTP",
+      "Client status",
       "Error code",
       "Error detail",
       "Completed",
@@ -442,6 +479,9 @@ describe("RequestLogsView", () => {
     seedUserSession();
     const ownLog = {
       ...REQUEST_LOG,
+      client_kind: "codex",
+      session_source: "client_metadata.session_id",
+      session_id: "a".repeat(512),
       user_name: "unexpected-request-owner",
       channel_name: "unexpected-upstream-channel",
     };
@@ -460,14 +500,20 @@ describe("RequestLogsView", () => {
       "Started",
       "Model",
       "Operation / protocol",
-      "Channel group",
+      "Client / session",
       "Outcome",
       "Tokens",
       "Cost",
       "Duration",
       "View details",
     ]);
-    expect(await screen.findByText(CHANNEL_GROUP.name)).toBeInTheDocument();
+    expect(screen.queryByText(CHANNEL_GROUP.name)).not.toBeInTheDocument();
+    const session = within(screen.getByRole("cell", { name: /codex/ }));
+    expect(session.getByText(ownLog.session_source)).toBeVisible();
+    expect(session.getByText(ownLog.session_id)).toBeVisible();
+    await user.click(session.getByRole("button", { name: "Copy session ID" }));
+    expect(await navigator.clipboard.readText()).toBe(ownLog.session_id);
+    expect(screen.queryByLabelText("Request ID")).not.toBeInTheDocument();
     expect(screen.queryByText(ownLog.channel_name)).not.toBeInTheDocument();
     expect(screen.queryByText(ownLog.user_name)).not.toBeInTheDocument();
 
@@ -479,7 +525,7 @@ describe("RequestLogsView", () => {
       "Operation",
       "Protocol",
       "Service tier",
-      "Channel group",
+      "Client / session",
       "Outcome",
       "Tokens",
       "Cost",
@@ -489,11 +535,12 @@ describe("RequestLogsView", () => {
       "Error detail",
       "Completed",
     ]);
-    const groupLabel = await screen.findByText("Channel group", { selector: "dt" });
-    expect(groupLabel.parentElement).toHaveTextContent(CHANNEL_GROUP.name);
+    expect(screen.queryByText(CHANNEL_GROUP.name)).not.toBeInTheDocument();
     expect(screen.queryByText("Channel", { selector: "dt" })).not.toBeInTheDocument();
     expect(screen.queryByText("User", { selector: "dt" })).not.toBeInTheDocument();
     const detail = within(screen.getByRole("complementary", { name: "Request log" }));
+    expect(detail.getByText(ownLog.session_id)).toBeVisible();
+    expect(detail.getByRole("button", { name: "Copy session ID" })).toBeVisible();
     expect(detail.queryByText(ownLog.channel_name)).not.toBeInTheDocument();
     expect(detail.queryByText(ownLog.user_name)).not.toBeInTheDocument();
   });
@@ -510,6 +557,10 @@ describe("RequestLogsView", () => {
       const unknown = {
         ...log,
         id: "f1111111-2222-4333-8444-555555555555",
+        request_source: "scheduled_test",
+        client_kind: null,
+        session_source: null,
+        session_id: null,
         upstream_model: null,
         response_model: null,
       };
@@ -522,16 +573,21 @@ describe("RequestLogsView", () => {
       await renderAppAt("/usage/request-logs");
       const row = await screen.findByRole("row", { name: /mobile-wire/ });
       expect(row).toHaveTextContent(`Requested model: ${log.client_model}`);
-      expect(row).toHaveTextContent(
-        "Upstream model: mobile-wire / Response model: mobile-response",
-      );
+      expect(row).toHaveTextContent("Upstream model: mobile-wire");
+      expect(row).toHaveTextContent("Response model: mobile-response");
       const missing = screen.getByRole("row", { name: /Response model:\s*—/ });
-      expect(missing).toHaveTextContent("Upstream model: — / Response model: —");
+      expect(missing).not.toHaveTextContent("none");
+      expect(
+        within(missing).queryByRole("button", { name: "Copy session ID" }),
+      ).not.toBeInTheDocument();
+      expect(missing).toHaveTextContent("Upstream model: —");
+      expect(missing).toHaveTextContent("Response model: —");
       await userEvent.click(within(missing).getByRole("button", { name: "View details" }));
       const detail = within(await screen.findByRole("dialog", { name: "Request log" }));
       const model = (await detail.findByText("Model", { selector: "dt" })).parentElement;
       expect(model).toHaveTextContent(`Requested model: ${unknown.client_model}`);
-      expect(model).toHaveTextContent("Upstream model: — / Response model: —");
+      expect(model).toHaveTextContent("Upstream model: —");
+      expect(model).toHaveTextContent("Response model: —");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -792,6 +848,56 @@ describe("RequestLogsView", () => {
     }
   });
 
+  it("explains blocked routing without an attempt or unrecognized exclusion text", () => {
+    render(
+      <I18nProvider>
+        <RequestLifecycle
+          life={{
+            attempts: [],
+            attempts_truncated: false,
+            routing_stop: "no_candidate",
+            excluded: {
+              unauthorized: 2,
+              client_not_allowed: 1,
+              session_required: 1,
+              session_locked: 1,
+              execution_half_open: 1,
+              constructor: 1,
+              untrusted_detail: 1,
+            },
+          }}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("No eligible candidate")).toBeVisible();
+    expect(screen.getByText("Not authorized").closest("li")).toHaveTextContent("2");
+    expect(screen.getByText("Client not allowed")).toBeVisible();
+    expect(screen.getByText("Session ID required")).toBeVisible();
+    expect(screen.getByText("This request requires another channel")).toBeVisible();
+    expect(screen.getByText("Model execution trial in progress")).toBeVisible();
+    expect(screen.getAllByText("Unknown")).toHaveLength(2);
+    expect(screen.queryByText("untrusted_detail")).not.toBeInTheDocument();
+    expect(screen.queryByText("Attempt 1")).not.toBeInTheDocument();
+  });
+
+  it("distinguishes routing stops, retry stops and request-only channel restrictions", () => {
+    const blocked = routingLabel(routingStop, "client_not_allowed");
+    const failed = routingLabel(stopReason, "session_routing_unavailable");
+    const restricted = routingLabel(exclusion, "session_locked");
+    expect([blocked, failed, restricted]).toEqual([
+      "Client not allowed",
+      "Session routing unavailable",
+      "This request requires another channel",
+    ]);
+    expect([blocked, failed, restricted].map((key) => translateFor("zh-CN", key))).toEqual([
+      "渠道不允许此客户端",
+      "会话路由不可用",
+      "本次请求必须使用其他渠道",
+    ]);
+    expect(routingLabel(routingStop, "constructor")).toBe("Unknown");
+    expect(routingLabel(stopReason, "unrecognized_reason")).toBe("Unknown");
+  });
+
   it("hides the diagnostics tab from regular users", async () => {
     seedUserSession();
     let diagnosticsRequested = false;
@@ -817,7 +923,7 @@ describe("RequestLogsView", () => {
     expect(diagnosticsRequested).toBe(false);
   });
 
-  it("shows admin diagnostics tab with raw headers and body", async () => {
+  it("shows legacy admin diagnostics without client request headers", async () => {
     seedAuthenticatedSession();
     let diagnosticsCalls = 0;
     server.use(
@@ -862,6 +968,7 @@ describe("RequestLogsView", () => {
     await user.click(screen.getByRole("tab", { name: "Raw response / Diagnostics" }));
 
     expect(await screen.findByText("x-upstream-trace")).toBeVisible();
+    expect(screen.queryByText("Client request headers")).not.toBeInTheDocument();
     expect(screen.getByText("trace-999")).toBeVisible();
     expect(screen.getByText('{"id":"cmpl-raw"}')).toBeVisible();
     expect(screen.getByText("Truncated")).toBeVisible();
@@ -871,6 +978,56 @@ describe("RequestLogsView", () => {
     expect(screen.getByText('{"model":"gpt-5"}')).toBeVisible();
     expect(screen.getByRole("button", { name: "Copy body" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Download JSON" })).toBeVisible();
+  });
+
+  it("shows and downloads repeated client headers separately from the upstream response", async ({
+    onTestFinished,
+  }) => {
+    seedAuthenticatedSession();
+    const requestHeaders = [
+      ["x-trace", "client-1"],
+      ["x-trace", "client-2"],
+      ["cookie", "theme=dark; locale=zh"],
+    ];
+    const diagnostics = {
+      request_id: REQUEST_LOG.id,
+      captured_at: REQUEST_LOG.started_at,
+      trigger_kind: "completed_upstream_capture",
+      client_model: REQUEST_LOG.client_model,
+      api_operation: REQUEST_LOG.api_operation,
+      request_protocol: "http_sse",
+      outcome: "succeeded",
+      request_headers: requestHeaders,
+      upstream_headers: [["x-trace", "upstream"]],
+      upstream_body_encoding: "utf8",
+      upstream_body_bytes: 0,
+      upstream_body_truncated: false,
+    } satisfies RequestLogDiagnostics;
+    server.use(
+      http.get("/console/v1/request-logs/:id", () => HttpResponse.json(REQUEST_LOG)),
+      http.get("/console/v1/request-logs/:id/diagnostics", () => HttpResponse.json(diagnostics)),
+    );
+    const user = userEvent.setup();
+    await renderAppAt(`/admin/request-logs?id=${REQUEST_LOG.id}`);
+    await user.click(await screen.findByRole("tab", { name: "Raw response / Diagnostics" }));
+    const request = await screen.findByRole("table", { name: "Client request headers" });
+    expect(
+      within(request)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(requestHeaders.flat());
+    const response = screen.getByRole("table", { name: "Upstream response headers" });
+    expect(within(response).getByText("upstream")).toBeVisible();
+
+    let download: Promise<unknown> | undefined;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      download = resolveObjectURL(this.href)?.text().then(JSON.parse);
+    });
+    onTestFinished(() => click.mockRestore());
+    await user.click(screen.getByRole("button", { name: "Download JSON" }));
+    await expect(download).resolves.toEqual(diagnostics);
   });
 
   it("shows a friendly empty state when diagnostics returns 404", async () => {

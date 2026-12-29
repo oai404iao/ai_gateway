@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 func (s *service) code(r *http.Request, p auth.Principal) (object, error) {
@@ -21,7 +22,7 @@ func (s *service) code(r *http.Request, p auth.Principal) (object, error) {
 		Group   string     `json:"user_group_id"`
 		Balance string     `json:"initial_balance_amount"`
 	}
-	if err := decode(r, &in); err != nil {
+	if err := consolehttp.Bind(r, consolehttp.BodyLimit, &in); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(in.Name) == "" || len(in.Name) > 100 || in.Max != nil && *in.Max <= 0 {
@@ -38,11 +39,12 @@ func (s *service) code(r *http.Request, p auth.Principal) (object, error) {
 		expiry = s.stamp(*in.Expiry)
 	}
 	ctx := r.Context()
-	tx, err := s.begin(ctx, p)
+	write, err := s.begin(ctx, p, false)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	tx := write.Tx
 	if err = checkGroup(ctx, tx, in.Group); err != nil {
 		return nil, err
 	}
@@ -71,12 +73,8 @@ func (s *service) code(r *http.Request, p auth.Principal) (object, error) {
 		if in.Enabled == nil || in.Code != nil {
 			return nil, invalid
 		}
-		tag := r.Header.Get("If-Match")
-		if len(tag) < 3 || tag[0] != '"' || !strings.HasSuffix(tag, `Z"`) {
-			return nil, invalid
-		}
-		expected, e := time.Parse(time.RFC3339Nano, tag[1:len(tag)-1])
-		if e != nil {
+		expected, ok := consolehttp.IfMatch(r)
+		if !ok {
 			return nil, invalid
 		}
 		var name, updated, group, oldBalance string
@@ -111,7 +109,7 @@ func (s *service) code(r *http.Request, p auth.Principal) (object, error) {
 	}
 	out["id"] = id
 	after := object{"id": id, "name": in.Name, "used_count": used, "max_uses": in.Max, "expires_at": expiry, "enabled": enabled, "user_group_id": in.Group, "initial_balance_amount": initial}
-	if err = audit(ctx, tx, p, action, "registration_invitation_code", id, corr, before, after); err != nil {
+	if err = auditChange(ctx, tx, p, action, "registration_invitation_code", id, corr, before, after); err != nil {
 		return nil, err
 	}
 	return out, tx.Commit()

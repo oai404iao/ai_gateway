@@ -10,6 +10,9 @@ import { AppRouter } from "@/app/router";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import {
   OPERATION_RULE,
+  UPSTREAM_ACCESS,
+  UPSTREAM_CREDENTIAL,
+  SUBSCRIPTION,
   ROUTING_PROFILE,
   MODEL,
   CHANNEL_CAPABILITY,
@@ -31,6 +34,37 @@ function renderAt(path: string) {
 }
 
 describe("operation rules", () => {
+  it("retains a downgraded candidate but disables it for new records", async () => {
+    server.use(
+      http.get("/console/v1/routing/accesses", () =>
+        HttpResponse.json([{ ...UPSTREAM_ACCESS, provider_kind: SUBSCRIPTION.id }]),
+      ),
+      http.get("/console/v1/routing/upstream-credentials", () =>
+        HttpResponse.json([
+          {
+            ...UPSTREAM_CREDENTIAL,
+            provider_kind: SUBSCRIPTION.id,
+            kind: "oauth",
+            provider_managed: true,
+          },
+        ]),
+      ),
+    );
+    renderAt(`/admin/routing/operation-rules/${OPERATION_RULE.id}`);
+    const user = userEvent.setup();
+    const label = `${LOGICAL_CHANNEL.name} · Responses · Unavailable`;
+    expect(await screen.findByDisplayValue(label)).toBeVisible();
+    expect(
+      screen.getByRole("combobox", { name: "Upstream model for tier 1 row 1" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save operation rule" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Add record" }));
+    await user.click(screen.getByRole("combobox", { name: "Capability for tier 1 row 2" }));
+    expect(await screen.findByRole("option", { name: label })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
   it("orders the live allocation path by priority and edits only the selected tier", async () => {
     const candidate = OPERATION_RULE.routing_tiers[0].candidates[0];
     function Editor() {
@@ -46,6 +80,7 @@ describe("operation rules", () => {
         <OperationRuleTierEditor
           value={tiers}
           capabilities={[CHANNEL_CAPABILITY]}
+          availableIds={new Set([CHANNEL_CAPABILITY.id])}
           channelNames={new Map([[LOGICAL_CHANNEL.id, LOGICAL_CHANNEL.name]])}
           onChange={setTiers}
           errorFor={() => undefined}
@@ -88,6 +123,7 @@ describe("operation rules", () => {
         <OperationRuleTierEditor
           value={tiers}
           capabilities={[CHANNEL_CAPABILITY]}
+          availableIds={new Set([CHANNEL_CAPABILITY.id])}
           channelNames={new Map([[LOGICAL_CHANNEL.id, LOGICAL_CHANNEL.name]])}
           onChange={setTiers}
           errorFor={() => undefined}
@@ -147,7 +183,9 @@ describe("operation rules", () => {
     renderAt("/admin/routing/operation-rules/new");
     await user.click(await screen.findByLabelText("Create profile for pricing model"));
     await user.click(
-      screen.getByRole("option", { name: `${MODEL.display_name} (${MODEL.source_model_id})` }),
+      await screen.findByRole("option", {
+        name: `${MODEL.display_name} (${MODEL.source_model_id})`,
+      }),
     );
     await user.click(screen.getByRole("button", { name: "Create routing profile" }));
     await waitFor(() =>

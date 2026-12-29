@@ -1,3 +1,4 @@
+import { useProviders, allowsCredential } from "@/features/admin/providers/api";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError, NetworkError, controlPlaneMutationErrorMessage } from "@/api/errors";
@@ -27,10 +28,11 @@ import {
   useBatchUpdateCapabilities,
   useDiscoverChannelModels,
   useUpstreamAccesses,
+  useUpstreamCredentials,
 } from "@/features/admin/api";
 import { apiOperationLabel } from "@/lib/permissions";
 import { resourceLabels } from "@/lib/resource-labels";
-import { modelDiscoveryInput, supportsModelDiscovery } from "./model-discovery-input";
+import { modelDiscoveryInput } from "./model-discovery-input";
 
 interface AppendModelDialogProps {
   capabilities: ChannelCapabilityView[];
@@ -48,7 +50,9 @@ export function AppendModelDialog({
   onApplied,
 }: AppendModelDialogProps) {
   const { t } = useI18n();
+  const credentials = useUpstreamCredentials();
   const accesses = useUpstreamAccesses();
+  const providers = useProviders();
   const discovery = useDiscoverChannelModels();
   const mutation = useBatchUpdateCapabilities();
   const [input, setInput] = useState("");
@@ -61,11 +65,20 @@ export function AppendModelDialog({
   const rows = capabilities.map((cap) => {
     const channel = channels.find(({ id }) => id === cap.channel_id);
     const access = accesses.data?.find(({ id }) => id === channel?.access_id);
+    const provider = providers.data?.find((item) => item.id === access?.provider_kind);
+    const kind = channel?.credential_id
+      ? credentials.data?.find(
+          (item) => item.id === channel.credential_id && item.provider_kind === provider?.id,
+        )?.kind
+      : null;
     return {
       cap,
       label: `${channelNames.get(cap.channel_id) ?? t("Unknown channel")} / ${apiOperationLabel(cap.settings.operation)}`,
       discoveryInput:
-        channel && access && supportsModelDiscovery(access)
+        channel &&
+        access &&
+        provider?.capabilities.model_discovery &&
+        allowsCredential(provider, kind, cap.settings.operation)
           ? modelDiscoveryInput(
               channel,
               access,

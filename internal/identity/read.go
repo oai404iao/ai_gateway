@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type query struct {
@@ -41,13 +43,13 @@ func (s server) resource(name string) query {
  CAST(u.balance_amount AS text) AS balance_amount,u.created_at,u.updated_at`, from: ` FROM users u JOIN user_groups g ON u.user_group_id=g.id WHERE NOT u.is_system AND u.deleted_at IS NULL AND g.deleted_at IS NULL`}
 	case "api-keys":
 		return query{alias: "k", columns: `k.id,k.user_id,u.status AS user_status,k.name,k.secret_value AS secret,k.status,k.expires_at,
- ` + array("k.permissions") + "," + array("k.allowed_group_ids") + "," + array("k.allowed_channel_ids") + `,
+ ` + array("k.allowed_group_ids") + "," + array("k.allowed_channel_ids") + `,
  k.requests_per_minute,k.max_concurrent_requests,CAST(k.quota_limit_amount AS text) AS quota_limit_amount,
  CAST(k.quota_used_amount AS text) AS quota_used_amount,k.created_at,k.updated_at`, from: ` FROM api_keys k JOIN users u ON u.id=k.user_id WHERE NOT k.is_system AND NOT u.is_system AND k.deleted_at IS NULL AND u.deleted_at IS NULL`}
 	case "user-groups":
-		visible := `CAST(to_json(ARRAY(SELECT channel_group_id FROM user_group_codex_quota_visibility WHERE user_group_id=g.id ORDER BY channel_group_id)) AS text)`
+		visible := `CAST(to_json(ARRAY(SELECT channel_group_id FROM user_group_quota_visibility WHERE user_group_id=g.id ORDER BY channel_group_id)) AS text)`
 		if s.sqlite {
-			visible = `(SELECT json_group_array(channel_group_id ORDER BY channel_group_id) FROM user_group_codex_quota_visibility WHERE user_group_id=g.id)`
+			visible = `(SELECT json_group_array(channel_group_id ORDER BY channel_group_id) FROM user_group_quota_visibility WHERE user_group_id=g.id)`
 		}
 		return query{alias: "g", columns: `g.id,g.name,g.description,g.default_api_key_policy_id,` + visible + ` AS visible_codex_quota_group_ids,g.system_role,
  (SELECT count(*) FROM users u WHERE u.user_group_id=g.id AND u.deleted_at IS NULL AND NOT u.is_system) AS member_count,g.created_at,g.updated_at`, from: ` FROM user_groups g WHERE g.deleted_at IS NULL`, order: "g.system_role NULLS LAST,g.name,g.id"}
@@ -92,12 +94,12 @@ func (q *query) filter(v url.Values, sqlite bool) error {
 			q.from += " AND (" + strings.Join(parts, " OR ") + ")"
 			continue
 		case "user_group_id":
-			if q.alias != "u" || !validID(x) {
+			if q.alias != "u" || !consolehttp.ValidID(x) {
 				return invalid
 			}
 			column = "u.user_group_id"
 		case "user_id":
-			if q.alias != "k" || !validID(x) {
+			if q.alias != "k" || !consolehttp.ValidID(x) {
 				return invalid
 			}
 			column = "k.user_id"
@@ -135,7 +137,7 @@ func (s server) read(w http.ResponseWriter, r *http.Request, name string) error 
 	var total int64
 	var digest string
 	if id != "" {
-		if !validID(id) {
+		if !consolehttp.ValidID(id) {
 			return invalid
 		}
 		q.from += " AND " + q.alias + ".id=" + q.bind(id)
@@ -164,7 +166,7 @@ func (s server) read(w http.ResponseWriter, r *http.Request, name string) error 
 			}
 			var pos position
 			raw, err := base64.RawURLEncoding.DecodeString(token)
-			if err != nil || json.Unmarshal(raw, &pos) != nil || pos.Filter != digest || !validID(pos.ID) {
+			if err != nil || json.Unmarshal(raw, &pos) != nil || pos.Filter != digest || !consolehttp.ValidID(pos.ID) {
 				return invalid
 			}
 			t, err := time.Parse(time.RFC3339Nano, pos.Time)
@@ -216,7 +218,7 @@ func (s server) read(w http.ResponseWriter, r *http.Request, name string) error 
 		}
 		result = map[string]any{"items": items, "total": total, "next_cursor": next}
 	}
-	_ = json.NewEncoder(w).Encode(result)
+	consolehttp.Write(w, 200, result)
 	return nil
 }
 
@@ -244,7 +246,7 @@ func scan(rows *sql.Rows, cols []string) (map[string]any, error) {
 				} else if len(fraction) <= 8 {
 					v = whole + "." + fraction + strings.Repeat("0", 8-len(fraction))
 				}
-			case "permissions", "allowed_group_ids", "allowed_channel_ids", "visible_codex_quota_group_ids":
+			case "allowed_group_ids", "allowed_channel_ids", "visible_codex_quota_group_ids":
 				var list []string
 				if err := json.Unmarshal([]byte(fmt.Sprint(v)), &list); err != nil {
 					return nil, err
@@ -263,7 +265,7 @@ func scan(rows *sql.Rows, cols []string) (map[string]any, error) {
 						return nil, err
 					}
 				}
-				v = t.UTC().Format(stamp)
+				v = t.UTC().Format(consolehttp.Micros)
 			}
 		}
 		obj[k] = v

@@ -1,3 +1,4 @@
+import { useProviders } from "@/features/admin/providers/api";
 import { useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Combobox } from "@base-ui/react/combobox";
@@ -86,6 +87,7 @@ export function PageFinder({
   const [query, setQuery] = useState("");
 
   const debouncedQuery = useDebouncedValue(query, 180);
+  const providers = useProviders(open && admin);
   const search = useConsoleSearch(debouncedQuery, { enabled: open && admin });
 
   const trimmedQuery = query.trim();
@@ -139,7 +141,7 @@ export function PageFinder({
       });
     }
 
-    const pageItems: PaletteItem[] = finderPages(admin)
+    const pageItems: PaletteItem[] = finderPages(admin, providers.data)
       .map(({ item, parents }) => ({
         item,
         group: parents.map((label) => t(label)).join(" / "),
@@ -257,6 +259,7 @@ export function PageFinder({
 
     return nextGroups;
   }, [
+    providers.data,
     admin,
     isUuid,
     locale,

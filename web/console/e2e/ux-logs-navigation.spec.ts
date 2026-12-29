@@ -108,7 +108,12 @@ test.describe("mobile request logs", () => {
       await login(page, personal ? E2E_USER.email : undefined);
       const path = personal ? "/usage/request-logs" : "/admin/request-logs";
       const api = personal ? "/console/v1/me/request-logs" : "/console/v1/request-logs";
-      const first = { ...E2E_SYSTEM_REQUEST_LOG, billed_at: null, client_model: "Recent request" };
+      const first = {
+        ...E2E_SYSTEM_REQUEST_LOG,
+        charged_amount: null,
+        billed_at: null,
+        client_model: "Recent request",
+      };
       const second = {
         ...E2E_SYSTEM_REQUEST_LOG,
         id: "00000000-0000-0000-0000-0000000000f9",
@@ -152,6 +157,11 @@ test.describe("mobile request logs", () => {
       await expectFirstViewport(detailButton);
       await expect(row.locator("time")).toHaveAttribute("datetime", first.started_at);
       await expect(row).toContainText("Failed");
+      await expect(row).toContainText(first.client_kind);
+      await expect(row).toContainText(first.session_source);
+      await expect(row).toContainText(first.session_id);
+      await expect(row).not.toContainText(first.channel_group_name);
+      await expect(row).not.toContainText("0.0001 USD");
       const initialCount = queries.length;
       expect(initialCount).toBeGreaterThanOrEqual(1);
       expect(queries.every((params) => params.toString() === "limit=50")).toBe(true);
@@ -212,11 +222,13 @@ test.describe("mobile request logs", () => {
   }
 });
 
-test("request log CSV treats response models as text without changing JSONL", async ({ page }) => {
+test("request log exports respect routing scope and escape CSV formulas without changing JSONL", async ({
+  page,
+}) => {
   await login(page);
-  const log = { ...E2E_SYSTEM_REQUEST_LOG, response_model: "=SUM(1,2)" };
+  const log = { ...E2E_SYSTEM_REQUEST_LOG, response_model: "=SUM(1,2)", session_id: "=1+2" };
   await page.route(
-    (url) => url.pathname === "/console/v1/request-logs",
+    (url) => ["/console/v1/request-logs", "/console/v1/me/request-logs"].includes(url.pathname),
     (route) => route.fulfill({ json: { items: [log], next_cursor: null } }),
   );
   await page.goto("/admin/request-logs");
@@ -230,7 +242,23 @@ test("request log CSV treats response models as text without changing JSONL", as
   const csv = await exportLog("CSV");
   expect(csv).toContain("client_model,upstream_model,response_model,");
   expect(csv).toContain(`gateway-e2e-model,upstream-e2e-model,"'=SUM(1,2)",`);
-  expect(JSON.parse(await exportLog("JSONL")).response_model).toBe(log.response_model);
+  expect(csv).toContain("client_kind,session_source,session_id");
+  expect(csv).toContain("codex,session-id,'=1+2");
+  expect(csv).not.toContain("channel_group");
+  const globalLog = JSON.parse(await exportLog("JSONL"));
+  expect(globalLog).toMatchObject({
+    response_model: log.response_model,
+    session_id: log.session_id,
+    channel_name: log.channel_name,
+  });
+  expect(globalLog).not.toHaveProperty("channel_group_id");
+  expect(globalLog).not.toHaveProperty("channel_group_name");
+  await page.goto("/usage/request-logs");
+  await expect(page.getByText(log.session_id, { exact: true })).toBeVisible();
+  expect(await exportLog("CSV")).not.toContain("channel_");
+  const personal = JSON.parse(await exportLog("JSONL"));
+  expect(personal.session_id).toBe(log.session_id);
+  expect(Object.keys(personal).filter((key) => key.startsWith("channel_"))).toEqual([]);
 });
 
 test("desktop request logs retain the comparison table without growing for long identifiers", async ({
@@ -329,11 +357,11 @@ test("system log columns share the table width and keep the action reachable in 
   const full = await tableLayout(table);
   const before = await modelWidth();
   await chooser.click();
-  await page.getByRole("menuitemcheckbox", { name: "Channel group", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Client / session", exact: true }).click();
   await page.keyboard.press("Escape");
-  await expect(table.getByRole("columnheader", { name: "Channel group", exact: true })).toHaveCount(
-    0,
-  );
+  await expect(
+    table.getByRole("columnheader", { name: "Client / session", exact: true }),
+  ).toHaveCount(0);
   expect(await modelWidth()).toBeGreaterThan(before);
   expect(await tableLayout(table)).toEqual(full);
 
@@ -398,6 +426,9 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({
       }),
   );
   await page.goto("/admin/request-logs");
+  await expect(
+    page.getByText("请求日志用于查询和排查问题，可能因存储故障而缺失。实际消费以结算记录为准。"),
+  ).toBeVisible();
   const table = page.getByRole("table");
   await expect(table.getByRole("button", { name: "查看详情" })).toBeVisible();
   expect(await tableLayout(table)).toMatchObject({ overflow: 0, actionAtEdge: true });
@@ -407,8 +438,8 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({
   const upstream = await model.getByTitle("上游模型: gpt-5.6-terra").boundingBox();
   const response = await model.getByTitle("响应模型: gpt-5.6-terra-2026-05-10").boundingBox();
   expect(upstream!.y).toBeGreaterThan(requested!.y);
-  expect(response!.y).toBe(upstream!.y);
-  expect(response!.x).toBeGreaterThan(upstream!.x);
+  expect(response!.y).toBeGreaterThan(upstream!.y);
+  expect(response!.x).toBe(upstream!.x);
   for (const label of await model.locator("[title]").all()) {
     expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   }
@@ -525,4 +556,121 @@ test("request logs paginate past 100 rows with cursor pagination and remote-sear
     .poll(() => userQueries.some((p) => p.get("limit") === "20" && p.get("q") === "Matched"))
     .toBe(true);
   await expect(page.getByRole("option", { name: /Matched Remote User/ })).toBeVisible();
+});
+
+test("admin sees lifecycle without raw capture after a retry and disconnect", async ({ page }) => {
+  await login(page);
+  const log = {
+    ...E2E_SYSTEM_REQUEST_LOG,
+    outcome: "cancelled",
+    upstream_outcome: "completed",
+    delivery_outcome: "disconnected",
+    upstream_status_code: 200,
+    response_status_code: 200,
+    error_code: "client_disconnected",
+    error_summary: null,
+    usage_state: "final",
+    calculated_amount: "0.10000001",
+    charged_amount: "0",
+    cost_amount: "0",
+    peak_pricing: false,
+    output_tokens: 0,
+    reasoning_tokens: 0,
+    output_tokens_per_second: null,
+    ttft_ms: null,
+  };
+  const attempt = {
+    channel_id: log.channel_id,
+    provider: "general",
+    upstream_model: "wire-model",
+    transport: "sse",
+    started_at: log.started_at,
+  };
+  const path = `/console/v1/request-logs/${log.id}`;
+  await page.route(`**${path}`, (route) => route.fulfill({ json: log }));
+  await page.route(`**${path}/diagnostics`, (route) =>
+    route.fulfill({
+      json: {
+        request_id: log.id,
+        captured_at: log.completed_at,
+        trigger_kind: "lifecycle",
+        client_model: log.client_model,
+        api_operation: log.api_operation,
+        request_protocol: log.request_protocol,
+        outcome: log.outcome,
+        upstream_headers: [],
+        upstream_body_encoding: "utf8",
+        upstream_body_bytes: 0,
+        upstream_body_truncated: false,
+        lifecycle: {
+          attempts_truncated: false,
+          excluded: { same_path: 2, rate_limit: 1 },
+          earliest_retry_at: "2026-12-03T02:00:12Z",
+          ttfe_ms: 0,
+          drain_ms: 42,
+          drain_reason: "client_disconnected",
+          usage_source: "terminal",
+          attempts: [
+            {
+              ...attempt,
+              channel_id: "first-channel",
+              number: 1,
+              duration_ms: 0,
+              dispatch_state: "not_sent",
+              error_code: "connect_failed",
+              retry_reason: "safe_retry",
+              priority: 0,
+              pick: "weighted_round_robin",
+              half_open: "path",
+              failure_kind: "connection_failure",
+              failure_scope: "path",
+              cooldown_until: "2026-12-03T02:00:30Z",
+              retry: "other_path",
+            },
+            {
+              ...attempt,
+              number: 2,
+              duration_ms: 55,
+              dispatch_state: "responded",
+              retry: "stop",
+              stop_reason: "draining",
+              status_code: 200,
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.goto(`/admin/request-logs?id=${log.id}`);
+  const value = (name: string) => page.getByText(name, { exact: true }).locator("..").locator("dd");
+  await expect(value("Gateway estimate")).toHaveText("0.10000001 USD");
+  await expect(value("Customer charge")).toHaveText("0 USD");
+  await expect(value("Delivery outcome")).toHaveText("disconnected");
+  await page.getByRole("tab", { name: "Raw response / Diagnostics" }).click();
+  await expect(page.getByText("safe_retry")).toBeVisible();
+  await expect(value("Priority")).toHaveText("0");
+  await expect(value("Selection method")).toHaveText("Weighted round-robin");
+  await expect(value("Failure type")).toHaveText("Connection failed");
+  await expect(value("Failure scope")).toHaveText("Network path");
+  await expect(value("Cooldown until")).toContainText(":30");
+  await expect(page.getByText("Same failed network path").locator("..")).toHaveText(/2$/);
+  await expect(page.getByText("Retry on another path")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Attempt 2" })).toBeVisible();
+  await expect(page.getByText("Response size")).toHaveCount(0);
+  await expect(value("First event (TTFE)")).toHaveText("0 ms");
+  await expect(value("First output (TTFT)")).toHaveText("—");
+  await page.evaluate(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(value("应扣金额")).toHaveText("0 USD");
+  await page.getByRole("tab", { name: "原始响应 / 诊断" }).click();
+  await expect(page.getByRole("heading", { name: "第 2 次尝试" })).toBeVisible();
+  await expect(value("断连后读取")).toHaveText("42 ms");
+  await expect(value("半开试探")).toHaveText("网络路径");
+  await expect(value("停止原因")).toHaveText("正在排空上游响应");
+  await expect(page.getByText("换路径重试")).toBeVisible();
+  await expect(value("排除项中最早可重试时间（不保证届时可用）")).toContainText(":12");
+  expect(await page.getByRole("tabpanel").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
 });

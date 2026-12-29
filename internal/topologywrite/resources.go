@@ -1,6 +1,8 @@
 package topologywrite
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"regexp"
 	"slices"
@@ -8,6 +10,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/clientinfo"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/transform"
 )
@@ -19,7 +24,8 @@ type group struct {
 
 type access struct {
 	group
-	Connector string  `json:"connector_kind"`
+	Provider  string  `json:"provider_kind"`
+	Transport *string `json:"transport_kind"`
 	Base      string  `json:"base_url"`
 	Proxy     *string `json:"proxy_id"`
 	Connect   *int32  `json:"connect_timeout_ms"`
@@ -29,9 +35,15 @@ type access struct {
 
 type channel struct {
 	group
-	Group      string          `json:"group_id"`
-	Access     string          `json:"access_id"`
-	Credential json.RawMessage `json:"credential_id"`
+	Group                string          `json:"group_id"`
+	Access               string          `json:"access_id"`
+	Credential           json.RawMessage `json:"credential_id"`
+	AllowExtraCredits    *bool           `json:"allow_extra_credits"`
+	AllowedClients       json.RawMessage `json:"allowed_clients"`
+	LockSession          *bool           `json:"lock_session"`
+	FilterClientMetadata *bool           `json:"filter_client_metadata"`
+	SessionHeader        json.RawMessage `json:"upstream_session_header"`
+	UpstreamUserAgent    *string         `json:"upstream_user_agent"`
 }
 
 type capability struct {
@@ -55,13 +67,22 @@ func (x *mutation) write(b []byte) error {
 	switch x.table {
 	case "routing_groups":
 		var g group
-		if !parse(b, &g) || g.Enabled == nil {
+		if !consolehttp.Decode(b, &g) || g.Enabled == nil {
 			return invalid
 		}
 		return x.save("name,enabled", strings.TrimSpace(g.Name), *g.Enabled)
 	case "upstream_accesses":
-		var a access
-		if !parse(b, &a) || a.Enabled == nil || (a.Connector != "general" && a.Connector != "codex") {
+		transport, provider := "go", ""
+		if x.action == "update" {
+			if err := x.tx.QueryRowContext(x.ctx, `SELECT provider_kind,transport_kind FROM upstream_accesses WHERE id=$1`, x.id).Scan(&provider, &transport); err != nil {
+				return err
+			}
+		}
+		a := access{Transport: &transport}
+		if !consolehttp.Decode(b, &a) || a.Enabled == nil || a.Transport == nil || (*a.Transport != "go" && *a.Transport != "rust") {
+			return invalid
+		}
+		if _, ok := builtin.From(x.ctx).Lookup(a.Provider); !ok {
 			return invalid
 		}
 		base, err := target.NormalizeBase(a.Base)
@@ -69,14 +90,19 @@ func (x *mutation) write(b []byte) error {
 			return invalid
 		}
 		a.Base = base
-		if a.Proxy != nil && !x.exists(`SELECT 1 FROM proxies WHERE id=$1 AND enabled`, *a.Proxy) {
-			return invalid
-		}
-		if x.action == "update" {
-			if !x.exists(`SELECT 1 FROM upstream_accesses WHERE id=$1 AND connector_kind=$2`, x.id, a.Connector) {
+		if a.Proxy != nil {
+			if !consolehttp.ValidID(*a.Proxy) {
 				return invalid
 			}
-			rows, err := x.tx.QueryContext(x.ctx, `SELECT k.connector_kind,k.allowed_base_urls FROM upstream_channels ch JOIN upstream_credentials k ON k.id=ch.credential_id WHERE ch.access_id=$1 AND ch.deleted_at IS NULL`, x.id)
+			if err := x.require(`SELECT 1 FROM proxies WHERE id=$1 AND enabled`, *a.Proxy); err != nil {
+				return err
+			}
+		}
+		if x.action == "update" {
+			if provider != a.Provider {
+				return invalid
+			}
+			rows, err := x.tx.QueryContext(x.ctx, `SELECT k.provider_kind,k.allowed_base_urls FROM upstream_channels ch JOIN upstream_credentials k ON k.id=ch.credential_id WHERE ch.access_id=$1 AND ch.deleted_at IS NULL`, x.id)
 			if err != nil {
 				return err
 			}
@@ -84,7 +110,10 @@ func (x *mutation) write(b []byte) error {
 			for rows.Next() {
 				var kind string
 				var raw []byte
-				if rows.Scan(&kind, &raw) != nil || kind != a.Connector || !contains(raw, a.Base) {
+				if err := rows.Scan(&kind, &raw); err != nil {
+					return err
+				}
+				if kind != a.Provider || !contains(raw, a.Base) {
 					return invalid
 				}
 			}
@@ -92,33 +121,94 @@ func (x *mutation) write(b []byte) error {
 				return err
 			}
 		}
-		return x.save("name,enabled,connector_kind,base_url,proxy_id,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,revision", strings.TrimSpace(a.Name), *a.Enabled, a.Connector, a.Base, a.Proxy, a.Connect, a.Head, a.Idle, uuid.NewString())
+		return x.save("name,enabled,provider_kind,transport_kind,base_url,proxy_id,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,revision", strings.TrimSpace(a.Name), *a.Enabled, a.Provider, *a.Transport, a.Base, a.Proxy, a.Connect, a.Head, a.Idle, uuid.NewString())
 	case "upstream_channels":
-		var c channel
-		var cred *string
-		if !parse(b, &c) || c.Enabled == nil || json.Unmarshal(c.Credential, &cred) != nil || !x.exists(`SELECT 1 FROM routing_groups WHERE id=$1 AND deleted_at IS NULL`, c.Group) {
+		c := channel{AllowExtraCredits: new(bool)}
+		if x.action == "create" {
+			c.AllowedClients = json.RawMessage(`[]`)
+			c.LockSession = new(bool)
+			c.FilterClientMetadata = new(bool)
+			c.SessionHeader = json.RawMessage(`null`)
+			c.UpstreamUserAgent = new(string)
+		}
+		if !consolehttp.Decode(b, &c) || c.AllowExtraCredits == nil || c.Enabled == nil || c.LockSession == nil || c.FilterClientMetadata == nil || c.UpstreamUserAgent == nil {
 			return invalid
+		}
+		ua := strings.Trim(*c.UpstreamUserAgent, " \t")
+		if len(ua) > 1024 || strings.IndexFunc(ua, func(r rune) bool { return r < ' ' || r > '~' }) >= 0 {
+			return invalid
+		}
+		var cred, header *string
+		if json.Unmarshal(c.Credential, &cred) != nil || !consolehttp.ValidID(c.Group) || !consolehttp.ValidID(c.Access) || cred != nil && !consolehttp.ValidID(*cred) {
+			return invalid
+		}
+		clients, err := clientinfo.ParseSet(c.AllowedClients)
+		if err != nil || json.Unmarshal(c.SessionHeader, &header) != nil || header != nil && !target.ValidSessionHeader(*header) {
+			return invalid
+		}
+		if err := x.require(`SELECT 1 FROM routing_groups WHERE id=$1 AND deleted_at IS NULL`, c.Group); err != nil {
+			return err
 		}
 		var kind, base string
-		if x.tx.QueryRowContext(x.ctx, `SELECT connector_kind,base_url FROM upstream_accesses WHERE id=$1 AND deleted_at IS NULL`, c.Access).Scan(&kind, &base) != nil {
+		if err := x.tx.QueryRowContext(x.ctx, `SELECT provider_kind,base_url FROM upstream_accesses WHERE id=$1 AND deleted_at IS NULL`, c.Access).Scan(&kind, &base); err != nil {
+			return reference(err)
+		}
+		p, ok := builtin.From(x.ctx).Lookup(kind)
+		if !ok {
 			return invalid
 		}
-		if cred == nil && kind != "general" {
-			return invalid
-		}
+		var authKind string
 		if cred != nil {
 			var raw []byte
-			if x.tx.QueryRowContext(x.ctx, `SELECT allowed_base_urls FROM upstream_credentials WHERE id=$1 AND connector_kind=$2 AND deleted_at IS NULL`, *cred, kind).Scan(&raw) != nil || !contains(raw, base) {
+			if err := x.tx.QueryRowContext(x.ctx, `SELECT kind,allowed_base_urls FROM upstream_credentials WHERE id=$1 AND provider_kind=$2 AND deleted_at IS NULL`, *cred, kind).Scan(&authKind, &raw); err != nil {
+				return reference(err)
+			}
+			if !contains(raw, base) {
 				return invalid
 			}
 		}
-		return x.save("name,enabled,group_id,access_id,credential_id,binding_revision", strings.TrimSpace(c.Name), *c.Enabled, c.Group, c.Access, cred, uuid.NewString())
+		ops := p.Descriptor().Operations
+		allowed := false
+		for _, spec := range ops {
+			allowed = allowed || spec.Allows(authKind)
+		}
+		if !allowed {
+			return invalid
+		}
+		if x.action == "update" {
+			rows, err := x.tx.QueryContext(x.ctx, `SELECT operation FROM channel_capabilities WHERE channel_id=$1 AND deleted_at IS NULL`, x.id)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var op string
+				if err := rows.Scan(&op); err != nil {
+					return err
+				}
+				if spec, ok := ops[op]; !ok || !spec.Allows(authKind) {
+					return invalid
+				}
+			}
+			if err := rows.Err(); err != nil {
+				return err
+			}
+		}
+		raw, err := clients.MarshalJSON()
+		if err != nil {
+			return err
+		}
+		return x.save("name,enabled,group_id,access_id,credential_id,allow_extra_credits,allowed_clients,lock_session,filter_client_metadata,upstream_session_header,upstream_user_agent,binding_revision",
+			strings.TrimSpace(c.Name), *c.Enabled, c.Group, c.Access, cred, *c.AllowExtraCredits, string(raw), *c.LockSession, *c.FilterClientMetadata, header, ua, uuid.NewString())
 	case "model_routing_profiles":
 		var v struct {
 			ID string `json:"model_id"`
 		}
-		if !parse(b, &v) || !x.exists(`SELECT 1 FROM models WHERE id=$1 AND deleted_at IS NULL`, v.ID) {
+		if !consolehttp.Decode(b, &v) {
 			return invalid
+		}
+		if err := x.requireModel(v.ID); err != nil {
+			return err
 		}
 		return x.save("model_id", v.ID)
 	case "channel_capabilities":
@@ -127,6 +217,13 @@ func (x *mutation) write(b []byte) error {
 		return x.rule(b)
 	}
 	return invalid
+}
+
+func (x *mutation) requireModel(id string) error {
+	if !consolehttp.ValidID(id) {
+		return invalid
+	}
+	return x.require(`SELECT 1 FROM models WHERE id=$1 AND deleted_at IS NULL`, id)
 }
 
 func contains(raw []byte, s string) bool {
@@ -155,7 +252,7 @@ func multiplier(s *string) (string, error) {
 
 func (x *mutation) capability(b []byte) error {
 	var c capability
-	if !parse(b, &c) {
+	if !consolehttp.Decode(b, &c) {
 		return invalid
 	}
 	s := c.Settings
@@ -163,12 +260,16 @@ func (x *mutation) capability(b []byte) error {
 	if s.Enabled == nil || s.Auto == nil || s.Models == nil || json.Unmarshal(s.Test, &test) != nil || json.Unmarshal(s.Pricing, &pricing) != nil {
 		return invalid
 	}
-	var kind string
-	if err := x.tx.QueryRowContext(x.ctx, `SELECT a.connector_kind FROM upstream_channels c JOIN upstream_accesses a ON a.id=c.access_id WHERE c.id=$1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL`, c.Channel).Scan(&kind); err != nil {
+	if !consolehttp.ValidID(c.Channel) {
 		return invalid
 	}
-	if kind == "codex" && s.Operation == "chat_completion" {
-		return invalid
+	if pricing != nil {
+		if err := x.requireModel(*pricing); err != nil {
+			return err
+		}
+	}
+	if err := x.allow(c.Channel, s.Operation); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for _, m := range s.Models {
@@ -178,8 +279,8 @@ func (x *mutation) capability(b []byte) error {
 		seen[m] = true
 	}
 	if x.action == "update" {
-		if !x.exists(`SELECT 1 FROM channel_capabilities WHERE id=$1 AND channel_id=$2 AND operation=$3`, x.id, c.Channel, s.Operation) {
-			return invalid
+		if err := x.require(`SELECT 1 FROM channel_capabilities WHERE id=$1 AND channel_id=$2 AND operation=$3`, x.id, c.Channel, s.Operation); err != nil {
+			return err
 		}
 		rows, err := x.tx.QueryContext(x.ctx, `SELECT upstream_model FROM model_capability_candidates WHERE capability_id=$1`, x.id)
 		if err != nil {
@@ -188,7 +289,10 @@ func (x *mutation) capability(b []byte) error {
 		defer rows.Close()
 		for rows.Next() {
 			var m string
-			if rows.Scan(&m) != nil || !seen[m] {
+			if err := rows.Scan(&m); err != nil {
+				return err
+			}
+			if !seen[m] {
 				return invalid
 			}
 		}
@@ -197,20 +301,19 @@ func (x *mutation) capability(b []byte) error {
 		}
 	}
 	var tpl []byte
-	if c.Template != nil && x.tx.QueryRowContext(x.ctx, `SELECT document FROM config_templates WHERE id=$1 AND enabled`, *c.Template).Scan(&tpl) != nil {
-		return invalid
-	}
-	format := "open_ai_responses"
-	if s.Operation == "chat_completion" {
-		format = "open_ai_chat_completions"
-	} else if strings.HasPrefix(s.Operation, "images_") {
-		format = "open_ai_images"
+	if c.Template != nil {
+		if !consolehttp.ValidID(*c.Template) {
+			return invalid
+		}
+		if err := x.tx.QueryRowContext(x.ctx, `SELECT document FROM config_templates WHERE id=$1 AND enabled`, *c.Template).Scan(&tpl); err != nil {
+			return reference(err)
+		}
 	}
 	if len(c.Override) == 0 {
 		c.Override = []byte("{}")
 	}
-	if _, err := transform.Compile(format, s.Operation, tpl, c.Override); err != nil {
-		return err
+	if _, err := transform.CompileOperation(s.Operation, tpl, c.Override); err != nil {
+		return invalid
 	}
 	mult, err := multiplier(c.Multiplier)
 	if err != nil {
@@ -218,4 +321,27 @@ func (x *mutation) capability(b []byte) error {
 	}
 	models, _ := json.Marshal(s.Models)
 	return x.save("channel_id,operation,enabled,available_models,request_compression,test_model,test_pricing_model_id,auto_disable_allowed,status_statistics_enabled,config_template_id,override_document,billing_multiplier,revision", c.Channel, s.Operation, *s.Enabled, string(models), s.Compression, test, pricing, *s.Auto, c.Stats, c.Template, string(c.Override), mult, uuid.NewString())
+}
+
+func (x *mutation) allow(channel, operation string) error {
+	ok, err := Allows(x.ctx, x.tx, channel, operation)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return invalid
+	}
+	return nil
+}
+
+func Allows(ctx context.Context, tx *sql.Tx, channel, operation string) (bool, error) {
+	var kind, authKind string
+	if err := tx.QueryRowContext(ctx, `SELECT a.provider_kind,CASE WHEN c.credential_id IS NULL THEN '' ELSE k.kind END FROM upstream_channels c JOIN upstream_accesses a ON a.id=c.access_id LEFT JOIN upstream_credentials k ON k.id=c.credential_id AND k.provider_kind=a.provider_kind AND k.deleted_at IS NULL WHERE c.id=$1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL`, channel).Scan(&kind, &authKind); err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, err
+	}
+	spec, ok := builtin.From(ctx).Operation(kind, operation)
+	return ok && spec.Allows(authKind), nil
 }

@@ -3,19 +3,19 @@ package console
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/oai404iao/ai_gateway/internal/account"
-	"github.com/oai404iao/ai_gateway/internal/adminwrite"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/catalog"
 	"github.com/oai404iao/ai_gateway/internal/config"
-	"github.com/oai404iao/ai_gateway/internal/connector"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/consoletools"
 	"github.com/oai404iao/ai_gateway/internal/credentials"
 	"github.com/oai404iao/ai_gateway/internal/credentialwrite"
@@ -26,9 +26,10 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/network"
 	"github.com/oai404iao/ai_gateway/internal/oauth"
 	"github.com/oai404iao/ai_gateway/internal/onboarding"
-	"github.com/oai404iao/ai_gateway/internal/pluginadmin"
+	"github.com/oai404iao/ai_gateway/internal/provideradmin"
 	"github.com/oai404iao/ai_gateway/internal/relay"
 	"github.com/oai404iao/ai_gateway/internal/report"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/selfservice"
 	"github.com/oai404iao/ai_gateway/internal/settings"
 	"github.com/oai404iao/ai_gateway/internal/topology"
@@ -36,7 +37,25 @@ import (
 	ui "github.com/oai404iao/ai_gateway/web/console"
 )
 
-func Handler(db *sql.DB, sqlite bool, c config.Config, client *connector.Client, reload func(context.Context) error, service *relay.Service) (http.Handler, error) {
+type Console struct {
+	config   config.Config
+	origins  map[string]bool
+	assets   fs.FS
+	bindAuth func(*sql.DB, bool) *auth.Service
+	mu       sync.Mutex
+	stopping bool
+	active   sync.WaitGroup
+}
+
+func (ui *Console) Stop() {
+	ui.mu.Lock()
+	ui.stopping = true
+	ui.mu.Unlock()
+}
+
+func (ui *Console) Wait() { ui.active.Wait() }
+
+func Prepare(c config.Config) (*Console, error) {
 	origins := make(map[string]bool, len(c.Console.Origins))
 	for _, raw := range c.Console.Origins {
 		origin := strings.TrimSuffix(raw, "/")
@@ -46,68 +65,85 @@ func Handler(db *sql.DB, sqlite bool, c config.Config, client *connector.Client,
 		}
 		origins[origin] = true
 	}
-	csrf := http.NewCrossOriginProtection()
-	svc, e := auth.New(db, sqlite, c.Auth)
-	if e != nil {
-		return nil, e
+	bind, err := auth.Prepare(c.Auth)
+	if err != nil {
+		return nil, err
 	}
+	var assets fs.FS
+	if c.Console.UI {
+		assets = ui.Assets()
+		if assets == nil {
+			return nil, errors.New("console assets not built")
+		}
+		if _, err := fs.Stat(assets, "index.html"); err != nil {
+			return nil, err
+		}
+	}
+	return &Console{config: c, origins: origins, assets: assets, bindAuth: bind}, nil
+}
+
+func (ui *Console) Handler(db *sql.DB, sqlite bool, reload func(context.Context) error, service *relay.Service) http.Handler {
+	c, origins := ui.config, ui.origins
+	csrf := http.NewCrossOriginProtection()
+	svc := ui.bindAuth(db, sqlite)
 	m := http.NewServeMux()
 	svc.Register(m)
+	if reload != nil {
+		publish := reload
+		reload = func(ctx context.Context) error {
+			ctx, cancel := routing.CompletionContext(ctx, 15*time.Second)
+			defer cancel()
+			err := publish(ctx)
+			if err == nil {
+				routing.Applied(ctx)
+			}
+			return err
+		}
+	}
 	consoletools.Register(m, db, sqlite, svc)
 	var diag *diagnostics.Store
+	var runtime *routing.Runtime
 	if service != nil {
 		diag = service.Diagnostics
+		runtime = service.Runtime
 	}
 	diag.Register(m, svc)
 	onboarding.Register(m, db, sqlite, svc, reload)
-	discovery.Register(m, db, sqlite, svc, reload, client)
+	discovery.Register(m, db, sqlite, svc, reload, c.Transport.Socket)
 	network.Register(m, db, sqlite, svc, reload)
-	credentialwrite.Register(m, db, sqlite, svc, reload, client)
-	adminwrite.Register(m, db, sqlite, svc, reload)
+	credentialwrite.Register(m, db, sqlite, svc, reload, c.Transport.Socket)
 	invitations.Register(m, db, sqlite, svc, reload)
-	pluginadmin.Register(m, db, sqlite, svc, reload, client)
+	provideradmin.Register(m, db, sqlite, svc, reload)
 	for _, method := range []string{"GET", "DELETE"} {
 		m.HandleFunc(method+" /console/v1/system/session-affinity/cache", func(w http.ResponseWriter, r *http.Request) {
-			p, err := svc.Authenticate(r)
-			if err != nil {
-				http.Error(w, "unauthorized", 401)
+			if _, ok := auth.RequireAdmin(w, r, svc.Authenticate); !ok {
 				return
 			}
-			if p.Role != "admin" {
-				http.Error(w, "forbidden", 403)
-				return
-			}
+
 			if r.URL.Query().Has("rule_name") && r.URL.Query().Get("rule_name") == "" {
 				http.Error(w, "invalid rule name", 422)
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(service.Affinity(method == "DELETE", r.URL.Query().Get("rule_name")))
+			consolehttp.Write(w, 200, service.Affinity(method == "DELETE", r.URL.Query().Get("rule_name")))
 		})
 	}
 	credentials.Register(m, db, sqlite, svc)
 	account.Register(m, db, sqlite, svc)
 	report.Register(m, db, sqlite, svc)
-	topology.Register(m, db, sqlite, svc)
+	topology.Register(m, db, sqlite, svc, runtime)
 	identity.Register(m, db, sqlite, svc, reload)
 	catalog.Register(m, db, sqlite, svc, reload)
-	settings.Register(m, db, sqlite, svc, reload, c.Plugin.Path != "", service)
+	settings.Register(m, db, sqlite, svc, reload, service)
 	topologywrite.Register(m, db, sqlite, svc, reload)
 	selfservice.Register(m, db, sqlite, svc, reload)
-	oauth.Register(m, db, sqlite, svc, client, reload)
+	oauth.Register(m, db, sqlite, svc, c.Transport.Socket, reload)
 	m.HandleFunc("/console/v1/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(404)
 		_, _ = w.Write([]byte(`{"error":"not_found"}`))
 	})
-	if c.Console.UI {
-		assets := ui.Assets()
-		if assets == nil {
-			return nil, errors.New("console assets not built")
-		}
-		if _, e := fs.Stat(assets, "index.html"); e != nil {
-			return nil, e
-		}
+	if assets := ui.assets; assets != nil {
 		files := http.FileServerFS(assets)
 		m.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasPrefix(r.URL.Path, "/console/v1") || r.Method != "GET" && r.Method != "HEAD" {
@@ -143,9 +179,9 @@ func Handler(db *sql.DB, sqlite bool, c config.Config, client *connector.Client,
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			if r.Method == "OPTIONS" {
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
-				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, X-Plugin-Authorization")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, X-Provider-Authorization")
 			} else {
-				w.Header().Set("Access-Control-Expose-Headers", "ETag, Retry-After")
+				w.Header().Set("Access-Control-Expose-Headers", "ETag, Retry-After, X-Configuration-Outcome")
 			}
 		} else if csrf.Check(r) != nil {
 			http.Error(w, "origin not allowed", http.StatusForbidden)
@@ -155,7 +191,19 @@ func Handler(db *sql.DB, sqlite bool, c config.Config, client *connector.Client,
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
+		ui.mu.Lock()
+		if ui.stopping {
+			ui.mu.Unlock()
+			http.Error(w, "server_shutting_down", http.StatusServiceUnavailable)
+			return
+		}
+		ui.active.Add(1)
+		ui.mu.Unlock()
+		defer ui.active.Done()
 		r.Body = http.MaxBytesReader(w, r.Body, c.Limits.Console)
+		if service != nil && service.Runtime != nil {
+			r = r.WithContext(routing.WithOutcome(routing.WithRuntime(r.Context(), service.Runtime), w.Header()))
+		}
 		m.ServeHTTP(w, r)
-	}), nil
+	})
 }

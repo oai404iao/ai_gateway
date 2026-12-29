@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type account struct {
@@ -27,30 +28,23 @@ var invalid = errors.New("request rejected")
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) {
 	a := account{db, sqlite}
 	get := func(path string, admin bool, fn endpoint) {
+		require := auth.RequireSession
+		if admin {
+			require = auth.RequireAdmin
+		}
 		m.HandleFunc("GET /console/v1/"+path, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
 			reject := func(status int, msg string) {
-				w.WriteHeader(status)
-				_ = json.NewEncoder(w).Encode(object{"error": msg})
+				consolehttp.Error(w, status, msg)
 			}
-			p, err := authSvc.Authenticate(r)
-			if errors.Is(err, auth.ErrPasswordChangeRequired) {
-				reject(403, err.Error())
+			p, admitted := require(w, r, authSvc.Authenticate)
+			if !admitted {
 				return
 			}
-			if err != nil {
-				reject(401, "unauthorized")
-				return
-			}
-			if admin && p.Role != "admin" {
-				reject(403, "forbidden")
-				return
-			}
+
 			if id := r.PathValue("id"); id != "" {
 				u, err := uuid.Parse(id)
 				if err != nil {
-					reject(400, "invalid id")
+					reject(422, "invalid id")
 					return
 				}
 				r.SetPathValue("id", u.String())
@@ -62,7 +56,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) 
 				reject(404, "not found")
 				return
 			case badQuery:
-				reject(400, err.Error())
+				reject(422, err.Error())
 				return
 			case invalid:
 				reject(422, err.Error())
@@ -76,7 +70,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) 
 					w.Header().Set("ETag", `"`+ts+`"`)
 				}
 			}
-			_ = json.NewEncoder(w).Encode(result)
+			consolehttp.Write(w, 200, result)
 		})
 	}
 	get("me/api-keys", false, a.keys)
@@ -89,11 +83,9 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) 
 	get("registration-invitation-codes/{id}", true, a.invitations)
 }
 
-const micros = "2006-01-02T15:04:05.000000Z"
-
 func (a account) stamp(t time.Time) any {
 	if a.sqlite {
-		return t.UTC().Format(micros)
+		return t.UTC().Format(consolehttp.Micros)
 	}
 	return t.UTC()
 }
@@ -125,21 +117,21 @@ func (a account) selectRows(ctx context.Context, query string, args ...any) ([]o
 				v = string(b)
 			}
 			if t, ok := v.(time.Time); ok {
-				v = t.UTC().Format(micros)
+				v = t.UTC().Format(consolehttp.Micros)
 			}
 			switch name {
 			case "enabled", "peak_pricing", "is_current":
 				if n, ok := v.(int64); ok {
 					v = n != 0
 				}
-			case "permissions", "allowed_group_ids", "allowed_channel_ids":
+			case "allowed_group_ids", "allowed_channel_ids":
 				var arr []string
 				raw, ok := v.(string)
 				if !ok || json.Unmarshal([]byte(raw), &arr) != nil || arr == nil {
 					return nil, errors.New("invalid stored array")
 				}
 				v = arr
-			case "initial_balance_amount", "cost_amount", "quota_limit_amount", "quota_used_amount", "output_tokens_per_second":
+			case "initial_balance_amount", "cost_amount", "charged_amount", "quota_limit_amount", "quota_used_amount", "output_tokens_per_second":
 				if v != nil {
 					amount, ok := v.(string)
 					if !ok {

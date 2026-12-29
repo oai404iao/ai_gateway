@@ -2,44 +2,32 @@ package ws_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
-	ipc "github.com/oai404iao/ai_gateway/internal/connector"
+	"github.com/oai404iao/ai_gateway/internal/provider/codex"
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
 
-func TestChildFrameOutcomes(t *testing.T) {
-	path := os.Getenv("GATEWAY_TEST_CONNECTOR")
-	if path == "" {
-		t.Skip("requires local connector executable")
-	}
-	bin, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child, err := ipc.New(t.Context(), path, fmt.Sprintf("%x", sha256.Sum256(bin)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer child.Close()
+func TestCodexFrameOutcomes(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		frames    []string
-		terminal  string
-		uncertain bool
+		name            string
+		frames          []string
+		terminal, usage string
+		incomplete      bool
 	}{
-		{"invalid_completion", []string{`{"type":"response.completed","response":{"id":"resp1","end_turn":"false"}}`}, "failed", false},
-		{"ignored_error", []string{`{"type":"error","error":{"code":"notice"}}`, `{"type":"response.completed","response":{"id":"resp1","usage":{"input_tokens":3,"output_tokens":1}}}`}, "completed", false},
-		{"connector_classified_completion", []string{`{"type":"response.incomplete","response":{"id":"resp1","incomplete_details":{"reason":"interrupted"}}}`}, "completed", false},
-		{"disconnected", []string{created}, "", true},
+		{"bad_usage", []string{`{"type":"response.completed","response":{"id":"resp1","usage":"bad"}}`}, "completed", "invalid", false},
+		{"partial_usage", []string{`{"type":"response.completed","response":{"id":"resp1","usage":{"input_tokens":3}}}`}, "completed", "partial", false},
+		{"conflicting_usage", []string{`{"type":"response.completed","usage":{"input_tokens":4,"output_tokens":1},"response":{"id":"resp1","usage":{"input_tokens":3,"output_tokens":1}}}`}, "completed", "partial", false},
+		{"matching_usage", []string{`{"type":"response.completed","usage":{"input_tokens":3,"output_tokens":1},"response":{"id":"resp1","usage":{"input_tokens":3,"output_tokens":1}}}`}, "completed", "final", false},
+		{"invalid_completion", []string{`{"type":"response.completed","response":{"id":"resp1","end_turn":"false"}}`}, "failed", "invalid", false},
+		{"ignored_error", []string{`{"type":"error","error":{"code":"notice"}}`, `{"type":"response.completed","response":{"id":"resp1","usage":{"input_tokens":3,"output_tokens":1}}}`}, "completed", "final", false},
+		{"unsolicited_interrupt", []string{`{"type":"response.incomplete","response":{"id":"resp1","incomplete_details":{"reason":"interrupted"}}}`}, "failed", "missing", false},
+		{"disconnected", []string{created}, "", "missing", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -64,12 +52,10 @@ func TestChildFrameOutcomes(t *testing.T) {
 			}))
 			defer mock.Close()
 			f := &fixture{ctx: ctx, results: make(chan ws.Result, 1)}
-			h := ws.New(ws.Config{Authenticate: func(*http.Request, bool) (string, error) { return "key", nil }, Prepare: func(context.Context, *http.Request, []byte, ws.Route) (ws.Attempt, error) {
-				return ws.Attempt{Dial: func(ctx context.Context) (ws.Upstream, error) { return child.Socket(ctx, 1<<20) }, Begin: func(_ context.Context, u ws.Upstream) error {
-					s := u.(*ipc.Socket)
-					s.Begin(ipc.Request{ID: "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", Attempt: 1, Operation: "responses-ws", Base: mock.URL, Token: "synthetic", Metadata: map[string]any{"credential_id": "bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb", "affinity_hash": s.Session()}})
-					return nil
-				}, Finish: func(r ws.Result) { f.results <- r }}, nil
+			h := ws.New(ws.Config{Authenticate: func(*http.Request, bool) (string, error) { return "key", nil }, Admit: func(*http.Request, string, []byte) (ws.Prepare, error) {
+				return func(ws.Route) (ws.Attempt, error) {
+					return ws.Attempt{URL: "ws" + strings.TrimPrefix(mock.URL, "http"), Observer: codex.Provider{}.Observer("responses-ws", true), Finish: func(r ws.Result) { f.results <- r }}, nil
+				}, nil
 			}})
 			srv := httptest.NewServer(h)
 			defer srv.Close()
@@ -80,13 +66,9 @@ func TestChildFrameOutcomes(t *testing.T) {
 			for _, msg := range tc.frames {
 				f.expect(t, c, msg)
 			}
-			want := "failed"
-			if tc.terminal == "completed" {
-				want = "succeeded"
-			}
-			res := f.finish(t, want)
-			if res.Uncertain != tc.uncertain || res.Observation == nil || res.Observation.Facts.Terminal != tc.terminal {
-				t.Fatalf("unexpected result: %+v facts: %+v", res, res.Observation)
+			res := f.finish(t, "delivered", tc.terminal)
+			if (res.Code == "upstream_incomplete") != tc.incomplete || res.Facts.UsageState != tc.usage {
+				t.Fatalf("unexpected result: %+v facts: %+v", res, res.Facts)
 			}
 		})
 	}

@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"bytes"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -56,7 +57,7 @@ func TestSSETerminal(t *testing.T) {
 	wire := ": ping\r\nevent: response.completed\r\ndata: {\"usage\":null,\r\ndata: " + `"response":{"model":"snap","service_tier":"default","usage":{"input_tokens":5,"output_tokens":3,"output_tokens_details":{"reasoning_tokens":9}}}}`
 	for _, ending := range []string{"", "\n\n", "\r\r", "\r\n\r\ndata: {\"type\":\"error\"}\n\n"} {
 		f := fragmented("responses", true, wire+ending)
-		if f.Terminal != "completed" || f.MissingTerminal || f.ServiceTier != "default" || f.Model != "snap" || !f.UsageClamped || f.Usage == nil || *f.Usage != (Usage{5, 0, 0, 3, 3}) {
+		if f.Terminal != "completed" || f.MissingTerminal || f.ServiceTier != "default" || f.Model != "snap" || !f.UsageClamped || f.UsageState != "final" || f.Usage == nil || *f.Usage != (Usage{5, 0, 0, 3, 3}) {
 			t.Fatalf("%+v", f)
 		}
 	}
@@ -78,14 +79,25 @@ func TestSSEUsagePrecedence(t *testing.T) {
 }
 
 func TestInvalidUsageCannotRestorePrevious(t *testing.T) {
-	for _, invalid := range []string{`null`, `[]`, `"1"`, `{"input_tokens":-1,"output_tokens":0}`, `{"input_tokens":1,"output_tokens":2.5}`, `{"input_tokens":1,"output_tokens":2,"input_tokens_details":true}`, `{"input_tokens":9223372036854775808,"output_tokens":0}`, `{"input_tokens":1`} {
+	for _, tc := range []struct {
+		value, state string
+		want         *Usage
+	}{
+		{`null`, "invalid", nil}, {`[]`, "invalid", nil}, {`"1"`, "invalid", nil}, {`{"input_tokens":1`, "invalid", nil},
+		{`{"input_tokens":-1,"output_tokens":0}`, "partial", &Usage{}},
+		{`{"input_tokens":1,"output_tokens":2.5}`, "partial", &Usage{InputTokens: 1}},
+		{`{"input_tokens":1,"output_tokens":2,"input_tokens_details":true}`, "partial", &Usage{InputTokens: 1, OutputTokens: 2}},
+		{`{"input_tokens":4,"output_tokens":1,"input_tokens_details":{"cached_tokens":null}}`, "partial", &Usage{InputTokens: 4, OutputTokens: 1}},
+		{`{"input_tokens":9223372036854775808,"output_tokens":0}`, "partial", &Usage{}},
+	} {
+		invalid := tc.value
 		for _, sse := range []bool{false, true} {
 			wire := `{"usage":{"input_tokens":2,"output_tokens":2},"usage":` + invalid + `}`
 			if sse {
 				wire = "data: {\"usage\":{\"input_tokens\":2,\"output_tokens\":2}}\n\nevent: response.completed\ndata: {\"usage\":" + invalid + "}"
 			}
 			f := fragmented("responses", sse, wire)
-			if f.Usage != nil || !f.UsageInvalid {
+			if f.UsageState != tc.state || f.UsageInvalid != (tc.want == nil) || !reflect.DeepEqual(f.Usage, tc.want) {
 				t.Errorf("sse=%t value=%s %+v", sse, invalid, f)
 			}
 		}
@@ -97,7 +109,7 @@ func TestAnthropicCounters(t *testing.T) {
 	o.Push([]byte("event: message_start\ndata: " + `{"message":{"usage":{"input_tokens":3,"cache_creation_input_tokens":1,"output_tokens":0,"service_tier":"standard"}}}` + "\n\n"))
 	for _, delta := range []string{`{"input_tokens":-1}`, `{"output_tokens":2}`} {
 		o.Push([]byte("data: {\"usage\":" + delta + "}\n\n"))
-		if o.Snapshot().Usage != nil {
+		if f := o.Snapshot(); f.UsageState != "partial" || f.Usage == nil || f.Usage.InputTokens != 0 {
 			t.Fatal("stale counters")
 		}
 	}
@@ -134,7 +146,7 @@ func TestMissingTerminal(t *testing.T) {
 		op      string
 		code    int
 		missing bool
-	}{{"responses", 200, true}, {"anthropic_messages", 200, true}, {"chat_completion", 200, false}, {"images_edit", 200, false}, {"responses", 500, false}} {
+	}{{"responses", 200, true}, {"anthropic_messages", 200, true}, {"chat_completion", 200, true}, {"images_edit", 200, false}, {"responses", 500, false}} {
 		o := NewObserver(tc.op, true)
 		o.SetStatus(tc.code)
 		o.Push([]byte("data: {}\n\n"))
@@ -182,5 +194,116 @@ func TestDiagnosticTerminalBoundaries(t *testing.T) {
 	f := o.Finish()
 	if f.TerminalFrame != "" || f.RawUsage != nil {
 		t.Fatal("diagnostics captured without opt-in")
+	}
+}
+
+func TestModelRejectionBeforeEOF(t *testing.T) {
+	for _, tc := range []struct {
+		body  string
+		model bool
+	}{
+		{`{"error":{"code":"model_not_foun`, false},
+		{`{"error":{"code":"model_not_found"}`, true},
+		{`{"error":{"code":"model_not_found"}}`, true},
+	} {
+		o := NewObserver("responses", false)
+		o.SetStatus(503)
+		o.Push([]byte(tc.body))
+		if f := o.Snapshot(); f.ModelError != tc.model || f.DisableCode() != "" || f.FailureCode() != "" || f.Terminal != "" || f.Usage != nil {
+			t.Errorf("%s: unexpected facts before EOF: %+v", tc.body, f)
+		}
+	}
+}
+
+func TestDisableEvidence(t *testing.T) {
+	long := strings.Repeat("x", maxError+1)
+	largeError := func(code string) string {
+		return `{"error":{"code":` + code + `,"type":"configured","message":"` + long + `"}}`
+	}
+	for _, tc := range []struct {
+		body, code string
+		model      bool
+	}{
+		{largeError(`"short"`), "short", false},
+		{largeError(`""`), "configured", false},
+		{largeError(`42`), "configured", false},
+		{largeError(`{"data":"` + long + `"}`), "configured", false},
+		{largeError(`"` + strings.Repeat("x", 100) + `"`), strings.Repeat("x", 100), false},
+		{largeError(`"` + strings.Repeat("x", 101) + `"`), "", false},
+		{largeError(`"` + long + `"`), "", false},
+		{`{"error":{"code":"not_found","type":"model_not_found"}}`, "not_found", true},
+		{`{"error":{"code":"model_not_found "}}`, "", true},
+		{`{"error":{"code":"model_not_found","message":"` + long, "", true},
+		{`{"error":{"code":"configured","message":"` + long, "", false},
+		{`{"error":{"message":"` + long + `","type":"model_not_found","code":"not_found"}}`, "not_found", true},
+		{`{"error":{"param":"model","message":"` + long + `"}}`, "", true},
+		{`{"error":{"code":"configured"},"message":`, "", false},
+		{`{"error":{"code":"invalid value: configured"}}`, "", false},
+		{`{"error":{"param":"input","code":"configured"}}`, "", false},
+		{`{"error":{"type":"configured"}}`, "configured", false},
+	} {
+		o := NewObserver("responses", false)
+		o.SetStatus(400)
+		o.Push([]byte(tc.body))
+		f := o.Finish()
+		if f.ModelError != tc.model || f.DisableCode() != tc.code {
+			t.Errorf("%.80s: model=%v code=%q", tc.body, f.ModelError, f.DisableCode())
+		}
+	}
+}
+
+func TestUnpriceableCounters(t *testing.T) {
+	for _, key := range []string{"cached_tokens", "cache_creation_tokens", "cache_write_tokens"} {
+		f := fragmented("responses", false, `{"usage":{"input_tokens":4,"input_tokens_details":{"`+key+`":40},"output_tokens":1}}`)
+		if f.Terminal != "completed" || f.UsageState != "partial" || !f.UsageClamped || f.Usage == nil || f.Usage.CachedInputTokens+f.Usage.CacheWriteTokens != 4 {
+			t.Errorf("%s: %+v", key, f)
+		}
+	}
+	f := fragmented("anthropic_messages", true, `data: {"message":{"usage":{"input_tokens":4}}}`+"\n\nevent: message_stop\n\n")
+	if f.Terminal != "completed" || f.UsageState != "partial" || f.Usage == nil || f.Usage.InputTokens != 4 {
+		t.Fatalf("missing output promoted: %+v", f)
+	}
+}
+
+func TestProjectedNesting(t *testing.T) {
+	const prefix = `{"usage":{"input_tokens":4,"output_tokens":1},"tools":`
+	for _, depth := range []int{128, 10000} {
+		body := prefix + strings.Repeat("[", depth-2) + `{"type":"string"}` + strings.Repeat("]", depth-2) + "}"
+		f := fragmented("responses", false, body)
+		if f.Malformed || f.Terminal != "completed" || f.UsageState != "final" {
+			t.Errorf("depth %d: %+v", depth, f)
+		}
+		broken := fragmented("responses", false, strings.Replace(body, `"string"}`, `"string"]`, 1))
+		if !broken.Malformed || broken.UsageState == "final" {
+			t.Errorf("mismatched delimiter at depth %d: %+v", depth, broken)
+		}
+	}
+}
+
+func TestProjectedLongNumber(t *testing.T) {
+	observe := func(number string) Facts {
+		return fragmented("responses", false, `{"usage":{"input_tokens":1234,"output_tokens":1},"logprobs":[{"logprob":`+number+`}]}`)
+	}
+	zeros := strings.Repeat("0", 1020)
+	valid := "-0.25" + zeros
+	f := observe(valid + "e+" + zeros)
+	if f.Malformed || f.Terminal != "completed" || f.UsageState != "final" || f.Usage == nil || f.Usage.InputTokens != 1234 {
+		t.Fatal(f)
+	}
+	for _, invalid := range []string{"-00.25" + zeros, valid + "e+", valid + ".1"} {
+		f := observe(invalid)
+		if !f.Malformed || f.Terminal == "completed" || f.UsageState == "final" {
+			t.Fatal(f)
+		}
+	}
+}
+
+func TestLongCounterStillChecksJSONSyntax(t *testing.T) {
+	digits := strings.Repeat("9", 1025)
+	for _, invalid := range []string{"0" + digits, digits + "e+", digits + "."} {
+		f := fragmented("responses", false, `{"usage":{"input_tokens":`+invalid+`,"output_tokens":1}}`)
+		if !f.Malformed || f.Terminal == "completed" {
+			t.Fatal(f)
+		}
 	}
 }

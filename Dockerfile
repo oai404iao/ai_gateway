@@ -72,7 +72,6 @@ RUN apt-get update \
       ai-gateway \
     && install -d -m 0755 /run/config \
     && install -d -m 0700 -o ai-gateway -g ai-gateway \
-      /var/lib/ai-gateway/request-log-spool \
       /var/lib/ai-gateway/image-edit-spool \
       /var/lib/ai-gateway/diagnostics
 

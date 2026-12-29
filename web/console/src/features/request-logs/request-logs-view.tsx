@@ -111,7 +111,10 @@ export function RequestLogsView({ title, basePath, useLogs, scope }: RequestLogs
 
   return (
     <div className="@container flex min-w-0 flex-col gap-6">
-      <PageHeader title={title} />
+      <PageHeader
+        title={title}
+        description="Use request logs to investigate issues. Storage failures may leave gaps in the logs. Settlement records determine actual charges."
+      />
       <LogFilterBar
         scope={scope}
         isSystemView={isSystemView}

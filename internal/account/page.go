@@ -112,9 +112,9 @@ func (a account) list(r *http.Request, p *page, columns, ts string, total bool) 
 }
 
 func (a account) keys(r *http.Request, user auth.Principal) (any, error) {
-	arrays := `array_to_json(permissions)::text AS permissions,array_to_json(allowed_group_ids)::text AS allowed_group_ids,array_to_json(allowed_channel_ids)::text AS allowed_channel_ids`
+	arrays := `array_to_json(allowed_group_ids)::text AS allowed_group_ids,array_to_json(allowed_channel_ids)::text AS allowed_channel_ids`
 	if a.sqlite {
-		arrays = `permissions,allowed_group_ids,allowed_channel_ids`
+		arrays = `allowed_group_ids,allowed_channel_ids`
 	}
 	columns := `id,name,secret_value AS secret,status,expires_at,` + arrays + `,requests_per_minute,max_concurrent_requests,CAST(quota_limit_amount AS TEXT) AS quota_limit_amount,CAST(quota_used_amount AS TEXT) AS quota_used_amount,created_at,updated_at`
 	const where = `FROM api_keys x WHERE x.user_id=$1 AND NOT x.is_system AND x.deleted_at IS NULL`
@@ -148,16 +148,14 @@ func (a account) keys(r *http.Request, user auth.Principal) (any, error) {
 
 func (a account) logs(r *http.Request, user auth.Principal) (any, error) {
 	const columns = `x.id,x.started_at,x.completed_at,x.user_id,NULL AS user_name,x.api_key_id,
-        x.request_source,CAST(x.api_format AS TEXT) AS api_format,x.api_operation,x.request_protocol,
+        x.request_source,x.client_kind,x.session_source,x.session_id,CAST(x.api_format AS TEXT) AS api_format,x.api_operation,x.request_protocol,
         x.client_model,x.reasoning_effort,x.requested_service_tier,x.service_tier,x.upstream_model,
-        x.response_model,x.model_rule_id,x.channel_group_id,g.label AS channel_group_name,
-        NULL AS channel_id,NULL AS channel_name,x.outcome,x.response_status_code,x.ttft_ms,x.total_duration_ms,
+        x.response_model,x.model_rule_id,x.outcome,x.response_status_code,x.ttft_ms,x.total_duration_ms,
         CAST(x.output_tokens_per_second AS TEXT) AS output_tokens_per_second,
         x.input_tokens,x.cached_input_tokens,x.cache_write_tokens,x.output_tokens,x.reasoning_tokens,
         CAST(x.cost_amount AS TEXT) AS cost_amount,x.peak_pricing,x.error_code,x.error_summary,
-        receipt.settled_at AS billed_at`
+        CAST(receipt.cost_amount AS TEXT) AS charged_amount,receipt.settled_at AS billed_at`
 	const where = `FROM request_logs x
-        LEFT JOIN group_identity_registry g ON g.id=x.channel_group_id
         LEFT JOIN request_settlements receipt ON receipt.request_id=x.id WHERE x.user_id=$1`
 	if id := r.PathValue("id"); id != "" {
 		return a.detail(r.Context(), `SELECT `+columns+` `+where+` AND x.id=$2`, user.UserID, id)

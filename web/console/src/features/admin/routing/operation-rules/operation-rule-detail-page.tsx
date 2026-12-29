@@ -1,3 +1,4 @@
+import { useProviders, allowsCredential } from "@/features/admin/providers/api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { z } from "zod";
@@ -21,6 +22,8 @@ import {
   useChannelCapabilities,
   useCreateOperationRule,
   useLogicalChannels,
+  useUpstreamAccesses,
+  useUpstreamCredentials,
   useOperationRule,
   useOperationRules,
   useUpdateOperationRule,
@@ -136,6 +139,9 @@ export function OperationRuleDetailPage({
   const query = useOperationRule(id);
   const capabilities = useChannelCapabilities();
   const channels = useLogicalChannels();
+  const accesses = useUpstreamAccesses();
+  const credentials = useUpstreamCredentials();
+  const providers = useProviders();
   const profiles = useRoutingProfiles();
   const canCreateProfile = isNew && !modelId;
   const models = useModels(canCreateProfile);
@@ -212,6 +218,36 @@ export function OperationRuleDetailPage({
   const operationCapabilities = (capabilities.data ?? []).filter(
     (capability) => capability.settings.operation === effectiveOperation,
   );
+  const accessById = new Map(accesses.data?.map((access) => [access.id, access]));
+  const credentialById = new Map(
+    credentials.data?.map((credential) => [credential.id, credential]),
+  );
+  const providerById = new Map(providers.data?.map((provider) => [provider.id, provider]));
+  const availableChannels = new Set(
+    channels.data
+      ?.filter((channel) => {
+        const access = accessById.get(channel.access_id);
+        if (!access || channel.deleted_at || access.deleted_at) return false;
+        const credential = channel.credential_id ? credentialById.get(channel.credential_id) : null;
+        if (credential && credential.provider_kind !== access.provider_kind) return false;
+        return allowsCredential(
+          providerById.get(access.provider_kind),
+          credential === null ? null : credential?.kind,
+          effectiveOperation,
+        );
+      })
+      .map((channel) => channel.id),
+  );
+  const availableIds = new Set(
+    operationCapabilities
+      .filter((cap) => !cap.deleted_at && availableChannels.has(cap.channel_id))
+      .map((cap) => cap.id),
+  );
+  const unavailableCandidate = state.routing_tiers.some((tier) =>
+    tier.candidates.some(
+      (candidate) => candidate.capability_id && !availableIds.has(candidate.capability_id),
+    ),
+  );
 
   const patch = (partial: Partial<FormState>) => {
     draft.markDirty();
@@ -231,6 +267,7 @@ export function OperationRuleDetailPage({
   };
 
   const submit = async () => {
+    if (unavailableCandidate) return;
     if (isNew && modelId && !availableOperations.includes(effectiveOperation)) {
       setValidation(
         new z.ZodError([
@@ -489,6 +526,7 @@ export function OperationRuleDetailPage({
                 <OperationRuleTierEditor
                   value={routingTiers}
                   capabilities={operationCapabilities}
+                  availableIds={availableIds}
                   channelNames={channelNames}
                   onChange={(next) => patch({ routing_tiers: next })}
                   errorFor={(path) => fieldError(path)}
@@ -501,7 +539,7 @@ export function OperationRuleDetailPage({
                     onCheckedChange={(checked) => patch({ enabled: checked })}
                   />
                 </Field>
-                <Button type="submit" disabled={busy}>
+                <Button type="submit" disabled={busy || unavailableCandidate}>
                   {busy ? <Spinner data-icon="inline-start" /> : null}
                   {isNew ? t("Create operation rule") : t("Save operation rule")}
                 </Button>

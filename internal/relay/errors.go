@@ -9,9 +9,9 @@ import (
 
 	"github.com/oai404iao/ai_gateway/internal/billing"
 	"github.com/oai404iao/ai_gateway/internal/body"
-	"github.com/oai404iao/ai_gateway/internal/connector"
 	"github.com/oai404iao/ai_gateway/internal/policy"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
 
@@ -23,12 +23,30 @@ func failure(status int, code, param, message string) *ws.Error {
 
 func problem(code string) *ws.Error {
 	switch code {
+	case "gateway_busy":
+		return ws.GatewayBusy()
+	case "permission_denied":
+		return failure(403, code, "", "This API key cannot proxy this request.")
+	case "configuration_unavailable":
+		return failure(503, code, "", "Configuration is temporarily unavailable.")
 	case "invalid_api_key":
 		return failure(401, code, "", "Invalid or missing API key.")
+	case "session_id_required":
+		return failure(400, code, "session_id", "A stable session ID is required for this request.")
+	case "session_channel_unavailable":
+		return failure(409, code, "", "The channel bound to this session cannot handle this request. Please start a new session.")
+	case "session_route_busy":
+		return failure(409, code, "", "Session routing is busy. Retry this session later.")
+	case "session_routing_unavailable":
+		return failure(503, code, "", "Session routing is temporarily unavailable.")
+	case "invalid_session_id":
+		return failure(400, code, "session_id", "Session ID is invalid or conflicting.")
 	case "model_not_found":
 		return failure(404, code, "", "The requested model does not exist or is unavailable.")
 	case "previous_response_not_found":
 		return failure(404, code, "", "Previous response was not found. Retrying the full request.")
+	case "request_body_timeout":
+		return failure(408, code, "body", "Timed out reading the request body.")
 	case "request_too_large":
 		return failure(413, code, "", "Request body exceeds the configured size limit.")
 	case "websocket_message_too_large":
@@ -49,8 +67,14 @@ func problem(code string) *ws.Error {
 		return failure(502, code, "", "Upstream response transform could not be applied.")
 	case "no_healthy_channel":
 		return failure(503, code, "", "No healthy upstream channel is currently available for this model.")
-	case "request_log_unavailable":
-		return failure(503, code, "", "Request logging is temporarily unavailable.")
+	case "accounting_unavailable":
+		return failure(503, code, "", "Accounting is temporarily unavailable.")
+	case "image_body_spool_unavailable":
+		return failure(503, code, "body", "Images edit request storage is temporarily unavailable.")
+	case "transport_timeout":
+		return failure(504, code, "", "The gateway transport timed out.")
+	case "upstream_upload_timeout":
+		return failure(504, code, "", "The request upload to the upstream channel stalled.")
 	case "response_header_timeout":
 		return failure(504, code, "", "The selected upstream channel did not return response headers in time.")
 	case "connect_timeout":
@@ -60,18 +84,17 @@ func problem(code string) *ws.Error {
 	}
 }
 
-func (s *Service) admit(k *routing.Key) (func(), *ws.Error) {
-	release, code, after := s.State.Admit(k)
+func (s *Service) admit(k *routing.Key, op string, size int64) (*routing.Input, func(), *ws.Error) {
+	if s.Runtime.Stopped() {
+		return nil, nil, ws.ShuttingDown()
+	}
+	input, release, code, after := s.State.AdmitInput(k, op, size)
 	if code == "" {
-		return release, nil
+		return input, release, nil
 	}
 	e := problem(code)
 	e.RetryAfter = after
-	return nil, e
-}
-
-func permissionDenied(message string) *ws.Error {
-	return failure(403, "permission_denied", "", message)
+	return nil, nil, e
 }
 
 func unknownModel(model string) *ws.Error {
@@ -138,22 +161,31 @@ func imageError(err error) *ws.Error {
 		return invalidRequest(err)
 	}
 	if errors.Is(err, body.ErrStorage) {
-		return failure(503, "image_body_spool_unavailable", "body", "Images edit request storage is temporarily unavailable.")
+		return problem("image_body_spool_unavailable")
 	}
 	return failure(400, "image_edit_multipart_invalid", "body", "Images edit multipart body could not be read.")
 }
 
 func dispatchError(err error, expired bool) *ws.Error {
+	if errors.Is(err, body.ErrStorage) {
+		return imageError(err)
+	}
 	var p *ws.Error
 	if errors.As(err, &p) {
 		return p
 	}
+	if errors.Is(err, transport.ErrUploadTimeout) {
+		return problem("upstream_upload_timeout")
+	}
+	if errors.Is(err, transport.ErrHeaderTimeout) {
+		return problem("response_header_timeout")
+	}
 	var n net.Error
 	if expired || (errors.As(err, &n) && n.Timeout()) {
-		if errors.Is(err, connector.ErrConnect) {
+		if errors.Is(err, transport.ErrConnection) {
 			return problem("connect_timeout")
 		}
-		return problem("response_header_timeout")
+		return problem("transport_timeout")
 	}
 	return problem("upstream_unavailable")
 }

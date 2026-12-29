@@ -10,6 +10,7 @@ import {
   LOGICAL_CHANNEL,
   OPERATION_RULE,
   UPSTREAM_ACCESS,
+  UPSTREAM_CREDENTIAL,
 } from "@/test/fixtures";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import { OnboardingCandidates } from "./onboarding-candidates";
@@ -20,13 +21,13 @@ const at = CHANNEL_CAPABILITY.updated_at;
 const codexAccess = {
   ...UPSTREAM_ACCESS,
   id: "codex",
-  connector_kind: "codex",
+  provider_kind: "codex",
   name: "Codex account",
 };
 const codexChannel = {
   ...LOGICAL_CHANNEL,
   access_id: codexAccess.id,
-  credential_id: null,
+  credential_id: "c2-oauth",
   id: "c2",
   name: "West",
 };
@@ -51,6 +52,17 @@ function show(
 ) {
   seedAuthenticatedSession();
   server.use(
+    http.get("/console/v1/routing/upstream-credentials", () =>
+      HttpResponse.json([
+        UPSTREAM_CREDENTIAL,
+        {
+          ...UPSTREAM_CREDENTIAL,
+          id: codexChannel.credential_id,
+          provider_kind: codexAccess.provider_kind,
+          kind: "oauth",
+        },
+      ]),
+    ),
     http.get("/console/v1/routing/capabilities", () => HttpResponse.json(capabilities)),
     http.get("/console/v1/routing/logical-channels", () =>
       HttpResponse.json([LOGICAL_CHANNEL, codexChannel]),
@@ -112,7 +124,7 @@ describe("onboarding routing candidates", () => {
       },
     ]);
     expect(screen.getByText("Automatically disabled")).toBeVisible();
-    expect(screen.getByText("Connector operation unavailable")).toBeVisible();
+    expect(screen.getByText("Provider operation unavailable")).toBeVisible();
     expect(screen.queryByRole("group", { name: "Images generation" })).not.toBeInTheDocument();
 
     const choose = screen.getByRole("checkbox", {

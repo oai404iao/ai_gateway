@@ -3,13 +3,14 @@ package topology
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 const (
@@ -26,37 +27,26 @@ const (
 	workspace    = channels + "/{id}/workspace"
 )
 
-func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
+func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, runtime *routing.Runtime) {
 	for _, resource := range []string{groups, accesses, channels, capabilities, profiles, rules, credentials, proxies, templates, summary, workspace} {
 		handler := func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
 			reject := func(status int, message string) {
-				w.WriteHeader(status)
-				_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+				consolehttp.Error(w, status, message)
 			}
-			p, err := svc.Authenticate(r)
-			switch {
-			case errors.Is(err, auth.ErrPasswordChangeRequired):
-				reject(403, "password_change_required")
-				return
-			case err != nil:
-				reject(401, "unauthorized")
-				return
-			case p.Role != "admin":
-				reject(403, "forbidden")
+			if _, ok := auth.RequireAdmin(w, r, svc.Authenticate); !ok {
 				return
 			}
+
 			id := r.PathValue("id")
 			if id != "" {
 				u, err := uuid.Parse(id)
 				if err != nil {
-					reject(400, "request rejected")
+					reject(422, "request rejected")
 					return
 				}
 				id = u.String()
 			}
-			body, tag, err := read(r.Context(), db, sqlite, resource, id)
+			body, tag, err := read(r.Context(), db, sqlite, runtime, resource, id)
 			if errors.Is(err, sql.ErrNoRows) {
 				reject(404, "not found")
 				return
@@ -68,7 +58,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
 			if tag != "" {
 				w.Header().Set("ETag", tag)
 			}
-			_ = json.NewEncoder(w).Encode(body)
+			consolehttp.Write(w, 200, body)
 		}
 		route := "GET /console/v1/" + resource
 		m.HandleFunc(route, handler)
@@ -78,7 +68,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
 	}
 }
 
-func read(ctx context.Context, db *sql.DB, sqlite bool, resource, id string) (any, string, error) {
+func read(ctx context.Context, db *sql.DB, sqlite bool, runtime *routing.Runtime, resource, id string) (any, string, error) {
 	opts := &sql.TxOptions{ReadOnly: true}
 	if !sqlite {
 		opts.Isolation = sql.LevelRepeatableRead
@@ -91,22 +81,21 @@ func read(ctx context.Context, db *sql.DB, sqlite bool, resource, id string) (an
 	s := snapshot{ctx, tx, sqlite}
 	if resource == summary {
 		body, err := s.summary()
+		if err == nil {
+			addDecisions(body["channels"].([]object), runtime)
+		}
 		return body, "", err
 	}
-	if resource == workspace {
-		items, err := s.list(channels, id)
-		if err != nil {
-			return nil, "", err
-		}
-		if len(items) == 0 {
-			return nil, "", sql.ErrNoRows
-		}
-		caps, err := s.capabilities("", id)
-		return object{"channel": items[0], "channel_etag": etag(items[0]), "capabilities": caps}, "", err
+	isWorkspace := resource == workspace
+	if isWorkspace {
+		resource = channels
 	}
 	items, err := s.list(resource, id)
 	if err != nil {
 		return nil, "", err
+	}
+	if resource == channels {
+		addDecisions(items, runtime)
 	}
 	if id == "" {
 		return items, "", nil
@@ -114,7 +103,21 @@ func read(ctx context.Context, db *sql.DB, sqlite bool, resource, id string) (an
 	if len(items) == 0 {
 		return nil, "", sql.ErrNoRows
 	}
+	if isWorkspace {
+		caps, err := s.capabilities("", id)
+		return object{"channel": items[0], "channel_etag": etag(items[0]), "capabilities": caps}, "", err
+	}
 	return items[0], etag(items[0]), nil
+}
+
+func addDecisions(items []object, runtime *routing.Runtime) {
+	for _, row := range items {
+		decisions := []routing.ChannelDecision{}
+		if runtime != nil {
+			decisions = runtime.ChannelDecisions(row["id"].(string))
+		}
+		row["route_decisions"] = decisions
+	}
 }
 
 func etag(row object) string { return strconv.Quote(row["updated_at"].(string)) }

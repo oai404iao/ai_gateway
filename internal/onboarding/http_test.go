@@ -4,22 +4,18 @@ package onboarding
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func check(t *testing.T, err error) {
@@ -30,36 +26,26 @@ func check(t *testing.T, err error) {
 }
 
 func TestSQLiteOnboarding(t *testing.T) {
-	dir := t.TempDir()
-	check(t, os.Chmod(dir, 0700))
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(dir, "test.sqlite"))
-	check(t, err)
-	defer db.Close()
-	testOnboarding(t, db, true)
+	testOnboarding(t, testutil.SQLite(t), true)
+}
+
+func TestPostgresOnboarding(t *testing.T) {
+	testOnboarding(t, testutil.Postgres(t), false)
 }
 
 func testOnboarding(t *testing.T, db *sql.DB, sqlite bool) {
-	dir := t.TempDir()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	check(t, err)
-	private, err := x509.MarshalPKCS8PrivateKey(priv)
-	check(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	check(t, err)
-	cfg := auth.Config{Issuer: "gateway", Audience: "console", KeyID: "test", SigningKeyPath: filepath.Join(dir, "private.pem"), VerificationKeyPath: filepath.Join(dir, "public.pem"), AccessTokenTTLSeconds: 900, RefreshTokenTTLSeconds: 3600}
-	check(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600))
-	check(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
+	cfg := testutil.AuthConfig(t)
 	check(t, auth.BootstrapAdmin(t.Context(), db, sqlite, "owner@example.test", "Owner", "correct horse battery"))
-	svc, err := auth.New(db, sqlite, cfg)
-	check(t, err)
+	svc := testutil.Auth(t, db, sqlite, cfg)
 	mux := http.NewServeMux()
 	svc.Register(mux)
 	reloads := 0
 	Register(mux, db, sqlite, svc, func(context.Context) error { reloads++; return nil })
 	token := ""
+	ctx := t.Context()
 	call := func(method, path, body, etag string, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		r := httptest.NewRequest(method, "/console/v1/"+path, strings.NewReader(body))
+		r := httptest.NewRequestWithContext(ctx, method, "/console/v1/"+path, strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
@@ -90,10 +76,11 @@ func testOnboarding(t *testing.T, db *sql.DB, sqlite bool) {
 	id := uuid.NewString()
 	exec := func(q string, args ...any) { t.Helper(); _, err := db.Exec(q, args...); check(t, err) }
 	exec(`INSERT INTO routing_groups(id,name) VALUES($1,'group')`, id)
-	exec(`INSERT INTO upstream_accesses(id,name,connector_kind,base_url) VALUES($1,'access','general','https://example.test')`, id)
+	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES($1,'access','general','https://example.test')`, id)
 	exec(`INSERT INTO upstream_credentials(id,name,kind,secret,allowed_base_urls) VALUES($1,'key','bearer','SENSITIVE','["https://example.test"]')`, id)
-	exec(`INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name) VALUES($1,$1,$1,$1,'chan')`, id)
-	exec(`INSERT INTO channel_capabilities(id,channel_id,operation,enabled) VALUES($1,$1,'responses',TRUE)`, id)
+	exec(`INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name,allowed_clients,lock_session,upstream_session_header) VALUES($1,$1,$1,$1,'chan','["pi"]',true,'X-Example-Session')`, id)
+	exec(`INSERT INTO channel_capabilities(id,channel_id,operation,enabled,override_document) VALUES($1,$1,'responses',TRUE,
+ '{"version":1,"api_format":"open_ai_responses","request_headers":{"remove":["x-example-SESSION"]}}')`, id)
 	stamp := func(q string) string { t.Helper(); var s string; check(t, db.QueryRow(q).Scan(&s)); return s }
 	count := func(q string, n int) {
 		t.Helper()
@@ -111,7 +98,15 @@ func testOnboarding(t *testing.T, db *sql.DB, sqlite bool) {
 		return fmt.Sprintf(`{"model":{%s},"operations":[{"operation":"responses","rule_updated_at":%s,"candidates":[%s]}]}`, choice, version, strings.Join(candidates, ","))
 	}
 	manual := `"create":` + create
+	call("POST", route, post(manual, "null", target("wire", 1, true)), "", 422)
+	now := "now()"
+	if sqlite {
+		now = "ag_now()"
+	}
+	exec(`UPDATE channel_capabilities SET override_document='{}',updated_at=` + now)
+	capVersion = stamp(`SELECT updated_at FROM channel_capabilities`)
 	first := post(manual, "null", target("wire", 1, true))
+	call("POST", route, strings.Replace(first, `"priority"`, `"auto"`, 1), "", 422)
 	for _, s := range []string{post(manual, "null", target("wire", 1, true), target("missing", 3, false)), post(manual, "null", target("wire", 1, true), target("wire", 1, true)), strings.Replace(first, `"rule_updated_at":null,`, "", 1), strings.Replace(first, "responses", "responses-ws", 1), strings.Replace(first, "1.25", "-1", 1)} {
 		call("POST", route, s, "", 422)
 	}
@@ -124,11 +119,13 @@ func testOnboarding(t *testing.T, db *sql.DB, sqlite bool) {
 	var response struct {
 		ID string `json:"model_id"`
 	}
-	check(t, json.Unmarshal(call("POST", route, first, "", 200).Body.Bytes(), &response))
+	aboveDefaultLimit := first + strings.Repeat(" ", (256<<10)+1-len(first))
+	check(t, json.Unmarshal(call("POST", route, aboveDefaultLimit, "", 200).Body.Bytes(), &response))
 	if uuid.Validate(response.ID) != nil {
 		t.Fatal(response)
 	}
 	count("audit_logs WHERE actor_type='user'", 4)
+	count(`upstream_channels WHERE CAST(allowed_clients AS text)='["pi"]' AND lock_session AND upstream_session_header='X-Example-Session'`, 1)
 	if stamp(`SELECT CAST(count(DISTINCT correlation_id) AS TEXT) FROM audit_logs WHERE actor_type='user'`) != "1" {
 		t.Fatal("expected one correlation")
 	}
@@ -149,10 +146,6 @@ func testOnboarding(t *testing.T, db *sql.DB, sqlite bool) {
 	call("POST", route, post(existing, ruleVersion(), target("wire", 1, false)), "", 409)
 	capVersion = stamp(`SELECT updated_at FROM channel_capabilities`)
 	call("POST", route, post(existing, "null", target("wire", 1, false)), "", 409)
-	now := "now()"
-	if sqlite {
-		now = "ag_now()"
-	}
 	exec(`UPDATE model_operation_rules SET enabled=FALSE,updated_at=` + now)
 	exec(`UPDATE model_capability_tiers SET strategy='weighted_round_robin'`)
 	exec(`UPDATE model_capability_candidates SET weight=7`)
@@ -176,6 +169,21 @@ func testOnboarding(t *testing.T, db *sql.DB, sqlite bool) {
 	call("POST", route, post(existing, version, target("third", 4, true), target("fourth", 4, true)), "", 200)
 	count("audit_logs WHERE actor_type='user'", 9)
 	count("model_capability_candidates", 5)
+	capVersion = stamp(`SELECT updated_at FROM channel_capabilities`)
+	version = ruleVersion()
+	models := stamp(`SELECT available_models FROM channel_capabilities`)
+	before := reloads
+	empty, err := provider.NewRegistry()
+	check(t, err)
+	ctx = provider.WithRegistry(t.Context(), empty)
+	call("POST", route, post(existing, version, target("downgraded", 5, true)), "", 422)
+	ctx = t.Context()
+	count("model_capability_candidates", 5)
+	count("model_capability_tiers", 3)
+	count("audit_logs WHERE actor_type='user'", 9)
+	if reloads != before || ruleVersion() != version || stamp(`SELECT available_models FROM channel_capabilities`) != models || stamp(`SELECT updated_at FROM channel_capabilities`) != capVersion {
+		t.Fatal("unregistered provider changed existing routing configuration")
+	}
 	call("GET", "models/"+uuid.NewString()+"/workspace", "", "", 404)
 	call("POST", route, post(`"catalog":{"provider_id":"x","model_id":"y","preview_token":"bad"}`, "null", target("wire", 1, false)), "", 422)
 	exec(`INSERT INTO users(id,email,display_name,password_hash) SELECT $1,'reader@example.test','Member',password_hash FROM users WHERE role='admin'`, uuid.NewString())

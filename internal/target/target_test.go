@@ -32,3 +32,22 @@ func TestValidHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestValidSessionHeader(t *testing.T) {
+	for _, name := range []string{
+		"", " Foo", "A:B", "x\n", "{{name}}", "Authorization", "COOKIE", "X-Api-Key", "user-Agent", "Originator",
+		"X-Client-Request-Id", "X-Forwarded-For", "X-Stainless-OS", "Content-Type", "OpenAI-Beta", "X-Gateway-Client",
+		"X-Authorization", "X-Goog-Api-Key", "Proxy-Authorization", "X-Real-Ip", "Traceparent", "X-Correlation-ID",
+		"Content-Range", "If-Range", "Expect", "HTTP2-Settings", "Sec-WebSocket-Protocol", "Accept-Language",
+		"Idempotency-Key", "x-Idempotency-KEY",
+	} {
+		if ValidSessionHeader(name) {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	for _, name := range []string{"Session-ID", "session_id", "X-Session-ID", "CommandCodeSessionId", "CommandCode-Session-Id"} {
+		if !ValidSessionHeader(name) {
+			t.Errorf("rejected %q", name)
+		}
+	}
+}

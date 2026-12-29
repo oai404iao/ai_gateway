@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -41,7 +40,7 @@ func TestPersistedErrorSummary(t *testing.T) {
 		{"multi-line SSE", "sse", 200, `data: {"type":"error","message":"Quota exceeded.\nAuthorization: Bearer secret","code":"untrusted_header_value"}` + "\n\n", "untrusted_header_value", "Quota exceeded.\nAuthorization: Bearer secret"},
 		{"no message", "non_stream", 400, `{"error":{"code":"unsupported","param":"x"}}`, "unsupported", ""},
 		{"empty error", "non_stream", 502, "", "upstream_http_error", "The upstream returned HTTP 502."},
-		{"missing terminal", "sse", 200, "data: {}\n\n", "upstream_body_error", "The upstream stream ended without a terminal event."},
+		{"missing terminal", "sse", 200, "data: {}\n\n", "upstream_incomplete", "The upstream stream ended without a terminal event."},
 		{"success", "non_stream", 200, `{"message":"Rate limit exceeded.","usage":{"input_tokens":1,"output_tokens":2}}`, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,18 +73,15 @@ func TestPersistedErrorSummary(t *testing.T) {
 				io.WriteString(w, tc.payload)
 			}))
 			defer mock.Close()
-			bin, base := "", mock.URL
-			if strings.HasPrefix(tc.protocol, "codex-") {
-				bin = os.Getenv("GATEWAY_TEST_CONNECTOR")
-				if bin == "" {
-					t.Skip("set GATEWAY_TEST_CONNECTOR for real connector errors")
-				}
+			base := mock.URL
+			codex := strings.HasPrefix(tc.protocol, "codex-")
+			if codex {
 				base += "/api"
 			}
-			s, url := relayFixture(t, ctx, bin, base, func(snap *routing.Snapshot) {
-				if bin == "" {
+			s, url := relayFixture(t, ctx, base, func(snap *routing.Snapshot) {
+				if !codex {
 					for _, r := range snap.Routes {
-						r.Candidates[0].Connector = "general"
+						r.Candidates[0].Provider = "general"
 						r.Candidates[0].Auth = "bearer"
 					}
 				}

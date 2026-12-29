@@ -6,8 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,9 +15,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/billing"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/store"
 )
-
-const timestamp = "2006-01-02T15:04:05.000000Z"
 
 type catalog struct {
 	db     *sql.DB
@@ -30,38 +29,23 @@ type catalog struct {
 
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error) {
 	c := catalog{db, sqlite, svc, reload}
-	for _, route := range []string{"GET /console/v1/model-options", "GET /console/v1/models", "GET /console/v1/models/{id}", "POST /console/v1/models", "PUT /console/v1/models/{id}", "DELETE /console/v1/models/{id}"} {
+	m.HandleFunc("GET /console/v1/model-options", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := auth.RequireSession(w, r, svc.Authenticate); ok {
+			c.options(w, r)
+		}
+	})
+	for _, route := range []string{"GET /console/v1/models", "GET /console/v1/models/{id}", "POST /console/v1/models", "PUT /console/v1/models/{id}", "DELETE /console/v1/models/{id}"} {
 		m.HandleFunc(route, c.handle)
 	}
 }
 
-func write(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
 func reject(w http.ResponseWriter, code int) {
-	write(w, code, map[string]string{"error": http.StatusText(code)})
+	consolehttp.Error(w, code, http.StatusText(code))
 }
 
 func (c catalog) handle(w http.ResponseWriter, r *http.Request) {
-	user, err := c.auth.Authenticate(r)
-	if err != nil {
-		if errors.Is(err, auth.ErrPasswordChangeRequired) {
-			reject(w, 403)
-		} else {
-			reject(w, 401)
-		}
-		return
-	}
-	if r.URL.Path == "/console/v1/model-options" {
-		c.options(w, r)
-		return
-	}
-	if user.Role != "admin" {
-		reject(w, 403)
+	user, ok := auth.RequireAdmin(w, r, c.auth.Authenticate)
+	if !ok {
 		return
 	}
 	id := r.PathValue("id")
@@ -79,27 +63,17 @@ func (c catalog) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	var version time.Time
 	if id != "" {
-		tag := r.Header.Get("If-Match")
-		if len(r.Header.Values("If-Match")) != 1 || !strings.HasPrefix(tag, `"`) || !strings.HasSuffix(tag, `Z"`) {
-			reject(w, 422)
-			return
-		}
-		version, err = time.Parse(time.RFC3339Nano, tag[1:len(tag)-1])
-		if err != nil {
+		var matched bool
+		version, matched = consolehttp.IfMatch(r)
+		if !matched {
 			reject(w, 422)
 			return
 		}
 	}
 	var input modelInput
 	if r.Method != http.MethodDelete {
-		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || media != "application/json" {
-			reject(w, 415)
-			return
-		}
-		raw, err := io.ReadAll(r.Body)
-		if err != nil {
-			reject(w, 413)
+		raw, err := consolehttp.Body(r, consolehttp.ConsoleLimitOnly)
+		if consolehttp.RequestError(w, err) {
 			return
 		}
 		if input.decode(raw) != nil {
@@ -109,15 +83,17 @@ func (c catalog) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := c.mutate(r.Context(), user, id, version, input, r.Method)
 	if err != nil {
-		var pg interface{ SQLState() string }
+
 		switch {
-		case errors.As(err, &pg) && (pg.SQLState() == "40001" || pg.SQLState() == "23505"):
+		case errors.Is(err, auth.ErrForbidden):
+			reject(w, 403)
+		case store.IsConflict(err):
 			reject(w, 409)
 		case errors.Is(err, sql.ErrNoRows):
 			reject(w, 404)
 		case errors.Is(err, errConflict):
 			reject(w, 409)
-		case errors.Is(err, errInvalid):
+		case errors.Is(err, errInvalid), errors.Is(err, routing.ErrInvalidConfig):
 			reject(w, 422)
 		default:
 			reject(w, 500)
@@ -125,10 +101,10 @@ func (c catalog) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.reload != nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+		ctx, cancel := routing.CompletionContext(r.Context(), 30*time.Second)
 		defer cancel()
 		if c.reload(ctx) != nil {
-			write(w, 503, map[string]string{"error": "model saved but runtime reload failed", "id": result.ID, "correlation_id": result.Correlation})
+			consolehttp.Write(w, 503, map[string]string{"error": "model saved but runtime reload failed", "id": result.ID, "correlation_id": result.Correlation})
 			return
 		}
 	}
@@ -136,7 +112,7 @@ func (c catalog) handle(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		status = http.StatusCreated
 	}
-	write(w, status, result)
+	consolehttp.Write(w, status, result)
 }
 
 func (c catalog) options(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +136,7 @@ func (c catalog) options(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slices.Sort(names)
-	write(w, 200, names)
+	consolehttp.Write(w, 200, names)
 }
 
 type model struct {
@@ -220,8 +196,8 @@ func (c catalog) read(w http.ResponseWriter, r *http.Request, id string) {
 			reject(w, 500)
 			return
 		}
-		w.Header().Set("ETag", `"`+updated.UTC().Format(timestamp)+`"`)
-		write(w, 200, m)
+		w.Header().Set("ETag", `"`+updated.UTC().Format(consolehttp.Micros)+`"`)
+		consolehttp.Write(w, 200, m)
 		return
 	}
 	rows, err := c.db.QueryContext(ctx, selectModel+` WHERE deleted_at IS NULL ORDER BY id`)
@@ -243,7 +219,7 @@ func (c catalog) read(w http.ResponseWriter, r *http.Request, id string) {
 		reject(w, 500)
 		return
 	}
-	write(w, 200, models)
+	consolehttp.Write(w, 200, models)
 }
 
 type modelInput struct {
@@ -262,12 +238,7 @@ type modelInput struct {
 }
 
 func (in *modelInput) decode(raw []byte) error {
-	if !utf8.Valid(raw) || !json.Valid(raw) || bytes.Contains(raw, []byte(`\u0000`)) {
-		return errInvalid
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	if d.Decode(in) != nil || in.Enabled == nil || in.Effective == nil || in.Unit <= 0 || strings.TrimSpace(in.Source) == "" || strings.TrimSpace(in.Name) == "" || utf8.RuneCountInString(in.Source) > 300 || utf8.RuneCountInString(in.Name) > 300 || in.Provider != nil && utf8.RuneCountInString(*in.Provider) > 200 {
+	if bytes.Contains(raw, []byte(`\u0000`)) || !consolehttp.Decode(raw, in) || in.Enabled == nil || in.Effective == nil || in.Unit <= 0 || strings.TrimSpace(in.Source) == "" || strings.TrimSpace(in.Name) == "" || utf8.RuneCountInString(in.Source) > 300 || utf8.RuneCountInString(in.Name) > 300 || in.Provider != nil && utf8.RuneCountInString(*in.Provider) > 200 {
 		return errInvalid
 	}
 	if bytes.Equal(in.Payload, []byte("null")) {

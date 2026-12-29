@@ -6,11 +6,7 @@ import { http, HttpResponse } from "msw";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
 import { server, seedAuthenticatedSession } from "@/test/msw";
-import {
-  CONNECTOR_PLUGINS,
-  UPSTREAM_CREDENTIAL,
-  UPSTREAM_CREDENTIAL_DETAIL,
-} from "@/test/fixtures";
+import { PROVIDERS, UPSTREAM_CREDENTIAL, UPSTREAM_CREDENTIAL_DETAIL } from "@/test/fixtures";
 import type { UpstreamCredentialInput } from "@/api/types";
 
 function renderAt(id: string) {
@@ -26,21 +22,74 @@ function renderAt(id: string) {
 }
 
 describe("upstream credential management", () => {
-  it("assigns a static credential to a registered plugin without offering Codex impersonation", async () => {
-    let submitted: UpstreamCredentialInput | undefined;
+  it("shows balance-only quota on a static credential without inventing windows", async () => {
     server.use(
-      http.get("/console/v1/system/connectors", () =>
+      http.get("/console/v1/system/providers", () =>
         HttpResponse.json([
-          ...CONNECTOR_PLUGINS,
-          {
-            id: "acme",
-            version: "1.0.0",
-            abi_version: 1,
-            built_in: false,
-            operations: ["responses"],
-          },
+          { ...PROVIDERS[0], capabilities: { ...PROVIDERS[0].capabilities, quota_read: true } },
         ]),
       ),
+      http.get("/console/v1/routing/upstream-credentials/:id/quota", () =>
+        HttpResponse.json({
+          snapshot: {
+            observed_at: UPSTREAM_CREDENTIAL.updated_at,
+            balances: [
+              {
+                id: "paid",
+                kind: "purchased",
+                scope: { kind: "workspace" },
+                remaining: "0",
+                unit: { kind: "currency", currency: "USD" },
+              },
+              {
+                id: "promo",
+                kind: "promotional",
+                scope: {},
+                unit: { kind: "credit", credit_id: "pts" },
+              },
+              {
+                id: "plan",
+                kind: "included",
+                scope: {},
+                unlimited: true,
+                unit: { kind: "request" },
+              },
+              {
+                id: "credits",
+                kind: "unknown",
+                scope: {},
+                remaining: "0.00",
+                has_credits: true,
+                unlimited: true,
+                unit: { kind: "credit", credit_id: "codex" },
+              },
+            ],
+            funding: [
+              {
+                id: "extra_credits",
+                kind: "extra_credits",
+                scope: {},
+                balance_ids: ["credits"],
+                availability: "exhausted",
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    renderAt(UPSTREAM_CREDENTIAL.id);
+    expect(await screen.findByText("0 USD")).toBeVisible();
+    expect(screen.getByText("Unknown pts")).toBeVisible();
+    expect(screen.getByText("Provider flags: unlimited=true")).toBeVisible();
+    expect(screen.getByText("0.00 Codex Credits")).toBeVisible();
+    expect(screen.getByText("Provider flags: has_credits=true · unlimited=true")).toBeVisible();
+    expect(screen.getByText("Extra Credits · exhausted")).toBeVisible();
+    expect(screen.queryByText(/Credits available/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reset quota/i })).not.toBeInTheDocument();
+  });
+  it("assigns a static credential to a registered provider without offering Codex impersonation", async () => {
+    let submitted: UpstreamCredentialInput | undefined;
+    server.use(
       http.post("/console/v1/routing/upstream-credentials", async ({ request }) => {
         submitted = (await request.json()) as UpstreamCredentialInput;
         return HttpResponse.json({ id: UPSTREAM_CREDENTIAL.id }, { status: 201 });
@@ -48,14 +97,14 @@ describe("upstream credential management", () => {
     );
     const user = userEvent.setup();
     renderAt("new");
-    await user.type(await screen.findByLabelText("Name"), "Plugin credential");
+    await user.type(await screen.findByLabelText("Name"), "Provider credential");
     await user.type(screen.getByLabelText("Credential secret"), "test-secret");
     await user.type(screen.getByLabelText("Allowed Base URLs"), "https://api.example.test");
-    await user.click(screen.getByRole("combobox", { name: "Connector" }));
-    expect(screen.queryByRole("option", { name: "Codex" })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole("option", { name: "acme" }));
+    await user.click(screen.getByRole("combobox", { name: "Provider" }));
+    expect(screen.queryByRole("option", { name: /codex/i })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("option", { name: "General" }));
     await user.click(screen.getByRole("button", { name: "Save credential" }));
-    await waitFor(() => expect(submitted?.connector_kind).toBe("acme"));
+    await waitFor(() => expect(submitted?.provider_kind).toBe("general"));
     expect(submitted?.kind).toBe("bearer");
   });
   it("creates a scoped credential without reselecting the default authentication type", async () => {
@@ -79,7 +128,7 @@ describe("upstream credential management", () => {
       expect(submitted).toEqual({
         name: "Reusable identity",
         kind: "bearer",
-        connector_kind: "general",
+        provider_kind: "general",
         header_name: null,
         secret: "test-new-secret",
         allowed_base_urls: ["https://api.example.test"],
@@ -88,21 +137,9 @@ describe("upstream credential management", () => {
     );
   });
 
-  it("creates from a plugin tab without reselecting the connector", async () => {
+  it("creates from a provider tab without reselecting the provider", async () => {
     let submitted: UpstreamCredentialInput | undefined;
     server.use(
-      http.get("/console/v1/system/connectors", () =>
-        HttpResponse.json([
-          ...CONNECTOR_PLUGINS,
-          {
-            id: "acme",
-            version: "1.0.0",
-            abi_version: 1,
-            built_in: false,
-            operations: ["responses"],
-          },
-        ]),
-      ),
       http.post("/console/v1/routing/upstream-credentials", async ({ request }) => {
         submitted = (await request.json()) as UpstreamCredentialInput;
         return HttpResponse.json(
@@ -112,25 +149,25 @@ describe("upstream credential management", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAt("?connector=acme");
+    renderAt("?provider=general");
     await user.click(await screen.findByRole("button", { name: "New credential" }));
-    expect(await screen.findByRole("combobox", { name: "Connector" })).toHaveTextContent("acme");
-    await user.type(screen.getByLabelText("Name"), "Scoped to plugin");
+    expect(await screen.findByRole("combobox", { name: "Provider" })).toHaveTextContent(/general/i);
+    await user.type(screen.getByLabelText("Name"), "Scoped to provider");
     await user.type(screen.getByLabelText("Credential secret"), "test-secret");
     await user.type(screen.getByLabelText("Allowed Base URLs"), "https://api.example.test");
     await user.click(screen.getByRole("button", { name: "Save credential" }));
-    await waitFor(() => expect(submitted?.connector_kind).toBe("acme"));
+    await waitFor(() => expect(submitted?.provider_kind).toBe("general"));
   });
 
-  it.each(["uninstalled", "codex"])(
-    "requires a valid static connector for a %s create link",
+  it.each(["unknown", "codex"])(
+    "requires a valid static provider for a %s create link",
     async (requested) => {
       const user = userEvent.setup();
-      renderAt(`new?connector=${requested}`);
-      expect(await screen.findByText("Choose an available connector.")).toBeVisible();
+      renderAt(`new?provider=${requested}`);
+      expect(await screen.findByText("Choose an available provider.")).toBeVisible();
       const save = screen.getByRole("button", { name: "Save credential" });
       expect(save).toBeDisabled();
-      await user.click(screen.getByRole("combobox", { name: "Connector" }));
+      await user.click(screen.getByRole("combobox", { name: "Provider" }));
       await user.click(await screen.findByRole("option", { name: "General" }));
       expect(save).toBeEnabled();
     },
@@ -179,7 +216,8 @@ describe("upstream credential management", () => {
         return HttpResponse.json(current, { headers: { ETag: `"${current.updated_at}"` } });
       }),
       http.put(path, async ({ request }) => {
-        const { name } = (await request.json()) as { name: string };
+        const input = (await request.json()) as UpstreamCredentialInput;
+        const { name } = input;
         const ifMatch = request.headers.get("if-match");
         writes.push({ ifMatch, name });
         return ifMatch === `"${editedElsewhere.updated_at}"`
@@ -192,6 +230,7 @@ describe("upstream credential management", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Name")).toHaveValue(UPSTREAM_CREDENTIAL.name),
     );
+    await user.type(screen.getByLabelText("Name"), " renamed");
     await user.click(screen.getByRole("button", { name: "Save credential" }));
     expect(
       await screen.findByText(
@@ -200,7 +239,10 @@ describe("upstream credential management", () => {
     ).toBeInTheDocument();
     expect(await screen.findByDisplayValue(editedElsewhere.name)).toBeVisible();
     expect(writes).toEqual([
-      { ifMatch: `"${UPSTREAM_CREDENTIAL.updated_at}"`, name: UPSTREAM_CREDENTIAL.name },
+      {
+        ifMatch: `"${UPSTREAM_CREDENTIAL.updated_at}"`,
+        name: `${UPSTREAM_CREDENTIAL.name} renamed`,
+      },
     ]);
     await user.click(screen.getByRole("button", { name: "Save credential" }));
     await waitFor(() => expect(writes).toHaveLength(2));
@@ -210,17 +252,48 @@ describe("upstream credential management", () => {
     });
   });
 
-  it.each([
-    ["codex", "codex_oauth"],
-    ["acme", "host_oauth"],
-  ])("keeps %s OAuth credentials read-only in the generic detail page", async (connector, kind) => {
+  it("shows OAuth authentication separately from quota on the generic detail page", async () => {
     server.use(
+      http.get("/console/v1/routing/upstream-credentials/oauth/:id", () =>
+        HttpResponse.json(
+          { auth_status: "uncertain", access_token_expires_at: UPSTREAM_CREDENTIAL.updated_at },
+          { headers: { ETag: '"1"' } },
+        ),
+      ),
+      http.get("/console/v1/routing/upstream-credentials/:id/quota", () =>
+        HttpResponse.json({
+          snapshot: {
+            observed_at: UPSTREAM_CREDENTIAL.updated_at,
+            limits: [
+              {
+                id: "spend_control",
+                scope: { kind: "account" },
+                period: { kind: "unknown" },
+                state: "exhausted",
+                unit: { kind: "credit", credit_id: "codex" },
+                used: "1.2300",
+                capacity: "1.2300",
+                remaining_percent: "0",
+              },
+            ],
+            balances: [
+              {
+                id: "credits",
+                kind: "purchased",
+                unit: { kind: "credit", credit_id: "pts" },
+                remaining: "2.500",
+                scope: {},
+              },
+            ],
+          },
+        }),
+      ),
       http.get("/console/v1/routing/upstream-credentials/:id", () =>
         HttpResponse.json(
           {
             ...UPSTREAM_CREDENTIAL_DETAIL,
-            connector_kind: connector,
-            kind,
+            provider_kind: "codex",
+            kind: "oauth",
             provider_managed: true,
             secret: null,
           },
@@ -232,9 +305,13 @@ describe("upstream credential management", () => {
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Back to credentials" })).toHaveAttribute(
         "href",
-        `/admin/routing/upstream-credentials?connector=${connector}`,
+        "/admin/routing/upstream-credentials?provider=codex",
       ),
     );
+    expect(await screen.findByText("Token refresh uncertain")).toBeVisible();
+    expect(await screen.findByText("2.500 pts")).toBeVisible();
+    expect(screen.getByText("Spending limit · exhausted")).toBeVisible();
+    expect(screen.getByText("1.2300 / 1.2300 Codex Credits · 0% remaining")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save credential" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete credential" })).not.toBeInTheDocument();
   });

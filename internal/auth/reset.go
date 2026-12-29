@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 func (s *Service) handleReset(w http.ResponseWriter, r *http.Request) {
@@ -17,17 +19,17 @@ func (s *Service) handleReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Purpose != "password_change" {
-		reject(w, 409, "password_reset_not_required")
+		consolehttp.Error(w, 409, "password_reset_not_required")
 		return
 	}
 	var in struct {
 		NewPassword string `json:"new_password"`
 	}
-	if !s.readJSON(w, r, &in) {
+	if !consolehttp.Read(w, r, s.cfg.AuthBodyBytes, &in) {
 		return
 	}
 	if !validPassword(in.NewPassword) {
-		reject(w, 422, "request rejected")
+		consolehttp.Error(w, 422, "request rejected")
 		return
 	}
 	select {
@@ -43,7 +45,7 @@ func (s *Service) handleReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if verifyPassword(old, in.NewPassword) {
-		reject(w, 422, "new_password_matches_temporary")
+		consolehttp.Error(w, 422, "new_password_matches_temporary")
 		return
 	}
 	hash, err := HashPassword(in.NewPassword)
@@ -88,7 +90,14 @@ func (s *Service) reset(ctx context.Context, c claims, hash string, agent any) (
 	if err != nil {
 		return issued{}, err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_user_id,actor_type,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id,occurred_at) VALUES($1,$2,'user',$3,'complete_password_reset','user',$2,'{"password_change_required":true}','{"password_change_required":false}',$4,$5)`, uuid.NewString(), u.ID, u.Role, uuid.NewString(), now)
+	err = audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.User(u.ID, u.Role),
+		Action: "complete_password_reset", ObjectType: "user", ObjectID: u.ID,
+		CorrelationID: uuid.NewString(),
+		Before:        `{"password_change_required":true}`,
+		After:         `{"password_change_required":false}`,
+		OccurredAt:    now,
+	})
 	if err != nil {
 		return issued{}, err
 	}

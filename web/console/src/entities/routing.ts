@@ -8,6 +8,7 @@ import type {
   ChannelModelDiscoveryInput,
   ChannelModelDiscoveryResponse,
   LogicalChannelInput,
+  LogicalChannelUpdateInput,
   LogicalChannelView,
   LogicalChannelWorkspaceView,
   ModelRuleCreateInput,
@@ -142,7 +143,9 @@ export const logicalChannelQueryOptions = makeDetailQueryOptions<
   ReturnType<typeof routingKeys.logicalChannelDetail>
 >(LOGICAL_CHANNELS_PATH, routingKeys.logicalChannelDetail);
 
-export const useLogicalChannels = makeList(logicalChannelsQueryOptions);
+export function useLogicalChannels(enabled = true) {
+  return useQuery({ ...logicalChannelsQueryOptions(enabled), refetchInterval: 30_000 });
+}
 export const useLogicalChannel = makeDetail(logicalChannelQueryOptions);
 export function useLogicalChannelWorkspace(id?: string) {
   return useQuery({
@@ -161,11 +164,15 @@ export const useCreateLogicalChannel = makeCreate<LogicalChannelInput, MutationR
 export function useUpdateLogicalChannel(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ input, ifMatch }: { input: LogicalChannelInput; ifMatch: string }) =>
+    mutationFn: ({ input, ifMatch }: { input: LogicalChannelUpdateInput; ifMatch: string }) =>
       apiPut<MutationResponse>(`${LOGICAL_CHANNELS_PATH}/${id}`, input, ifMatch),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: routingKeys.logicalChannels });
-      void queryClient.invalidateQueries({ queryKey: routingKeys.logicalChannelDetail(id) });
+      void queryClient.invalidateQueries({ queryKey: routingKeys.logicalChannels, exact: true });
+      void queryClient.invalidateQueries({
+        queryKey: routingKeys.logicalChannelDetail(id),
+        refetchType: "none",
+      });
+      void queryClient.invalidateQueries({ queryKey: TOPOLOGY_SUMMARY_KEY });
       void queryClient.invalidateQueries({ queryKey: routingKeys.capabilities });
     },
   });
@@ -354,5 +361,5 @@ export function topologySummaryQueryOptions() {
 }
 
 export function useTopologySummary(enabled = true) {
-  return useQuery({ ...topologySummaryQueryOptions(), enabled });
+  return useQuery({ ...topologySummaryQueryOptions(), enabled, refetchInterval: 30_000 });
 }

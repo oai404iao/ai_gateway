@@ -31,16 +31,16 @@ go mod download
 
 ```bash
 umask 077
-mkdir -p ./config ./data/go-request-log
+mkdir -p ./config
 openssl rand -hex 32 > ./config/postgres-password
 chmod 600 ./config/postgres-password
 cp config.example.toml ./config/config.toml
 docker compose up -d
 ```
 
-默认读取 `./config/config.toml`，相对路径以工作目录为准。不要提交密码和运行配置。内置 `general` 不需要连接器。Codex 只需要[预编译的配套程序](../user/connector-plugins.md)。
+默认读取 `./config/config.toml`，相对路径以工作目录为准。不要提交密码和运行配置。两种供应商默认都不需要[外部传输服务](../user/connector-plugins.md)。
 
-测试旧版数据时使用隔离副本。先用旧版排空日志，再换新的 Go 日志目录。详见[迁移手册](go-gateway-migration.md)。
+新建独立开发库，或使用已有的 Go 基线库。网关拒绝打开不兼容的非空库，详见[升级与恢复](../user/upgrades.md)。
 
 若主 checkout 已运行开发 PostgreSQL，复用该实例，而不是从不同 worktree 启动争用固定端口的
 Compose 项目。
@@ -61,54 +61,55 @@ go run ./cmd/gateway
 | --- | --- |
 | `cmd/gateway/`、`internal/config/` | 启动、配置、管理员命令和停机 |
 | `internal/relay/`、`internal/ws/`、`internal/routing/` | HTTP、SSE、WebSocket 和路由快照 |
-| `internal/connector/` | 外部子进程的校验、启动和本地协议 |
-| `internal/store/`、`migrations/` | 数据库生命周期和历史 SQL |
-| `internal/journal/`、`internal/ledger/`、`internal/billing/` | 持久意图、计量、结算和定价 |
+| `internal/provider/` | 供应商协议、认证和响应解析 |
+| `internal/transport/` | HTTP 与 WebSocket 传输 |
+| `internal/store/`、`migrations/` | 数据库生命周期、Go 基线和增量迁移 |
+| `internal/ledger/`、`internal/billing/` | 持久意图、计量、结算和定价 |
 | `internal/console/`、`web/console/` | 管理接口注册和 React 界面 |
-| `e2e/go_parity/` | 历史契约、隔离双库和旧版交接测试 |
+| `e2e/go_parity/` | 接口契约、隔离双库、基线清单和不兼容履历拒绝测试 |
 
 ## 选择验证层级
 
-以下是常用入口；涉及多个区域时合并对应检查，完整要求见 [`AGENTS.md`](../../AGENTS.md)。
+涉及多个区域时合并对应检查，提交要求见 [`AGENTS.md`](../../AGENTS.md)。含 Console 构建或静态检查的命令先运行 `pnpm --dir web/console install --frozen-lockfile`。
 
-### 文档
+| 修改内容 | 本地入口 |
+| --- | --- |
+| 文档和工作流 | `make check-docs` |
+| 常规静态检查 | `make check-fast` |
+| 核心算法 | `make test-core` |
+| 关键业务回归 | `make test-critical` |
+| Gateway 完整测试与 Race | `make verify-go` |
+| 双数据库黑盒验证 | `make verify-parity` |
+| Console 与嵌入资源 | `make verify-console` |
+| Rust 传输 | `make verify-transport` |
+| 本地部署验收 | `make verify-cutover` |
 
-```bash
-git diff --check
-python3 scripts/check-docs.py
-```
+`test-core` 和 `test-critical` 用于开发时快速反馈，不能替代完整验证。测试选择以 [Makefile](../../Makefile) 为准。各项与 CI 的关系见[持续集成](continuous-integration.md)。
 
 ### Go 与双后端
 
+不设 `AI_GATEWAY_LEDGER_TEST_POSTGRES` 时，可切换后端的测试使用 SQLite，依赖该变量的 PostgreSQL 专项跳过。要覆盖 PostgreSQL，先准备可创建、删除临时库的隔离测试实例。只接受 `127.0.0.1` 上的 `postgres` 管理库，禁止指向部署实例。将下面的用户和端口替换为测试实例的值：
+
 ```bash
-pnpm --dir web/console install --frozen-lockfile
-make check-fast
+export AI_GATEWAY_LEDGER_TEST_POSTGRES='postgres://test@127.0.0.1:5432/postgres?sslmode=disable'
+export OAUTH_TEST_POSTGRES=1
 make verify-go
-make verify-parity
 ```
 
-`make verify-parity` 先构建带 Console 的 `bin/ai-gateway`。测试只连接回环模拟服务，要求本机 Docker 已有 `postgres:18.4-alpine`。要演练停机交接，在命令前指定 `GATEWAY_HANDOFF_FROM`，值为支持 SQLite 的旧版 Gateway 绝对路径。旧版创建临时库并转发第一笔请求，Go 使用新的日志目录接管，再处理第二笔并重启对账。
+设置管理库地址后，`make verify-go` 在普通和 Race 测试后临时取消该变量，用 SQLite 再跑启动、优雅停机和关键转发回归。额外两组不启用 Race。
 
-设置 `GATEWAY_TEST_CONNECTOR` 为受信任的本机连接器绝对路径后，`go test -race ./internal/connector ./internal/relay ./internal/pluginadmin` 会运行跨进程测试。未指定时跳过真实子进程用例。`OAUTH_TEST_POSTGRES=1` 打开 OAuth 临时容器测试。`AI_GATEWAY_LEDGER_TEST_POSTGRES` 只接受可创建临时库的回环测试地址，如 `postgres://test@127.0.0.1:5432/postgres?sslmode=disable`。禁止指向部署实例。
+`OAUTH_TEST_POSTGRES=1` 单独启用 OAuth 临时容器测试。`make verify-parity` 不需要这两个变量，它构建带 Console 的 `bin/ai-gateway`，自行准备 SQLite 文件、PostgreSQL 容器和回环模拟服务。两种容器测试都要求本机 Docker 已有 `postgres:18.4-alpine`。
 
-完整本地交接使用 `make verify-cutover`。先设置 `GATEWAY_HANDOFF_FROM` 和 `GATEWAY_TEST_CONNECTOR`，再将 `GATEWAY_TEST_IMAGE` 指向本地构建的 Gateway 镜像。需要本机 Docker、可用的 systemd 用户管理器、uv 和 Playwright Chromium。此命令只新建临时实例，不会替换已安装的服务。
+本地部署验证使用 `make verify-cutover`。将 `GATEWAY_TEST_IMAGE` 指向本地构建的 Gateway 镜像。需要本机 Docker、可用的 systemd 用户管理器、uv 和 Playwright Chromium。此命令只新建临时实例，不会替换已安装的服务。
 
 ### Console 与 API 契约
-
-```bash
-pnpm --dir web/console install --frozen-lockfile
-pnpm --dir web/console typecheck
-pnpm --dir web/console lint
-pnpm --dir web/console test
-pnpm --dir web/console build
-```
 
 修改 Console API 时，先改 [OpenAPI](../openapi/console-v1.yaml)，再运行：
 
 ```bash
 pnpm --dir web/console generate:api
-pnpm --dir web/console generate:api:check
-go test ./internal/console ./e2e/go_parity
+make verify-console
+make verify-parity
 ```
 
 生成声明不能手改。浏览器流程、嵌入式资源和 API mock 的选择见[前端指南](../../web/console/README.md)。

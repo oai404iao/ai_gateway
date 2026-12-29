@@ -74,7 +74,7 @@ describe("Console navigation contracts", () => {
     expect(adminNav).toHaveTextContent("Upstreams & Infra");
     expect(adminNav).toHaveTextContent("Identity & Access");
     expect(adminNav).toHaveTextContent("Observability");
-    expect(adminNav).toHaveTextContent("System & Plugins");
+    expect(adminNav).toHaveTextContent("System");
 
     const usersLink = screen.getByRole("link", { name: "Users" });
     await user.click(usersLink);

@@ -70,7 +70,16 @@ export async function readApiError(response: Response): Promise<ApiError> {
   } catch {
     // Non-JSON error body; keep the status text.
   }
-  return new ApiError(response.status, code, code, { fieldErrors, details });
+  const outcome = response.headers.get("X-Configuration-Outcome");
+  const message =
+    outcome === "unknown"
+      ? translate("Commit outcome unknown. Verify the database before restarting. Do not resubmit.")
+      : outcome === "pending"
+        ? translate("Committed but not applied. Reload after fixing the configuration.")
+        : outcome === "not_committed"
+          ? `${translate("Not committed")}: ${code}`
+          : code;
+  return new ApiError(response.status, code, message, { fieldErrors, details });
 }
 
 /** Safe, actionable copy for control-plane mutations with known error codes. */

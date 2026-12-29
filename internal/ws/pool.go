@@ -4,27 +4,40 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/oai404iao/ai_gateway/internal/connector"
+	"github.com/oai404iao/ai_gateway/internal/forwarding"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/transport"
+	observation "github.com/oai404iao/ai_gateway/internal/upstream"
 )
 
 type Handler struct {
+	view       *routing.Snapshot
+	sessions   sync.WaitGroup
+	draining   chan struct{}
 	config     Config
 	ctx        context.Context
 	cancel     context.CancelFunc
 	mu         sync.Mutex
 	idle       []*upstream
-	claims     map[*upstream]claim
+	claims     map[*upstream]*claim
 	stats      Stats
 	generation uint64
 }
 
 type Stats struct {
+	MaxSessions                      int
+	RejectedSessions                 uint64
+	DownstreamIdleTimeouts           uint64
+	DownstreamIdle                   time.Duration
 	Sessions, Idle, Leased, Capacity int
 	IdleTimeout, MaxAge              time.Duration
 	Hits, Misses, Discarded          uint64
@@ -34,6 +47,8 @@ func (h *Handler) Stats() Stats {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := h.stats
+	out.MaxSessions = h.config.MaxSessions
+	out.DownstreamIdle = h.config.DownstreamIdle
 	out.Idle = len(h.idle)
 	out.Capacity = h.config.MaxIdle
 	out.IdleTimeout = h.config.IdleTimeout
@@ -41,63 +56,82 @@ func (h *Handler) Stats() Stats {
 	return out
 }
 
-func New(config Config) *Handler {
+func (config *Config) defaultLimits() {
+	if config.MaxMessageBytes > 0 && config.IdleTimeout > 0 && config.MaxAge > 0 {
+		return
+	}
+	cfg, _, err := forwarding.Parse([]byte(forwarding.Defaults()))
+	if err != nil {
+		panic(err)
+	}
 	if config.MaxMessageBytes <= 0 {
-		config.MaxMessageBytes = 16 << 20
+		config.MaxMessageBytes = cfg.Limits.WS
 	}
 	if config.IdleTimeout <= 0 {
-		config.IdleTimeout = 90 * time.Second
+		config.IdleTimeout = time.Duration(cfg.WS.TTL) * time.Second
 	}
 	if config.MaxAge <= 0 {
-		config.MaxAge = 30 * time.Minute
+		config.MaxAge = time.Duration(cfg.WS.Age) * time.Second
+	}
+}
+
+func New(config Config) *Handler {
+	config.defaultLimits()
+	if config.MaxSessions <= 0 {
+		config.MaxSessions = 128
+	}
+	if config.DownstreamIdle <= 0 {
+		config.DownstreamIdle = 10 * time.Minute
 	}
 	if config.DialTimeout <= 0 {
 		config.DialTimeout = 15 * time.Second
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Handler{config: config, ctx: ctx, cancel: cancel, claims: make(map[*upstream]claim)}
+	return &Handler{draining: make(chan struct{}), config: config, ctx: ctx, cancel: cancel, claims: make(map[*upstream]*claim)}
 }
 
-// Finish active requests under their original limits, but never pool their sockets across a change.
-func (h *Handler) UpdateLimits(capacity int, idleTimeout, maxAge time.Duration, messageBytes int64) {
-	h.mu.Lock()
+func (h *Handler) setLimits(limits Config) {
 	c := &h.config
-	if c.MaxIdle == capacity && c.IdleTimeout == idleTimeout && c.MaxAge == maxAge && c.MaxMessageBytes == messageBytes {
-		h.mu.Unlock()
+	if c.MaxIdle == limits.MaxIdle && c.IdleTimeout == limits.IdleTimeout && c.MaxAge == limits.MaxAge && c.MaxMessageBytes == limits.MaxMessageBytes {
 		return
 	}
-	c.MaxIdle, c.IdleTimeout, c.MaxAge, c.MaxMessageBytes = capacity, idleTimeout, maxAge, messageBytes
+	c.MaxIdle, c.IdleTimeout, c.MaxAge, c.MaxMessageBytes = limits.MaxIdle, limits.IdleTimeout, limits.MaxAge, limits.MaxMessageBytes
 	h.generation++
-	old := h.idle
-	h.idle = nil
-	for _, u := range old {
-		delete(h.claims, u)
-	}
-	h.stats.Discarded += uint64(len(old))
-	h.mu.Unlock()
-	for _, u := range old {
-		u.timer.Stop()
-		u.close()
+}
+
+func (h *Handler) stopping() bool {
+	select {
+	case <-h.draining:
+		return true
+	default:
+		return false
 	}
 }
 
-func (h *Handler) Close() {
-	h.cancel()
+func (h *Handler) BeginDrain() {
 	h.mu.Lock()
-	idle := h.idle
-	h.stats.Discarded += uint64(len(idle))
-	h.idle = nil
-	clear(h.claims)
-	h.mu.Unlock()
-	for _, u := range idle {
-		u.timer.Stop()
-		u.close()
+	defer h.mu.Unlock()
+	if h.stopping() {
+		return
 	}
+	close(h.draining)
+	if cleanup := h.retireInvalid(); cleanup != nil {
+		h.sessions.Go(cleanup)
+	}
+}
+
+func (h *Handler) ForceClose() { h.cancel() }
+
+func (h *Handler) Close() {
+	h.BeginDrain()
+	h.ForceClose()
+	h.sessions.Wait()
 }
 
 type poolKey struct {
 	owner, transport [32]byte
 	route            Route
+	session          routing.Session
 }
 
 func fingerprint(fields ...any) [32]byte {
@@ -117,12 +151,13 @@ func owner(key string, r *http.Request) [32]byte {
 }
 
 type upstream struct {
+	reader upstreamReader
+	seed   [32]byte
 	*peer
-	key     poolKey
-	expires time.Time
-	timer   *time.Timer
+	key                         poolKey
+	expires, idleUntil, timerAt time.Time
+	timer                       *time.Timer
 
-	delayed      map[string]bool
 	requestLimit int64
 	handoff      chan struct{}
 	generation   uint64
@@ -134,80 +169,103 @@ func (h *Handler) dial(ctx context.Context, a Attempt, key poolKey) (*upstream, 
 	h.mu.Lock()
 	maxBytes, maxAge, generation := h.config.MaxMessageBytes, h.config.MaxAge, h.generation
 	h.mu.Unlock()
-	var conn Upstream
-	var err error
-	var limit int64
-	if a.Dial != nil {
-		conn, err = a.Dial(ctx)
-	} else {
-		conn, limit, err = dialSocket(ctx, a, maxBytes)
+	if a.PermitDial != nil {
+		if denied := a.PermitDial(ctx); denied != nil {
+			return nil, denied
+		}
 	}
+	conn, limit, err := dialSocket(ctx, a, maxBytes)
 	if err != nil {
 		return nil, err
 	}
 	h.mu.Lock()
 	h.stats.Leased++
 	h.mu.Unlock()
-	return &upstream{generation: generation, peer: readPeer(h.ctx, conn, maxBytes, nil), key: key, expires: time.Now().Add(maxAge), delayed: make(map[string]bool), requestLimit: limit}, nil
+	u := &upstream{generation: generation, key: key, expires: time.Now().Add(maxAge), requestLimit: limit}
+	u.reader.remaining = observation.DrainBytes
+	u.peer = readPeer(h.ctx, conn, func(ctx context.Context) frame { return u.reader.read(ctx, conn, maxBytes) })
+	return u, nil
 }
 
-func dialSocket(ctx context.Context, a Attempt, limitBytes int64) (Upstream, int64, error) {
-	client := http.Client{Transport: &http.Transport{}}
-	if a.Client != nil {
-		client = *a.Client
-	}
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+var ErrConnect = transport.ErrConnection
+var ErrNotSent = errors.New("websocket handshake not sent")
+var errHandshake = errors.New("websocket handshake rejected")
 
-	conn, resp, err := websocket.Dial(ctx, a.URL, &websocket.DialOptions{HTTPClient: &client, HTTPHeader: a.Header, CompressionMode: websocket.CompressionNoContextTakeover})
+func dialSocket(ctx context.Context, a Attempt, limitBytes int64) (transport.Conn, int64, error) {
+	d := a.Dialer
+	if d == nil {
+		d = transport.New(transport.Options{WSCompression: websocket.CompressionNoContextTakeover})
+	}
+	if a.FreshConnection {
+		ctx = transport.WithFreshConnection(ctx)
+	}
+	conn, resp, err := d.Dial(transport.WithSendExpiry(ctx, a.ValidUntil), a.URL, a.Header)
 	if err != nil {
 		if resp != nil {
 			if resp.Body != nil {
-				resp.Body.Close()
+				body := resp.Body
+				timer := time.AfterFunc(3*time.Second, func() { body.Close() })
+				defer timer.Stop()
+				defer body.Close()
 			}
-			return nil, 0, connector.ErrHandshake
+			if a.Rejected != nil {
+				if denied := a.Rejected(resp); denied != nil {
+					return nil, 0, denied
+				}
+			}
+			return nil, 0, errHandshake
 		}
-		return nil, 0, connector.ErrConnect
+		if errors.Is(err, transport.ErrExpired) {
+			return nil, 0, provider.ErrUnavailable
+		}
+		if transport.Classify(err) == transport.NotSent {
+			if errors.Is(err, transport.ErrConnection) {
+				return nil, 0, ErrConnect
+			}
+			return nil, 0, ErrNotSent
+		}
+		return nil, 0, err
 	}
 	conn.SetReadLimit(limitBytes)
 	limit, _ := strconv.ParseInt(resp.Header.Get("x-codex-websocket-max-message-bytes"), 10, 64)
-	return socket{conn}, limit, nil
+	return conn, limit, nil
 }
 
 type claim struct {
 	id        string
 	ambiguous bool
+	idleUntil time.Time
 }
 
 // A collision must also invalidate a claim checked out by another session.
-func (h *Handler) claim(u *upstream, id string, releasing bool) {
+func (h *Handler) claim(u *upstream, id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	delete(h.claims, u)
-	if id == "" || h.ctx.Err() != nil {
+	h.forget(u)
+	if id == "" || !h.schedule(u) {
 		return
 	}
-	current := claim{id: id}
+	current := &claim{id: id}
 	for other, c := range h.claims {
 		if u.key.owner == other.key.owner && c.id == id {
 			c.ambiguous = true
 			current.ambiguous = true
-			h.claims[other] = c
+			other.completeHandoff()
 		}
 	}
 	h.claims[u] = current
-	if releasing {
-		u.handoff = make(chan struct{})
-	}
+	u.handoff = make(chan struct{})
 }
 
 // A reconnect can arrive after the terminal frame is visible but before
 // the writer has returned its socket to the pool. Never wait on an active create.
-func (h *Handler) resume(ctx context.Context, owner [32]byte, id string) *upstream {
-	match := func(x *upstream) bool { return x.key.owner == owner && h.claims[x] == (claim{id: id}) }
+func (h *Handler) waitHandoff(ctx context.Context, owner [32]byte, id string) *claim {
 	h.mu.Lock()
 	var ready chan struct{}
-	for x := range h.claims {
-		if match(x) {
+	var selected *claim
+	for x, c := range h.claims {
+		if x.key.owner == owner && c.id == id && !c.ambiguous && h.eligible(x) {
+			selected = c
 			ready = x.handoff
 			break
 		}
@@ -222,7 +280,30 @@ func (h *Handler) resume(ctx context.Context, owner [32]byte, id string) *upstre
 			return nil
 		}
 	}
-	return h.take(match)
+	return selected
+}
+
+func (h *Handler) resume(c *claim) *upstream {
+	return h.take(func(x *upstream) bool { return c != nil && h.claims[x] == c && !c.ambiguous })
+}
+
+// Undo an unused checkout without renewing its deadline or displacing a newer turn.
+func (h *Handler) restore(u *upstream, c *claim) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.claims[u] != c || c.ambiguous || len(h.idle) >= h.config.MaxIdle {
+		return false
+	}
+	if slices.ContainsFunc(h.idle, func(x *upstream) bool { return x.key == u.key }) {
+		return false
+	}
+	u.idleUntil = c.idleUntil
+	if !h.schedule(u) {
+		return false
+	}
+	h.stats.Leased--
+	h.idle = append(h.idle, u)
+	return true
 }
 
 func (u *upstream) completeHandoff() {
@@ -232,20 +313,52 @@ func (u *upstream) completeHandoff() {
 	}
 }
 
+func (u *upstream) stopTimer() {
+	if u.timer != nil {
+		u.timer.Stop()
+		u.timer = nil
+	}
+}
+
+func (h *Handler) forget(u *upstream) {
+	u.stopTimer()
+	u.completeHandoff()
+	delete(h.claims, u)
+}
+
 func (h *Handler) discard(u *upstream) {
 	h.mu.Lock()
-	u.completeHandoff()
+	h.forget(u)
 	h.stats.Leased--
 	h.stats.Discarded++
-	delete(h.claims, u)
 	h.mu.Unlock()
 	u.close()
 }
 
-func (h *Handler) valid(u *upstream, id string) bool {
+func (h *Handler) deadline(u *upstream) (time.Time, bool) {
+	if h.stopping() || h.ctx.Err() != nil || u.generation != h.generation {
+		return time.Time{}, false
+	}
+	auth, ok := h.view.SessionExpiry(u.key.session)
+	end := u.expires
+	if !auth.IsZero() && auth.Before(end) {
+		end = auth
+	}
+	if !u.idleUntil.IsZero() && u.idleUntil.Before(end) {
+		end = u.idleUntil
+	}
+	return end, ok && time.Now().Before(end)
+}
+
+func (h *Handler) eligible(u *upstream) bool {
+	_, ok := h.deadline(u)
+	return ok
+}
+
+func (h *Handler) valid(u *upstream, c *claim) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.claims[u] == (claim{id: id}) && time.Now().Before(u.expires)
+	return c != nil && h.claims[u] == c && !c.ambiguous && h.eligible(u)
 }
 
 func (h *Handler) take(match func(*upstream) bool) *upstream {
@@ -254,19 +367,20 @@ func (h *Handler) take(match func(*upstream) bool) *upstream {
 		if !match(u) {
 			continue
 		}
-		h.idle = append(h.idle[:i], h.idle[i+1:]...)
-		u.timer.Stop()
-		if time.Now().Before(u.expires) {
+		h.idle = slices.Delete(h.idle, i, i+1)
+		u.stopTimer()
+		if h.eligible(u) {
 			select {
 			case <-u.frames:
 			default:
+				u.idleUntil = time.Time{}
 				h.stats.Hits++
 				h.stats.Leased++
 				h.mu.Unlock()
 				return u
 			}
 		}
-		delete(h.claims, u)
+		h.forget(u)
 		h.stats.Discarded++
 		h.stats.Misses++
 		h.mu.Unlock()
@@ -280,56 +394,107 @@ func (h *Handler) take(match func(*upstream) bool) *upstream {
 
 func (h *Handler) release(u *upstream) {
 	h.mu.Lock()
-	ttl := min(h.config.IdleTimeout, time.Until(u.expires))
-	if h.config.MaxIdle <= 0 || ttl <= 0 || u.generation != h.generation {
-		h.mu.Unlock()
-		h.discard(u)
-		return
-	}
 	u.completeHandoff()
 	h.stats.Leased--
-	if h.ctx.Err() != nil {
+	u.idleUntil = time.Now().Add(h.config.IdleTimeout)
+	if c := h.claims[u]; c != nil {
+		c.idleUntil = u.idleUntil
+	}
+	if h.config.MaxIdle <= 0 || !h.schedule(u) {
+		h.forget(u)
 		h.stats.Discarded++
 		h.mu.Unlock()
 		u.close()
 		return
 	}
 	var evicted *upstream
-	for i, old := range h.idle {
-		if old.key == u.key {
-			evicted = old
-			h.idle = append(h.idle[:i], h.idle[i+1:]...)
-			break
+	i := slices.IndexFunc(h.idle, func(old *upstream) bool { return old.key == u.key })
+	if i < 0 && len(h.idle) >= h.config.MaxIdle {
+		i = slices.IndexFunc(h.idle, func(old *upstream) bool { return !h.eligible(old) })
+		if i < 0 {
+			i = 0
 		}
 	}
-	if len(h.idle) >= h.config.MaxIdle {
-		evicted = h.idle[0]
-		h.idle = h.idle[1:]
-	}
-	if evicted != nil {
+	if i >= 0 {
+		evicted = h.idle[i]
+		h.idle = slices.Delete(h.idle, i, i+1)
 		h.stats.Discarded++
-		delete(h.claims, evicted)
+		h.forget(evicted)
 	}
 	h.idle = append(h.idle, u)
-	var timer *time.Timer
-	timer = time.AfterFunc(ttl, func() {
-		h.mu.Lock()
-		for i, x := range h.idle {
-			if x == u && x.timer == timer {
-				h.stats.Discarded++
-				delete(h.claims, u)
-				h.idle = append(h.idle[:i], h.idle[i+1:]...)
-				h.mu.Unlock()
-				u.close()
-				return
-			}
-		}
-		h.mu.Unlock()
-	})
-	u.timer = timer
 	h.mu.Unlock()
 	if evicted != nil {
-		evicted.timer.Stop()
 		evicted.close()
+	}
+}
+
+// A terminal claim may expire before ACK. Wake waiters, but close only idle peers.
+func (h *Handler) schedule(u *upstream) bool {
+	end, ok := h.deadline(u)
+	if !ok {
+		return false
+	}
+	if u.timer != nil && u.timerAt.Equal(end) {
+		return true
+	}
+	u.stopTimer()
+	var timer *time.Timer
+	timer = time.AfterFunc(time.Until(end), func() {
+		h.mu.Lock()
+		if u.timer != timer {
+			h.mu.Unlock()
+			return
+		}
+		h.forget(u)
+		i := slices.Index(h.idle, u)
+		if i >= 0 {
+			h.idle = slices.Delete(h.idle, i, i+1)
+			h.stats.Discarded++
+		}
+		h.mu.Unlock()
+		if i >= 0 {
+			u.close()
+		}
+	})
+	u.timer, u.timerAt = timer, end
+	return true
+}
+
+func (h *Handler) Reconcile(s *routing.Snapshot) func() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.view = s
+	if s.Settings.Limits.WS > 0 {
+		cfg := s.Settings.WS
+		limits := Config{MaxIdle: cfg.Idle, IdleTimeout: time.Duration(cfg.TTL) * time.Second, MaxAge: time.Duration(cfg.Age) * time.Second, MaxMessageBytes: s.Settings.Limits.WS}
+
+		h.setLimits(limits)
+	}
+	return h.retireInvalid()
+}
+
+func (h *Handler) retireInvalid() func() {
+	var old []*upstream
+	h.idle = slices.DeleteFunc(h.idle, func(u *upstream) bool {
+		if h.schedule(u) {
+			return false
+		}
+		h.forget(u)
+		old = append(old, u)
+		return true
+	})
+	for u := range h.claims {
+		if u.idleUntil.IsZero() && !h.schedule(u) {
+			h.forget(u)
+		}
+	}
+	if len(old) == 0 {
+		return nil
+	}
+	h.stats.Discarded += uint64(len(old))
+	return func() {
+		for _, u := range old {
+			u.close()
+		}
 	}
 }

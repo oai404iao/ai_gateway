@@ -75,7 +75,7 @@ export function ServiceTiersCard({
         <CardTitle>{t("Service tiers")}</CardTitle>
         <CardDescription>
           {t(
-            "Configure allowed service_tier values and actual-tier billing multipliers. Requests for unconfigured or disabled tiers are rejected with HTTP 400.",
+            "Set access and pricing for each tier. Requests with auto or no tier use default. An explicit upstream tier determines the final price.",
           )}
         </CardDescription>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -114,7 +114,7 @@ export function ServiceTiersCard({
           <EmptyState
             media={<Layers />}
             title={t("No per-model service tiers configured")}
-            description={t("Only default is accepted until service tiers are added.")}
+            description={t("The default tier is enabled at 1× unless configured otherwise.")}
           />
         ) : (
           serviceTiers.fields.map((tier, index) => {

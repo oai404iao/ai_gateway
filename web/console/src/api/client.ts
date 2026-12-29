@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { translate } from "@/app/i18n";
 import { ApiError, NetworkError, readApiError } from "@/api/errors";
 import {
   clearSession,
@@ -18,7 +20,7 @@ interface RequestOptions {
   method?: string;
   body?: unknown;
   binaryBody?: Blob;
-  pluginAuthorization?: string;
+  providerAuthorization?: string;
   /** ETag captured from the GET detail response, sent as If-Match on a mutation. */
   ifMatch?: string;
   /** Suppresses the automatic 401 refresh+retry path (used by refresh itself). */
@@ -30,17 +32,21 @@ function buildHeaders(options: RequestOptions): HeadersInit {
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.binaryBody !== undefined) headers["Content-Type"] = "application/octet-stream";
-  if (options.pluginAuthorization) headers["X-Plugin-Authorization"] = options.pluginAuthorization;
+  if (options.providerAuthorization)
+    headers["X-Provider-Authorization"] = options.providerAuthorization;
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.ifMatch) headers["If-Match"] = options.ifMatch;
   return headers;
 }
 
-async function parseJson(response: Response): Promise<unknown> {
+async function parseJson(
+  response: Response,
+  parse: (text: string) => unknown = JSON.parse,
+): Promise<unknown> {
   if (response.status === 204) return null;
   const text = await response.text();
-  return text ? JSON.parse(text) : null;
+  return text ? parse(text) : null;
 }
 
 /**
@@ -81,6 +87,9 @@ export async function consoleFetch(path: string, options: RequestOptions = {}): 
     }
   }
 
+  if (response.ok && response.headers.get("X-Configuration-Outcome") === "pending") {
+    toast.warning(translate("Committed but not applied. Reload after fixing the configuration."));
+  }
   return response;
 }
 
@@ -90,16 +99,21 @@ async function ensureOk(response: Response): Promise<void> {
 }
 
 /** GET a list or detail body. */
-export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function apiGet<T>(
+  path: string,
+  signal?: AbortSignal,
+  parse?: (text: string) => unknown,
+): Promise<T> {
   const response = await consoleFetch(path, { signal });
   await ensureOk(response);
-  return (await parseJson(response)) as T;
+  return (await parseJson(response, parse)) as T;
 }
 
 /** GET a detail resource and capture its ETag for optimistic-concurrency mutations. */
 export async function apiGetDetail<T>(
   path: string,
   signal?: AbortSignal,
+  parse?: (text: string) => unknown,
 ): Promise<{ data: T; etag: string }> {
   const response = await consoleFetch(path, { signal });
   await ensureOk(response);
@@ -111,7 +125,7 @@ export async function apiGetDetail<T>(
       "resource response did not include an ETag",
     );
   }
-  return { data: (await parseJson(response)) as T, etag };
+  return { data: (await parseJson(response, parse)) as T, etag };
 }
 
 /** POST/PUT/PATCH/DELETE helper that returns the parsed body. */

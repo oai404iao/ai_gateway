@@ -18,7 +18,7 @@ Console 使用独立 listener 上的 `/console/v1/*` API，普通用户和管理
 
 ## 配置与初始化
 
-Console 在单独的监听器上提供服务。TOML 只接受 Ed25519 密钥文件路径，不接受私钥内容或静态管理员 Token；带凭据的浏览器请求须匹配显式配置的 CORS origin。认证请求、普通 Console API 和插件上传分别受大小限制。配置示例与首个管理员的 stdin 初始化见[快速上手](../user/quickstart.md)；SQLite 管理 CLI 须[停机取得 owner 锁](../user/sqlite.md)。
+Console 在单独的监听器上提供服务。TOML 只接受 Ed25519 密钥文件路径，不接受私钥内容或静态管理员 Token；带凭据的浏览器请求须匹配显式配置的 CORS origin。认证请求与普通 Console API 分别受大小限制。配置示例与首个管理员的 stdin 初始化见[快速上手](../user/quickstart.md)；SQLite 管理 CLI 须[停机取得 owner 锁](../user/sqlite.md)。
 
 ## 账户创建与密码恢复
 
@@ -69,7 +69,7 @@ Refresh token 是高熵 opaque 值，只通过 `HttpOnly; Secure; SameSite=Lax` 
 | 本人资料、安全设置、Session、Key、日志、用量与费用 | 仅本人 | 仅本人入口同样按主体限定 |
 | 本人可见 Codex quota | 按当前用户组查询，只读、去重和最小投影 | 可另用管理员入口 |
 | 用户、用户组、注册邀请码、Key Policy | 否 | 是 |
-| 模型、操作路由、接入、凭证、渠道、代理、模板与插件 | 否 | 是 |
+| 模型、操作路由、接入、凭证、渠道、代理、模板与供应商设置 | 否 | 是 |
 | 全局请求日志、审计、重载和系统设置 | 否 | 是 |
 
 本人资源使用 `/console/v1/me/*`。repository SQL 必须以 JWT 主体为过滤条件，不能信任 path
@@ -77,7 +77,7 @@ Refresh token 是高熵 opaque 值，只通过 `HttpOnly; Secure; SameSite=Lax` 
 
 控制面 mutation 在事务内重新确认 actor 仍为 active admin，不能只依赖页面守卫或先前 JWT。
 PostgreSQL 控制面使用 serializable 事务；SQLite 通过同一操作契约进入 owner/writer 边界。
-管理员插件 mutation 另需短时一次性重新授权，见[插件操作安全](connector-plugins.md)。
+修改 Codex 设置另需短时一次性重新授权，见[设置与再认证](connector-plugins.md)。
 
 ## 数据模型
 
@@ -86,7 +86,7 @@ PostgreSQL 控制面使用 serializable 事务；SQLite 通过同一操作契约
 | `users` | email 大小写无关唯一，role 为 user/admin；余额统一 USD；密码保存 Argon2id 哈希 |
 | `user_sessions` | refresh 哈希、状态、过期和轮换时间；最长 512 字符 User-Agent 用于设备区分，可为空 |
 | `user_invitations` | 一次性邀请哈希、过期与撤销事实 |
-| `api_key_policies` | 用户可选择的组/逻辑渠道上界，不保存 RPM、并发、额度或权限 |
+| `api_key_policies` | 用户可选择的组/逻辑渠道上界，不保存 RPM、并发或额度 |
 | `user_groups` | 每人唯一所属组及默认 Policy；受保护的默认用户组/管理员组不可随意删除 |
 
 `users.auth_version` 在认证状态改变时递增，`password_changed_at` 保留安全时间信息。
@@ -100,7 +100,8 @@ PostgreSQL 控制面使用 serializable 事务；SQLite 通过同一操作契约
 
 有效 Policy 按“用户覆盖，否则组默认”解析。普通用户从上界中选择
 `allowed_group_ids` / `allowed_channel_ids`，可设置自身 Key 的 RPM、并发与额度，但不能传入
-`user_id`、API 格式或权限；自助权限固定为 `proxy`、`models.read`。
+`user_id` 或 API 格式。管理员和自助接口都拒绝携带 `permissions` 字段的 Key 创建或更新请求（`422`）。
+所有有效 Key 都能列出可见模型，并在授权范围内请求模型。
 
 自助签发或修改授权目标时，只有 Policy 显式选择了某个组，用户才能选择整组。
 用户也可直接选择 Policy 指定的渠道或其已选组的当前成员；即使 Policy 逐一指定了组内所有渠道，也不等于授予整组。

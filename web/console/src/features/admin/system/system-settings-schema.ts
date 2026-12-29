@@ -2,15 +2,13 @@ import { z } from "zod";
 import type { SystemSettings } from "@/api/types";
 import type { SettingsSection } from "./settings-sections";
 
-function statusCodesAreValid(value: string): boolean {
-  const codes = value
-    .split(/[\s,]+/)
-    .map((code) => code.trim())
-    .filter(Boolean);
-  const parsed = codes.map(Number);
+function disableStatusCodesAreValid(value: string): boolean {
+  const codes = parseStatusCodes(value);
   return (
-    parsed.every((code) => Number.isInteger(code) && code >= 100 && code <= 599) &&
-    new Set(parsed).size === parsed.length
+    codes.every(
+      (code) =>
+        Number.isInteger(code) && code >= 300 && code <= 599 && code !== 401 && code !== 429,
+    ) && new Set(codes).size === codes.length
   );
 }
 
@@ -66,46 +64,16 @@ const apiHostsSchema = z
     return new Set(normalizedHosts).size === hosts.length;
   }, "API hosts must be unique.");
 
-const upstreamSchema = z
-  .object({
-    connect_timeout_seconds: z.number().int().min(1, "Enter a positive number of seconds."),
-    response_header_timeout_seconds: z.number().int().min(1, "Enter a positive number of seconds."),
-    images_response_header_timeout_seconds: z
-      .number()
-      .int()
-      .min(1, "Enter a positive number of seconds."),
-    standalone_web_search_response_header_timeout_seconds: z
-      .number()
-      .int()
-      .min(1, "Enter a positive number of seconds."),
-    stream_idle_timeout_seconds: z.number().int().min(1, "Enter a positive number of seconds."),
-  })
-  .superRefine((upstream, context) => {
-    if (upstream.response_header_timeout_seconds <= upstream.connect_timeout_seconds) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["response_header_timeout_seconds"],
-        message: "Response header timeout must exceed connect timeout.",
-      });
-    }
-    if (upstream.images_response_header_timeout_seconds <= upstream.connect_timeout_seconds) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["images_response_header_timeout_seconds"],
-        message: "Images response header timeout must exceed connect timeout.",
-      });
-    }
-    if (
-      upstream.standalone_web_search_response_header_timeout_seconds <=
-      upstream.connect_timeout_seconds
-    ) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["standalone_web_search_response_header_timeout_seconds"],
-        message: "Web search response header timeout must exceed connect timeout.",
-      });
-    }
-  });
+const timeoutSeconds = z.number().int().min(1, "Enter a positive number of seconds.");
+
+const upstreamSchema = z.object({
+  maintenance_transport: z.enum(["go", "rust"]),
+  connect_timeout_seconds: timeoutSeconds,
+  response_header_timeout_seconds: timeoutSeconds,
+  images_response_header_timeout_seconds: timeoutSeconds,
+  standalone_web_search_response_header_timeout_seconds: timeoutSeconds,
+  stream_idle_timeout_seconds: timeoutSeconds,
+});
 
 const requestRetrySchema = z.object({
   enabled: z.boolean(),
@@ -132,8 +100,8 @@ const automaticDisableSchema = z.object({
   error_status_codes: z
     .string()
     .refine(
-      statusCodesAreValid,
-      "Enter unique HTTP status codes from 100 through 599, separated by commas.",
+      disableStatusCodesAreValid,
+      "Enter unique HTTP status codes from 300 through 599, excluding 401 and 429.",
     ),
   error_message_keywords: z
     .array(z.string().trim().min(1, "Keyword cannot be blank.").max(200))
@@ -145,10 +113,13 @@ const automaticDisableSchema = z.object({
 });
 
 const scheduledTestingSchema = z.object({
-  mode: z.enum(["global", "failure_only"]),
+  mode: z.enum(["off", "global", "failure_only"]),
   auto_recover: z.boolean(),
   interval_minutes: z.number().int().min(1, "Enter a positive number of minutes."),
-  prompt: z.string().trim().min(1, "Test prompt is required.").max(4000),
+  prompt: z
+    .string()
+    .max(4000)
+    .refine((prompt) => prompt.trim().length > 0, "Test prompt is required."),
 });
 
 const sessionAffinitySchema = z.object({
@@ -197,33 +168,23 @@ const sessionAffinitySchema = z.object({
     ),
 });
 
-const websocketSchema = z
-  .object({
-    max_idle_connections: z
-      .number()
-      .int()
-      .min(0, "Idle pool capacity must be between 0 and 4096.")
-      .max(4096, "Idle pool capacity must be between 0 and 4096."),
-    idle_timeout_seconds: z
-      .number()
-      .int()
-      .min(1, "WebSocket idle timeout must be between 1 and 3600 seconds.")
-      .max(3600, "WebSocket idle timeout must be between 1 and 3600 seconds."),
-    max_connection_age_seconds: z
-      .number()
-      .int()
-      .min(60, "Maximum WebSocket age must be between 60 and 3600 seconds.")
-      .max(3600, "Maximum WebSocket age must be between 60 and 3600 seconds."),
-  })
-  .superRefine((websocket, context) => {
-    if (websocket.idle_timeout_seconds >= websocket.max_connection_age_seconds) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["max_connection_age_seconds"],
-        message: "Maximum WebSocket age must exceed the idle timeout.",
-      });
-    }
-  });
+const websocketSchema = z.object({
+  max_idle_connections: z
+    .number()
+    .int()
+    .min(0, "Idle pool capacity must be between 0 and 4096.")
+    .max(4096, "Idle pool capacity must be between 0 and 4096."),
+  idle_timeout_seconds: z
+    .number()
+    .int()
+    .min(1, "WebSocket idle timeout must be between 1 and 3600 seconds.")
+    .max(3600, "WebSocket idle timeout must be between 1 and 3600 seconds."),
+  max_connection_age_seconds: z
+    .number()
+    .int()
+    .min(1, "Maximum WebSocket age must be between 1 and 3600 seconds.")
+    .max(3600, "Maximum WebSocket age must be between 1 and 3600 seconds."),
+});
 
 const POSITIVE_INTEGER_MESSAGE = "Enter a positive integer.";
 
@@ -231,30 +192,20 @@ function requiredPositiveInteger() {
   return z.number(POSITIVE_INTEGER_MESSAGE).int(POSITIVE_INTEGER_MESSAGE);
 }
 
-const requestLimitsSchema = z
-  .object({
-    proxy_body_bytes: requiredPositiveInteger()
-      .min(1, "Proxy request body limit must be between 1 and 1073741824 bytes.")
-      .max(1_073_741_824, "Proxy request body limit must be between 1 and 1073741824 bytes."),
-    websocket_message_bytes: requiredPositiveInteger()
-      .min(1, "WebSocket message limit must be between 1 and 1073741824 bytes.")
-      .max(1_073_741_824, "WebSocket message limit must be between 1 and 1073741824 bytes."),
-    image_edit_body_bytes: requiredPositiveInteger()
-      .min(1, "Image edit body limit must be between 1 and 1073741824 bytes.")
-      .max(1_073_741_824, "Image edit body limit must be between 1 and 1073741824 bytes."),
-    image_edit_file_bytes: requiredPositiveInteger()
-      .min(1, "Image edit file limit must be between 1 and 1073741824 bytes.")
-      .max(1_073_741_824, "Image edit file limit must be between 1 and 1073741824 bytes."),
-  })
-  .superRefine((limits, context) => {
-    if (limits.image_edit_file_bytes > limits.image_edit_body_bytes) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["image_edit_file_bytes"],
-        message: "Image edit file limit cannot exceed image edit body limit.",
-      });
-    }
-  });
+const requestLimitsSchema = z.object({
+  proxy_body_bytes: requiredPositiveInteger()
+    .min(1, "Proxy request body limit must be between 1 and 1073741824 bytes.")
+    .max(1_073_741_824, "Proxy request body limit must be between 1 and 1073741824 bytes."),
+  websocket_message_bytes: requiredPositiveInteger()
+    .min(1, "WebSocket message limit must be between 1 and 1073741824 bytes.")
+    .max(1_073_741_824, "WebSocket message limit must be between 1 and 1073741824 bytes."),
+  image_edit_body_bytes: requiredPositiveInteger()
+    .min(1, "Image edit body limit must be between 1 and 1073741824 bytes.")
+    .max(1_073_741_824, "Image edit body limit must be between 1 and 1073741824 bytes."),
+  image_edit_file_bytes: requiredPositiveInteger()
+    .min(1, "Image edit file limit must be between 1 and 1073741824 bytes.")
+    .max(1_073_741_824, "Image edit file limit must be between 1 and 1073741824 bytes."),
+});
 
 const diagnosticsSchema = z.object({
   capture_anomalies: z.boolean(),
@@ -396,66 +347,3 @@ export function settingsToFormValues(data: SystemSettings): SystemSettingsValues
     models_sync: data.models_sync,
   };
 }
-
-export const defaultValues: SystemSettingsValues = {
-  api_hosts: [],
-  upstream: {
-    connect_timeout_seconds: 10,
-    response_header_timeout_seconds: 30,
-    images_response_header_timeout_seconds: 300,
-    standalone_web_search_response_header_timeout_seconds: 300,
-    stream_idle_timeout_seconds: 90,
-  },
-  request_retry: {
-    enabled: true,
-    max_retries: 1,
-    retryable_status_codes: "",
-  },
-  passive_health: {
-    connection_failure_threshold: 3,
-    cooldown_seconds: 30,
-  },
-  automatic_disable: {
-    enabled: false,
-    error_status_codes: "",
-    error_message_keywords: [],
-  },
-  scheduled_testing: {
-    mode: "global",
-    auto_recover: true,
-    interval_minutes: 5,
-    prompt: "reply '1'",
-  },
-  session_affinity: {
-    enabled: false,
-    max_entries: 100_000,
-    default_ttl_seconds: 3_600,
-    rules: [],
-  },
-  websocket: {
-    max_idle_connections: 128,
-    idle_timeout_seconds: 300,
-    max_connection_age_seconds: 3300,
-  },
-  request_limits: {
-    proxy_body_bytes: 134_217_728,
-    websocket_message_bytes: 16_777_216,
-    image_edit_body_bytes: 134_217_728,
-    image_edit_file_bytes: 134_217_728,
-  },
-  diagnostics: {
-    capture_anomalies: true,
-    capture_upstream_response: false,
-    skip_image_operations: true,
-    max_response_body_bytes: 4_194_304,
-    stream_tail_bytes: 65_536,
-    retention_days: 7,
-  },
-  models_sync: {
-    api_url: "https://models.dev/api.json",
-    request_timeout_seconds: 15,
-    max_response_bytes: 10_485_760,
-    max_model_metadata_bytes: 65_536,
-    max_selections: 100,
-  },
-};

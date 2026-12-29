@@ -39,7 +39,7 @@ checks = {
 }
 
 
-def compose_config(env_file, compose_file="docker-compose.prd.yaml", source=None):
+def compose_config(env_file, compose_file, source=None):
     # Ignore host overrides and the private project .env when checking shipped defaults.
     env = {key: os.environ[key] for key in ("PATH", "HOME") if key in os.environ}
     return json.loads(subprocess.check_output(
@@ -51,12 +51,14 @@ def compose_config(env_file, compose_file="docker-compose.prd.yaml", source=None
     ))
 
 
-gateway = compose_config("/dev/null")["services"]["gateway"]
-image_name = gateway["image"].rsplit("/", 1)[-1]
-checks["docker-compose.prd.yaml gateway image tag"] = (
-    image_name.partition(":")[2] if "@" not in image_name else None
-)
-checks["docker-compose.prd.yaml gateway build VERSION"] = gateway["build"]["args"].get("VERSION")
+for compose_file in ("docker-compose.prd.yaml", "docker-compose.sqlite.yaml"):
+    gateway = compose_config("/dev/null", compose_file)["services"]["gateway"]
+    image_name = gateway["image"].rsplit("/", 1)[-1]
+    checks[f"{compose_file} gateway image tag"] = (
+        image_name.partition(":")[2] if "@" not in image_name else None
+    )
+    if compose_file == "docker-compose.prd.yaml":
+        checks[f"{compose_file} gateway build VERSION"] = gateway["build"]["args"].get("VERSION")
 
 env_example = "deploy/compose/env.example"
 assignments = re.findall(

@@ -7,19 +7,24 @@ import { useI18n } from "@/app/i18n";
 import { PageHeader } from "@/components/shared/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useConnectorPlugins } from "@/features/admin/connectors/api";
+import { useProviders, supportsStaticCredential } from "@/features/admin/providers/api";
 import { CredentialDetailPage } from "./credential-detail-page";
 
-const CodexCredentials = lazy(
-  () => import("@/features/admin/providers/codex-oauth/codex-oauth-page"),
-);
+const OAuthCredentials = lazy(() => import("@/features/admin/providers/oauth/credentials-page"));
 
 export function CredentialsPage() {
   const [params, setParams] = useSearchParams();
   const query = useUpstreamCredentials();
-  const connectors = useConnectorPlugins();
+  const providers = useProviders();
   const { t } = useI18n();
-  const connector = params.get("connector") ?? "general";
+  const available = providers.data ?? [];
+  const missing = [...new Set(query.data?.map((credential) => credential.provider_kind))].filter(
+    (id) => !available.some((item) => item.id === id),
+  );
+  const provider = params.get("provider") ?? available[0]?.id ?? missing[0] ?? "";
+  const selected = available.find((item) => item.id === provider);
+  if (providers.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (providers.error) return <p role="alert">{t("Provider registry unavailable.")}</p>;
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
@@ -29,42 +34,41 @@ export function CredentialsPage() {
         )}
       />
       <Tabs
-        value={connector}
+        value={provider}
         onValueChange={(value) =>
           setParams((current) => {
             const next = new URLSearchParams(current);
-            next.set("connector", String(value));
+            next.set("provider", String(value));
             next.delete("page");
             return next;
           })
         }
         className="min-w-0"
       >
-        <TabsList aria-label={t("Connector")} className="min-h-9">
-          {connectors.data ? (
-            connectors.data.map((item) => (
-              <TabsTrigger key={item.id} value={item.id}>
-                {item.id === "general" ? t("General") : item.id === "codex" ? "Codex" : item.id}
-              </TabsTrigger>
-            ))
-          ) : (
-            <TabsTrigger value="general">{t("General")}</TabsTrigger>
-          )}
+        <TabsList aria-label={t("Provider")} className="h-auto min-h-9 max-w-full flex-wrap">
+          {available.map((item) => (
+            <TabsTrigger key={item.id} value={item.id}>
+              {t(item.display_name)}
+            </TabsTrigger>
+          ))}
+          {missing.map((id) => (
+            <TabsTrigger key={id} value={id}>
+              {id} · {t("Unavailable")}
+            </TabsTrigger>
+          ))}
         </TabsList>
-        {connectors.data
-          ?.filter((item) => item.id !== "codex")
-          .map((item) => (
-            <TabsContent key={item.id} value={item.id} className="min-w-0">
+        {available.map((item) => (
+          <TabsContent key={item.id} value={item.id} className="min-w-0">
+            {supportsStaticCredential(item) && (
               <AdminListPage
                 embedded
-                title={
-                  item.id === "general"
-                    ? t("General credentials")
-                    : `${item.id} · ${t("Upstream credentials")}`
-                }
+                title={`${item.display_name} · ${t("Credentials")}`}
                 query={{
                   ...query,
-                  data: query.data?.filter((credential) => credential.connector_kind === item.id),
+                  data: query.data?.filter(
+                    (credential) =>
+                      credential.provider_kind === item.id && credential.kind !== "oauth",
+                  ),
                 }}
                 rowKey={(credential) => credential.id}
                 rowName={(credential) => credential.name}
@@ -82,7 +86,7 @@ export function CredentialsPage() {
                     key={`new-${item.id}`}
                     id="new"
                     embedded
-                    initialConnector={item.id}
+                    initialProvider={item.id}
                     onDone={close}
                   />
                 )}
@@ -110,13 +114,26 @@ export function CredentialsPage() {
                   },
                 ]}
               />
-            </TabsContent>
-          ))}
-        <TabsContent value="codex" className="min-w-0">
-          <Suspense fallback={<Skeleton className="h-40 w-full" />}>
-            <CodexCredentials />
-          </Suspense>
-        </TabsContent>
+            )}
+            {item.credential_kinds.includes("oauth") && (
+              <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+                <OAuthCredentials provider={item} />
+              </Suspense>
+            )}
+          </TabsContent>
+        ))}
+        {!selected && (
+          <div role="status">
+            <p>
+              {provider} · {t("Unavailable")}
+            </p>
+            {query.data
+              ?.filter((item) => item.provider_kind === provider)
+              .map((item) => (
+                <p key={item.id}>{item.name}</p>
+              ))}
+          </div>
+        )}
       </Tabs>
     </div>
   );

@@ -1,53 +1,58 @@
 package report
 
 import (
+	"database/sql"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"regexp"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/requestlog"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func TestReports(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	checkReports(t, "sqlite://"+filepath.Join(dir, "db"), true)
+	checkReports(t, testutil.SQLite(t), true)
 }
 
-func checkReports(t *testing.T, dsn string, sqlite bool) {
-	db, err := store.Open(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+func TestReportsPostgres(t *testing.T) {
+	checkReports(t, testutil.Postgres(t), false)
+}
+
+func checkReports(t *testing.T, db *sql.DB, sqlite bool) {
 	id, key := uuid.NewString(), uuid.NewString()
 	now := time.Now().UTC().Add(-time.Minute)
-	if _, err = db.Exec(`INSERT INTO users(id,display_name) VALUES($1,'owner')`, id); err != nil {
+	if _, err := db.Exec(`INSERT INTO users(id,display_name) VALUES($1,'owner')`, id); err != nil {
 		t.Fatal(err)
 	}
-	perm := `'["proxy"]'`
-	if !sqlite {
-		perm = `ARRAY['proxy']::text[]`
-	}
-	if _, err = db.Exec(`INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions) VALUES($1,$2,'key',$3,'active',`+perm+`)`, key, id, uuid.NewString()); err != nil {
+	if _, err := db.Exec(`INSERT INTO api_keys(id,user_id,name,secret_value,status) VALUES($1,$2,'key',$3,'active')`, key, id, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	e := ledger.Event{UserID: id, APIKeyID: key, Operation: "responses", Outcome: "cancelled", ClientModel: "model", StartedAt: now, CompletedAt: now, StatusCode: 200}
+	e := ledger.Event{UserID: id, APIKeyID: key, Operation: "responses", Outcome: "failed", ClientModel: "model", StartedAt: now, CompletedAt: now, StatusCode: 503}
+	e.UpstreamOutcome, e.DeliveryOutcome, e.UsageState, e.UpstreamStatusCode = "failed", "delivered", "missing", 503
+	e.ProviderKind, e.AllowExtraCredits, e.ExpectedFundingSource = "codex", new(true), "extra_credits"
+	var pipeline ledger.Pipeline
+	logs := requestlog.New(db, sqlite, &pipeline)
 	for range 2 {
 		e.ID = uuid.NewString()
-		if err = ledger.Persist(t.Context(), db, sqlite, e); err != nil {
+		if err := e.Meter(); err != nil {
 			t.Fatal(err)
 		}
+		if err := pipeline.Admit(t.Context(), db, sqlite, e); err != nil {
+			t.Fatal(err)
+		}
+		if err := pipeline.Persist(t.Context(), db, sqlite, e); err != nil {
+			t.Fatal(err)
+		}
+		logs.TryEnqueue(requestlog.NewEntry(e, requestlog.Client{}))
 	}
+	logs.Drain(t.Context())
 	p := auth.Principal{UserID: id, Role: "user"}
 	m := http.NewServeMux()
 	register(m, func(r *http.Request) (auth.Principal, error) { return p, nil }, service{db, sqlite})
@@ -67,7 +72,7 @@ func checkReports(t *testing.T, dsn string, sqlite bool) {
 	get("statistics/channel-group-status", 200)
 	get("statistics/spend-leaderboard", 200)
 	get("statistics/spend-leaderboard?period=week&period_start=2026-12-01", 422)
-	get("statistics/costs?user_id="+id, 400)
+	get("statistics/costs?user_id="+id, 422)
 	get("statistics/costs/summary?started_after="+stamp(now.Add(-time.Second))+"&started_before="+stamp(now.Add(time.Second)), 200)
 	v := get("statistics/costs", 200)
 	if v["summary"].(object)["request_count"] != float64(2) || len(v["channels"].([]any)) != 0 {
@@ -83,7 +88,24 @@ func checkReports(t *testing.T, dsn string, sqlite bool) {
 	get("request-logs?outcome=bad", 422)
 	get("request-logs?model=", 422)
 	get("request-logs?started_after=2026-01-01T00:00:00Z&started_before=2025-01-01T00:00:00Z", 422)
-	get("request-logs/"+e.ID, 200)
+	log := get("request-logs/"+e.ID, 200)
+	if log["upstream_outcome"] != "failed" || log["delivery_outcome"] != "delivered" || log["usage_state"] != "missing" || log["upstream_status_code"] != float64(503) {
+		t.Fatal(log)
+	}
+	charged, ok := log["charged_amount"].(string)
+	decimal := regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+	amount, parsed := new(big.Rat).SetString(charged)
+	if !ok || !decimal.MatchString(charged) || !parsed || amount.Sign() != 0 {
+		t.Fatalf("expected a zero decimal string, got %#v", log["charged_amount"])
+	}
+	if log["provider_kind"] != "codex" || log["allow_extra_credits"] != true || log["expected_funding_source"] != "extra_credits" {
+		t.Fatal(log)
+	}
+	for _, key := range []string{"actual_funding_source", "credits_cost", "credits_unit", "calculated_amount"} {
+		if v, ok := log[key]; !ok || v != nil {
+			t.Fatalf("expected unknown %s: %v", key, log)
+		}
+	}
 	page := get("request-logs?limit=1", 200)
 	cursor := page["next_cursor"].(string)
 	next := get("request-logs?cursor="+cursor, 200)
@@ -91,4 +113,24 @@ func checkReports(t *testing.T, dsn string, sqlite bool) {
 		t.Fatal(next)
 	}
 	get("request-logs?cursor="+cursor+"&model=other", 422)
+
+	for _, state := range []string{"partial", "final"} {
+		for range 2 {
+			e := ledger.Event{ID: uuid.NewString(), UserID: id, APIKeyID: key, Operation: "responses", Outcome: "succeeded", DeliveryOutcome: "delivered", UpstreamOutcome: "completed", ClientModel: state, StartedAt: now, CompletedAt: now, StatusCode: 200, UsageState: state, Usage: &ledger.Usage{InputTokens: 9223372036854775807, OutputTokens: 1}}
+			if err := e.Meter(); err != nil {
+				t.Fatal(err)
+			}
+			if err := pipeline.Admit(t.Context(), db, sqlite, e); err != nil {
+				t.Fatal(err)
+			}
+			if err := pipeline.Persist(t.Context(), db, sqlite, e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	stats := get("system/statistics/costs", 200)
+	summary := stats["summary"].(object)
+	if summary["request_count"] != float64(6) || summary["total_tokens"] != float64(9223372036854775807) || summary["output_tokens"] != float64(2) || summary["average_tpm"].(float64) <= 0 {
+		t.Fatal(summary)
+	}
 }

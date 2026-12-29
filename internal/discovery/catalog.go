@@ -12,18 +12,19 @@ import (
 	"maps"
 	"math/big"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/oai404iao/ai_gateway/internal/billing"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 var ErrConflict = errors.New("catalog preview changed")
 var ErrInvalid = errors.New("invalid selection or configuration")
-var unavailable = errors.New("model request failed")
+var ErrUpstream = errors.New("model request failed")
 
 type object = map[string]any
 type selection struct {
@@ -31,32 +32,10 @@ type selection struct {
 	Model    string `json:"model_id"`
 	Token    string `json:"preview_token"`
 }
-type config struct {
-	Sync struct {
-		URL      string `json:"api_url"`
-		Timeout  int    `json:"request_timeout_seconds"`
-		Size     int    `json:"max_response_bytes"`
-		Metadata int    `json:"max_model_metadata_bytes"`
-		Limit    int    `json:"max_selections"`
-	} `json:"models_sync"`
-}
+type config = routing.Settings
 
 func load(ctx context.Context, db *sql.DB) (config, error) {
-	var cfg config
-	var raw []byte
-	err := db.QueryRowContext(ctx, `SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&raw)
-	if err != nil {
-		return cfg, err
-	}
-	if json.Unmarshal(raw, &cfg) != nil {
-		return cfg, ErrInvalid
-	}
-	v := cfg.Sync
-	u, e := url.Parse(v.URL)
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || v.Timeout < 1 || v.Timeout > 300 || v.Metadata < 1 || v.Metadata > 1<<24 || v.Size < 1 || v.Size > 1<<27 || v.Limit < 1 || v.Limit > 10000 {
-		return cfg, ErrInvalid
-	}
-	return cfg, nil
+	return routing.LoadPolicy(ctx, db)
 }
 
 func encode(v any) []byte { b, _ := json.Marshal(v); return b }
@@ -75,15 +54,15 @@ func get(ctx context.Context, transport http.RoundTripper, dest string, h http.H
 	req.Header = h
 	res, e := transport.RoundTrip(req)
 	if e != nil {
-		return nil, unavailable
+		return nil, ErrUpstream
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, unavailable
+		return nil, ErrUpstream
 	}
 	b, e := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
 	if e != nil || len(b) > limit {
-		return nil, unavailable
+		return nil, ErrUpstream
 	}
 	return b, nil
 }
@@ -197,7 +176,7 @@ func advanced(m, base object) object {
 	for _, v := range nested(m, "experimental", "modes") {
 		x, _ := v.(object)
 		id := strings.ToLower(strings.TrimSpace(text(nested(x, "provider", "body"), "service_tier", "")))
-		if !tierID.MatchString(id) {
+		if id == "auto" || !tierID.MatchString(id) {
 			continue
 		}
 		n := ratio(base, prices(nested(x, "cost")))
@@ -241,7 +220,7 @@ func fetch(ctx context.Context, cfg config, ids []string, tr http.RoundTripper) 
 	raw, err := get(ctx, tr, cfg.Sync.URL, http.Header{"Accept": {"application/json"}}, cfg.Sync.Size)
 	var doc object
 	if err != nil || !decode(raw, &doc) || doc == nil {
-		return c, unavailable
+		return c, ErrUpstream
 	}
 	selected := map[string]bool{}
 	for _, id := range ids {
@@ -297,7 +276,7 @@ func fetch(ctx context.Context, cfg config, ids []string, tr http.RoundTripper) 
 
 func ResolveNew(ctx context.Context, db *sql.DB, raw json.RawMessage) (json.RawMessage, error) {
 	var v selection
-	if !decode(raw, &v) || v.Provider == "" || v.Model == "" || !hash.MatchString(v.Token) {
+	if !consolehttp.Decode(raw, &v) || v.Provider == "" || v.Model == "" || !hash.MatchString(v.Token) {
 		return nil, ErrInvalid
 	}
 	cfg, err := load(ctx, db)

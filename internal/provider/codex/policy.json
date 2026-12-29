@@ -1,0 +1,224 @@
+{
+  "responses": {
+    "stream": "required",
+    "headers": [
+      "baggage",
+      "traceparent",
+      "tracestate",
+      "x-client-request-id",
+      "x-codex-beta-features",
+      "x-codex-turn-metadata",
+      "x-codex-turn-state",
+      "x-codex-window-id",
+      "x-openai-internal-codex-responses-lite",
+      "x-responsesapi-include-timing-metrics"
+    ],
+    "ignore": {
+      "background": {
+        "accepted_values": [
+          null,
+          false
+        ]
+      },
+      "context_management": {
+        "accepted_values": [
+          null,
+          []
+        ]
+      },
+      "conversation": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "max_output_tokens": {},
+      "metadata": {},
+      "moderation": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "previous_response_id": {
+        "accepted_values": [
+          null,
+          ""
+        ]
+      },
+      "prompt": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "prompt_cache_options": {
+        "forward_values": [
+          {
+            "ttl": "30m"
+          },
+          {
+            "ttl": "12h"
+          }
+        ],
+        "accepted_values": [
+          null
+        ]
+      },
+      "prompt_cache_retention": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "safety_identifier": {},
+      "temperature": {},
+      "top_logprobs": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "top_p": {},
+      "truncation": {
+        "accepted_values": [
+          null,
+          "disabled"
+        ]
+      },
+      "user": {}
+    },
+    "override": {
+      "store": false,
+      "stream": true
+    }
+  },
+  "responses-ws": {
+    "stream": "optional",
+    "replay_before_commit": true,
+    "headers": [
+      "baggage",
+      "openai-beta",
+      "traceparent",
+      "tracestate",
+      "x-client-request-id",
+      "x-codex-beta-features",
+      "x-codex-turn-metadata",
+      "x-codex-turn-state",
+      "x-codex-window-id",
+      "x-openai-internal-codex-responses-lite",
+      "x-responsesapi-include-timing-metrics"
+    ],
+    "ignore": {
+      "background": {
+        "accepted_values": [
+          null,
+          false
+        ]
+      },
+      "context_management": {
+        "accepted_values": [
+          null,
+          []
+        ]
+      },
+      "conversation": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "max_output_tokens": {},
+      "max_tool_calls": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "metadata": {},
+      "moderation": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "prompt": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "prompt_cache_options": {
+        "forward_values": [
+          {
+            "ttl": "30m"
+          },
+          {
+            "ttl": "12h"
+          }
+        ],
+        "accepted_values": [
+          null
+        ]
+      },
+      "prompt_cache_retention": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "safety_identifier": {},
+      "temperature": {},
+      "top_logprobs": {
+        "accepted_values": [
+          null
+        ]
+      },
+      "top_p": {},
+      "truncation": {
+        "accepted_values": [
+          null,
+          "disabled"
+        ]
+      },
+      "user": {}
+    },
+    "override": {
+      "store": false,
+      "stream": true,
+      "type": "response.create"
+    }
+  },
+  "web_search": {
+    "stream": "forbidden",
+    "headers": [
+      "baggage",
+      "originator",
+      "traceparent",
+      "tracestate",
+      "x-client-request-id",
+      "x-codex-turn-metadata",
+      "x-codex-window-id"
+    ],
+    "ignore": {},
+    "override": {}
+  },
+  "images_generation": {
+    "stream": "forbidden",
+    "headers": [
+      "baggage",
+      "traceparent",
+      "tracestate",
+      "x-client-request-id",
+      "x-codex-image-turn-id",
+      "x-codex-turn-metadata",
+      "x-codex-window-id"
+    ],
+    "ignore": {},
+    "override": {}
+  },
+  "images_edit": {
+    "stream": "forbidden",
+    "headers": [
+      "baggage",
+      "traceparent",
+      "tracestate",
+      "x-client-request-id",
+      "x-codex-image-turn-id",
+      "x-codex-turn-metadata",
+      "x-codex-window-id"
+    ],
+    "ignore": {},
+    "override": {}
+  }
+}

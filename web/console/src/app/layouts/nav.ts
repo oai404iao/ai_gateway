@@ -1,3 +1,4 @@
+import type { ProviderView } from "@/api/types";
 import {
   Activity,
   Boxes,
@@ -9,7 +10,7 @@ import {
   LayoutDashboard,
   ListTree,
   Network,
-  Puzzle,
+  Fingerprint,
   Route,
   Settings2,
   ShieldCheck,
@@ -41,7 +42,7 @@ export const keys = { label: "API keys", path: "/api-keys", icon: KeyRound };
 export const workspace = [overview, usage, logs, keys];
 export const services = [
   { label: "Channel group status", path: "/channel-group-status", icon: Activity },
-  { label: "Codex quotas", path: "/codex-quotas", icon: Gauge },
+  { label: "Subscription quotas", path: "/quotas", icon: Gauge },
   { label: "Spend leaderboard", path: "/leaderboard", icon: Trophy },
 ];
 export const accountPages = [
@@ -78,72 +79,80 @@ const systemSettingsFinderGroup: NavGroup = {
   ],
 };
 
-export const managementGroups: NavGroup[] = [
-  {
-    label: "Routing & Models",
-    items: [
-      { label: "Topology overview", path: "/admin/routing/topology", icon: GitFork },
-      models,
-      {
-        label: "Channel configuration",
-        path: "/admin/routing/channels",
-        icon: Boxes,
-        related: [
-          "/admin/routing/groups",
-          "/admin/routing/logical-channels",
-          "/admin/routing/capabilities",
-        ],
-      },
-    ],
-  },
-  {
-    label: "Upstreams & Infra",
-    items: [
-      { label: "Upstream accesses", path: "/admin/routing/accesses", icon: Network },
-      {
-        label: "Upstream credentials",
-        path: "/admin/routing/upstream-credentials",
-        icon: KeyRound,
-      },
-      { label: "Proxies", path: "/admin/network/proxies", icon: Network },
-      { label: "Templates", path: "/admin/transforms/templates", icon: FileText },
-    ],
-  },
-  {
-    label: "Identity & Access",
-    items: [
-      users,
-      { label: "User Groups", path: "/admin/user-groups", icon: UsersRound },
-      {
-        label: "Registration Codes",
-        path: "/admin/registration-invitation-codes",
-        icon: TicketCheck,
-      },
-      { label: "API Key Policies", path: "/admin/api-key-policies", icon: SlidersHorizontal },
-    ],
-  },
-  {
-    label: "Observability",
-    items: [
-      globalLogs,
-      { label: "Cost statistics", path: "/admin/cost-statistics", icon: ChartNoAxesCombined },
-      { label: "System load", path: "/admin/system-load", icon: Gauge },
-      audit,
-    ],
-  },
-  {
-    label: "System & Plugins",
-    items: [
-      {
-        label: "System settings",
-        path: "/admin/system/general",
-        related: ["/admin/system"],
-        icon: Settings2,
-      },
-      { label: "Plugins", path: "/admin/plugins", icon: Puzzle },
-    ],
-  },
-];
+export function managementGroups(providers: ProviderView[] = []): NavGroup[] {
+  return [
+    {
+      label: "Routing & Models",
+      items: [
+        { label: "Topology overview", path: "/admin/routing/topology", icon: GitFork },
+        models,
+        {
+          label: "Channel configuration",
+          path: "/admin/routing/channels",
+          icon: Boxes,
+          related: [
+            "/admin/routing/groups",
+            "/admin/routing/logical-channels",
+            "/admin/routing/capabilities",
+          ],
+        },
+      ],
+    },
+    {
+      label: "Upstreams & Infra",
+      items: [
+        { label: "Upstream accesses", path: "/admin/routing/accesses", icon: Network },
+        {
+          label: "Upstream credentials",
+          path: "/admin/routing/upstream-credentials",
+          icon: KeyRound,
+        },
+        { label: "Proxies", path: "/admin/network/proxies", icon: Network },
+        { label: "Templates", path: "/admin/transforms/templates", icon: FileText },
+      ],
+    },
+    {
+      label: "Identity & Access",
+      items: [
+        users,
+        { label: "User Groups", path: "/admin/user-groups", icon: UsersRound },
+        {
+          label: "Registration Codes",
+          path: "/admin/registration-invitation-codes",
+          icon: TicketCheck,
+        },
+        { label: "API Key Policies", path: "/admin/api-key-policies", icon: SlidersHorizontal },
+      ],
+    },
+    {
+      label: "Observability",
+      items: [
+        globalLogs,
+        { label: "Cost statistics", path: "/admin/cost-statistics", icon: ChartNoAxesCombined },
+        { label: "System load", path: "/admin/system-load", icon: Gauge },
+        audit,
+      ],
+    },
+    {
+      label: "System",
+      items: [
+        {
+          label: "System settings",
+          path: "/admin/system/general",
+          related: ["/admin/system"],
+          icon: Settings2,
+        },
+        ...providers
+          .filter((item) => item.capabilities.settings)
+          .map((item) => ({
+            label: `${item.display_name} identity`,
+            path: `/admin/providers/${item.id}`,
+            icon: Fingerprint,
+          })),
+      ],
+    },
+  ];
+}
 export function pageMatches(item: NavItem, path: string) {
   return [item.path, ...(item.related ?? [])].some(
     (base) => path === base || path.startsWith(`${base}/`),
@@ -161,9 +170,9 @@ export function navPages(
   );
 }
 
-export function finderPages(admin: boolean) {
-  const adminFinderGroups: NavGroup[] = managementGroups.map((group) =>
-    group.label === "System & Plugins"
+export function finderPages(admin: boolean, providers?: ProviderView[]) {
+  const adminFinderGroups: NavGroup[] = managementGroups(providers).map((group) =>
+    group.label === "System"
       ? {
           label: group.label,
           items: [

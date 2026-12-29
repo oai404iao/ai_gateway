@@ -2,45 +2,53 @@ package settings
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/forwarding"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/provider/providertest"
 	"github.com/oai404iao/ai_gateway/internal/routing"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func TestSettings(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	checkSettings(t, "sqlite://"+filepath.Join(dir, "db"), true)
+	checkSettings(t, testutil.SQLite(t), true)
 }
 
-func checkSettings(t *testing.T, dsn string, sqlite bool) {
+func TestSettingsPostgres(t *testing.T) {
+	checkSettings(t, testutil.Postgres(t), false)
+}
+
+func checkSettings(t *testing.T, db *sql.DB, sqlite bool) {
 	ctx := t.Context()
-	db, err := store.Open(ctx, dsn)
+	const custom = `{"capture_anomalies":false,"capture_upstream_response":true,"skip_image_operations":false,"max_response_body_bytes":123456,"stream_tail_bytes":7890,"retention_days":21}`
+	_, values, err := forwarding.Parse([]byte(forwarding.Defaults()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	const legacy = `{"capture_anomalies":false,"capture_upstream_response":true,"skip_image_operations":false,"max_response_body_bytes":123456,"stream_tail_bytes":7890,"retention_days":21}`
-	if _, err := db.Exec(`INSERT INTO system_settings(setting_key,value) VALUES('forwarding_policy',$1)`, `{"diagnostics":`+legacy+`}`); err != nil {
+	values["diagnostics"] = json.RawMessage(custom)
+	raw, err := json.Marshal(values)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err = Ensure(ctx, db); err != nil {
+	now := map[bool]string{true: "ag_now()", false: "now()"}[sqlite]
+	if _, err = db.Exec(`UPDATE system_settings SET value=$1,updated_at=`+now+` WHERE setting_key='forwarding_policy'`, string(raw)); err != nil {
 		t.Fatal(err)
 	}
-	p := auth.Principal{UserID: uuid.NewString(), Role: "user", AuthVersion: 1}
+	p := auth.Principal{UserID: uuid.NewString(), SessionID: uuid.NewString(), Role: "user", AuthVersion: 1}
 	if _, err = db.Exec(`INSERT INTO users(id,display_name,role) VALUES($1,'admin','admin')`, p.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`INSERT INTO user_sessions(id,user_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,'2099-01-01T00:00:00.000000Z')`, p.SessionID, p.UserID, make([]byte, 32)); err != nil {
 		t.Fatal(err)
 	}
 	m := http.NewServeMux()
@@ -52,7 +60,7 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 	call := func(method, path, etag, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest(method, "/console/v1/system/"+path, strings.NewReader(body))
+		r := httptest.NewRequestWithContext(ctx, method, "/console/v1/system/"+path, strings.NewReader(body))
 		if etag != "" {
 			r.Header.Set("If-Match", etag)
 		}
@@ -63,16 +71,40 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 		}
 		return w
 	}
-	for _, path := range []string{"load", "settings", "connectors"} {
+	for _, path := range []string{"load", "settings", "providers"} {
 		call("GET", path, "", "", 403)
 	}
 	call("POST", "reload", "", "", 403)
-	authErr = errors.New("denied")
-	call("GET", "load", "", "", 401)
+	authErr = errors.New("session query failed")
+	call("GET", "load", "", "", 500)
 	authErr = nil
 	p.Role = "admin"
 	call("GET", "load", "", "", 200)
-	call("GET", "connectors", "", "", 200)
+	ctx = provider.WithRegistry(ctx, providertest.Registry())
+	type view struct {
+		ID        string          `json:"id"`
+		Ops       []string        `json:"operations"`
+		Kinds     []string        `json:"credential_kinds"`
+		Anonymous bool            `json:"allow_anonymous"`
+		Caps      map[string]bool `json:"capabilities"`
+		Specs     map[string]struct {
+			Kinds  []string `json:"credential_kinds"`
+			Stream string   `json:"stream"`
+		} `json:"operation_specs"`
+	}
+	var views []view
+	if err := json.Unmarshal(call("GET", "providers", "", "", 200).Body.Bytes(), &views); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(views, func(v view) bool { return v.ID == providertest.Kind })
+	if i < 0 {
+		t.Fatal("subscription provider not listed")
+	}
+	v := views[i]
+	if !slices.Equal(v.Ops, []string{"responses"}) || !slices.Equal(v.Kinds, []string{"oauth"}) || v.Anonymous || !v.Caps["oauth"] || !v.Caps["quota_read"] || v.Caps["quota_reset"] || v.Caps["model_discovery"] || !slices.Equal(v.Specs["responses"].Kinds, v.Kinds) || v.Specs["responses"].Stream != "optional" {
+		t.Fatalf("bad descriptor: %+v", v)
+	}
+	ctx = t.Context()
 	get := func() string { w := call("GET", "settings", "", "", 200); return w.Header().Get("ETag") }
 	w := call("GET", "settings", "", "", 200)
 	var policy struct {
@@ -86,8 +118,38 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 		t.Fatalf("settings read changed stored policy: %v", err)
 	}
 	tag := w.Header().Get("ETag")
+	duplicate := httptest.NewRequestWithContext(ctx, "PATCH", "/console/v1/system/settings/general", strings.NewReader(`{"api_hosts":[]}`))
+	duplicate.Header.Set("Content-Type", "application/json")
+	duplicate.Header.Add("If-Match", tag)
+	duplicate.Header.Add("If-Match", tag)
+	rejected := httptest.NewRecorder()
+	m.ServeHTTP(rejected, duplicate)
+	if rejected.Code != 422 {
+		t.Fatalf("duplicate If-Match: %d", rejected.Code)
+	}
+	ctx = routing.WithRuntime(ctx, rt)
+	rt.State().SetInputLimit(128 << 20)
+	for _, limits := range []string{`{"proxy_body_bytes":134217729,"websocket_message_bytes":1,"image_edit_body_bytes":1,"image_edit_file_bytes":1}`, `{"proxy_body_bytes":1,"websocket_message_bytes":134217729,"image_edit_body_bytes":1,"image_edit_file_bytes":1}`} {
+		call("PATCH", "settings/request-limits", tag, limits, 422)
+	}
+	if get() != tag || published != 0 {
+		t.Fatal("conflict published")
+	}
+	rt.State().SetInputLimit(1)
+	if err := rt.Reload(ctx, db, sqlite); err == nil || !strings.Contains(err.Error(), "max_decoded_input_bytes") {
+		t.Fatalf("incompatible snapshot: %v", err)
+	}
+	rt.State().SetInputLimit(128 << 20)
+	if err := rt.Reload(t.Context(), db, sqlite); err != nil {
+		t.Fatal(err)
+	}
+	active := rt.Current().Settings.Limits
+	var viewPolicy routing.Settings
+	if err := json.Unmarshal(w.Body.Bytes(), &viewPolicy); err != nil || viewPolicy.Limits != active || active.Body != 128<<20 || active.WS != 16<<20 || active.Edit != 128<<20 || active.File != 128<<20 {
+		t.Errorf("default limits: GET=%+v active=%+v err=%v", viewPolicy.Limits, active, err)
+	}
 	for _, invalid := range []string{
-		strings.Replace(legacy, "123456", "67108865", 1), strings.Replace(legacy, "123456", "0", 1), strings.Replace(legacy, "7890", "4194305", 1), strings.Replace(legacy, "7890", "0", 1), strings.Replace(legacy, "21}", "3651}", 1),
+		strings.Replace(custom, "123456", "67108865", 1), strings.Replace(custom, "123456", "0", 1), strings.Replace(custom, "7890", "4194305", 1), strings.Replace(custom, "7890", "0", 1), strings.Replace(custom, "21}", "3651}", 1),
 	} {
 		call("PATCH", "settings/diagnostics", tag, invalid, 422)
 	}
@@ -100,11 +162,11 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 	const body = `{"max_idle_connections":25,"idle_timeout_seconds":10,"max_connection_age_seconds":90}`
 	call("PATCH", "settings/websocket", "", body, 422)
 	call("PATCH", "settings/websocket", tag, body, 200)
+	if rt.Current().Settings.Limits != active {
+		t.Fatal("unrelated PATCH changed limits", rt.Current().Settings.Limits)
+	}
 	if rt.Current().Settings.WS.Idle != 25 {
 		t.Fatal("settings were not published")
-	}
-	if err = Ensure(ctx, db); err != nil {
-		t.Fatal(err)
 	}
 	call("POST", "settings/websocket/reset", tag, "", 409)
 	next := get()
@@ -127,16 +189,41 @@ func checkSettings(t *testing.T, dsn string, sqlite bool) {
 	if err := db.QueryRow(`SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&stored); err != nil || !strings.Contains(stored, "capture_upstream_response") {
 		t.Fatalf("diagnostic settings not persisted: %v", err)
 	}
+	cfg, err := routing.LoadPolicy(ctx, db)
+	if err != nil || cfg.Upstream.MaintenanceTransport != "go" {
+		t.Fatal(cfg.Upstream.MaintenanceTransport, err)
+	}
+	upstream := values["upstream"].(object)
+	setTransport := func(value string, status int) {
+		t.Helper()
+		upstream["maintenance_transport"] = value
+		raw, err := json.Marshal(upstream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call("PATCH", "settings/upstream", get(), string(raw), status)
+	}
+	setTransport("codex", 422)
+	setTransport("rust", 200)
+	cfg, err = routing.LoadPolicy(ctx, db)
+	if err != nil || cfg.Upstream.MaintenanceTransport != "rust" || rt.Current().Settings.Upstream.MaintenanceTransport != cfg.Upstream.MaintenanceTransport {
+		t.Fatal(cfg.Upstream.MaintenanceTransport, err)
+	}
 	if sqlite {
 		old := get()
 		if _, err := db.Exec(`CREATE TRIGGER reject_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT,'audit unavailable'); END`); err != nil {
 			t.Fatal(err)
 		}
 		call("PATCH", "settings/websocket", old, body, 500)
-		if get() != old || published != 4 {
+		if get() != old || published != 5 {
 			t.Fatal("failed audit did not roll back settings")
 		}
 	}
 	p.AuthVersion++
 	call("PATCH", "settings/websocket", get(), body, 403)
+	p.AuthVersion--
+	if _, err = db.Exec(`UPDATE user_sessions SET revoked_at=`+now+` WHERE id=$1`, p.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	call("PATCH", "settings/general", get(), `{"api_hosts":[]}`, 403)
 }

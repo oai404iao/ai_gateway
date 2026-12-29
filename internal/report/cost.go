@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
+	"math"
 	"math/big"
 	"slices"
 	"strings"
@@ -23,8 +24,10 @@ func (a totals) get(key string) *metric {
 	return a[key]
 }
 
+func (m *metric) tokens() int64 { return m.input + min(m.output, math.MaxInt64-m.input) }
+
 func (m *metric) base() object {
-	return object{"request_count": m.requests, "total_tokens": m.input + m.output, "cost_amount": m.cost.FloatString(8)}
+	return object{"request_count": m.requests, "total_tokens": m.tokens(), "cost_amount": m.cost.FloatString(8)}
 }
 
 func (m *metric) detail() object {
@@ -103,7 +106,7 @@ func (s service) cost(q query) (any, error) {
 	if !end.After(start) || end.Sub(start) > time.Duration(days)*24*time.Hour {
 		return nil, validation
 	}
-	st := statement{text: `SELECT f.started_at,CAST(f.api_format AS TEXT),f.client_model,f.outcome,COALESCE(f.input_tokens,0),COALESCE(f.cached_input_tokens,0),COALESCE(f.cache_write_tokens,0),COALESCE(f.output_tokens,0),CAST(f.cost_amount AS TEXT),CAST(COALESCE(d.canonical_channel_id,d.id) AS TEXT),COALESCE(c.name,d.label) FROM request_metering_facts f LEFT JOIN channel_identity_registry d ON d.id=f.channel_id LEFT JOIN upstream_channels c ON c.id=d.canonical_channel_id WHERE f.started_at>=$1 AND f.started_at<$2`, args: []any{stamp(start), stamp(end)}}
+	st := statement{text: `SELECT f.started_at,CAST(f.api_format AS TEXT),f.client_model,f.outcome,COALESCE(f.usage_state='final',false),COALESCE(f.input_tokens,0),COALESCE(f.cached_input_tokens,0),COALESCE(f.cache_write_tokens,0),COALESCE(f.output_tokens,0),CAST(f.cost_amount AS TEXT),CAST(COALESCE(d.canonical_channel_id,d.id) AS TEXT),COALESCE(c.name,d.label) FROM request_metering_facts f LEFT JOIN channel_identity_registry d ON d.id=f.channel_id LEFT JOIN upstream_channels c ON c.id=d.canonical_channel_id WHERE f.started_at>=$1 AND f.started_at<$2`, args: []any{stamp(start), stamp(end)}}
 	if !q.admin {
 		st.filter("f.user_id=", q.user)
 	} else if q.Has("user_id") {
@@ -126,9 +129,10 @@ func (s service) cost(q query) (any, error) {
 	for rows.Next() {
 		var t any
 		var format, model, outcome string
+		var final bool
 		var in, cached, write, out int64
 		var amount, id, name sql.NullString
-		if err = rows.Scan(&t, &format, &model, &outcome, &in, &cached, &write, &out, &amount, &id, &name); err != nil {
+		if err = rows.Scan(&t, &format, &model, &outcome, &final, &in, &cached, &write, &out, &amount, &id, &name); err != nil {
 			return nil, err
 		}
 		group := []*metric{&all}
@@ -161,10 +165,12 @@ func (s service) cost(q query) (any, error) {
 			if outcome == "succeeded" {
 				m.success++
 			}
-			m.input += in
-			m.cached += cached
-			m.write += write
-			m.output += out
+			if final {
+				m.input += min(in, math.MaxInt64-m.input)
+				m.cached += min(cached, math.MaxInt64-m.cached)
+				m.write += min(write, math.MaxInt64-m.write)
+				m.output += min(out, math.MaxInt64-m.output)
+			}
 			if amount.Valid {
 				m.priced++
 				m.cost.Add(&m.cost, &value)
@@ -177,7 +183,7 @@ func (s service) cost(q query) (any, error) {
 	v := all.detail()
 	mins := float64(max(1, end.Sub(start).Milliseconds())) / 60000
 	v["average_rpm"] = float64(all.requests) / mins
-	v["average_tpm"] = float64(all.input+all.output) / mins
+	v["average_tpm"] = float64(all.tokens()) / mins
 	v["priced_request_count"] = all.priced
 	if summary {
 		return v, nil

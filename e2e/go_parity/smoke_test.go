@@ -31,7 +31,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
 	"github.com/oai404iao/ai_gateway/internal/billing"
-	"github.com/oai404iao/ai_gateway/internal/journal"
 	"github.com/oai404iao/ai_gateway/internal/relay"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/store"
@@ -158,9 +157,9 @@ func smokeGateway(t *testing.T, c smokeCase) (*relay.Service, string, string) {
  INSERT INTO routing_groups(id,name,enabled) SELECT grp,'smoke',1 FROM smoke;
  INSERT INTO group_identity_registry(id,label,canonical_group_id) SELECT grp,'smoke',grp FROM smoke;
  INSERT INTO upstream_credentials(id,name,kind,secret,allowed_base_urls) SELECT ch,'smoke','bearer',secret,json_array(base) FROM smoke;
- INSERT INTO upstream_accesses(id,name,connector_kind,base_url,enabled,response_header_timeout_ms,stream_idle_timeout_ms) SELECT ch,'smoke','general',base,1,timeout,timeout FROM smoke;
+ INSERT INTO upstream_accesses(id,name,provider_kind,base_url,enabled,response_header_timeout_ms,stream_idle_timeout_ms) SELECT ch,'smoke','general',base,1,timeout,timeout FROM smoke;
  INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name,enabled) SELECT ch,grp,ch,ch,'smoke',1 FROM smoke;
- INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions,allowed_group_ids) SELECT ag_md5_uuid('key'),uid,'smoke',client_key,'active',json_array('proxy'),json_array(grp) FROM smoke;
+ INSERT INTO api_keys(id,user_id,name,secret_value,status,allowed_group_ids) SELECT ag_md5_uuid('key'),uid,'smoke',client_key,'active',json_array(grp) FROM smoke;
  INSERT INTO model_routing_profiles(id,model_id) SELECT profile,mid FROM smoke;
  INSERT INTO channel_capabilities(id,channel_id,operation,enabled,available_models) SELECT cap,ch,op,1,json_array(model) FROM smoke;
  INSERT INTO channel_identity_registry(id,label,canonical_channel_id,capability_id) SELECT cap,op,ch,cap FROM smoke;
@@ -176,16 +175,7 @@ func smokeGateway(t *testing.T, c smokeCase) (*relay.Service, string, string) {
 	if err = tx.Commit(); err != nil {
 		t.Fatal("smoke setup failed")
 	}
-	j, err := journal.Open(filepath.Join(dir, "journal"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { j.Close() })
-	var identity string
-	if db.QueryRow("SELECT database_id FROM _gateway_sqlite_identity").Scan(&identity) != nil || j.BindDatabase(identity) != nil {
-		t.Fatal("cannot bind smoke journal")
-	}
-	s := &relay.Service{Runtime: &routing.Runtime{}, DB: db, SQLite: true, Journal: j, ImageDir: filepath.Join(dir, "images"), ImageMemory: 1 << 20}
+	s := &relay.Service{Runtime: &routing.Runtime{}, DB: db, SQLite: true, ImageDir: filepath.Join(dir, "images"), ImageMemory: 1 << 20}
 	if s.Runtime.Reload(ctx, db, true) != nil {
 		t.Fatal("smoke routing configuration rejected")
 	}

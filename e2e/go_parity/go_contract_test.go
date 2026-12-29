@@ -18,7 +18,6 @@ import (
 func TestFrozenGatewayContracts(t *testing.T) {
 	var want struct {
 		SHA256, Operations map[string]string
-		Protocol           int
 	}
 	b, err := os.ReadFile("go_contract.json")
 	if err != nil {
@@ -27,8 +26,19 @@ func TestFrozenGatewayContracts(t *testing.T) {
 	if err = json.Unmarshal(b, &want); err != nil {
 		t.Fatal(err)
 	}
-	if len(want.SHA256) != 13 || len(want.Operations) != 160 || want.Protocol != 4 {
-		t.Fatal("incomplete d6a69b2 baseline")
+	if len(want.Operations) != 143 || want.SHA256["docs/reference/request-allowlists.json"] == "" {
+		t.Fatal("incomplete allowlist or route inventory")
+	}
+	for _, dir := range []string{"migrations", "migrations/sqlite"} {
+		files, err := filepath.Glob("../../" + dir + "/*.sql")
+		if err != nil || len(files) == 0 {
+			t.Fatal("missing migrations", dir, err)
+		}
+		for _, file := range files {
+			if want.SHA256[strings.TrimPrefix(filepath.ToSlash(file), "../../")] == "" {
+				t.Errorf("missing migration fingerprint: %s", file)
+			}
+		}
 	}
 	for path, hash := range want.SHA256 {
 		b, err := os.ReadFile(filepath.Join("..", "..", path))
@@ -43,17 +53,6 @@ func TestFrozenGatewayContracts(t *testing.T) {
 	spec, err := os.ReadFile("../../docs/openapi/console-v1.yaml")
 	if err != nil {
 		t.Fatal(err)
-	}
-	var retired []string
-	raw, err := os.ReadFile("retired_operations.json")
-	if err != nil || json.Unmarshal(raw, &retired) != nil || len(retired) != 15 {
-		t.Fatal("invalid retired operations")
-	}
-	for _, id := range retired {
-		if want.Operations[id] == "" {
-			t.Fatalf("unknown retirement: %s", id)
-		}
-		delete(want.Operations, id)
 	}
 	var path, method string
 	for _, line := range strings.Split(string(spec), "\n") {
@@ -76,17 +75,17 @@ func TestFrozenGatewayContracts(t *testing.T) {
 	}
 }
 
-func TestObserverV4Contract(t *testing.T) {
+func TestUsageObserverContract(t *testing.T) {
 	for _, tc := range []struct {
 		op, body, terminal string
 		stream, missing    bool
 		usage              upstream.Usage
 	}{
-		{"chat_completion", `{"usage":{"prompt_tokens":7,"prompt_cache_hit_tokens":2,"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":4}}}`, "", false, false, upstream.Usage{InputTokens: 7, CachedInputTokens: 2, OutputTokens: 5, ReasoningTokens: 4}},
+		{"chat_completion", `{"usage":{"prompt_tokens":7,"prompt_cache_hit_tokens":2,"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":4}}}`, "completed", false, false, upstream.Usage{InputTokens: 7, CachedInputTokens: 2, OutputTokens: 5, ReasoningTokens: 4}},
 		{"responses", "event: response.completed\r\ndata: " + `{"response":{"usage":{"input_tokens":5,"output_tokens":1}}}`, "completed", true, false, upstream.Usage{InputTokens: 5, OutputTokens: 1}},
 		{"responses", `data: {"type":"response.incomplete","response":{"usage":{"input_tokens":3,"output_tokens":4}}}`, "failed", true, false, upstream.Usage{InputTokens: 3, OutputTokens: 4}},
 		{"responses", `data: {"usage":{"input_tokens":3,"output_tokens":4}}`, "", true, true, upstream.Usage{InputTokens: 3, OutputTokens: 4}},
-		{"images_edit", `{"usage":{"input_tokens":1,"output_tokens":2}}`, "", false, false, upstream.Usage{InputTokens: 1, OutputTokens: 2}},
+		{"images_edit", `{"usage":{"input_tokens":1,"output_tokens":2}}`, "completed", false, false, upstream.Usage{InputTokens: 1, OutputTokens: 2}},
 		{"anthropic_messages", "data: {\"message\":{\"usage\":{\"input_tokens\":1,\"cache_creation_input_tokens\":2}}}\n\ndata: {\"usage\":{\"output_tokens\":4}}\n\nevent: message_stop\n\n", "completed", true, false, upstream.Usage{InputTokens: 3, CacheWriteTokens: 2, OutputTokens: 4}},
 	} {
 		o := upstream.NewObserver(tc.op, tc.stream)

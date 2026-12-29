@@ -17,12 +17,19 @@ route each name to upstream models, grant access, and set usage prices.
 The [local quickstart](docs/user/quickstart.md) takes you from a fresh PostgreSQL database
 to a Chat Completions reply through your own upstream. Bring its base URL, model ID and API key.
 
-For a server, [deploy the release image with Docker Compose](docs/user/production-deployment.md).
+The Go gateway has not shipped yet. On a server, [build a local candidate from source with Docker Compose](docs/user/production-deployment.md).
+The existing `v0.15.3` tag is the Rust gateway, not this build.
+
+Using a Linux archive? Check `sha256sum -c SHA256SUMS` alongside the downloaded archive,
+then extract it and run `./ai-gateway --version` in the extracted directory. It includes the Console.
+The [quickstart](docs/user/quickstart.md) uses `./bin/ai-gateway`, a link to that binary.
+Skip source builds. The packaged Compose files require a matching prebuilt Go image.
+
 The Go binary serves the public API and a separate management Console; put the Console behind
 an HTTPS reverse proxy. PostgreSQL is the default database. On a single Linux host, you can
 also [use SQLite](docs/user/sqlite.md).
 
-**Migrating from Rust?** Rehearse on a database copy first. Drain the old spool with the old binary. Use a new private journal directory for Go. Read the [migration plan](docs/development/go-gateway-migration.md) before switching.
+Start with an empty database. The gateway applies incremental upgrades only to databases on the current Go baseline. It rejects incompatible databases without rewriting their migration history. See [upgrades and recovery](docs/user/upgrades.md).
 
 ## Connect clients and upstreams
 
@@ -33,8 +40,9 @@ also [use SQLite](docs/user/sqlite.md).
 | Image generation and editing | Non-streaming HTTP; JSON for generation, multipart for edits |
 | Standalone web search | Codex extension, non-streaming HTTP |
 
-Each operation has its own [routing rules](docs/user/routing.md). The built-in `general` connector works with
-OpenAI-compatible upstreams. To use a Codex account, [configure its Rust subprocess](docs/user/connector-plugins.md).
+Each operation has its own [routing rules](docs/user/routing.md). The built-in providers support OpenAI-compatible upstreams (`general`) and Codex accounts (`codex`). Both use Go by default. [Rust transport](docs/user/connector-plugins.md) is optional.
+
+On Linux, `make build` needs no Rust toolchain. To use the optional service, install rustup and a C compiler, then run `make build-transport` from the source root. Start `bin/gateway-transport /run/ai-gateway/transport.sock` separately as the gateway user after creating the private parent directory with mode `0700`. Run `make verify-transport` to test both implementations against local servers.
 
 - [Call the public API](docs/user/data-plane.md) or check [protocol compatibility](docs/reference/openai-compatibility.md).
 - [Manage users and keys](docs/user/console.md), [review request logs](docs/user/observability.md), and [set prices and soft quotas](docs/user/billing.md).

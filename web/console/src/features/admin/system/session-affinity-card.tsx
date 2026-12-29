@@ -166,7 +166,7 @@ export function SessionAffinityCard({
         <CardHeader>
           <CardDescription>
             {t(
-              "Reuse the last successful channel for matching session keys without adding retries.",
+              "Soft affinity applies only within the best available tier. Strict sessions stay on the original capability and model even when a higher tier recovers. Missing grants, exhausted quota or cooldown can still block them.",
             )}
           </CardDescription>
         </CardHeader>

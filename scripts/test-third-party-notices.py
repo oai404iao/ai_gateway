@@ -59,6 +59,17 @@ class NoticeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "without a top-level license"):
             self.generate()
 
+    def test_shadcn_source_attribution(self):
+        (self.source / "LICENSE").write_text("library")
+        self.generate()
+        path = "LICENSES/shadcn-ui-MIT.txt"
+        index = (self.output / "THIRD_PARTY_NOTICES.md").read_text()
+        self.assertIn("shadcn/ui", index)
+        self.assertIn(path, index)
+        notice = (self.output / path).read_bytes()
+        self.assertIn(b"Copyright (c) 2023 shadcn", notice)
+        self.assertEqual(notice, (NOTICES.ROOT / path).read_bytes())
+
     def test_mismatched_binary_is_rejected(self):
         for field, value in (("Version", "v1.1.0"), ("Sum", "h1:other"), ("Replace", {"Path": "../local"})):
             with self.subTest(field=field), patch.dict(self.info["Deps"][0], {field: value}):

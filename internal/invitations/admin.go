@@ -12,6 +12,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 func (s *service) invite(r *http.Request, p auth.Principal) (object, error) {
@@ -25,7 +27,7 @@ func (s *service) invite(r *http.Request, p auth.Principal) (object, error) {
 		Policy  *string `json:"default_api_key_policy_id"`
 	}
 	if uid == "" {
-		if err := decode(r, &in); err != nil {
+		if err := consolehttp.Bind(r, consolehttp.BodyLimit, &in); err != nil {
 			return nil, err
 		}
 		in.Email = strings.TrimSpace(in.Email)
@@ -34,11 +36,13 @@ func (s *service) invite(r *http.Request, p auth.Principal) (object, error) {
 		}
 	}
 	ctx := r.Context()
-	tx, err := s.begin(ctx, p)
+	routing.Writing(ctx)
+	write, err := s.begin(ctx, p, true)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	before := object{}
 	action := "invite"
 	var updated string
@@ -109,10 +113,10 @@ func (s *service) invite(r *http.Request, p auth.Principal) (object, error) {
 		return nil, err
 	}
 	after := object{"id": uid, "email": in.Email, "display_name": in.Name, "role": in.Role, "status": "invited", "balance_amount": in.Balance, "user_group_id": in.Group, "default_api_key_policy_id": in.Policy, "updated_at": updated, "invitation_id": id, "invitation_expires_at": expiry}
-	if err = audit(ctx, tx, p, action, "user", uid, corr, before, after); err != nil {
+	if err = auditChange(ctx, tx, p, action, "user", uid, corr, before, after); err != nil {
 		return nil, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = routing.Commit(ctx, write); err != nil {
 		return nil, err
 	}
 	s.publish(ctx)
@@ -127,7 +131,7 @@ func (s *service) temporary(r *http.Request, p auth.Principal) (object, error) {
 	var in struct {
 		Password string `json:"current_password"`
 	}
-	if err := decode(r, &in); err != nil {
+	if err := consolehttp.Bind(r, consolehttp.BodyLimit, &in); err != nil {
 		return nil, err
 	}
 	if len(in.Password) < 12 || len(in.Password) > 1024 {
@@ -138,6 +142,7 @@ func (s *service) temporary(r *http.Request, p auth.Principal) (object, error) {
 		return nil, limited
 	}
 	ctx := r.Context()
+	routing.Writing(ctx)
 	select {
 	case s.hashes <- struct{}{}:
 		defer func() { <-s.hashes }()
@@ -146,6 +151,9 @@ func (s *service) temporary(r *http.Request, p auth.Principal) (object, error) {
 	}
 	var adminHash string
 	err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id=$1 AND auth_version=$2 AND role='admin' AND status='active' AND NOT password_change_required AND deleted_at IS NULL`, p.UserID, p.AuthVersion).Scan(&adminHash)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
 	if err != nil || !auth.VerifyPassword(adminHash, in.Password) {
 		return nil, failure{403, "reauthentication_failed"}
 	}
@@ -157,11 +165,12 @@ func (s *service) temporary(r *http.Request, p auth.Principal) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.begin(ctx, p)
+	write, err := s.begin(ctx, p, true)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	var active, change bool
 	var version int64
 	err = tx.QueryRowContext(ctx, `SELECT status='active' AND password_hash IS NOT NULL,password_change_required,auth_version FROM users WHERE id=$1 AND NOT is_system AND deleted_at IS NULL`, uid).Scan(&active, &change, &version)
@@ -186,10 +195,10 @@ func (s *service) temporary(r *http.Request, p auth.Principal) (object, error) {
 	corr := uuid.NewString()
 	before := object{"id": uid, "password_change_required": change, "auth_version": version}
 	after := object{"id": uid, "password_change_required": true, "auth_version": next, "temporary_password_expires_at": expiry}
-	if err = audit(ctx, tx, p, "issue_temporary_password", "user", uid, corr, before, after); err != nil {
+	if err = auditChange(ctx, tx, p, "issue_temporary_password", "user", uid, corr, before, after); err != nil {
 		return nil, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = routing.Commit(ctx, write); err != nil {
 		return nil, err
 	}
 	s.publish(ctx)

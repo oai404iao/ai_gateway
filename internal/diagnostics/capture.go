@@ -3,18 +3,16 @@ package diagnostics
 import (
 	"net/http"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/oai404iao/ai_gateway/internal/forwarding"
 )
 
-type Settings struct {
-	Capture    bool `json:"capture_anomalies"`
-	Full       bool `json:"capture_upstream_response"`
-	SkipImages bool `json:"skip_image_operations"`
-	MaxBody    int  `json:"max_response_body_bytes"`
-	Tail       int  `json:"stream_tail_bytes"`
-	Days       int  `json:"retention_days"`
-}
+type Settings = forwarding.Diagnostics
 
 type Capture struct {
+	requestHeaders [][2]string
+
 	settings Settings
 	status   int
 	headers  [][2]string
@@ -33,17 +31,57 @@ func (s *Store) Begin(d Settings, operation string) *Capture {
 	return &Capture{settings: d, stream: operation == "responses-ws", headers: [][2]string{}}
 }
 
+func appendHeaders(dst [][2]string, h http.Header, exclude string) [][2]string {
+	for name, values := range h {
+		name = strings.ToLower(name)
+		if name == exclude {
+			continue
+		}
+		for _, value := range values {
+			dst = append(dst, [2]string{name, value})
+		}
+	}
+	return dst
+}
+
+func (c *Capture) Request(r *http.Request, declaredTrailers []string) {
+	if c == nil {
+		return
+	}
+	c.requestHeaders = make([][2]string, 0, len(r.Header)+3)
+	if r.Host != "" {
+		c.requestHeaders = append(c.requestHeaders, [2]string{"host", r.Host})
+	}
+	if len(r.TransferEncoding) > 0 {
+		c.requestHeaders = append(c.requestHeaders, [2]string{"transfer-encoding", strings.Join(r.TransferEncoding, ", ")})
+	}
+	if len(declaredTrailers) > 0 {
+		c.requestHeaders = append(c.requestHeaders, [2]string{"trailer", strings.Join(declaredTrailers, ", ")})
+	}
+	c.requestHeaders = appendHeaders(c.requestHeaders, r.Header, "authorization")
+	for i, pair := range c.requestHeaders {
+		c.requestHeaders[i][1] = headerText(pair[1])
+	}
+}
+
+func headerText(value string) string {
+	if utf8.ValidString(value) {
+		return value
+	}
+	var latin1 strings.Builder
+	for i := 0; i < len(value); i++ {
+		latin1.WriteRune(rune(value[i]))
+	}
+	return latin1.String()
+}
+
 func (c *Capture) Response(status int, h http.Header, stream bool) {
 	if c == nil {
 		return
 	}
 	c.status = status
 	c.stream = stream
-	for name, values := range h {
-		for _, value := range values {
-			c.headers = append(c.headers, [2]string{strings.ToLower(name), value})
-		}
-	}
+	c.headers = appendHeaders(c.headers, h, "")
 }
 
 func (c *Capture) Push(b []byte) {

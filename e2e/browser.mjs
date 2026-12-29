@@ -64,51 +64,38 @@ try {
   await expect(page.getByRole("navigation", { name: "Console navigation" }).getByRole("link", { name: "Overview", exact: true })).toHaveAttribute("aria-current", "page");
   assertRefreshRotation(refresh, rotated);
 
-  const pluginUrl = `${data.console}/console/v1/plugins/codex`;
-  const pluginWorkspaceUrl = `${pluginUrl}/workspace`;
-  const pluginSettingsUrl = `${pluginUrl}/settings`;
+  const settingsUrl = `${data.console}/console/v1/providers/codex/settings`;
   await page.getByRole("navigation", { name: "Switch workspace" }).getByRole("link", { name: "Admin", exact: true }).click();
   const management = page.getByRole("navigation", { name: "Management navigation" });
-  await management.getByRole("link", { name: "Plugins", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Plugins", exact: true })).toBeVisible();
+  const settingsLoaded = page.waitForResponse((response) =>
+    response.url() === settingsUrl && response.request().method() === "GET",
+  );
+  await management.getByRole("link", { name: "Codex identity", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Codex identity", exact: true })).toBeVisible();
   await expect(page.getByLabel("Plugin package", { exact: true })).toHaveCount(0);
-  if (data.connector) {
-    const workspaceLoaded = page.waitForResponse((response) =>
-      response.url() === pluginWorkspaceUrl && response.request().method() === "GET",
-    );
-    await page.getByRole("button", { name: "Edit codex", exact: true }).click();
-    const workspaceBody = await (await workspaceLoaded).json();
-    const settingsEtag = workspaceBody.settings_etag;
-    assert.ok(settingsEtag, "plugin workspace GET must provide settings_etag");
-    const pluginDrawer = page.getByRole("complementary", { name: "codex" });
-    const clientVersion = pluginDrawer.locator("#plugin-setting-client_version");
-    await expect(clientVersion).toHaveValue("0.146.0-e2e");
-    await clientVersion.fill("0.146.0-browser");
-
-    async function confirmPluginWrite(operation, url, method = "PUT") {
-      const dialog = page.getByRole("dialog", { name: "Authorize plugin operation" });
-      await dialog.getByLabel("Current password", { exact: true }).fill(data.password);
-      const saving = page.waitForResponse((response) =>
-        response.url() === url && response.request().method() === method,
-      );
-      const reauthorizing = watchPost("/plugins/reauth");
-      await dialog.getByRole("button", { name: operation, exact: true }).click();
-      const authorization = await rememberToken(await reauthorizing, "token");
-      const saved = await saving;
-      assert.equal(saved.status(), 200, "connector settings update");
-      assert.ok(saved.request().headers()["x-plugin-authorization"] === authorization,
-        "settings update must use this reauthorization");
-      await expect(dialog).toBeHidden();
-      await assertMemoryOnly();
-      return saved;
-    }
-
-    await pluginDrawer.getByRole("button", { name: "Save plugin settings", exact: true }).click();
-    const pluginSaved = await confirmPluginWrite("Save plugin settings", pluginSettingsUrl);
-    assert.equal(pluginSaved.request().headers()["if-match"], settingsEtag);
-    await navigateWithRefresh();
-    await expect(clientVersion).toHaveValue("0.146.0-browser");
-  }
+  const settingsEtag = (await settingsLoaded).headers().etag;
+  assert.ok(settingsEtag, "provider settings GET must provide ETag");
+  const clientVersion = page.locator("#provider-setting-client_version");
+  await expect(clientVersion).toHaveValue("0.146.0-e2e");
+  await clientVersion.fill("0.146.0-browser");
+  await page.getByRole("button", { name: "Save provider settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Authorize provider settings" });
+  await dialog.getByLabel("Current password", { exact: true }).fill(data.password);
+  const settingsSaving = page.waitForResponse((response) =>
+    response.url() === settingsUrl && response.request().method() === "PUT",
+  );
+  const reauthorizing = watchPost("/providers/reauth");
+  await dialog.getByRole("button", { name: "Save provider settings", exact: true }).click();
+  const authorization = await rememberToken(await reauthorizing, "token");
+  const settingsSaved = await settingsSaving;
+  assert.equal(settingsSaved.status(), 200, "provider settings update");
+  assert.ok(settingsSaved.request().headers()["x-provider-authorization"] === authorization,
+    "settings update must use this reauthorization");
+  assert.equal(settingsSaved.request().headers()["if-match"], settingsEtag);
+  await expect(dialog).toBeHidden();
+  await assertMemoryOnly();
+  await navigateWithRefresh();
+  await expect(clientVersion).toHaveValue("0.146.0-browser");
   const systemSettings = await context.request.get(`${data.console}/console/v1/system/settings`, {
     headers: { Authorization: `Bearer ${data.token}` },
   });
@@ -200,7 +187,7 @@ try {
     id: "console-route-to-settlement", status: "passed",
     browser: browser.version(), refresh_rotated: true, etag_checked: true,
     shared_upstream_credential_rotated: true,
-    plugin_settings_etag_checked: data.connector,
+    provider_settings_etag_checked: true,
   }));
 } finally {
   await browser.close();

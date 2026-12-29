@@ -82,7 +82,7 @@ for (const admin of [false, true]) {
       ["Request logs", "/usage/request-logs"],
       ["API keys", "/api-keys"],
       ["Channel group status", "/channel-group-status"],
-      ["Codex quotas", "/codex-quotas"],
+      ["Subscription quotas", "/quotas"],
       ["Spend leaderboard", "/leaderboard"],
     ]) {
       await expect(nav.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);
@@ -166,11 +166,11 @@ test("management groups disclose destinations and deep links restore the active 
     "Upstreams & Infra",
     "Identity & Access",
     "Observability",
-    "System & Plugins",
+    "System",
   ]) {
     await expect(nav.getByText(domain, { exact: true })).toBeVisible();
   }
-  await expect(leaf("Plugins")).toBeVisible();
+  await expect(leaf("Codex identity")).toBeVisible();
   await expect(leaf("System settings")).toBeVisible();
   await expect(page).toHaveURL("/admin/models");
 

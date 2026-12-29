@@ -6,10 +6,6 @@ import type {
 } from "@/api/types";
 import { operationApiFormat } from "@/lib/permissions";
 
-export function supportsModelDiscovery(access: UpstreamAccessView) {
-  return access.connector_kind === "general" || access.connector_kind === "codex";
-}
-
 export function modelDiscoveryInput(
   channel: LogicalChannelView,
   access: UpstreamAccessView,
@@ -18,6 +14,7 @@ export function modelDiscoveryInput(
   overrides: ChannelModelDiscoveryInput["override_document"],
 ): ChannelModelDiscoveryInput {
   return {
+    provider_kind: access.provider_kind,
     api_format: operationApiFormat(operation),
     base_url: access.base_url,
     credential_id: channel.credential_id,

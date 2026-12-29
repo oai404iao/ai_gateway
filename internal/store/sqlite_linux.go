@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/binary"
 	"errors"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	sqlite "github.com/ncruces/go-sqlite3"
 	sqliteDriver "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
 	"golang.org/x/sys/unix"
@@ -20,10 +22,17 @@ import (
 
 var errIdentity = errors.New("unsafe SQLite path or database identity mismatch")
 
+const (
+	sqliteIdentityVersion = 3
+	sqliteApplicationID   = 0x41494757
+)
+
 type sqliteOwner struct {
 	driver.Connector
 	dir, file, marker *os.File
 	id                string
+	fresh             bool
+	pendingWAL        bool
 }
 
 func (o *sqliteOwner) Close() error {
@@ -75,6 +84,32 @@ type sqliteConn struct {
 	clock time.Time
 }
 
+func (c *sqliteConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	tx, err := c.Conn.BeginTx(ctx, opts)
+	if err != nil || ctx.Value(configTxKey{}) != true {
+		return tx, err
+	}
+	return sqliteConfigTx{tx, c, ctx}, nil
+}
+
+type sqliteConfigTx struct {
+	driver.Tx
+	conn *sqliteConn
+	ctx  context.Context
+}
+
+func (tx sqliteConfigTx) Commit() error {
+	// ncruces restores the previous interrupt context on return from BeginTx.
+	raw := tx.conn.Raw()
+	old := raw.SetInterrupt(tx.ctx)
+	defer raw.SetInterrupt(old)
+	err := tx.Tx.Commit()
+	if err != nil && !raw.GetAutocommit() {
+		return errors.Join(err, driver.ErrBadConn)
+	}
+	return err
+}
+
 func (c *sqliteConn) ResetSession(context.Context) error {
 	c.clock = time.Time{}
 	if err := c.owner.verify(); err != nil {
@@ -93,7 +128,17 @@ func (o *sqliteOwner) Connect(ctx context.Context) (driver.Conn, error) {
 	}
 	wrapped := &sqliteConn{Conn: dc.(sqliteDriver.Conn), ExecerContext: dc.(driver.ExecerContext), NamedValueChecker: dc.(driver.NamedValueChecker), owner: o}
 	raw := wrapped.Raw()
-	if err = registerFunctions(raw, &wrapped.clock); err == nil {
+	// During crash recovery, use a private WAL index and leave the WAL in
+	// place on close. Only a compatible database gets a normal connection.
+	if o.pendingWAL {
+		if _, err = raw.Config(sqlite.DBCONFIG_NO_CKPT_ON_CLOSE, true); err == nil {
+			err = raw.Exec(`PRAGMA locking_mode=EXCLUSIVE`)
+		}
+	}
+	if err == nil {
+		err = registerFunctions(raw, &wrapped.clock)
+	}
+	if err == nil {
 		err = raw.Exec(`PRAGMA busy_timeout=5000; PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA temp_store=FILE; PRAGMA read_uncommitted=OFF;`)
 	}
 	if err != nil {
@@ -131,8 +176,15 @@ func (o *sqliteOwner) acquire(path string) error {
 	}
 	flags := os.O_RDWR | unix.O_NOFOLLOW | unix.O_NONBLOCK
 	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if st, e := os.Lstat(path + suffix); !os.IsNotExist(e) && (e != nil || !safeFile(st)) {
+		st, e := os.Lstat(path + suffix)
+		if os.IsNotExist(e) {
+			continue
+		}
+		if e != nil || !safeFile(st) {
 			return errIdentity
+		}
+		if suffix == "-wal" {
+			o.pendingWAL = true
 		}
 	}
 	if _, e := os.Lstat(path); os.IsNotExist(e) {
@@ -164,12 +216,20 @@ func (o *sqliteOwner) acquire(path string) error {
 			return err
 		}
 		o.id = uuid.NewString()
+		o.fresh = true
 		if _, err = o.marker.WriteString(o.id); err != nil {
 			return err
 		}
 	} else if err != nil {
 		return errIdentity
 	} else {
+		// The identity is committed before WAL is enabled. Check only these
+		// fixed header fields here: even closing SQLite can checkpoint an old WAL.
+		var header [12]byte
+		if _, err := o.file.ReadAt(header[:], 60); err != nil ||
+			binary.BigEndian.Uint32(header[:4]) != sqliteIdentityVersion || binary.BigEndian.Uint32(header[8:]) != sqliteApplicationID {
+			return ErrHistory
+		}
 		var buf [36]byte
 		if _, err = o.marker.ReadAt(buf[:], 0); err != nil {
 			return errIdentity
@@ -223,9 +283,20 @@ func openSQLitePath(ctx context.Context, path string, currentOnly bool) (*sql.DB
 	}
 	db := sql.OpenDB(owner)
 	db.SetMaxOpenConns(1)
-	if err = installSQLite(ctx, db, owner.id, currentOnly); err != nil {
+	if owner.pendingWAL {
+		db.SetMaxIdleConns(0)
+	}
+	if err = installSQLite(ctx, db, owner, currentOnly); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if owner.pendingWAL {
+		owner.pendingWAL = false
+		db.SetMaxIdleConns(1)
+		if err := db.PingContext(ctx); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	return db, nil
 }
@@ -246,7 +317,7 @@ var identityDDL = map[string]string{
          BEGIN SELECT RAISE(ABORT, 'gateway_identity_immutable'); END`,
 }
 
-func installSQLite(ctx context.Context, db *sql.DB, id string, currentOnly bool) error {
+func installSQLite(ctx context.Context, db *sql.DB, owner *sqliteOwner, currentOnly bool) error {
 	c, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -273,24 +344,30 @@ func installSQLite(ctx context.Context, db *sql.DB, id string, currentOnly bool)
 		}
 		var n int
 		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM _gateway_sqlite_migrations").Scan(&n); err != nil || n != len(entries) {
-			return errHistory
+			return ErrHistory
 		}
 	}
-	if app == 0 && version == 0 && count == 0 {
+	if owner.fresh {
+		if app != 0 || version != 0 || count != 0 {
+			return errIdentity
+		}
 		for _, name := range []string{"_gateway_sqlite_identity", "_gateway_sqlite_migrations", "gateway_identity_no_update", "gateway_identity_no_delete"} {
 			if _, err = tx.ExecContext(ctx, identityDDL[name]); err != nil {
 				return err
 			}
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO _gateway_sqlite_identity VALUES (1,?)`, id); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO _gateway_sqlite_identity VALUES (1,?)`, owner.id); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `PRAGMA application_id=0x41494757;PRAGMA user_version=2`); err != nil {
+		if _, err = tx.ExecContext(ctx, `PRAGMA application_id=0x41494757;PRAGMA user_version=3`); err != nil {
 			return err
 		}
 	} else {
-		if app != 0x41494757 || version != 2 {
+		if app != sqliteApplicationID {
 			return errIdentity
+		}
+		if version != sqliteIdentityVersion {
+			return ErrHistory
 		}
 		for name, ddl := range identityDDL {
 			var actual string
@@ -299,11 +376,11 @@ func installSQLite(ctx context.Context, db *sql.DB, id string, currentOnly bool)
 			}
 		}
 		var actual string
-		if err = tx.QueryRowContext(ctx, `SELECT database_id FROM _gateway_sqlite_identity WHERE singleton=1`).Scan(&actual); err != nil || actual != id {
+		if err = tx.QueryRowContext(ctx, `SELECT database_id FROM _gateway_sqlite_identity WHERE singleton=1`).Scan(&actual); err != nil || actual != owner.id {
 			return errIdentity
 		}
 	}
-	if err = migrate(ctx, tx, true, count == 0 || count == 4); err != nil {
+	if err = migrate(ctx, tx, true, owner.fresh); err != nil {
 		return err
 	}
 	var bad int

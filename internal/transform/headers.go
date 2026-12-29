@@ -3,18 +3,25 @@ package transform
 import (
 	"net/http"
 	"strings"
+
+	"github.com/oai404iao/ai_gateway/internal/target"
 )
 
 type headerOp struct{ kind, from, to string }
 
 func protected(name string, response bool) bool {
+	if !response {
+		switch strings.ToLower(name) {
+		case "cookie", "api-key", "x-api-key":
+			return true
+		}
+		return !target.ValidHeader(name)
+	}
 	switch strings.ToLower(name) {
 	case "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade", "content-length", "content-encoding":
 		return true
 	case "content-type", "set-cookie":
-		return response
-	case "host", "authorization", "cookie", "accept-encoding":
-		return !response
+		return true
 	}
 	return false
 }
@@ -121,5 +128,32 @@ func applyHeaders(h http.Header, ops []headerOp, response bool) error {
 }
 
 func (p *Plan) RequestHeaders(h http.Header) error { return applyHeaders(h, p.requestHeaders, false) }
+
+// RenamesRequestHeader reports whether a client value ends up renamed to the target after both layers.
+func (p *Plan) RenamesRequestHeader(from, to string) bool {
+	from, to = http.CanonicalHeaderKey(from), http.CanonicalHeaderKey(to)
+	renamed := false
+	for _, op := range p.requestHeaders {
+		if op.from != from {
+			continue
+		}
+		if op.kind != "rename" {
+			return false
+		}
+		from = op.to
+		renamed = true
+	}
+	return renamed && from == to
+}
+
+func (p *Plan) UsesRequestHeader(name string) bool {
+	name = http.CanonicalHeaderKey(name)
+	for _, op := range p.requestHeaders {
+		if op.from == name || op.kind == "rename" && op.to == name {
+			return true
+		}
+	}
+	return false
+}
 
 func (p *Plan) ResponseHeaders(h http.Header) error { return applyHeaders(h, p.responseHeaders, true) }

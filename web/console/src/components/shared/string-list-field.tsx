@@ -29,7 +29,6 @@ interface StringListFieldProps {
 
 /**
  * Edits a string[] as one item per line or as removable tokens.
- * Used for available_models, no_proxy_hosts, permissions, and similar arrays.
  */
 export function StringListField({
   id,

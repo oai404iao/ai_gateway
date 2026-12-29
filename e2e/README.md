@@ -30,10 +30,9 @@ uv run --no-project --with-requirements e2e/requirements.txt python e2e/run.py -
   `pnpm --dir web/console install --frozen-lockfile`, install Chromium with
   `pnpm --dir web/console exec playwright install chromium`, then run `make build`.
   Run `node --test e2e/browser-checks.test.mjs` for the offline browser assertions.
-- `--connector /absolute/path/to/codex-connector` runs the trusted executable
-  with its SHA-256 digest. It verifies status, reauthorization, settings persistence,
-  stale-write rejection, OAuth planning and rejection of an invalid callback state.
-  With `--browser`, the browser also edits the connector settings.
+- `--transport-socket /absolute/path/to/transport.sock` sends General provider
+  traffic through a running `gateway-transport` Unix socket. Start and stop the
+  Rust process separately. Without this flag the suite uses Go transport.
 - `--clients` replaces the synthetic Python tool cycle with the pinned Codex
   and Pi clients in [clients.json](clients.json). Use `--codex PATH` and
   `--pi PATH` to select local executables. Client homes and work directories
@@ -49,14 +48,13 @@ Gateway deployment configuration, personal client state or provider credentials.
 The default run uses the real Console API to bootstrap an administrator, provision
 routes, test group grants, rotate the upstream secret and change the wire model.
 It verifies Responses JSON, SSE and WebSocket continuation, raw response bytes,
-usage, exact charges, balances and key quota. It kills the process during a database
-outage and before an upstream terminal, replays an already committed slot and
-checks that journal capacity refusal prevents dispatch. PostgreSQL restores a
-paired dump and journal. SQLite tests exclusive ownership, backup, corruption
+usage, exact charges, balances and key quota. It blocks intent writes to verify
+that admission fails without dispatch, then restores writes and checks recovery
+in the same process. A separate scenario kills the process before an upstream
+terminal. PostgreSQL restores a dump. SQLite tests exclusive ownership, backup, corruption
 rejection and restoration with unresolved usage.
 
-These scenarios use the general connector. The Anthropic and custom counter
-fixtures and response transformation assertions are offline tests only. Native
-plugin upload and C syscall interception are not part of the Go suite. For real
-Codex transport against loopback mocks, set `GATEWAY_TEST_CONNECTOR` to the
-trusted executable and run `go test -count=1 ./internal/connector ./internal/relay`.
+The suite checks both built-in providers, edits Codex settings with password
+reauthorization, rejects stale writes, plans OAuth and rejects an invalid callback
+state before token exchange. `--browser` also edits Codex settings. Forwarding
+uses General. Only the offline tests use the Anthropic and custom counter fixtures.

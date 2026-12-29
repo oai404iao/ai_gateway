@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/oai404iao/ai_gateway/internal/clientinfo"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
@@ -34,12 +35,13 @@ func TestUndispatchedLogs(t *testing.T) {
 			defer cancel()
 			mock := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("dispatched") }))
 			defer mock.Close()
-			s, url := relayFixture(t, ctx, "", mock.URL, func(snap *routing.Snapshot) {
+			s, url := relayFixture(t, ctx, mock.URL, func(snap *routing.Snapshot) {
 				wsRoute := *snap.Routes[[2]string{"responses-ws", "client-model"}]
 				healthy := *wsRoute.Candidates[0]
 				for _, route := range snap.Routes {
 					c := route.Candidates[0]
-					c.Connector = "general"
+					c.Provider = "general"
+					c.Auth = "bearer"
 					if tc.name == "unauthorized" {
 						c.Group = "denied"
 					}
@@ -51,12 +53,14 @@ func TestUndispatchedLogs(t *testing.T) {
 					if tc.name == "ws http only" {
 						delete(snap.Routes, [2]string{"responses-ws", "client-model"})
 					}
-					healthy.Connector = "general"
+					healthy.Provider = "general"
+					healthy.Auth = "bearer"
 					wsRoute.Model = "handshake-model"
 					wsRoute.Candidates = []*routing.Candidate{&healthy}
 					snap.Routes[[2]string{"responses-ws", wsRoute.Model}] = &wsRoute
 				}
 			})
+			read := lifecycleReader(t, s)
 			hdr := http.Header{"Authorization": {"Bearer local-parity-only"}, "Content-Type": {"application/json"}}
 			body := fmt.Sprintf(`{"model":%q,"reasoning":{"effort":"HIGH"}%s`, tc.model, tc.extra)
 			if tc.protocol == "websocket" {
@@ -71,7 +75,7 @@ func TestUndispatchedLogs(t *testing.T) {
 					route := snap.Routes[[2]string{"responses-ws", "client-model"}]
 					s.State.Pick(route, key, nil, routing.Preference{}).ConnectionFailed(&cfg)
 					for _, route := range snap.Routes {
-						if route.Operation == "responses-ws" && s.State.Available(route, key, true) {
+						if route.Operation == "responses-ws" && s.State.Available(route, key, clientinfo.Client{Kind: clientinfo.Other}) {
 							t.Fatal("expected all WS channels to be cooling down after upgrade")
 						}
 					}
@@ -105,13 +109,20 @@ func TestUndispatchedLogs(t *testing.T) {
 			var logs int
 			check(t, s.DB.QueryRow(`SELECT count(*) FROM request_logs`).Scan(&logs))
 			if tc.code == "" {
-				if logs != 0 || s.Journal.Stats().Recorded != 0 {
+				if logs != 0 || s.Ledger.Stats().Committed != 0 {
 					t.Error("logged unsupported tier")
 				}
 				return
 			}
 			if logs != 1 {
 				t.Fatalf("got %d request logs, want 1", logs)
+			}
+			life := read()
+			if len(life["attempts"].([]any)) != 0 || life["routing_stop"] == nil {
+				t.Fatal(life)
+			}
+			if tc.name == "unauthorized" && (life["routing_stop"] != "unauthorized" || life["excluded"].(map[string]any)["unauthorized"] != float64(1)) {
+				t.Fatal(life)
 			}
 			var outcome, code, protocol, summary, model, state string
 			var status int
@@ -122,7 +133,7 @@ func TestUndispatchedLogs(t *testing.T) {
  l.cost_amount IS NULL AND f.cost_amount IS NULL AND r.request_id IS NULL,
  coalesce(l.cost_amount='0' AND f.cost_amount='0' AND r.cost_amount='0',false)
  FROM request_logs l JOIN request_metering_facts f USING(id) LEFT JOIN request_settlements r ON r.request_id=l.id
- WHERE l.requested_service_tier='default' AND l.reasoning_effort='high' AND l.service_tier IS NULL`).Scan(&outcome, &code, &status, &protocol, &summary, &model, &state, &known, &noUsage, &noFee, &zeroFee))
+ WHERE l.upstream_outcome='not_started' AND l.delivery_outcome='not_committed' AND l.usage_state='missing' AND l.requested_service_tier='default' AND l.reasoning_effort='high' AND l.service_tier IS NULL`).Scan(&outcome, &code, &status, &protocol, &summary, &model, &state, &known, &noUsage, &noFee, &zeroFee))
 			if code != tc.code || status != tc.status || protocol != tc.protocol || model != tc.model || !strings.Contains(summary, tc.code) || !noUsage {
 				t.Fatal(code, status, protocol, model, summary, noUsage)
 			}

@@ -7,6 +7,7 @@ import {
   RequestCost,
   RequestDuration,
   RequestModel,
+  RequestSession,
   requestProtocolLabel,
   TokenUsage,
   TruncatedName,
@@ -36,7 +37,7 @@ export function buildRequestLogColumns({
     {
       key: "model",
       header: t("Model"),
-      basis: 12.5,
+      basis: 10,
       render: (log) => (
         <div aria-current={selectedId === log.id || undefined}>
           <RequestModel log={log} compact />
@@ -57,10 +58,10 @@ export function buildRequestLogColumns({
       ),
     },
     {
-      key: "channel-group",
-      header: t("Channel group"),
-      basis: 4.5,
-      render: (log) => <TruncatedName value={log.channel_group_name} />,
+      key: "client-session",
+      header: t("Client / session"),
+      basis: 7,
+      render: (log) => <RequestSession log={log} compact />,
     },
     ...(isSystemView
       ? [
@@ -68,7 +69,7 @@ export function buildRequestLogColumns({
             key: "channel",
             header: t("Channel"),
             basis: 4.25,
-            render: (log: RequestLogView) => <TruncatedName value={log.channel_name} />,
+            render: (log: RequestLogView) => <TruncatedName value={log.channel_name ?? null} />,
           },
           {
             key: "user",
@@ -117,12 +118,15 @@ export function buildCompactRequestLogColumns(
       header: t("Request log"),
       basis: 8,
       render: (log) => (
-        <div className="flex flex-col items-start gap-1">
-          <time dateTime={log.started_at} className="text-xs text-muted-foreground">
-            {formatDateTime(log.started_at)}
-          </time>
+        <div className="flex flex-col items-start gap-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <time dateTime={log.started_at} className="text-xs text-muted-foreground">
+              {formatDateTime(log.started_at)}
+            </time>
+            <Badge variant={outcomeVariant(log.outcome)}>{outcomeLabel(log.outcome)}</Badge>
+          </div>
           <RequestModel log={log} compact />
-          <Badge variant={outcomeVariant(log.outcome)}>{outcomeLabel(log.outcome)}</Badge>
+          <RequestSession log={log} compact />
         </div>
       ),
     },

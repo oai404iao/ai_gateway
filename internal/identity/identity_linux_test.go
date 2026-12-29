@@ -2,24 +2,20 @@ package identity
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/routing"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func must(t *testing.T, err error) {
@@ -30,36 +26,25 @@ func must(t *testing.T, err error) {
 }
 
 func TestAdminIdentity(t *testing.T) {
-	dir := t.TempDir()
-	must(t, os.Chmod(dir, 0700))
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(dir, "gateway.db"))
-	must(t, err)
-	defer db.Close()
-	testAdmin(t, db, true)
+	testAdmin(t, testutil.SQLite(t), true)
+}
+
+func TestAdminIdentityPostgres(t *testing.T) {
+	testAdmin(t, testutil.Postgres(t), false)
 }
 
 func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	ctx := t.Context()
-	dir := t.TempDir()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	must(t, err)
-	key, err := x509.MarshalPKCS8PrivateKey(priv)
-	must(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	must(t, err)
-	cfg := auth.Config{Issuer: "gw", Audience: "console", KeyID: "identity", SigningKeyPath: filepath.Join(dir, "private"), VerificationKeyPath: filepath.Join(dir, "public"), AccessTokenTTLSeconds: 600, RefreshTokenTTLSeconds: 1800}
-	must(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600))
-	must(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
+	cfg := testutil.AuthConfig(t)
 	must(t, auth.BootstrapAdmin(ctx, db, sqlite, "owner@example.test", "Owner", "test login credentials"))
 	exec := func(q string, args ...any) { t.Helper(); _, err := db.Exec(q, args...); must(t, err) }
 	user, group, channel, access, policy := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	exec(`INSERT INTO api_key_policies(id,name) VALUES($1,'Policy')`, policy)
 	exec(`INSERT INTO users(id,email,display_name,password_hash,default_api_key_policy_id) SELECT $1,'user@example.test','Test%User',password_hash,$2 FROM users WHERE role='admin'`, user, policy)
 	exec(`INSERT INTO routing_groups(id,name) VALUES($1,'Test')`, group)
-	exec(`INSERT INTO upstream_accesses(id,name,connector_kind,base_url) VALUES($1,'Test','general','https://example.test')`, access)
+	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES($1,'Test','general','https://example.test')`, access)
 	exec(`INSERT INTO upstream_channels(id,group_id,access_id,name) VALUES($1,$2,$3,'Test')`, channel, group, access)
-	svc, err := auth.New(db, sqlite, cfg)
-	must(t, err)
+	svc := testutil.Auth(t, db, sqlite, cfg)
 	m := http.NewServeMux()
 	svc.Register(m)
 	var runtime routing.Runtime
@@ -123,14 +108,21 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 			t.Fatal("missing ETag or leaked hash")
 		}
 	}
-	input := fmt.Sprintf(`{"user_id":"%s","name":"Client","permissions":["proxy","models.read"],"allowed_group_ids":["%s"],"allowed_channel_ids":["%s"],"quota_limit_amount":"12.34000000","requests_per_minute":20}`, user, group, channel)
+	input := fmt.Sprintf(`{"user_id":"%s","name":"Client","allowed_group_ids":["%s"],"allowed_channel_ids":["%s"],"quota_limit_amount":"12.34000000","requests_per_minute":20}`, user, group, channel)
 	call("api-keys", member, input, 403)
 	for _, bad := range []string{
 		strings.Replace(input, `"name":`, `"name":"duplicate","name":`, 1),
 		strings.Replace(input, `"name":`, `"Name":`, 1),
-		strings.Replace(input, channel, uuid.NewString(), 1), strings.Replace(input, group, uuid.NewString(), 1), strings.Replace(input, "proxy", "admin", 1), strings.Replace(input, "models.read", "proxy", 1), strings.Replace(input, "12.34000000", "0.000000001", 1)} {
+		strings.Replace(input, channel, uuid.NewString(), 1),
+		strings.Replace(input, group, uuid.NewString(), 1),
+		strings.Replace(input, `"name":`, `"permissions":["proxy"],"name":`, 1),
+		strings.Replace(input, "12.34000000", "0.000000001", 1),
+	} {
 		call("api-keys", admin, bad, 422)
 	}
+	exec(`ALTER TABLE upstream_channels RENAME TO unavailable_channels`)
+	call("api-key-policies", admin, fmt.Sprintf(`{"name":"broken","enabled":true,"allowed_group_ids":["%s"],"allowed_channel_ids":[]}`, group), 500)
+	exec(`ALTER TABLE unavailable_channels RENAME TO upstream_channels`)
 	if sqlite {
 		exec(`CREATE TRIGGER abort_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT,'test'); END`)
 		call("api-keys", admin, input, 500)
@@ -142,17 +134,22 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal("mutation escaped rollback")
 	}
 	w := call("api-keys", admin, input, 201)
+	call("api-keys", admin, input, 409)
 	var created struct{ ID, Secret string }
 	must(t, json.Unmarshal(w.Body.Bytes(), &created))
-	if !strings.HasPrefix(created.Secret, "sk-") || len(created.Secret) != 67 || !validID(created.ID) {
+	if !strings.HasPrefix(created.Secret, "sk-") || len(created.Secret) != 67 || !consolehttp.ValidID(created.ID) {
 		t.Fatal("invalid secret or id")
 	}
 	k := runtime.Current().Authenticate(created.Secret)
 	if k == nil || !slices.Equal(k.Groups, []string{group}) || !slices.Equal(k.Channels, []string{channel}) || k.RPM != 20 || k.Quota.FloatString(2) != "12.34" {
-		t.Fatal("published permissions mismatch")
+		t.Fatal("published key scope or limits mismatch")
 	}
 	for _, path := range []string{"api-keys/" + created.ID, "api-keys?user_id=" + user + "&status=active&q=Client"} {
-		if !strings.Contains(call(path, admin, "", 200).Body.String(), created.Secret) || strings.Contains(call(path, member, "", 403).Body.String(), created.Secret) {
+		body := call(path, admin, "", 200).Body.String()
+		if strings.Contains(body, `"permissions":`) {
+			t.Fatal("unexpected permissions field")
+		}
+		if !strings.Contains(body, created.Secret) || strings.Contains(call(path, member, "", 403).Body.String(), created.Secret) {
 			t.Fatal("secret access mismatch")
 		}
 	}

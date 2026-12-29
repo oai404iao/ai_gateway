@@ -1,15 +1,11 @@
 package account_test
 
 import (
-	"crypto/ed25519"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +13,11 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/account"
-	"github.com/oai404iao/ai_gateway/internal/auth"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/ledger"
+	"github.com/oai404iao/ai_gateway/internal/rankings"
+	"github.com/oai404iao/ai_gateway/internal/report"
+	"github.com/oai404iao/ai_gateway/internal/requestlog"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 const owner = "10000000-0000-4000-8000-000000000001"
@@ -44,30 +43,22 @@ type client struct {
 
 func setup(t *testing.T, role string) client {
 	t.Helper()
-	data := t.TempDir()
-	check(t, os.Chmod(data, 0700))
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(data, "gateway.sqlite"))
-	check(t, err)
-	t.Cleanup(func() { db.Close() })
+	db := testutil.SQLite(t)
 	sid := uuid.NewString()
-	_, err = db.Exec(`INSERT INTO users(id,display_name,role) VALUES($1,'Owner',$2),($3,'Other','user')`, owner, role, other)
+	_, err := db.Exec(`INSERT INTO users(id,display_name,role) VALUES($1,'Owner',$2),($3,'Other','user')`, owner, role, other)
 	check(t, err)
 	_, err = db.Exec(`INSERT INTO user_sessions(id,user_id,refresh_token_hash,expires_at,purpose) VALUES($1,$2,zeroblob(32),'2099-01-01T00:00:00.000000Z','normal')`, sid, owner)
 	check(t, err)
-	pub, key, err := ed25519.GenerateKey(nil)
+	cfg := testutil.AuthConfig(t)
+	cfg.Issuer, cfg.KeyID = "issuer", "key"
+	data, err := os.ReadFile(cfg.SigningKeyPath)
 	check(t, err)
-	private, err := x509.MarshalPKCS8PrivateKey(key)
+	key, err := jwt.ParseEdPrivateKeyFromPEM(data)
 	check(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	check(t, err)
-	d := t.TempDir()
-	cfg := auth.Config{Issuer: "issuer", Audience: "console", KeyID: "key", SigningKeyPath: filepath.Join(d, "private.pem"), VerificationKeyPath: filepath.Join(d, "public.pem"), AccessTokenTTLSeconds: 900, RefreshTokenTTLSeconds: 3600}
-	check(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600))
-	check(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
-	svc, err := auth.New(db, true, cfg)
-	check(t, err)
+	svc := testutil.Auth(t, db, true, cfg)
 	mux := http.NewServeMux()
 	account.Register(mux, db, true, svc)
+	report.Register(mux, db, true, svc)
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{"iss": "issuer", "aud": "console", "sub": owner, "sid": sid, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(), "role": role, "auth_version": 1, "session_purpose": "normal", "jti": uuid.NewString()})
 	token.Header["kid"] = "key"
 	bearer, err := token.SignedString(key)
@@ -99,20 +90,19 @@ func TestOwnKeys(t *testing.T) {
 		if id == hidden {
 			uid = other
 		}
-		c.exec(t, `INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions,allowed_group_ids,allowed_channel_ids,quota_used_amount,created_at,updated_at,is_system) VALUES($1,$2,'A%B'||$1,$3,'active','["proxy"]','[]','[]','1.23',$4,$4,$5)`, id, uid, "secret-"+id, stamp, id == restricted)
+		c.exec(t, `INSERT INTO api_keys(id,user_id,name,secret_value,status,allowed_group_ids,allowed_channel_ids,quota_used_amount,created_at,updated_at,is_system) VALUES($1,$2,'A%B'||$1,$3,'active','[]','[]','1.23',$4,$4,$5)`, id, uid, "secret-"+id, stamp, id == restricted)
 	}
 	page := c.get(t, "me/api-keys?limit=1&q=%25", 200)
 	var result struct {
 		Total int
 		Next  string `json:"next_cursor"`
 		Items []struct {
-			ID          string
-			Permissions []string
-			Amount      string `json:"quota_used_amount"`
+			ID     string
+			Amount string `json:"quota_used_amount"`
 		}
 	}
 	check(t, json.Unmarshal(page.Body.Bytes(), &result))
-	if result.Total != 2 || len(result.Items) != 1 || result.Items[0].ID != second || result.Items[0].Amount != "1.23000000" || len(result.Items[0].Permissions) != 1 || result.Next == "" {
+	if result.Total != 2 || len(result.Items) != 1 || result.Items[0].ID != second || result.Items[0].Amount != "1.23000000" || strings.Contains(page.Body.String(), `"permissions":`) || result.Next == "" {
 		t.Fatal("wrong scoped first page")
 	}
 	next := c.get(t, "me/api-keys?q=%25&cursor="+result.Next, 200)
@@ -120,7 +110,7 @@ func TestOwnKeys(t *testing.T) {
 		t.Fatal("wrong second page")
 	}
 	c.get(t, "me/api-keys?cursor="+result.Next, 422)
-	c.get(t, "me/api-keys?user_id="+other, 400)
+	c.get(t, "me/api-keys?user_id="+other, 422)
 	c.get(t, "me/api-keys/"+hidden, 404)
 	c.get(t, "me/api-keys/"+restricted, 404)
 	if c.get(t, "me/api-keys/"+first, 200).Header().Get("ETag") != `"`+stamp+`"` {
@@ -131,7 +121,7 @@ func TestOwnKeys(t *testing.T) {
 func logClient(t *testing.T) client {
 	t.Helper()
 	c := setup(t, "admin")
-	c.exec(t, `INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions) SELECT id,id,'Test','key-'||id,'active','["proxy"]' FROM users WHERE id IN ($1,$2)`, owner, other)
+	c.exec(t, `INSERT INTO api_keys(id,user_id,name,secret_value,status) SELECT id,id,'Test','key-'||id,'active' FROM users WHERE id IN ($1,$2)`, owner, other)
 	c.exec(t, `INSERT INTO models(id,source_model_id,display_name,price_unit_tokens,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,price_effective_at)
  VALUES(ag_md5_uuid('model'),'m','Model',1,'0.5','0','0','0',ag_now())`)
 	return c
@@ -145,22 +135,85 @@ func (c client) fact(t *testing.T, id, user, source, when string) {
 
 func TestSelfLogs(t *testing.T) {
 	c := logClient(t)
-	channel := uuid.NewString()
+	channel, group := uuid.NewString(), uuid.NewString()
 	c.exec(t, `INSERT INTO channel_identity_registry(id,label) VALUES($1,'private-channel')`, channel)
+	c.exec(t, `INSERT INTO group_identity_registry(id,label) VALUES($1,'private-group')`, group)
 	for id, uid := range map[string]string{first: owner, second: other} {
-		c.exec(t, `INSERT INTO request_logs(id,user_id,api_key_id,channel_id,started_at,completed_at,api_format,client_model,cost_amount,peak_pricing,api_operation,outcome) VALUES($1,$2,$2,$3,$4,$4,'open_ai_responses','m','0.5',1,'responses','succeeded')`, id, uid, channel, stamp)
+		c.exec(t, `INSERT INTO request_logs(id,user_id,api_key_id,channel_id,channel_group_id,started_at,completed_at,api_format,client_model,cost_amount,peak_pricing,api_operation,outcome) VALUES($1,$2,$2,$3,$4,$5,$5,'open_ai_responses','m','0.5',1,'responses','succeeded')`, id, uid, channel, group, stamp)
+	}
+	for _, path := range []string{"request-logs", "request-logs/" + first} {
+		s := c.get(t, path, 200).Body.String()
+		for _, field := range []string{`"channel_id":"` + channel + `"`, `"channel_group_id":"` + group + `"`, `"channel_name":"private-channel"`, `"channel_group_name":"private-group"`} {
+			if !strings.Contains(s, field) {
+				t.Fatalf("%s missing %s", path, field)
+			}
+		}
+	}
+	for _, path := range []string{"me/request-logs?billed=false", "me/request-logs/" + first} {
+		s := c.get(t, path, 200).Body.String()
+		for _, forbidden := range []string{`"channel_`, channel, group, "private-channel", "private-group", other} {
+			if strings.Contains(s, forbidden) {
+				t.Fatalf("%s exposed %s", path, forbidden)
+			}
+		}
+		for _, field := range []string{`"charged_amount":null`, `"cost_amount":"0.50000000"`, `"client_kind":null`, `"session_source":null`, `"session_id":null`} {
+			if !strings.Contains(s, field) {
+				t.Fatalf("%s missing %s", path, field)
+			}
+		}
 	}
 	c.fact(t, first, owner, "client", stamp)
 	c.exec(t, `INSERT INTO request_settlements(request_id,settled_at,cost_amount,currency) VALUES($1,$2,'0.5','USD')`, first, stamp)
 	for _, path := range []string{"me/request-logs?model=m&billed=true&outcome=succeeded", "me/request-logs/" + first} {
 		s := c.get(t, path, 200).Body.String()
-		if strings.Contains(s, channel) || strings.Contains(s, "private-channel") || strings.Contains(s, other) || !strings.Contains(s, `"channel_id":null`) || !strings.Contains(s, `"cost_amount":"0.50000000"`) || !strings.Contains(s, `"peak_pricing":true`) {
+		if !strings.Contains(s, `"cost_amount":"0.50000000"`) || !strings.Contains(s, `"charged_amount":"0.50000000"`) || !strings.Contains(s, `"peak_pricing":true`) {
 			t.Fatal("log scope or fields incorrect")
 		}
 	}
-	c.get(t, "me/request-logs?user_id="+other, 400)
+	c.get(t, "me/request-logs?user_id="+other, 422)
 	c.get(t, "me/request-logs/"+second, 404)
 	c.get(t, "me/request-logs?api_operation=invalid", 422)
+}
+
+func TestFinancialStatsWithoutRequestLogs(t *testing.T) {
+	c := logClient(t)
+	c.exec(t, `DROP TABLE request_logs`)
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	when := day.Format("2006-01-02T15:04:05.000000Z")
+	for id, user := range map[string]string{first: owner, second: other} {
+		c.fact(t, id, user, "client", when)
+		c.exec(t, `INSERT INTO request_settlements(request_id,settled_at,cost_amount,currency) VALUES($1,$2,'0.5','USD')`, id, when)
+	}
+	var usage struct {
+		Count int `json:"total_request_count"`
+	}
+	check(t, json.Unmarshal(c.get(t, "me/usage", 200).Body.Bytes(), &usage))
+	if usage.Count != 1 {
+		t.Fatalf("personal usage: %+v", usage)
+	}
+	for path, want := range map[string]string{"statistics/costs": "0.50000000", "system/statistics/costs": "1.00000000"} {
+		var costs struct {
+			Summary struct {
+				Amount string `json:"cost_amount"`
+			}
+		}
+		check(t, json.Unmarshal(c.get(t, path, 200).Body.Bytes(), &costs))
+		if costs.Summary.Amount != want {
+			t.Fatalf("%s: got %s, want %s", path, costs.Summary.Amount, want)
+		}
+	}
+	check(t, rankings.Refresh(t.Context(), c.db, true, day.Add(time.Hour)))
+	var board struct {
+		Total   string `json:"total_cost_amount"`
+		Entries []struct {
+			Amount string `json:"cost_amount"`
+		}
+	}
+	path := "statistics/spend-leaderboard?period_start=" + day.Format(time.DateOnly)
+	check(t, json.Unmarshal(c.get(t, path, 200).Body.Bytes(), &board))
+	if board.Total != "1" || len(board.Entries) != 2 || board.Entries[0].Amount != "0.5" || board.Entries[1].Amount != "0.5" {
+		t.Fatalf("leaderboard: %+v", board)
+	}
 }
 
 func TestCalendar(t *testing.T) {
@@ -203,4 +256,50 @@ func TestInvitationScope(t *testing.T) {
 			t.Fatal("invitation projection incorrect")
 		}
 	}
+}
+
+func TestChargeFollowsSettlementRetry(t *testing.T) {
+	c := logClient(t)
+	ctx := t.Context()
+	var model string
+	check(t, c.db.QueryRow(`SELECT id FROM models WHERE source_model_id='m'`).Scan(&model))
+	now := time.Now().UTC()
+	e := ledger.Event{ID: first, UserID: owner, APIKeyID: owner, ModelID: model, ClientModel: "m", Operation: "responses", StartedAt: now, CompletedAt: now, StatusCode: 200,
+		Outcome: "succeeded", UpstreamOutcome: "completed", DeliveryOutcome: "delivered", UsageState: "final", Usage: &ledger.Usage{InputTokens: 4, OutputTokens: 1},
+		Price: &ledger.Price{Currency: "USD", UnitTokens: 1000, EffectiveAt: now, InputUnitPrice: "1", CachedInputUnitPrice: "0", CacheWriteUnitPrice: "0", OutputUnitPrice: "2"}}
+	var p ledger.Pipeline
+	check(t, p.Admit(ctx, c.db, true, e))
+	check(t, e.Meter())
+	c.exec(t, `CREATE TRIGGER fail_debit BEFORE UPDATE ON api_keys BEGIN SELECT RAISE(ABORT,'debit unavailable'); END`)
+	if err := p.Finish(ctx, c.db, true, e); err == nil {
+		t.Fatal("expected debit failure")
+	}
+	logs := requestlog.New(c.db, true, &p)
+	logs.TryEnqueue(requestlog.NewEntry(e, requestlog.Client{}))
+	logs.Drain(ctx)
+	verify := func(billed string, ownerCharge, adminCharge any) {
+		t.Helper()
+		for base, want := range map[string]any{"me/request-logs": ownerCharge, "request-logs": adminCharge} {
+			var page struct {
+				Items []map[string]any `json:"items"`
+			}
+			check(t, json.Unmarshal(c.get(t, base+"?billed="+billed, 200).Body.Bytes(), &page))
+			if len(page.Items) != 1 {
+				t.Fatal(page)
+			}
+			var detail map[string]any
+			check(t, json.Unmarshal(c.get(t, base+"/"+first, 200).Body.Bytes(), &detail))
+			for _, row := range []map[string]any{page.Items[0], detail} {
+				charge, ok := row["charged_amount"]
+				t.Log(base, row["id"], row["cost_amount"], charge, row["billed_at"])
+				if !ok || row["id"] != first || charge != want || (row["billed_at"] == nil) != (want == nil) || row["cost_amount"] == nil {
+					t.Fatal(row)
+				}
+			}
+		}
+	}
+	verify("false", nil, nil)
+	c.exec(t, `DROP TRIGGER fail_debit`)
+	check(t, p.Drain(ctx, c.db, true))
+	verify("true", "0.00600000", "0.006")
 }

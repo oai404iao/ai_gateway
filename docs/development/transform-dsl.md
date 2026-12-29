@@ -37,19 +37,14 @@ DSL 内部顺序固定：
 模板默认规则 → 渠道覆写规则
 ```
 
-完整请求顺序为：Stage 1 客户端 body 白名单 → 按模型 `service_tiers` 校验客户端请求 →
-客户端 Header 白名单 → Stage 2 模板默认值 → 能力覆写 → 插件协议/body/Header/隐私准备 →
-通用 hop-by-hop/显式 ignore 清理 → 上游鉴权 → 最终显式 ignore guard → Stage 3 出站计费与元数据解析
-（`inspect_upstream_request`）→ 派发。具体插件调用可分阶段执行，但不能绕过这些边界。
-客户端入口受模型 `service_tiers` 白名单约束，而渠道 `request_json` /
-`request_headers` 规则允许注入或改写 `service_tier`（以及命中 `request_multipliers` 的字段）；
-Stage 3 会基于最终发往上游的请求重新提取 `service_tier`、`reasoning_effort` 与
-`request_billing_multiplier`（模型未配置该档位时按 `1.0` 计费）。
-Transform 可添加普通 upstream 字段，不能绕过插件 provider policy、恢复被过滤的客户端本地
+网关先过滤客户端请求体和 Header，按模型 `service_tiers` 校验档位并选路，再替换上游模型、应用模板默认规则和渠道覆写规则。
+网关复核模型、流式开关、服务档位和续接 ID 后，供应商负责协议适配、认证和隐私处理。网关校验最终地址和请求合法性后才派发。
+渠道可以调整 `reasoning`、`instructions`、`temperature` 等普通字段。`request_multipliers` 按渠道变换后的 JSON 匹配。
+Transform 可添加普通 upstream 字段，不能绕过供应商策略、恢复被过滤的客户端本地
 installation/workspace 指纹，或重新引入被公共 Header policy 禁止的转发元数据。
 
-所有请求体规则都不能修改 `model` 或 `stream`；请求和响应 Header 均有受保护
-名称。请求侧 `content-encoding` 与 `accept-encoding` 由网关拥有，不能通过 DSL 修改；
+所有请求体规则都不能修改 `model`、`stream`、`service_tier` 或 `previous_response_id`，也不能改写 WebSocket 请求的 `type`。
+请求 Header 规则不能改写 `OpenAI-Service-Tier`、认证凭据、目标地址或握手字段。请求侧 `content-encoding` 与 `accept-encoding` 由网关拥有，不能通过 DSL 修改；
 响应体规则只作用于受支持的 SSE JSON 事件，且禁止修改受保护的计量与档位路径：Chat Completions
 与 Responses 均不可修改 `service_tier` 与 `usage`（Responses 同步禁止修改 `/response/service_tier`
 与 `/response/usage`）。
@@ -192,5 +187,5 @@ JSON 表示。若需要字面量对象恰好为标记形状，可使用：
 
 `internal/transform/plan_test.go` 包含编译器、Header guard、JSON 应用及 SSE/WS selector 回归。
 修改语法时同时验证未知字段、跨格式、受保护路径、缺失目标、索引越界、模板组合和错误原子性。
-[响应展示](connector-response-adapters.md)与计量相互独立，不能把其状态或 usage
+[响应展示](relay-boundaries.md#响应处理顺序)与计量相互独立，不能把其状态或 usage
 语义写入 DSL。转发行为变更还须遵守[真实上游验证要求](real-upstream-smoke.md)。

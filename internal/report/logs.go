@@ -17,12 +17,16 @@ import (
 const listLogs = `SELECT
  CAST(l.id AS TEXT) AS id,l.started_at,l.completed_at,
  CAST(l.user_id AS TEXT) AS user_id,u.display_name AS user_name,
- CAST(l.api_key_id AS TEXT) AS api_key_id,l.request_source,
+ CAST(l.api_key_id AS TEXT) AS api_key_id,l.request_source,l.client_kind,l.session_source,l.session_id,
  CAST(l.api_format AS TEXT) AS api_format,l.api_operation,l.request_protocol,l.client_model,l.reasoning_effort,l.requested_service_tier,l.service_tier,l.upstream_model,l.response_model,
+ CAST(l.upstream_credential_id AS TEXT) AS upstream_credential_id,l.provider_kind,l.allow_extra_credits,
+ l.expected_funding_source,l.actual_funding_source,l.credits_cost,l.credits_unit,
  CAST(l.model_rule_id AS TEXT) AS model_rule_id,
  CAST(l.channel_group_id AS TEXT) AS channel_group_id,g.label AS channel_group_name,
  CAST(l.channel_id AS TEXT) AS channel_id,c.label AS channel_name,l.outcome,l.response_status_code,l.ttft_ms,l.total_duration_ms,
  CAST(l.output_tokens_per_second AS TEXT) AS output_tokens_per_second,l.input_tokens,l.cached_input_tokens,l.cache_write_tokens,l.output_tokens,l.reasoning_tokens,
+ l.upstream_outcome,l.delivery_outcome,l.usage_state,l.upstream_status_code,
+ CAST(l.calculated_amount AS TEXT) AS calculated_amount,CAST(b.cost_amount AS TEXT) AS charged_amount,
  CAST(l.cost_amount AS TEXT) AS cost_amount,l.peak_pricing,l.error_code,l.error_summary,b.settled_at AS billed_at
  FROM request_logs l
  JOIN users u ON u.id=l.user_id

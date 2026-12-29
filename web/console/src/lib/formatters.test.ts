@@ -7,7 +7,6 @@ import {
   formatCompactNumber,
   formatDecimal,
   formatDurationMs,
-  formatEstimatedQuotaTotal,
   formatExactTokens,
   formatInteger,
   formatList,
@@ -59,17 +58,6 @@ describe("formatters", () => {
     expect(formatMultiplier("1")).toBe("1");
     expect(formatMultiplier("")).toBe("—");
     expect(formatMultiplier(null)).toBe("—");
-  });
-
-  it("estimates total quota only from valid window observations", () => {
-    expect(formatEstimatedQuotaTotal("3.2174", 42)).toBe("7.66048 USD");
-    expect(formatEstimatedQuotaTotal("0", 50)).toBe("0 USD");
-    expect(formatEstimatedQuotaTotal(null, 42)).toBe("—");
-    expect(formatEstimatedQuotaTotal("3.2174", null)).toBe("—");
-    expect(formatEstimatedQuotaTotal("3.2174", 0)).toBe("—");
-    expect(formatEstimatedQuotaTotal("3.2174", 101)).toBe("—");
-    expect(formatEstimatedQuotaTotal("not-a-decimal", 42)).toBe("—");
-    expect(formatEstimatedQuotaTotal("-1", 42)).toBe("—");
   });
 
   it("formats durations and ages", () => {

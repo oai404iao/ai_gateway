@@ -70,36 +70,6 @@ export function formatMultiplier(value: DecimalInput, locale?: ConsoleLocale): s
   return formatDecimal(value, { maximumFractionDigits: 4, locale });
 }
 
-/**
- * Infers a quota window's total allowance from its gateway-recorded spend and
- * the provider-reported percentage used. This is an estimate, not a
- * provider-supplied limit.
- */
-export function formatEstimatedQuotaTotal(
-  spendAmount: string | null | undefined,
-  usedPercent: number | null | undefined,
-  locale?: ConsoleLocale,
-): string {
-  if (
-    typeof spendAmount !== "string" ||
-    spendAmount.trim() === "" ||
-    typeof usedPercent !== "number" ||
-    !Number.isFinite(usedPercent) ||
-    usedPercent <= 0 ||
-    usedPercent > 100
-  ) {
-    return "—";
-  }
-
-  const spend = Number(spendAmount);
-  if (!Number.isFinite(spend) || spend < 0) return "—";
-
-  const estimatedTotal = (spend * 100) / usedPercent;
-  return Number.isFinite(estimatedTotal) && estimatedTotal >= 0
-    ? formatUsd(String(estimatedTotal), locale)
-    : "—";
-}
-
 export function formatInteger(
   value: number | null | undefined,
   locale: ConsoleLocale = currentLocale(),

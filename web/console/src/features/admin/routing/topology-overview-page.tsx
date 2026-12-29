@@ -1,3 +1,6 @@
+import { ChannelDecisions } from "./logical-channels/channel-decisions";
+import { ChannelPolicySummary } from "./logical-channels/channel-policy";
+import { useProviders } from "@/features/admin/providers/api";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -75,7 +78,8 @@ function filterChannels(
         channel.name,
         channel.group_name,
         channel.access_name,
-        channel.connector_kind,
+        channel.provider_kind,
+        channel.transport_kind,
         channel.credential_name,
       ],
       needle,
@@ -91,6 +95,7 @@ function filterGroups(groups: TopologyGroupSummary[], needle: string): TopologyG
 export function TopologyOverviewPage() {
   const { t, locale } = useI18n();
   const query = useTopologySummary();
+  const providers = useProviders();
   const [search, setSearch] = useState("");
   const [drawerTarget, setDrawerTarget] = useState<{
     kind: "model" | "channel" | "group";
@@ -376,6 +381,7 @@ export function TopologyOverviewPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("Chain")}</TableHead>
+                        <TableHead>{t("Clients and sessions")}</TableHead>
                         <TableHead>{t("Capabilities")}</TableHead>
                         <TableHead>{t("Status")}</TableHead>
                       </TableRow>
@@ -412,8 +418,16 @@ export function TopologyOverviewPage() {
                                 className="size-3 shrink-0 text-muted-foreground"
                               />
                               <span>{channel.access_name}</span>
-                              {channel.connector_kind ? (
-                                <Badge variant="outline">{channel.connector_kind}</Badge>
+                              <Badge variant="outline">{channel.transport_kind}</Badge>
+                              {channel.provider_kind ? (
+                                <Badge variant="outline">
+                                  {channel.provider_kind}
+                                  {providers.data &&
+                                    !providers.data.some(
+                                      (item) => item.id === channel.provider_kind,
+                                    ) &&
+                                    ` · ${t("Unavailable")}`}
+                                </Badge>
                               ) : null}
                               <ArrowRight
                                 aria-hidden="true"
@@ -425,13 +439,19 @@ export function TopologyOverviewPage() {
                             </div>
                           </TableCell>
                           <TableCell>
+                            <ChannelPolicySummary
+                              channel={channel}
+                              codex={channel.provider_kind === "codex"}
+                            />
+                          </TableCell>
+                          <TableCell>
                             {t("{enabled} / {total} active", {
                               enabled: formatInteger(channel.enabled_capability_count, locale),
                               total: formatInteger(channel.capability_count, locale),
                             })}
                           </TableCell>
                           <TableCell>
-                            <StatusBadge value={channel.enabled} />
+                            <ChannelDecisions channel={channel} />
                           </TableCell>
                         </TableRow>
                       ))}

@@ -12,7 +12,7 @@ import (
 )
 
 func TestModelsCatalog(t *testing.T) {
-	svc, endpoint := relayFixture(t, t.Context(), "", "http://127.0.0.1:9", nil)
+	svc, endpoint := relayFixture(t, t.Context(), "http://127.0.0.1:9", nil)
 	endpoint = strings.TrimSuffix(endpoint, "responses") + "models"
 	reload := func(sql string) {
 		t.Helper()
@@ -39,11 +39,16 @@ func TestModelsCatalog(t *testing.T) {
 		return body, res.Header.Get("ETag")
 	}
 	const codex = "?foo=1&client_version=0.171.0"
-	get(codex, nil, 403)
-	reload(`UPDATE api_keys SET permissions='["models.read"]',updated_at=ag_now()`)
-	get(codex, nil, 403)
-	reload(`UPDATE api_keys SET permissions='["proxy","models.read"]',updated_at=ag_now();
- UPDATE models SET advanced_billing='{"service_tiers":[{"id":"priority","description":"Fast","multiplier":"2"},{"id":"flex","enabled":false,"multiplier":"3"},{"id":"default","multiplier":"1"}],"client_capabilities":{"priority":-4,"context_window":345678,"default_service_tier":"priority","description":"Override","supports_parallel_tool_calls":false,"input_modalities":[],"supported_reasoning_levels":[{"effort":"low","description":"Fast"}]}}',updated_at=ag_now()`)
+	reload(`UPDATE models SET advanced_billing='{"service_tiers":[{"id":"auto","multiplier":7},{"id":"default","enabled":false,"multiplier":2}],"client_capabilities":{"default_service_tier":"auto"}}',updated_at=ag_now()`)
+	legacy, _ := get(codex, nil, 200)
+	if !bytes.Contains(legacy, []byte(`"service_tiers":[]`)) || bytes.Contains(legacy, []byte(`"default_service_tier"`)) {
+		t.Errorf("advertised unavailable tiers: %s", legacy)
+	}
+	w := inputPost(svc.Handler(), inputRequest(strings.NewReader(`{"model":"client-model","service_tier":"auto"}`)))
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "Supported service tiers: none.") {
+		t.Errorf("auto with disabled default: %d %s", w.Code, w.Body)
+	}
+	reload(`UPDATE models SET advanced_billing='{"service_tiers":[{"id":"priority","description":"Fast","multiplier":"2"},{"id":"flex","enabled":false,"multiplier":"3"},{"id":"default","multiplier":"1"}],"client_capabilities":{"priority":-4,"context_window":345678,"default_service_tier":"priority","description":"Override","supports_parallel_tool_calls":false,"input_modalities":[],"supported_reasoning_levels":[{"effort":"low","description":"Fast"}]}}',updated_at=ag_now()`)
 	body, etag := get("?other=client_version", http.Header{"If-None-Match": {"*"}}, 200)
 	if etag != "" || string(body) != `{"object":"list","data":[{"id":"client-model","object":"model","owned_by":"ai-gateway"}]}` {
 		t.Fatalf("unexpected standard response %q %s", etag, body)
@@ -110,9 +115,8 @@ func TestModelsCatalog(t *testing.T) {
 }
 
 func TestCodexModelOrderAndDefaults(t *testing.T) {
-	svc, endpoint := relayFixture(t, t.Context(), "", "http://127.0.0.1:9", nil)
-	_, err := svc.DB.Exec(`UPDATE api_keys SET permissions='["proxy","models.read"]',updated_at=ag_now();
- CREATE TEMP TABLE extra AS SELECT 'provider/GPT-6' AS slug, -2 AS priority UNION ALL SELECT 'o3',-2 UNION ALL SELECT 'custom-codex',3;
+	svc, endpoint := relayFixture(t, t.Context(), "http://127.0.0.1:9", nil)
+	_, err := svc.DB.Exec(`CREATE TEMP TABLE extra AS SELECT 'provider/GPT-6' AS slug, -2 AS priority UNION ALL SELECT 'o3',-2 UNION ALL SELECT 'custom-codex',3;
  INSERT INTO models(id,source_model_id,display_name,price_unit_tokens,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,price_effective_at,advanced_billing)
  SELECT ag_md5_uuid(slug),slug,slug,1000,'1','0.5','1','2',ag_now(),json_object('client_capabilities',json_object('priority',priority,'prefer_websockets',json('true'))) FROM extra;
  INSERT INTO model_routing_profiles(id,model_id) SELECT ag_md5_uuid(slug),ag_md5_uuid(slug) FROM extra;
@@ -148,8 +152,8 @@ func TestCodexModelOrderAndDefaults(t *testing.T) {
 		{"o3", 200000, "function"}, {"provider/GPT-6", 400000, "freeform"}, {"client-model", 128000, ""}, {"custom-codex", 272000, "freeform"},
 	} {
 		m := out.Models[i]
-		if m.Slug != want.slug || m.Window != want.window || m.Patch != want.patch || !m.WS {
-			t.Errorf("models[%d] = %+v, want %+v and WS", i, m, want)
+		if m.Slug != want.slug || m.Window != want.window || m.Patch != want.patch || m.WS != (want.slug == "client-model") {
+			t.Errorf("models[%d] = %+v, want %+v with WS only on client-model", i, m, want)
 		}
 		if out.Data[i].ID != []string{"client-model", "custom-codex", "o3", "provider/GPT-6"}[i] {
 			t.Errorf("bad data order: %+v", out.Data)

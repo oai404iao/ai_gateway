@@ -1,13 +1,10 @@
 package onboarding
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -16,7 +13,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/catalog"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/discovery"
+	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/store"
 	"github.com/oai404iao/ai_gateway/internal/topology"
 )
 
@@ -108,26 +108,19 @@ func (in *request) valid() bool {
 
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error) {
 	handle := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
 		reject := func(status int) {
-			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": http.StatusText(status)})
+			consolehttp.Error(w, status, http.StatusText(status))
 		}
-		user, err := svc.Authenticate(r)
-		if errors.Is(err, auth.ErrPasswordChangeRequired) || err == nil && user.Role != "admin" {
-			reject(403)
+		user, admitted := auth.RequireAdmin(w, r, svc.Authenticate)
+		if !admitted {
 			return
 		}
-		if err != nil {
-			reject(401)
-			return
-		}
+
 		ctx := r.Context()
 		if r.Method != "POST" {
 			id, err := uuid.Parse(r.PathValue("id"))
 			if err != nil {
-				reject(400)
+				reject(422)
 				return
 			}
 			value, tag, err := workspace(ctx, db, sqlite, id.String())
@@ -140,23 +133,15 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 				return
 			}
 			w.Header().Set("ETag", tag)
-			_ = json.NewEncoder(w).Encode(value)
-			return
-		}
-		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || media != "application/json" {
-			reject(415)
-			return
-		}
-		raw, err := io.ReadAll(r.Body)
-		if err != nil {
-			reject(413)
+			consolehttp.Write(w, 200, value)
 			return
 		}
 		var in request
-		d := json.NewDecoder(bytes.NewReader(raw))
-		d.DisallowUnknownFields()
-		if !utf8.Valid(raw) || !json.Valid(raw) || d.Decode(&in) != nil || !in.valid() {
+		if !consolehttp.Read(w, r, consolehttp.ConsoleLimitOnly, &in) {
+			return
+		}
+		var err error
+		if !in.valid() {
 			reject(422)
 			return
 		}
@@ -169,20 +154,23 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 			case errors.Is(err, discovery.ErrInvalid):
 				reject(422)
 				return
-			case err != nil:
+			case errors.Is(err, discovery.ErrUpstream):
 				reject(502)
+				return
+			case err != nil:
+				reject(500)
 				return
 			}
 		}
 		id, err := apply(ctx, db, sqlite, user, in)
 		if err != nil {
-			var pg interface{ SQLState() string }
+
 			switch {
-			case errors.Is(err, catalog.ErrConflict) || errors.Is(err, sql.ErrNoRows) || errors.As(err, &pg) && (pg.SQLState() == "40001" || pg.SQLState() == "23505" || pg.SQLState() == "40P01"):
+			case errors.Is(err, catalog.ErrConflict) || errors.Is(err, sql.ErrNoRows) || store.IsConflict(err):
 				reject(409)
-			case errors.Is(err, catalog.ErrInvalid):
+			case errors.Is(err, catalog.ErrInvalid), errors.Is(err, routing.ErrInvalidConfig):
 				reject(422)
-			case errors.Is(err, errRole):
+			case errors.Is(err, auth.ErrForbidden):
 				reject(403)
 			default:
 				reject(500)
@@ -190,15 +178,14 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 			return
 		}
 		if reload != nil {
-			publish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			publish, cancel := routing.CompletionContext(ctx, 30*time.Second)
 			defer cancel()
 			if reload(publish) != nil {
-				w.WriteHeader(503)
-				_ = json.NewEncoder(w).Encode(map[string]string{"model_id": id, "error": "onboarding committed but reload failed"})
+				consolehttp.Write(w, 503, map[string]string{"model_id": id, "error": "onboarding committed but reload failed"})
 				return
 			}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"model_id": id})
+		consolehttp.Write(w, 200, map[string]string{"model_id": id})
 	}
 	m.HandleFunc("GET /console/v1/models/{id}/workspace", handle)
 	m.HandleFunc("POST /console/v1/models/onboarding", handle)
@@ -222,7 +209,7 @@ func workspace(ctx context.Context, db *sql.DB, sqlite bool, id string) (map[str
 	if err != nil {
 		return nil, "", err
 	}
-	tag := `"` + updated.UTC().Format("2006-01-02T15:04:05.000000Z") + `"`
+	tag := `"` + updated.UTC().Format(consolehttp.Micros) + `"`
 	profile, rules, err := topology.ModelWorkspaceTx(ctx, tx, sqlite, id)
 	if err != nil {
 		return nil, "", err

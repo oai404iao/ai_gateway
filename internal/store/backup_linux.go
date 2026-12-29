@@ -9,18 +9,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 
-	"github.com/oai404iao/ai_gateway/internal/journal"
 	"golang.org/x/sys/unix"
 )
 
 const snapshotDB = "database/gateway.sqlite"
 
 var errSnapshot = errors.New("invalid or incomplete SQLite snapshot")
-var slotName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}\.slot$`)
 
 type snapshotManifest struct {
 	Version int                     `json:"version"`
@@ -153,36 +150,8 @@ func verifySQLite(ctx context.Context, db *sql.DB) (string, error) {
 	return id, nil
 }
 
-func journalFiles(root, id string) ([]string, error) {
-	f, err := readSnapshotFile(filepath.Join(root, ".identity"))
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	marker, err := io.ReadAll(io.LimitReader(f, 37))
-	if err != nil || string(marker) != id {
-		return nil, errIdentity
-	}
-	files, err := os.ReadDir(root)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, e := range files {
-		if e.Name() != ".identity" && !slotName.MatchString(e.Name()) {
-			return nil, errSnapshot
-		}
-		names = append(names, e.Name())
-	}
-	return names, nil
-}
-
-func BackupSQLite(ctx context.Context, dsn, spool, destination string) error {
+func BackupSQLite(ctx context.Context, dsn, destination string) error {
 	path, err := sqlitePath(dsn)
-	if err != nil {
-		return err
-	}
-	spool, err = filepath.Abs(spool)
 	if err != nil {
 		return err
 	}
@@ -190,7 +159,7 @@ func BackupSQLite(ctx context.Context, dsn, spool, destination string) error {
 	if err != nil {
 		return err
 	}
-	if !separate(filepath.Dir(path), spool, target) {
+	if !separate(filepath.Dir(path), target) {
 		return errSnapshot
 	}
 	db, err := openSQLitePath(ctx, path, true)
@@ -198,23 +167,8 @@ func BackupSQLite(ctx context.Context, dsn, spool, destination string) error {
 		return err
 	}
 	defer db.Close()
-	if err := checkDirectory(spool, true); err != nil {
-		return err
-	}
-	j, err := journal.Open(spool)
-	if err != nil {
-		return err
-	}
-	defer j.Close()
 	id, err := verifySQLite(ctx, db)
 	if err != nil {
-		return err
-	}
-	names, err := journalFiles(spool, id)
-	if err != nil {
-		return err
-	}
-	if err = j.BindDatabase(id); err != nil {
 		return err
 	}
 	tmp, err := stage(target)
@@ -222,16 +176,12 @@ func BackupSQLite(ctx context.Context, dsn, spool, destination string) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	for _, name := range []string{"database", "spool"} {
-		if err := os.Mkdir(filepath.Join(tmp, name), 0700); err != nil {
-			return err
-		}
+	if err := os.Mkdir(filepath.Join(tmp, "database"), 0700); err != nil {
+		return err
 	}
-	m := snapshotManifest{Version: 2, ID: id, Files: make(map[string]snapshotFile)}
+	m := snapshotManifest{Version: 3, ID: id, Files: make(map[string]snapshotFile)}
 	sources := map[string]string{snapshotDB: path, snapshotDB + ".identity": path + ".identity"}
-	for _, name := range names {
-		sources["spool/"+name] = filepath.Join(spool, name)
-	}
+
 	for key, src := range sources {
 		entry, err := copySnapshot(ctx, src, filepath.Join(tmp, key))
 		if err != nil {
@@ -239,10 +189,8 @@ func BackupSQLite(ctx context.Context, dsn, spool, destination string) error {
 		}
 		m.Files[key] = entry
 	}
-	for _, name := range []string{"database", "spool"} {
-		if err := syncDir(filepath.Join(tmp, name)); err != nil {
-			return err
-		}
+	if err := syncDir(filepath.Join(tmp, "database")); err != nil {
+		return err
 	}
 	f, err := os.OpenFile(filepath.Join(tmp, "manifest.json"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -280,12 +228,8 @@ func VerifySQLiteRestore(ctx context.Context, path, expected string) error {
 	return nil
 }
 
-func RestoreSQLite(ctx context.Context, source, dsn, spool string) error {
+func RestoreSQLite(ctx context.Context, source, dsn string) error {
 	path, err := sqlitePath(dsn)
-	if err != nil {
-		return err
-	}
-	spool, err = filepath.Abs(spool)
 	if err != nil {
 		return err
 	}
@@ -294,10 +238,10 @@ func RestoreSQLite(ctx context.Context, source, dsn, spool string) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if !separate(src, dir, spool) {
+	if !separate(src, dir) {
 		return errSnapshot
 	}
-	for _, root := range []string{src, filepath.Join(src, "database"), filepath.Join(src, "spool")} {
+	for _, root := range []string{src, filepath.Join(src, "database")} {
 		lock, err := lockDirectory(root)
 		if err != nil {
 			return err
@@ -316,23 +260,19 @@ func RestoreSQLite(ctx context.Context, source, dsn, spool string) error {
 	decoder := json.NewDecoder(f)
 	decoder.DisallowUnknownFields()
 	var m snapshotManifest
-	if decoder.Decode(&m) != nil || decoder.Decode(new(any)) != io.EOF || m.Version != 2 || !validUUID(m.ID) {
+	if decoder.Decode(&m) != nil || decoder.Decode(new(any)) != io.EOF || m.Version != 3 || !validUUID(m.ID) {
 		return errSnapshot
 	}
 	for _, v := range []struct {
 		dir string
 		n   int
-	}{{src, 3}, {filepath.Join(src, "database"), 2}} {
+	}{{src, 2}, {filepath.Join(src, "database"), 2}} {
 		entries, err := os.ReadDir(v.dir)
 		if err != nil || len(entries) != v.n {
 			return errSnapshot
 		}
 	}
-	names, err := journalFiles(filepath.Join(src, "spool"), m.ID)
-	if err != nil {
-		return err
-	}
-	if len(m.Files) != len(names)+2 {
+	if len(m.Files) != 2 {
 		return errSnapshot
 	}
 	dbStage, err := stage(dir)
@@ -340,16 +280,9 @@ func RestoreSQLite(ctx context.Context, source, dsn, spool string) error {
 		return err
 	}
 	defer os.RemoveAll(dbStage)
-	spoolStage, err := stage(spool)
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(spoolStage)
 	tmpDB := filepath.Join(dbStage, filepath.Base(path))
 	outputs := map[string]string{snapshotDB: tmpDB, snapshotDB + ".identity": tmpDB + ".identity"}
-	for _, name := range names {
-		outputs["spool/"+name] = filepath.Join(spoolStage, name)
-	}
+
 	for key, target := range outputs {
 		expected, ok := m.Files[key]
 		if !ok {
@@ -364,17 +297,6 @@ func RestoreSQLite(ctx context.Context, source, dsn, spool string) error {
 		}
 	}
 	if err = VerifySQLiteRestore(ctx, tmpDB, m.ID); err != nil {
-		return err
-	}
-	j, err := journal.Open(spoolStage)
-	if err != nil {
-		return err
-	}
-	defer j.Close()
-	if err = j.BindDatabase(m.ID); err != nil {
-		return err
-	}
-	if err = publish(spoolStage, spool); err != nil {
 		return err
 	}
 	return publish(dbStage, dir)

@@ -4,19 +4,22 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"time"
 
-	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 const userID = "2c2e3fd5-07e6-4c44-b5c7-cfe47bda2b10"
 const keyID = "729d37d8-2ad3-44ef-9e65-bf7e410b0f2f"
 
 func (w *Worker) identity(ctx context.Context) error {
-	tx, err := w.db.BeginTx(ctx, nil)
+	write, err := routing.BeginWrite(ctx, w.db, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	var valid int
 	if err = tx.QueryRowContext(ctx, `SELECT 1 FROM users WHERE role='admin' AND status='active' AND deleted_at IS NULL AND NOT is_system LIMIT 1`).Scan(&valid); err != nil {
 		return err
@@ -25,13 +28,9 @@ func (w *Worker) identity(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	permissions := `ARRAY['proxy','models.read']::text[]`
-	if w.sqlite {
-		permissions = `'["proxy","models.read"]'`
-	}
 	var key [32]byte
 	rand.Read(key[:])
-	k, err := tx.ExecContext(ctx, `INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions,is_system) VALUES($1,$2,'system-scheduled-tests',$3,'active',`+permissions+`,TRUE) ON CONFLICT DO NOTHING`, keyID, userID, hex.EncodeToString(key[:]))
+	k, err := tx.ExecContext(ctx, `INSERT INTO api_keys(id,user_id,name,secret_value,status,is_system) VALUES($1,$2,'system-scheduled-tests',$3,'active',TRUE) ON CONFLICT DO NOTHING`, keyID, userID, hex.EncodeToString(key[:]))
 	if err != nil {
 		return err
 	}
@@ -41,9 +40,19 @@ func (w *Worker) identity(ctx context.Context) error {
 	a, _ := u.RowsAffected()
 	b, _ := k.RowsAffected()
 	if a+b > 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_type,action,object_type,object_id,before_redacted,after_redacted) VALUES($1,'system','initialize','system_probe_identity',$2,'{}','{}')`, uuid.NewString(), keyID); err != nil {
+		if err = audit.Insert(ctx, tx, audit.Entry{
+			Actor:  audit.System(),
+			Action: "initialize", ObjectType: "system_probe_identity", ObjectID: keyID,
+			Before: `{}`, After: `{}`,
+		}); err != nil {
 			return err
 		}
+		if err := routing.Commit(routing.WithRuntime(ctx, w.rt), write); err != nil {
+			return err
+		}
+		publish, cancel := routing.CompletionContext(ctx, 10*time.Second)
+		defer cancel()
+		return w.rt.Reload(publish, w.db, w.sqlite)
 	}
 	return tx.Commit()
 }

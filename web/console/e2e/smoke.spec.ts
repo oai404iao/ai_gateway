@@ -1,3 +1,4 @@
+import { PROVIDERS, SUBSCRIPTION } from "../src/test/fixtures";
 import { expect, test, type Page } from "@playwright/test";
 import {
   E2E_ADMIN_USER_GROUP_ID,
@@ -298,6 +299,45 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByText("API key deleted")).toBeVisible();
   });
 
+  test("channel Credits permission is off by default on a narrow Chinese console", async ({
+    page,
+  }) => {
+    await mockConsoleApi(page);
+    await page.goto("/login");
+    await page.getByLabel(/email/i).fill("admin@example.com");
+    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
+    await page.getByRole("button", { name: /sign in/i }).click();
+    await expect(page).toHaveURL("/");
+    await page.evaluate(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/admin/routing/logical-channels/new");
+    await expect(page.getByRole("button", { name: "不限", pressed: true })).toBeVisible();
+    await page.getByRole("button", { name: "指定客户端" }).click();
+    await page.getByRole("button", { name: "全选" }).click();
+    await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(9);
+    await expect(page.getByRole("switch", { name: "进入后锁定渠道" })).toHaveAccessibleDescription(
+      /不接收缺少会话 ID 的业务请求/,
+    );
+    await expect(page.getByLabel("上游会话 Header")).toHaveValue("");
+    const control = page.getByRole("switch", { name: "允许使用额外 Credits" });
+    await expect(control).not.toBeChecked();
+    await expect(control).toHaveAccessibleDescription(
+      "开启后，若有可用 Credits，新会话在达到本地阈值后仍可依据订阅额度路由。订阅额度耗尽或冷却时，可改用 Credits 作为路由依据。实际扣费由供应商决定。",
+    );
+    await page.locator("#channel-access").click();
+    await page.getByRole("option", { name: /General access/ }).click();
+    await expect(control).toHaveAccessibleDescription(
+      "此开关无法提前判断 Credits 是否可用。实际扣费由供应商决定。",
+    );
+    await control.click();
+    await expect(control).toBeChecked();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1);
+  });
+
   test("an administrator explicitly deletes a logical channel without cascading authority", async ({
     page,
   }) => {
@@ -326,42 +366,22 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByText("Channel deleted")).toBeVisible();
   });
 
-  test("users can only read sanitized Codex quota windows", async ({ page }) => {
+  test("users can only read sanitized subscription quota windows", async ({ page }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill(E2E_USER.email);
     await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await topNav(page).getByRole("link", { name: "Codex quotas", exact: true }).click();
+    await topNav(page).getByRole("link", { name: "Subscription quotas", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/codex-quotas/);
-    await expect(page.getByRole("heading", { name: "Codex quotas" })).toBeVisible();
-    await expect(page.getByRole("cell", { name: "Codex account", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/quotas/);
+    await expect(page.getByRole("heading", { name: "Subscription quotas" })).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: "Subscription account", exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText(E2E_CODEX_CREDENTIAL_ID);
-    await expect(page.getByText("96%")).toBeVisible();
-    await expect(page.getByText("4.75 USD")).toBeVisible();
-    await expect(page.getByText("24.5 USD")).toBeVisible();
-    await expect(page.getByText("4.94792 USD")).toBeVisible();
-    await expect(page.getByText("204.16667 USD")).toBeVisible();
-    for (const [name, value] of [
-      ["Primary window", "96"],
-      ["Secondary window", "12"],
-    ] as const) {
-      const bar = page.getByRole("progressbar", { name });
-      await expect(bar).toHaveAttribute("aria-valuenow", value);
-      const cell = page.getByRole("cell").filter({ has: bar });
-      expect(
-        await cell.evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          const contents = document.createRange();
-          contents.selectNodeContents(el);
-          return Array.from(contents.getClientRects()).every(
-            (rect) => rect.top >= box.top && rect.bottom <= box.bottom,
-          );
-        }),
-        `${name} contents fit vertically in their cell`,
-      ).toBe(true);
-    }
+    await expect(page.getByText("96% used")).toBeVisible();
+    await expect(page.getByText("12% used")).toBeVisible();
     await expect(page.getByText("Personal Plus")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /refresh quota/i })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /reset quota/i })).toHaveCount(0);
@@ -369,27 +389,27 @@ test.describe("Console SPA smoke", () => {
     const loadedHistory = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname ===
-          `/console/v1/me/codex-quotas/${E2E_CODEX_CREDENTIAL_ID}/windows` &&
+          `/console/v1/me/quotas/${E2E_CODEX_CREDENTIAL_ID}/history` &&
         response.request().method() === "GET",
     );
     await page
       .getByRole("button", {
-        name: "View quota history for Codex account",
+        name: "View quota history for Subscription account",
       })
       .click();
     expect((await loadedHistory).ok()).toBe(true);
     await expect(
       page.getByRole("heading", {
-        name: "Quota window history for Codex account",
+        name: "Quota window history for Subscription account",
       }),
     ).toBeVisible();
-    await expect(page.getByText("Natural reset")).toBeVisible();
-    await expect(page.getByRole("cell", { name: "4.75 USD" })).toBeVisible();
-    await expect(page.getByRole("cell", { name: "4.94792 USD" })).toBeVisible();
+    await expect(page.getByRole("dialog").getByText("rolling-limit")).toBeVisible();
     await expect(page.getByRole("button", { name: "View costs" })).toHaveCount(0);
   });
 
-  test("administrators grant Codex quota visibility through user groups", async ({ page }) => {
+  test("administrators grant subscription quota visibility through user groups", async ({
+    page,
+  }) => {
     await mockConsoleApi(page);
     await page.goto("/login");
     await page.getByLabel(/email/i).fill("admin@example.com");
@@ -600,15 +620,16 @@ test.describe("Console SPA smoke", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     }, "/admin/routing/upstream-credentials");
     await page.getByRole("tab", { name: "Codex", exact: true }).click();
-    await expect(page).toHaveURL(/\/admin\/routing\/upstream-credentials\?connector=codex$/);
+    await expect(page).toHaveURL(/\/admin\/routing\/upstream-credentials\?provider=codex$/);
 
     await expect(page.getByRole("heading", { name: "Upstream credentials" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Connect account" })).toBeVisible();
     await expect(page.getByText("Personal Plus")).toBeVisible();
     await expect(page.getByText("96% used")).toBeVisible();
-    await expect(page.getByText("4.75 USD")).toBeVisible();
-    await expect(page.getByText("4.94792 USD")).toBeVisible();
-    await expect(page.getByText("Draining", { exact: true })).toBeVisible();
+    await expect(page.getByText("4.7500 points")).toBeVisible();
+    await expect(page.getByText(/priority_pass · 7/)).toBeVisible();
+    await expect(page.getByText(/model-alpha · responses/)).toBeVisible();
+    await expect(page.getByText("Authentication valid", { exact: true })).toBeVisible();
 
     const editButton = page.getByRole("button", {
       name: "Edit Personal Plus",
@@ -617,7 +638,7 @@ test.describe("Console SPA smoke", () => {
       name: "View quota history for Personal Plus",
     });
     const resetButton = page.getByRole("button", {
-      name: "Reset quota with an OpenAI credit for Personal Plus",
+      name: "Reset quota with a credit for Personal Plus · reset",
     });
     const quotaButton = page.getByRole("button", {
       name: "Refresh quota for Personal Plus",
@@ -631,7 +652,7 @@ test.describe("Console SPA smoke", () => {
     for (const [button, label] of [
       [historyButton, "View quota history for Personal Plus"],
       [editButton, "Edit Personal Plus"],
-      [resetButton, "Reset quota with an OpenAI credit for Personal Plus"],
+      [resetButton, "Reset quota with a credit for Personal Plus · reset"],
       [quotaButton, "Refresh quota for Personal Plus"],
       [tokenButton, "Refresh token for Personal Plus"],
       [deleteButton, "Delete Personal Plus"],
@@ -650,16 +671,15 @@ test.describe("Console SPA smoke", () => {
     expect(quotaBox).not.toBeNull();
     expect(tokenBox).not.toBeNull();
     expect(deleteBox).not.toBeNull();
-    expect(editBox!.y).toBeLessThan(quotaBox!.y);
-    expect(Math.abs(quotaBox!.y - tokenBox!.y)).toBeLessThan(2);
-    expect(Math.abs(quotaBox!.y - deleteBox!.y)).toBeLessThan(2);
+    expect(editBox!.y).toBeLessThan(tokenBox!.y);
+    expect(Math.abs(tokenBox!.y - deleteBox!.y)).toBeLessThan(2);
 
     const refresh = page.waitForRequest(
       (request) =>
         request
           .url()
           .endsWith(
-            `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/refresh`,
+            `/console/v1/routing/upstream-credentials/${E2E_CODEX_CREDENTIAL_ID}/quota/refresh`,
           ) && request.method() === "POST",
     );
     await quotaButton.click();
@@ -671,18 +691,22 @@ test.describe("Console SPA smoke", () => {
         request
           .url()
           .endsWith(
-            `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/reset`,
+            `/console/v1/routing/upstream-credentials/${E2E_CODEX_CREDENTIAL_ID}/quota/reset`,
           ) && request.method() === "POST",
     );
     await resetButton.click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await resetButton.click();
     await page.getByRole("button", { name: "Consume reset credit" }).click();
-    await reset;
-    await expect(page.getByText("OpenAI reset credit consumed. 2 windows reset.")).toBeVisible();
+    expect((await reset).postDataJSON()).toEqual({ confirm: true, benefit_id: "reset" });
+    await expect(page.getByText("Reset credit consumed. 2 windows reset.")).toBeVisible();
+    await expect(page.getByText(/Quota reset · 1/)).toBeVisible();
 
     await page.getByRole("checkbox", { name: "Select Personal Plus" }).click();
     const batch = page.waitForRequest(
       (request) =>
-        request.url().endsWith("/console/v1/routing/upstream-credentials/codex/batch") &&
+        request.url().endsWith("/console/v1/routing/upstream-credentials/oauth/batch") &&
         request.method() === "POST",
     );
     await page.getByRole("button", { name: "Disable" }).click();
@@ -690,7 +714,7 @@ test.describe("Console SPA smoke", () => {
       items: [
         {
           id: E2E_CODEX_CREDENTIAL_ID,
-          updated_at: E2E_CODEX_CREDENTIAL.updated_at,
+          updated_at: "2026-07-29T12:02:00.000Z",
         },
       ],
       operation: "disable",
@@ -702,8 +726,7 @@ test.describe("Console SPA smoke", () => {
         name: "Quota window history for Personal Plus",
       }),
     ).toBeVisible();
-    await expect(page.getByRole("cell", { name: "4.75 USD" })).toBeVisible();
-    await expect(page.getByRole("cell", { name: "4.94792 USD" })).toBeVisible();
+    await expect(page.getByRole("dialog").getByRole("cell", { name: "96% used" })).toBeVisible();
     await expect(page.getByRole("button", { name: "View costs" })).toHaveCount(0);
   });
 
@@ -749,7 +772,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("heading", { name: "Cost statistics" })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "Channel" })).toBeVisible();
     await expect(page.getByText("Channel details", { exact: true })).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "Codex credential" })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "OAuth credential" })).toHaveCount(0);
     await page.getByRole("combobox", { name: "Channel" }).click();
     await page.getByRole("option", { name: "Standard group · Upstream A", exact: true }).click();
     const filteredCost = page.waitForRequest((req) => {
@@ -765,6 +788,12 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("link", { name: "System load" }).click();
     await expect(page).toHaveURL(/\/admin\/system-load/);
     await expect(page.getByRole("heading", { name: "System load" })).toBeVisible();
+    await expect(page.getByText("Upstream HTTP pools")).toBeVisible();
+    await expect(page.getByText("Accounting Available")).toBeVisible();
+    await expect(
+      page.getByText("Includes unresolved requests from previous runs and failed settlements."),
+    ).toBeVisible();
+    await expect(page.getByText("Dropped Total")).toBeVisible();
     await expect(page.getByText("Images edit body spool")).toBeVisible();
     await expect(page.getByText("Host CPU", { exact: true })).toBeVisible();
   });
@@ -780,8 +809,13 @@ test.describe("Console SPA smoke", () => {
 
     await topNav(page).getByRole("link", { name: "Request logs" }).click();
     await expect(page).toHaveURL(/\/usage\/request-logs/);
+    const notice = page.getByText(
+      "Use request logs to investigate issues. Storage failures may leave gaps in the logs. Settlement records determine actual charges.",
+    );
+    await expect(notice).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Started" })).toBeVisible();
-    await expect(page.getByRole("columnheader", { name: "Channel group" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Channel group" })).toHaveCount(0);
+    await expect(page.getByRole("columnheader", { name: "Client / session" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Channel", exact: true })).toHaveCount(0);
     await expect(page.getByRole("columnheader", { name: "User", exact: true })).toHaveCount(0);
     await expect(page.getByText("Responses", { exact: true })).toBeVisible();
@@ -821,7 +855,13 @@ test.describe("Console SPA smoke", () => {
     const personalDetail = page.getByRole("complementary", { name: "Request log" });
     await expect(personalDetail).toBeVisible();
     await expect(personalDetail.locator("dt").filter({ hasText: "Completed" })).toBeVisible();
-    await expect(personalDetail.getByText("Channel group", { exact: true })).toBeVisible();
+    await expect(personalDetail.getByText("Channel group", { exact: true })).toHaveCount(0);
+    await expect(
+      personalDetail.getByRole("tab", { name: "Raw response / Diagnostics" }),
+    ).toHaveCount(0);
+    await expect(
+      personalDetail.getByText(E2E_SYSTEM_REQUEST_LOG.session_id, { exact: true }),
+    ).toBeVisible();
     await expect(personalDetail.getByText("Channel", { exact: true })).toHaveCount(0);
     await expect(personalDetail.getByText("User", { exact: true })).toHaveCount(0);
     await expect(personalDetail.getByText("Responses", { exact: true })).toBeVisible();
@@ -832,6 +872,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page).toHaveURL(/\/admin\/request-logs/);
     await expect(page.getByRole("columnheader", { name: "User", exact: true })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Channel", exact: true })).toBeVisible();
+    await expect(notice).toBeVisible();
     const channelName = E2E_SYSTEM_REQUEST_LOG.channel_name;
     const channel = page
       .getByRole("cell", { name: channelName })
@@ -1034,4 +1075,40 @@ test.describe("Console SPA smoke", () => {
       page.getByRole("dialog").getByRole("textbox", { name: "Registration invitation code" }),
     ).toHaveValue("COMMUNITY-ACCESS-2026");
   });
+});
+
+test("subscription credentials honor the registry on desktop and mobile", async ({ page }) => {
+  await mockConsoleApi(page);
+  await page.route("**/console/v1/system/providers", (route) =>
+    route.fulfill({ json: [...PROVIDERS, SUBSCRIPTION] }),
+  );
+  await page.route("**/console/v1/routing/upstream-credentials/oauth", (route) =>
+    route.fulfill({
+      json: [
+        { ...E2E_CODEX_CREDENTIAL, provider_kind: SUBSCRIPTION.id, label: "Team subscription" },
+      ],
+    }),
+  );
+  await page.goto("/login");
+  await page.getByLabel(/email/i).fill("admin@example.com");
+  await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
+  await page.getByRole("button", { name: /sign in/i }).click();
+  await expect(page).toHaveURL("/");
+  await managementPage(page, "Upstream credentials");
+  await page.getByRole("tab", { name: SUBSCRIPTION.display_name }).click();
+  await expect(
+    page.getByRole("button", { name: "Refresh quota for Team subscription" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /reset quota|import/i })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Connect account" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Connect Test Subscription account" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Label", { exact: true })).toBeEditable();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
 });

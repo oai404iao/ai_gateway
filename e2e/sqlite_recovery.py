@@ -3,7 +3,7 @@
 import json
 import shutil
 from run import check, verify_settlement
-from faults import JOURNAL, start_gateway, stop_gateway
+from faults import start_gateway, stop_gateway
 
 
 def rejected(resources, args, name, stdin=None):
@@ -23,11 +23,11 @@ def exercise_backup(resources, binary, data, protocols, warmup_id):
                          "--email", "system-e2e@example.test", "--password-stdin"],
              "reject-live-administrator-command", stdin=b"test-only-never-applied-password-1234\n")
     stop_gateway(resources)
-    unknown = {path.name: path.read_bytes() for path in (resources.directory / JOURNAL).glob("*.slot")}
+    unknown = resources.intents()
     check(unknown, "backup test needs the unresolved pre-terminal request")
     resources.run(backup, "backup-sqlite")
     manifest = json.loads((snapshot / "manifest.json").read_text())
-    check(manifest["version"] == 2, "unexpected snapshot version")
+    check(manifest["version"] == 3, "unexpected snapshot version")
     restored = resources.directory / "restored"
     restore = [str(binary), "restore-sqlite", "--source", str(snapshot), "--destination", str(restored)]
     resources.run(restore, "restore-sqlite")
@@ -43,13 +43,11 @@ def exercise_backup(resources, binary, data, protocols, warmup_id):
     text = config.read_text()
     text = text.replace("sqlite://" + str(resources.database_file),
                         "sqlite://" + str(restored / "database/gateway.sqlite"))
-    text = text.replace(str(resources.directory / "spool"), str(restored / "spool"))
     config.write_text(text)
     resources.database_file = restored / "database/gateway.sqlite"
     start_gateway(resources, binary, data, "gateway-restored")
     verify_settlement(data, protocols, warmup_id)
-    for name, intent in unknown.items():
-        check((restored / JOURNAL / name).read_bytes() == intent, "restore changed uncertain usage")
+    check(unknown == resources.intents(), "restore changed uncertain usage")
     return [
         {"id": "sqlite-single-owner-cli", "status": "passed"},
         {"id": "sqlite-offline-paired-backup-restore", "status": "passed",

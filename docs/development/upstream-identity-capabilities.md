@@ -30,16 +30,16 @@
 
 | 实体 | 唯一配置来源 |
 | --- | --- |
-| 上游凭证 | 稳定 UUID、连接器 ID、认证类型、静态认证材料/精确目标范围及生命周期 |
-| Codex 扩展 | OAuth Token、账号、维护代理、账号模型目录、generation 与额度窗口 |
-| 上游接入 | 连接器 ID、Base URL、代理与超时 |
+| 上游凭证 | 稳定 UUID、供应商 ID、认证类型、静态认证材料/精确目标范围及生命周期 |
+| OAuth 扩展 | OAuth Token、账号、维护代理、账号模型目录、generation 与刷新状态 |
+| 上游接入 | 供应商 ID、传输方式、Base URL、代理与超时 |
 | 逻辑渠道 | 接入/nullable 凭证绑定、管理组、总开关与 binding revision |
 | 渠道能力 | 操作、模型目录、独立健康/开关、变换、压缩、探测、倍率及状态统计开关 |
-| 管理组 | 组织关系与管理开关，不拥有格式、连接器或认证 |
+| 管理组 | 组织关系与管理开关，不拥有格式、供应商或认证 |
 | 路由候选 | 显式 capability、wire model、weight；由 tier 保存 priority 和 strategy |
 | Key / Policy 目标 | 显式选择的管理组 UUID 和直接选择的逻辑渠道 UUID，不是路由候选 |
 
-创建或导入凭证、加载插件都不隐式创建渠道、启用能力或添加候选，也不授予 Key 访问权。
+创建或导入凭证都不隐式创建渠道、启用能力或添加候选，也不授予 Key 访问权。
 管理组不是多对多标签，也不根据成员变化动态扩展路由。
 没有第二层隐式凭证选路、自动协议降级、跨格式重试或万能中间协议。
 
@@ -72,7 +72,7 @@ Bearer 或指定 Header 的 secret 只在凭证保存，不在渠道复制。
 
 渠道写入显式 nullable credential_id，NULL 就是无认证，不造占位凭证。
 严格反序列化拒绝旧内联认证字段；模型发现使用相同的凭证、范围和启用检查，
-不提供任意密钥注入旁路。绑定还必须满足接入与凭证连接器 ID 一致。
+不提供任意密钥注入旁路。绑定还必须满足接入与凭证供应商 ID 一致。
 创建、轮换、删除和改绑只记录脱敏审计，错误与 Debug 不输出材料。
 
 普通凭证删除要求没有未删除渠道引用；清除 secret 并保留墓碑。
@@ -91,8 +91,8 @@ Bearer 或指定 Header 的 secret 只在凭证保存，不在渠道复制。
 | `images_edit` | 非流式 multipart 图片编辑 |
 
 不持久化可配置 transports，不以独立布尔值生成未实现的操作/传输组合。
-连接器声明实现上限，管理员只能收窄。外部连接器也不能扩大六操作集合。
-Codex 对 HTTP 非流式 Responses 的拒绝仍有效，操作存在不代表连接器支持每种请求形态。
+供应商声明实现上限，管理员只能收窄。
+Codex 对 HTTP 非流式 Responses 的拒绝仍有效，操作存在不代表供应商支持每种请求形态。
 
 计价模型是客户端不可变身份；操作规则按 profile/operation 唯一。
 启用规则必须有非空 tier，tier 的候选显式保存能力和上游别名。
@@ -131,30 +131,30 @@ Policy 只约束[自助签发及目标变更](console-auth.md#api-key-自助服�
 
 ## 统一凭证与逻辑渠道
 
-`routing_groups → upstream_channels → upstream_credentials` 是所有连接器的共同组织模型。
+`routing_groups → upstream_channels → upstream_credentials` 是所有供应商的共同组织模型。
 凭证不属于组/pool；导入、重新授权、启停或改名不创建或修改渠道拓扑。
 
-- credential.connector_kind 是显式、不可变连接器 ID，与认证材料类型独立。
-  静态凭证属于 general；codex_oauth 只允许 codex。
+- credential.provider_kind 是显式、不可变供应商 ID，与认证材料类型独立。
+  `bearer`、`header`、`oauth` 与供应商 ID 分开存储。每个操作按注册表声明决定可用的凭证类型和是否允许匿名。
 - OAuth 公共身份 UUID 保持稳定，Token 不复制到通用身份记录。
-  专属表历史 channel_id 名称表示凭证 ID，不是当前逻辑渠道外键。
+  `oauth_credentials.credential_id` 引用公共凭证。
 - OAuth 扩展拥有维护代理和账号目录；维护状态不覆盖渠道接入、能力目录或开关。
   删除先解除全部未删除渠道引用，再走专属 Token 擦除和墓碑事务。
-- 额度窗口按凭证 UUID 延续。用户可见性经用户组授权的渠道组所引用凭证限定，并按账号去重，
+- 额度窗口按凭证 UUID 延续。用户可见性经用户组授权的渠道组所引用凭证限定，并按凭证去重，
   不是重新引入 pool 所属。
 - SQLite 保留未决刷新标记；重启不会把未知兑换变成可安全重试，见[SQLite Codex](sqlite-codex.md)。
-- Go 内置 `general`，Codex 需要预编译子进程。程序路径与摘要由部署配置决定，不能通过 Console 安装。详见[连接器设计](connector-plugins.md)。
+- Go 内置 `general` 与 `codex`。接入独立选择 `go` 或 `rust` 传输，详见[供应商与传输](connector-plugins.md)。
 
 请求凭证归属与当前绑定分开保存：在选路快照中捕获 UUID 或明确无认证，随事实同事务持久化。冲突不覆盖；后续改绑不移动已完成或在途请求费用。
 
 ## 运行时与连接失效
 
-完整控制面记录一次性编译为不可变快照，数据面不逐请求查库。
-非法引用、连接器/认证类型冲突、越界目标或禁止认证 Header 使候选编译失败，
+完整控制面记录编译为不可变快照，数据面从快照读取路由和授权。
+非法引用、供应商/认证类型冲突、越界目标或禁止认证 Header 使候选编译失败，
 回滚整个 mutation；不能发布认证为空的替代配置。
 禁用是合法配置状态，选路排除即可。
 
-请求保持取得的身份视图；轮换不承诺撤回已发出的请求。
+每次派发前按当前配置核对身份和凭证。轮换不撤回已取得的派发许可，重试必须[重新授权](architecture.md#从请求到上游)。
 Codex Token 继续通过独立凭证快照和刷新互斥维护。
 
 WebSocket 池身份包含凭证 UUID/revision、接入 revision、渠道 binding revision、
@@ -167,7 +167,7 @@ A → 空/B → A 不能恢复旧连接，引用同一凭证的不同渠道不�
 无 previous-response 的新请求可以重新连接。
 凭证状态、接入故障、能力失败及能力/模型失败按作用域隔离，不复制提供方 quota。
 
-入站/出站白名单、插件隐私、用户权限、Images 不可重试和 WS 连接局部状态均维持，
+入站/出站白名单、供应商隐私、用户权限、Images 不可重试和 WS 连接局部状态均维持，
 该拓扑不引入协议转换或绕过准入。
 
 ## 验证
@@ -181,5 +181,5 @@ A → 空/B → A 不能恢复旧连接，引用同一凭证的不同渠道不�
 ## 相关文档
 
 - [数据库架构](database-architecture.md)、[当前架构](architecture.md)
-- [Codex Connector](codex-oauth-connector.md)、[插件设计](connector-plugins.md)
+- [Codex Provider](codex-oauth-connector.md)、[供应商与传输](connector-plugins.md)
 - [运维接口](../user/routing.md)、[上游凭证管理](../user/upstream-credentials.md)

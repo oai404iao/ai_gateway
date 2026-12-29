@@ -2,23 +2,18 @@ package network
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/routing"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 	"github.com/oai404iao/ai_gateway/internal/topology"
 )
 
@@ -30,36 +25,25 @@ func must(t *testing.T, err error) {
 }
 
 func TestAdminNetwork(t *testing.T) {
-	dir := t.TempDir()
-	must(t, os.Chmod(dir, 0700))
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(dir, "gateway.db"))
-	must(t, err)
-	defer db.Close()
-	testAdmin(t, db, true)
+	testAdmin(t, testutil.SQLite(t), true)
+}
+
+func TestAdminNetworkPostgres(t *testing.T) {
+	testAdmin(t, testutil.Postgres(t), false)
 }
 
 func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	ctx := t.Context()
-	dir := t.TempDir()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	must(t, err)
-	privateKey, err := x509.MarshalPKCS8PrivateKey(priv)
-	must(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	must(t, err)
-	cfg := auth.Config{Issuer: "gw", Audience: "console", KeyID: "identity", SigningKeyPath: filepath.Join(dir, "private"), VerificationKeyPath: filepath.Join(dir, "public"), AccessTokenTTLSeconds: 600, RefreshTokenTTLSeconds: 1800}
-	must(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateKey}), 0600))
-	must(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
+	cfg := testutil.AuthConfig(t)
 	must(t, auth.BootstrapAdmin(ctx, db, sqlite, "owner@example.test", "Owner", "test login credentials"))
 	exec := func(q string, args ...any) { t.Helper(); _, err := db.Exec(q, args...); must(t, err) }
 	user, group, channel, access := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	exec(`INSERT INTO users(id,email,display_name,password_hash) SELECT $1,'user@example.test','User',password_hash FROM users WHERE role='admin'`, user)
-	svc, err := auth.New(db, sqlite, cfg)
-	must(t, err)
+	svc := testutil.Auth(t, db, sqlite, cfg)
 	m := http.NewServeMux()
 	svc.Register(m)
-	topology.Register(m, db, sqlite, svc)
 	var runtime routing.Runtime
+	topology.Register(m, db, sqlite, svc, &runtime)
 	reloads := 0
 	Register(m, db, sqlite, svc, func(ctx context.Context) error { reloads++; return runtime.Reload(ctx, db, sqlite) })
 	call := func(method, path, token, tag, body string, status int) *httptest.ResponseRecorder {
@@ -115,7 +99,8 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 	const key = `{"name":"key","kind":"header","header_name":"X-API-Key","allowed_base_urls":["HTTPS://EXAMPLE.TEST:443/v1/"],"secret":"SENSITIVE","enabled":true}`
 	for _, bad := range []string{
-		strings.Replace(key, `"name":`, `"connector_kind":null,"name":`, 1),
+		strings.Replace(key, `"name":`, `"quota_threshold_percent":101,"name":`, 1),
+		strings.Replace(key, `"name":`, `"provider_kind":null,"name":`, 1),
 		strings.Replace(key, "X-API-Key", "Authorization", 1),
 		strings.Replace(key, "X-API-Key", "X-Forwarded-For", 1),
 		strings.Replace(key, `"SENSITIVE"`, `null`, 1),
@@ -139,7 +124,10 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	old := tag(path)
 	update := strings.Replace(key, `"secret":"SENSITIVE",`, "", 1)
 	call("PUT", path, admin, "", update, 422)
-	call("PUT", path, admin, old, update, 200)
+	call("PUT", path, admin, old, strings.Replace(update, `{`, `{"quota_threshold_percent":85,`, 1), 200)
+	if !strings.Contains(call("GET", path, admin, "", "", 200).Body.String(), `"quota_threshold_percent":85`) {
+		t.Fatal("credential threshold not updated")
+	}
 	call("DELETE", path, admin, old, "", 409)
 	var secret, header string
 	var scopes []byte
@@ -172,8 +160,13 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal("credentials not cleared")
 	}
 	exec(`INSERT INTO routing_groups(id,name) VALUES($1,'Test')`, group)
-	exec(`INSERT INTO upstream_accesses(id,name,connector_kind,base_url,proxy_id) VALUES($1,'Test','general','https://example.test/v1',$2)`, access, pid)
-	exec(`INSERT INTO upstream_channels(id,group_id,access_id,name,credential_id,enabled) VALUES($1,$2,$3,'Test',$4,FALSE)`, channel, group, access, kid)
+	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url,proxy_id) VALUES($1,'Test','general','https://example.test/v1',$2)`, access, pid)
+	exec(`INSERT INTO upstream_channels(id,group_id,access_id,name,credential_id,enabled,upstream_session_header) VALUES($1,$2,$3,'Test',$4,FALSE,'X-Session-Id')`, channel, group, access, kid)
+	call("PUT", path, admin, tag(path), strings.Replace(update, "X-API-Key", "x-sESSion-ID", 1), 422)
+	must(t, db.QueryRow(`SELECT header_name FROM upstream_credentials WHERE id=$1`, kid).Scan(&header))
+	if header != "x-api-key" {
+		t.Fatal("conflicting credential change was not rolled back")
+	}
 	call("PUT", path, admin, tag(path), strings.Replace(update, "v1/", "v10/", 1), 422)
 	call("DELETE", path, admin, tag(path), "", 409)
 	call("DELETE", pp, admin, tag(pp), "", 409)
@@ -192,7 +185,11 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 	const doc = `{"name":"template","enabled":true,"document":{"version":1,"api_format":"open_ai_responses"}}`
 	call("POST", template, admin, "", strings.Replace(doc, "open_ai_responses", "unknown", 1), 422)
-	tp := template + "/" + create(template, doc)
+	tid := create(template, doc)
+	tp := template + "/" + tid
+	exec(`INSERT INTO channel_capabilities(id,channel_id,operation,config_template_id) VALUES($1,$2,'responses',$3)`, uuid.NewString(), channel, tid)
+	conflict := strings.Replace(doc, `"version":1`, `"version":1,"request_headers":{"rename":{"X-Old":"x-SeSSion-Id"}}`, 1)
+	call("PUT", tp, admin, tag(tp), conflict, 422)
 	call("PUT", tp, admin, tag(tp), `{"name":"other","enabled":true}`, 200)
 	if !strings.Contains(call("GET", tp, admin, "", "", 200).Body.String(), "open_ai_responses") {
 		t.Fatal("omitted document lost")

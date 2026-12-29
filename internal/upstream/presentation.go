@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 )
+
+var ErrResponseTransform = errors.New("response transform failed")
 
 const MaxResponseJSONBytes = 8 << 20
 
@@ -42,8 +45,8 @@ func (p *Presentation) flush() error {
 				var err error
 				b, err = p.Transform(b)
 				if err != nil {
-					p.err = err
-					return err
+					p.err = fmt.Errorf("%w: %w", ErrResponseTransform, err)
+					return p.err
 				}
 			}
 			if !p.SkipStrip {
@@ -84,7 +87,8 @@ func (p *Presentation) Write(data []byte) (int, error) {
 	for i, c := range data {
 		if len(p.buf) == maxFrame {
 			if p.Transform != nil {
-				return i, errors.New("event exceeds transform limit")
+				p.err = fmt.Errorf("%w: event exceeds transform limit", ErrResponseTransform)
+				return i, p.err
 			}
 			p.passthrough = true
 			if err := p.flush(); err != nil {

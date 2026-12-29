@@ -1,3 +1,8 @@
+import { useOAuthCredential } from "../../providers/oauth/api";
+import { authLabels } from "../../providers/oauth/credential-helpers";
+import { formatDateTime } from "@/lib/dates";
+import { StatusBadge } from "@/components/shared/status-badge";
+import { CredentialQuotaPanel } from "../../providers/quota/credential-quota";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
@@ -32,17 +37,19 @@ import {
 import { useI18n } from "@/app/i18n";
 import { usePageOrigin, useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
-import { useConnectorPlugins } from "@/features/admin/connectors/api";
+import { useProviders, supportsStaticCredential } from "@/features/admin/providers/api";
 
 const schema = z
   .object({
+    etag: z.string(),
     name: z.string().trim().min(1).max(100),
     kind: z.enum(["bearer", "header"]),
-    connector_kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+    provider_kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
     header_name: z.string(),
     secret: z.string(),
     allowed_base_urls: z.array(z.string().url()).min(1),
     enabled: z.boolean(),
+    quota_threshold_percent: z.number().int().min(1).max(100),
   })
   .superRefine((value, context) => {
     if (value.kind === "header" && !value.header_name.trim()) {
@@ -55,21 +62,23 @@ const schema = z
   });
 type FormValues = z.infer<typeof schema>;
 const defaults: FormValues = {
+  etag: "",
   name: "",
   kind: "bearer",
-  connector_kind: "general",
+  provider_kind: "",
   header_name: "",
   secret: "",
   allowed_base_urls: [],
   enabled: true,
+  quota_threshold_percent: 95,
 };
 
 export function CredentialDetailPage({
   id: propId,
   embedded = false,
-  initialConnector,
+  initialProvider,
   onDone,
-}: { id?: string; embedded?: boolean; initialConnector?: string; onDone?: () => void } = {}) {
+}: { id?: string; embedded?: boolean; initialProvider?: string; onDone?: () => void } = {}) {
   const routeParams = useParams();
   const id = propId ?? routeParams.id ?? "";
   const isNew = id === "new";
@@ -77,7 +86,7 @@ export function CredentialDetailPage({
   const { t } = useI18n();
   const query = useUpstreamCredential(id);
   const channels = useLogicalChannels();
-  const connectors = useConnectorPlugins();
+  const providers = useProviders();
   const create = useCreateUpstreamCredential();
   const update = useUpdateUpstreamCredential(id);
   const remove = useDeleteUpstreamCredential(id);
@@ -87,23 +96,31 @@ export function CredentialDetailPage({
     resolver: zodResolver(schema),
     defaultValues: {
       ...defaults,
-      connector_kind: isNew
-        ? (initialConnector ?? params.get("connector") ?? defaults.connector_kind)
-        : defaults.connector_kind,
+      provider_kind: isNew
+        ? (initialProvider ?? params.get("provider") ?? defaults.provider_kind)
+        : defaults.provider_kind,
     },
   });
-  const [connectorKind, kind, allowedBaseUrls, enabled] = useWatch({
+  const [providerKind, kind, allowedBaseUrls, enabled] = useWatch({
     control: form.control,
-    name: ["connector_kind", "kind", "allowed_base_urls", "enabled"],
+    name: ["provider_kind", "kind", "allowed_base_urls", "enabled"],
   });
   const credential = query.data?.data;
-  const connector = connectors.data?.find(
-    (item) => item.id === connectorKind && item.id !== "codex",
+  const oauth = useOAuthCredential(credential?.kind === "oauth" ? credential.id : "");
+  const capabilities = providers.data?.find(
+    (item) => item.id === credential?.provider_kind,
+  )?.capabilities;
+  const provider = providers.data?.find(
+    (item) => item.id === providerKind && supportsStaticCredential(item),
   );
+  const unavailable =
+    credential &&
+    providers.data &&
+    !providers.data.some((item) => item.id === credential.provider_kind);
   const managed = credential?.provider_managed ?? false;
   const returnTo = useReturnPath(
     credential?.provider_managed
-      ? `/admin/routing/upstream-credentials?connector=${encodeURIComponent(credential.connector_kind)}`
+      ? `/admin/routing/upstream-credentials?provider=${encodeURIComponent(credential.provider_kind)}`
       : "/admin/routing/upstream-credentials",
   );
   const busy = create.isPending || update.isPending || remove.isPending;
@@ -116,11 +133,19 @@ export function CredentialDetailPage({
     baselineRef.current = undefined;
     form.reset({
       ...defaults,
-      connector_kind: isNew
-        ? (params.get("connector") ?? defaults.connector_kind)
-        : defaults.connector_kind,
+      provider_kind: isNew
+        ? (initialProvider ?? params.get("provider") ?? defaults.provider_kind)
+        : defaults.provider_kind,
     });
-  }, [id, isNew, params, form]);
+  }, [id, isNew, initialProvider, params, form]);
+  useEffect(() => {
+    if (!isNew) return;
+    const selected = providerKind ? provider : providers.data?.find(supportsStaticCredential);
+    if (!selected) return;
+    if (!providerKind) form.setValue("provider_kind", selected.id);
+    const first = selected.credential_kinds.find((value) => value !== "oauth");
+    if (first && !selected.credential_kinds.includes(kind)) form.setValue("kind", first);
+  }, [form, isNew, providerKind, provider, providers.data, kind]);
   useEffect(() => {
     if (
       query.data &&
@@ -131,13 +156,15 @@ export function CredentialDetailPage({
       baselineRef.current = query.data;
       const loaded = query.data.data;
       form.reset({
+        etag: query.data.etag,
         name: loaded.name,
         kind: loaded.kind as "bearer" | "header",
-        connector_kind: loaded.connector_kind,
+        provider_kind: loaded.provider_kind,
         header_name: loaded.header_name ?? "",
         secret: "",
         allowed_base_urls: loaded.allowed_base_urls,
         enabled: loaded.enabled,
+        quota_threshold_percent: loaded.quota_threshold_percent,
       });
     }
   }, [query.data, form, form.formState.isDirty]);
@@ -146,6 +173,7 @@ export function CredentialDetailPage({
     if (error instanceof ApiError && error.isConflict) {
       toast.error(t("This credential was changed elsewhere or is still in use. Reloading."));
       await query.refetch();
+      form.reset();
     } else {
       toast.error(
         t(controlPlaneMutationErrorMessage(error, "Could not save upstream credential.")),
@@ -153,7 +181,7 @@ export function CredentialDetailPage({
     }
   };
   const submit = form.handleSubmit(async (values) => {
-    if (!connector) return;
+    if (!provider?.credential_kinds.includes(values.kind)) return;
     if ((isNew || values.secret !== "") && !values.secret.trim()) {
       form.setError("secret", { message: t("A credential secret is required.") });
       return;
@@ -161,10 +189,13 @@ export function CredentialDetailPage({
     const input = {
       name: values.name,
       kind: values.kind,
-      connector_kind: values.connector_kind,
+      provider_kind: provider.id,
       header_name: values.kind === "header" ? values.header_name.trim() : null,
       allowed_base_urls: values.allowed_base_urls,
       enabled: values.enabled,
+      ...(provider.capabilities.quota_read
+        ? { quota_threshold_percent: values.quota_threshold_percent }
+        : {}),
     };
     try {
       if (isNew) {
@@ -178,7 +209,7 @@ export function CredentialDetailPage({
       } else {
         await update.mutateAsync({
           input: { ...input, ...(values.secret !== "" ? { secret: values.secret } : {}) },
-          ifMatch: query.etag,
+          ifMatch: values.etag,
         });
       }
       form.reset({ ...values, secret: "" });
@@ -194,7 +225,11 @@ export function CredentialDetailPage({
       embedded={embedded}
       inDrawer={embedded}
       title={isNew ? t("New credential") : (credential?.name ?? t("Upstream credential"))}
-      description={t("Rotating or disabling this credential affects every channel that uses it.")}
+      description={
+        unavailable
+          ? `${credential.provider_kind} · ${t("Unavailable")}`
+          : t("Rotating or disabling this credential affects every channel that uses it.")
+      }
       backPath={returnTo}
       isLoading={!isNew && query.isLoading}
       error={query.error}
@@ -202,36 +237,68 @@ export function CredentialDetailPage({
       navigationGuard={navigationGuard}
       detailCard={
         credential ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("Referencing channels")}</CardTitle>
-              <CardDescription>
-                {t("Disabled channels also retain their credential binding.")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              {credential.channel_ids.length === 0 ? (
-                <p>{t("No referencing channels.")}</p>
-              ) : (
-                credential.channel_ids.map((channelId) => {
-                  const channel = channels.data?.find((value) => value.id === channelId);
-                  const path = `/admin/routing/logical-channels/${channelId}`;
-                  return (
-                    <Link
-                      key={channelId}
-                      to={withReturnTo(path, origin)}
-                      className="underline underline-offset-4"
-                    >
-                      {channel?.name ?? t("Unknown channel")}
-                    </Link>
-                  );
-                })
-              )}
-              {credential.secret ? (
-                <ApiKeyValue value={credential.secret} className="min-w-0 w-full" />
-              ) : null}
-            </CardContent>
-          </Card>
+          <div className="flex min-w-0 flex-col gap-4">
+            {managed && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <StatusBadge value={credential.enabled} />
+                {oauth.error && <span role="alert">{oauth.error.message}</span>}
+                {oauth.data && (
+                  <>
+                    <span>{t(authLabels[oauth.data.data.auth_status])}</span>
+                    <span>
+                      {t("Token expires {time}", {
+                        time: formatDateTime(oauth.data.data.access_token_expires_at),
+                      })}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+            {capabilities?.quota_read && (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{t("Provider quota")}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <CredentialQuotaPanel
+                    id={credential.id}
+                    label={credential.name}
+                    canReset={capabilities.quota_reset}
+                  />
+                </CardContent>
+              </Card>
+            )}
+            <Card>
+              <CardHeader>
+                <CardTitle>{t("Referencing channels")}</CardTitle>
+                <CardDescription>
+                  {t("Disabled channels also retain their credential binding.")}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {credential.channel_ids.length === 0 ? (
+                  <p>{t("No referencing channels.")}</p>
+                ) : (
+                  credential.channel_ids.map((channelId) => {
+                    const channel = channels.data?.find((value) => value.id === channelId);
+                    const path = `/admin/routing/logical-channels/${channelId}`;
+                    return (
+                      <Link
+                        key={channelId}
+                        to={withReturnTo(path, origin)}
+                        className="underline underline-offset-4"
+                      >
+                        {channel?.name ?? t("Unknown channel")}
+                      </Link>
+                    );
+                  })
+                )}
+                {credential.secret ? (
+                  <ApiKeyValue value={credential.secret} className="min-w-0 w-full" />
+                ) : null}
+              </CardContent>
+            </Card>
+          </div>
         ) : null
       }
       editCard={
@@ -256,39 +323,39 @@ export function CredentialDetailPage({
                     <FieldError errors={[form.formState.errors.name]} />
                   </Field>
                   <Field data-disabled={!isNew}>
-                    <FieldLabel htmlFor="credential-connector">{t("Connector")}</FieldLabel>
+                    <FieldLabel htmlFor="credential-provider">{t("Provider")}</FieldLabel>
                     <Select
-                      value={connectorKind}
+                      value={providerKind}
                       disabled={!isNew}
                       onValueChange={(value) => {
                         if (value !== null)
-                          form.setValue("connector_kind", value, { shouldDirty: true });
+                          form.setValue("provider_kind", value, { shouldDirty: true });
                       }}
                     >
-                      <SelectTrigger id="credential-connector">
+                      <SelectTrigger id="credential-provider">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          {connectors.data
-                            ?.filter((item) => item.id !== "codex")
+                          {providers.data
+                            ?.filter((item) => supportsStaticCredential(item))
                             .map((item) => (
                               <SelectItem key={item.id} value={item.id}>
-                                {item.id === "general" ? t("General") : item.id}
+                                {t(item.display_name)}
                               </SelectItem>
                             ))}
                         </SelectGroup>
                       </SelectContent>
                     </Select>
                     <FieldDescription>
-                      {connector
-                        ? `${connector.id} · ${connector.version} · ${connector.built_in ? t("Built in") : t("Native plugin")}`
+                      {provider
+                        ? t("Built in")
                         : t(
-                            connectors.isLoading
+                            providers.isLoading
                               ? "Loading…"
-                              : connectors.error
-                                ? "Connector registry unavailable."
-                                : "Choose an available connector.",
+                              : providers.error
+                                ? "Provider registry unavailable."
+                                : "Choose an available provider.",
                           )}
                     </FieldDescription>
                   </Field>
@@ -306,8 +373,12 @@ export function CredentialDetailPage({
                       </SelectTrigger>
                       <SelectContent>
                         <SelectGroup>
-                          <SelectItem value="bearer">Bearer</SelectItem>
-                          <SelectItem value="header">{t("Custom header")}</SelectItem>
+                          {provider?.credential_kinds.includes("bearer") && (
+                            <SelectItem value="bearer">Bearer</SelectItem>
+                          )}
+                          {provider?.credential_kinds.includes("header") && (
+                            <SelectItem value="header">{t("Custom header")}</SelectItem>
+                          )}
                         </SelectGroup>
                       </SelectContent>
                     </Select>
@@ -356,6 +427,26 @@ export function CredentialDetailPage({
                     }
                     placeholder="https://api.example.test"
                   />
+                  {provider?.capabilities.quota_read && (
+                    <Field>
+                      <FieldLabel htmlFor="credential-threshold">
+                        {t("Quota threshold (%)")}
+                      </FieldLabel>
+                      <Input
+                        id="credential-threshold"
+                        type="number"
+                        min={1}
+                        max={100}
+                        required
+                        {...form.register("quota_threshold_percent", { valueAsNumber: true })}
+                      />
+                      <FieldDescription>
+                        {t(
+                          "The threshold applies to matching model and operation limits. It cannot prevent extra charges.",
+                        )}
+                      </FieldDescription>
+                    </Field>
+                  )}
                   <Field orientation="horizontal">
                     <FieldLabel htmlFor="credential-enabled">{t("Enabled")}</FieldLabel>
                     <Switch
@@ -367,7 +458,7 @@ export function CredentialDetailPage({
                     />
                   </Field>
                 </FieldGroup>
-                <Button type="submit" disabled={busy || !connector}>
+                <Button type="submit" disabled={busy || !provider?.credential_kinds.includes(kind)}>
                   {t("Save credential")}
                 </Button>
               </form>
@@ -380,7 +471,7 @@ export function CredentialDetailPage({
           <>
             <Button
               variant="destructive"
-              disabled={busy || Boolean(credential?.channel_ids.length)}
+              disabled={busy || !provider || Boolean(credential?.channel_ids.length)}
               onClick={() => setConfirmDelete(true)}
             >
               {t("Delete credential")}

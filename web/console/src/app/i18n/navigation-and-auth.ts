@@ -8,7 +8,6 @@ export const navigationAndAuthZhCN = {
   "Upstreams & Infra": "上游与基础设施",
   "Identity & Access": "身份与访问",
   Observability: "可观测性",
-  "System & Plugins": "系统与插件",
   "Collapse sidebar": "收起侧边栏",
   "Expand sidebar": "展开侧边栏",
   "Switch workspace": "切换工作区",
@@ -31,8 +30,8 @@ export const navigationAndAuthZhCN = {
   Management: "管理",
   Close: "关闭",
   "Console navigation": "控制台导航",
-  "Channel authorization covers all capabilities. Permissions are fixed at creation.":
-    "渠道授权覆盖其全部接口能力；权限在创建时确定。",
+  "Valid keys can list visible models and request authorized models.":
+    "有效的 API 密钥可列出可见模型，并调用已获授权的模型。",
   Transports: "传输方式",
   "API Key Policy targets": "API Key Policy 渠道",
   "Ask an administrator to assign an active API key policy.":
@@ -185,7 +184,6 @@ export const navigationAndAuthZhCN = {
   "Enter an item": "输入一项",
   "One item per line": "每行一项",
   unset: "未设置",
-  Permissions: "权限",
   "No selectable channel groups.": "没有可选择的渠道组。",
   "No selectable individual channels.": "没有可单独选择的渠道。",
   "Requests / minute": "每分钟请求数",

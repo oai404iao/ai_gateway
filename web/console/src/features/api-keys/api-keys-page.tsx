@@ -300,12 +300,6 @@ export function ApiKeysPage() {
         ),
     },
     {
-      key: "permissions",
-      basis: 7,
-      header: t("Permissions"),
-      render: (key) => formatList(key.permissions),
-    },
-    {
       key: "expiry",
       basis: 6.5,
       header: t("Expires"),

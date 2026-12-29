@@ -1,11 +1,12 @@
 package catalog
 
 import (
-	"bytes"
 	"encoding/json"
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type capabilities struct {
@@ -46,9 +47,7 @@ func label(s string) bool {
 }
 func validCapabilities(data []byte) bool {
 	var c capabilities
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if d.Decode(&c) != nil || utf8.RuneCountInString(c.Description) > 1024 || len(c.Levels) > 16 || len(c.Modalities) > 16 {
+	if !consolehttp.Decode(data, &c) || utf8.RuneCountInString(c.Description) > 1024 || len(c.Levels) > 16 || len(c.Modalities) > 16 {
 		return false
 	}
 	if c.DefaultTier != nil && !tierID.MatchString(*c.DefaultTier) || c.Window != nil && *c.Window < 1 || c.Percent != nil && (*c.Percent < 1 || *c.Percent > 100) {

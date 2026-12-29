@@ -3,10 +3,8 @@ import { setupServer } from "msw/node";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import {
-  CONNECTOR_PLUGINS,
-  PLUGIN,
-  BUILT_IN_PLUGIN,
-  PLUGIN_SETTINGS,
+  PROVIDERS,
+  PROVIDER_SETTINGS,
   ADMIN_ACCESS_TOKEN,
   ADMIN_API_KEY,
   ADMIN_LOGIN_RESPONSE,
@@ -32,8 +30,8 @@ import {
   EXPIRED_SESSION,
   MODEL,
   NEW_API_KEY_SECRET,
-  OWN_CODEX_QUOTA,
-  OWN_CODEX_QUOTA_HISTORY,
+  OWN_QUOTA,
+  OWN_QUOTA_HISTORY,
   OWN_COST_STATISTICS_REPORT,
   OTHER_ACTIVE_SESSION,
   OWN_API_KEY,
@@ -64,28 +62,13 @@ const unhandledConsoleRequests: string[] = [];
  * secrets or change state.
  */
 export const handlers = [
-  http.get("/console/v1/plugins", () => HttpResponse.json([BUILT_IN_PLUGIN, PLUGIN])),
-  http.get("/console/v1/plugins/:id/workspace", ({ params }) => {
-    const isBuiltIn = params.id === "general";
-    return HttpResponse.json({
-      plugin: isBuiltIn ? BUILT_IN_PLUGIN : PLUGIN,
-      plugin_etag: '"plugin-3"',
-      settings: isBuiltIn ? null : PLUGIN_SETTINGS,
-      settings_etag: isBuiltIn ? null : `"settings-3-1-${PLUGIN.artifact_digest}"`,
-    });
-  }),
-  http.get("/console/v1/plugins/:id/settings", () =>
-    HttpResponse.json(PLUGIN_SETTINGS, { headers: { ETag: '"plugin-3"' } }),
+  http.get("/console/v1/providers/codex/settings", () =>
+    HttpResponse.json(PROVIDER_SETTINGS, { headers: { ETag: '"settings-3"' } }),
   ),
-  http.get("/console/v1/plugins/:id", ({ params }) =>
-    HttpResponse.json(params.id === "general" ? BUILT_IN_PLUGIN : PLUGIN, {
-      headers: { ETag: '"plugin-3"' },
-    }),
+  http.post("/console/v1/providers/reauth", () =>
+    HttpResponse.json({ token: "provider-test-authorization", expires_at: "2099-01-01T00:00:00Z" }),
   ),
-  http.post("/console/v1/plugins/reauth", () =>
-    HttpResponse.json({ token: "plugin-test-authorization", expires_at: "2099-01-01T00:00:00Z" }),
-  ),
-  http.get("/console/v1/system/connectors", () => HttpResponse.json(CONNECTOR_PLUGINS)),
+  http.get("/console/v1/system/providers", () => HttpResponse.json(PROVIDERS)),
   http.post("/console/v1/auth/refresh", () =>
     HttpResponse.json(ADMIN_LOGIN_RESPONSE, { headers: { "Set-Cookie": "refresh=rotated" } }),
   ),
@@ -124,10 +107,8 @@ export const handlers = [
     );
     return HttpResponse.json({ items, next_cursor: null, total: items.length });
   }),
-  http.get("/console/v1/me/codex-quotas", () => HttpResponse.json([OWN_CODEX_QUOTA])),
-  http.get("/console/v1/me/codex-quotas/:id/windows", () =>
-    HttpResponse.json(OWN_CODEX_QUOTA_HISTORY),
-  ),
+  http.get("/console/v1/me/quotas", () => HttpResponse.json([OWN_QUOTA])),
+  http.get("/console/v1/me/quotas/:id/history", () => HttpResponse.json(OWN_QUOTA_HISTORY)),
   http.get("/console/v1/me/api-key-options", () => HttpResponse.json(API_KEY_OPTIONS)),
   http.get("/console/v1/me/api-hosts", () =>
     HttpResponse.json({ api_hosts: SYSTEM_SETTINGS.api_hosts }),
@@ -246,7 +227,7 @@ export const handlers = [
   http.get("/console/v1/routing/upstream-credentials", () =>
     HttpResponse.json([UPSTREAM_CREDENTIAL]),
   ),
-  http.get("/console/v1/routing/upstream-credentials/codex", () => HttpResponse.json([])),
+  http.get("/console/v1/routing/upstream-credentials/oauth", () => HttpResponse.json([])),
   http.get(`/console/v1/routing/upstream-credentials/${UPSTREAM_CREDENTIAL.id}`, () =>
     HttpResponse.json(UPSTREAM_CREDENTIAL_DETAIL, {
       headers: { ETag: `"${UPSTREAM_CREDENTIAL.updated_at}"` },

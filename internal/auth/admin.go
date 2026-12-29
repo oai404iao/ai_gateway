@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 )
 
 const adminGroupID = "00000000-0000-0000-0000-000000000102"
@@ -96,7 +97,10 @@ func systemAudit(ctx context.Context, tx *sql.Tx, action, id string, before, aft
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_type,action,object_type,object_id,before_redacted,after_redacted,correlation_id)
- VALUES($1,'system',$2,'user',$3,$4,$5,$6)`, uuid.NewString(), action, id, string(b), string(a), uuid.NewString())
-	return err
+	return audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.System(),
+		Action: action, ObjectType: "user", ObjectID: id,
+		CorrelationID: uuid.NewString(),
+		Before:        string(b), After: string(a),
+	})
 }
