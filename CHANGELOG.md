@@ -7,6 +7,19 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-30
+
+### Fixed
+
+- **Codex `service_tier` billing and logging (`#328`):** Use the requested `service_tier` for Codex channels when upstream responses always report `"default"`.
+- **Codex wire-header client & session identification (`#329`):** Identify Codex-compatible wire requests (including `pi-codex` standalone `web_search` and `responses`) from `x-codex-turn-metadata` / Codex wire headers so stable session extraction succeeds without requiring a Codex `User-Agent`.
+- **Console post-Go UI polish (`#326`):** Fixed copy, i18n, and diagnostics layout regressions in the embedded React Console.
+
+### Changed
+
+- **Subscription quota progress & window spend (`#327`):** Restored backend window `cost_amount` aggregation, frontend period spend / estimated total quota progress bars, and cleaned up non-subscription routing basis display.
+- **Documentation & CI (`#324`, `#325`, `#330`):** Rewrote `README.md` and `README.zh-CN.md`, and accelerated Go Postgres, relay, and Console CI runs.
+
 ## [0.16.0] - 2026-12-29
 
 ### Upgrade notice

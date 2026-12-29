@@ -3,7 +3,7 @@
 name: ${COMPOSE_PROJECT_NAME:-ai-gateway-sqlite}
 services:
   gateway:
-    image: ${AI_GATEWAY_SQLITE_IMAGE:-ghcr.io/oai404iao/ai_gateway:0.16.0}
+    image: ${AI_GATEWAY_SQLITE_IMAGE:-ghcr.io/oai404iao/ai_gateway:0.16.1}
     build:
       context: .
       dockerfile: Dockerfile
