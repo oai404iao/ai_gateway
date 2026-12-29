@@ -27,59 +27,68 @@ export function RequestLifecycle({ life }: { life: Lifecycle }) {
   return (
     <>
       <section className="flex flex-col gap-1.5">
-        <h3 className="text-xs font-medium text-muted-foreground">
-          {t("Time from request start")}
-        </h3>
-        <dl className={fields}>
-          <DetailField label="Admitted" value={formatDurationMs(life.admitted_ms)} />
-          <DetailField label="Routed" value={formatDurationMs(life.routed_ms)} />
-          <DetailField label="Dispatched" value={formatDurationMs(life.dispatched_ms)} />
-          <DetailField
-            label="Headers received"
-            value={formatDurationMs(life.upstream_headers_ms)}
-          />
-          <DetailField label="First event (TTFE)" value={formatDurationMs(life.ttfe_ms)} />
-          <DetailField label="First output (TTFT)" value={formatDurationMs(life.ttft_ms)} />
-          <DetailField label="First client write" value={formatDurationMs(life.first_write_ms)} />
-          <DetailField
-            label="Upstream terminal"
-            value={formatDurationMs(life.upstream_terminal_ms)}
-          />
-          <DetailField label="Delivery ended" value={formatDurationMs(life.delivery_end_ms)} />
-        </dl>
-      </section>
-      <section className="flex flex-col gap-1.5">
         <h3 className="text-xs font-medium text-muted-foreground">{t("Stage durations")}</h3>
         <dl className={fields}>
-          <DetailField label="Preparation" value={formatDurationMs(life.prepare_ms)} />
-          <DetailField label="Upstream TTFB" value={formatDurationMs(life.ttfb_ms)} />
-          <DetailField label="Generation" value={formatDurationMs(life.generation_ms)} />
-          <DetailField label="Delivery" value={formatDurationMs(life.delivery_ms)} />
-          <DetailField label="Drain" value={formatDurationMs(life.drain_ms)} />
-          <DetailField label="Drain reason" value={life.drain_reason ?? "—"} mono />
-          <DetailField label="Usage source" value={life.usage_source ?? "—"} mono />
+          <DetailField label={t("Preparation")} value={formatDurationMs(life.prepare_ms)} />
+          <DetailField label={t("Upstream TTFB")} value={formatDurationMs(life.ttfb_ms)} />
+          <DetailField label={t("Generation")} value={formatDurationMs(life.generation_ms)} />
+          <DetailField label={t("Delivery")} value={formatDurationMs(life.delivery_ms)} />
+          {life.drain_ms != null && (
+            <DetailField label={t("Drain")} value={formatDurationMs(life.drain_ms)} />
+          )}
+          {life.drain_reason && (
+            <DetailField label={t("Drain reason")} value={life.drain_reason} mono />
+          )}
+          {life.usage_source && (
+            <DetailField label={t("Usage source")} value={life.usage_source} mono />
+          )}
         </dl>
       </section>
+      <details className="rounded-lg border bg-muted/20 p-3">
+        <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+          {t("Time from request start")}
+        </summary>
+        <dl className="mt-3 grid grid-cols-2 gap-3 [&>div]:min-w-0">
+          <DetailField label={t("Admitted")} value={formatDurationMs(life.admitted_ms)} />
+          <DetailField label={t("Routed")} value={formatDurationMs(life.routed_ms)} />
+          <DetailField label={t("Dispatched")} value={formatDurationMs(life.dispatched_ms)} />
+          <DetailField
+            label={t("Headers received")}
+            value={formatDurationMs(life.upstream_headers_ms)}
+          />
+          <DetailField label={t("First event (TTFE)")} value={formatDurationMs(life.ttfe_ms)} />
+          <DetailField label={t("First output (TTFT)")} value={formatDurationMs(life.ttft_ms)} />
+          <DetailField
+            label={t("First client write")}
+            value={formatDurationMs(life.first_write_ms)}
+          />
+          <DetailField
+            label={t("Upstream terminal")}
+            value={formatDurationMs(life.upstream_terminal_ms)}
+          />
+          <DetailField label={t("Delivery ended")} value={formatDurationMs(life.delivery_end_ms)} />
+        </dl>
+      </details>
       {(life.routing_stop || life.earliest_retry_at || excluded.length > 0) && (
         <section className="flex flex-col gap-1.5">
           <h3 className="text-xs font-medium text-muted-foreground">{t("Routing decisions")}</h3>
           <dl className={fields}>
             {life.routing_stop && (
               <DetailField
-                label="Why no attempt started"
+                label={t("Why no attempt started")}
                 value={t(routingLabel(routingStop, life.routing_stop))}
               />
             )}
             {life.earliest_retry_at && (
               <DetailField
-                label="Earliest retry time among exclusions (not guaranteed)"
+                label={t("Earliest retry time among exclusions (not guaranteed)")}
                 value={timestamp(life.earliest_retry_at)}
               />
             )}
             {excluded.length > 0 && (
               <DetailField
                 className="col-span-2"
-                label="Exclusions across all routing passes"
+                label={t("Exclusions across all routing passes")}
                 value={
                   <ul>
                     {excluded.map(([reason, count]) => (
@@ -106,44 +115,52 @@ export function RequestLifecycle({ life }: { life: Lifecycle }) {
             {t("Attempt {number}", { number: a.number })}
           </h3>
           <dl className={fields}>
-            <DetailField label="Started" value={formatDateTime(a.started_at)} />
-            <DetailField label="Duration" value={formatDurationMs(a.duration_ms)} />
-            <DetailField label="Channel ID" value={a.channel_id || "—"} mono />
-            <DetailField label="Provider" value={a.provider || "—"} />
-            <DetailField label="Upstream model" value={a.upstream_model || "—"} />
-            <DetailField label="Transport" value={a.transport || "—"} />
-            {a.priority != null && <DetailField label="Priority" value={a.priority} />}
+            <DetailField label={t("Started")} value={formatDateTime(a.started_at)} />
+            <DetailField label={t("Duration")} value={formatDurationMs(a.duration_ms)} />
+            <DetailField label={t("Channel ID")} value={a.channel_id || "—"} mono />
+            <DetailField label={t("Provider")} value={a.provider || "—"} />
+            <DetailField label={t("Upstream model")} value={a.upstream_model || "—"} />
+            <DetailField label={t("Transport")} value={a.transport || "—"} />
+            {a.priority != null && <DetailField label={t("Priority")} value={a.priority} />}
             {a.pick && (
-              <DetailField label="Selection method" value={t(routingLabel(pick, a.pick))} />
+              <DetailField label={t("Selection method")} value={t(routingLabel(pick, a.pick))} />
             )}
             {a.half_open && (
-              <DetailField label="Half-open trial" value={t(routingLabel(halfOpen, a.half_open))} />
+              <DetailField
+                label={t("Half-open trial")}
+                value={t(routingLabel(halfOpen, a.half_open))}
+              />
             )}
-            <DetailField label="Dispatch state" value={a.dispatch_state || "—"} mono />
-            <DetailField label="Upstream status" value={a.status_code ?? "—"} mono />
-            <DetailField label="Error code" value={a.error_code ?? "—"} mono />
+            <DetailField label={t("Dispatch state")} value={a.dispatch_state || "—"} mono />
+            <DetailField label={t("Upstream status")} value={a.status_code ?? "—"} mono />
+            {a.error_code && <DetailField label={t("Error code")} value={a.error_code} mono />}
             {a.failure_kind && (
               <DetailField
-                label="Failure type"
+                label={t("Failure type")}
                 value={t(routingLabel(failureKind, a.failure_kind))}
               />
             )}
             {a.failure_scope && (
               <DetailField
-                label="Failure scope"
+                label={t("Failure scope")}
                 value={t(routingLabel(failureScope, a.failure_scope))}
               />
             )}
             {a.cooldown_until && (
-              <DetailField label="Cooldown until" value={timestamp(a.cooldown_until)} />
+              <DetailField label={t("Cooldown until")} value={timestamp(a.cooldown_until)} />
             )}
             {a.retry && (
-              <DetailField label="Retry decision" value={t(routingLabel(retry, a.retry))} />
+              <DetailField label={t("Retry decision")} value={t(routingLabel(retry, a.retry))} />
             )}
             {a.stop_reason && (
-              <DetailField label="Stop reason" value={t(routingLabel(stopReason, a.stop_reason))} />
+              <DetailField
+                label={t("Stop reason")}
+                value={t(routingLabel(stopReason, a.stop_reason))}
+              />
             )}
-            <DetailField label="Retry reason" value={a.retry_reason ?? "—"} mono />
+            {a.retry_reason && (
+              <DetailField label={t("Retry reason")} value={a.retry_reason} mono />
+            )}
           </dl>
         </section>
       ))}

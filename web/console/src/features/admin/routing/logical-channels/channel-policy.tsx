@@ -163,8 +163,8 @@ export function ChannelPolicyFields({
         <FieldDescription id="channel-lock-hint">
           {t(
             lock.value
-              ? "Requests without a session ID are rejected. Sessions lock only when the gateway next commits to this channel before dispatch. Failed calls and turning this off do not release a lock."
-              : "When enabled, this channel rejects requests without a session ID. Turning it off lets unlocked sessions change channels but does not release existing locks.",
+              ? "Rejects requests without a session ID and binds new sessions to this channel."
+              : "When enabled, binds incoming sessions to this channel and requires a session ID.",
           )}
         </FieldDescription>
       </Field>
@@ -184,9 +184,7 @@ export function ChannelPolicyFields({
         />
         <FieldError id="channel-header-error" errors={[headerError]} />
         <FieldDescription id="channel-header-hint">
-          {t(
-            "Enter a header name only, or leave blank to add none. Without a session ID, requests with the same key and channel share a value per fixed seven-day window. This does not isolate sessions.",
-          )}
+          {t("Optional header name for forwarding the session ID upstream.")}
         </FieldDescription>
       </Field>
       <Field>
@@ -201,16 +199,11 @@ export function ChannelPolicyFields({
         </div>
         <FieldDescription id="channel-filter-hint">
           {t(
-            "Only affects requests sent through this channel. General removes client session and tracing tags. Codex keeps required protocol fields. Gateway session bindings, URL queries and file contents are unchanged. Removed fields no longer match request multipliers.",
+            codex
+              ? "Strips non-essential client tracing metadata while keeping required Codex protocol fields."
+              : "Strips client session and tracing metadata before forwarding requests on this channel.",
           )}
         </FieldDescription>
-        {codex && (
-          <FieldDescription>
-            {t(
-              "Codex adapts sessions even with filtering off and no extra header. Native Codex clients keep valid protocol IDs. For other clients, the same key and channel map each real session to a stable ID. Without a session ID, they share an ID that rotates every seven days.",
-            )}
-          </FieldDescription>
-        )}
       </Field>
       <Field data-invalid={Boolean(uaError)}>
         <FieldLabel htmlFor="channel-ua">{t("Upstream User-Agent")}</FieldLabel>
@@ -218,6 +211,7 @@ export function ChannelPolicyFields({
           id="channel-ua"
           rows={1}
           className="min-h-8 py-1"
+          disabled={codex}
           {...form.register("upstream_user_agent")}
           autoCapitalize="none"
           autoCorrect="off"
@@ -229,8 +223,8 @@ export function ChannelPolicyFields({
         <FieldDescription id="channel-ua-hint">
           {t(
             codex
-              ? "Codex always uses the User-Agent from Codex identity or its built-in default. This channel value is saved but never used by Codex."
-              : "General sends this value even with metadata filtering or header transforms. Leave blank to keep the existing rules.",
+              ? "Codex always uses the User-Agent configured in Codex identity."
+              : "Optional User-Agent override sent upstream. Leave blank to keep default rules.",
           )}
         </FieldDescription>
       </Field>

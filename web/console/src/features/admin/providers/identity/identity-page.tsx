@@ -63,7 +63,7 @@ function SettingsPage({ provider, name }: { provider: string; name: string }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t(`${name} identity`)} />
+      <PageHeader title={t("{name} identity", { name })} />
       {settings?.reload_failed && (
         <Alert variant="destructive">
           <AlertTitle>{t("The saved settings are not active on this instance.")}</AlertTitle>

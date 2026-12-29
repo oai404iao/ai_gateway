@@ -174,7 +174,7 @@ export function TopologyOverviewPage() {
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <PageHeader
-        title="Topology overview"
+        title={t("Topology overview")}
         actions={
           <>
             <NavigationLink to="/admin/models/onboarding" variant="default">
@@ -418,15 +418,11 @@ export function TopologyOverviewPage() {
                                 className="size-3 shrink-0 text-muted-foreground"
                               />
                               <span>{channel.access_name}</span>
-                              <Badge variant="outline">{channel.transport_kind}</Badge>
-                              {channel.provider_kind ? (
+                              {channel.provider_kind &&
+                              providers.data &&
+                              !providers.data.some((item) => item.id === channel.provider_kind) ? (
                                 <Badge variant="outline">
-                                  {channel.provider_kind}
-                                  {providers.data &&
-                                    !providers.data.some(
-                                      (item) => item.id === channel.provider_kind,
-                                    ) &&
-                                    ` · ${t("Unavailable")}`}
+                                  {channel.provider_kind} · {t("Unavailable")}
                                 </Badge>
                               ) : null}
                               <ArrowRight

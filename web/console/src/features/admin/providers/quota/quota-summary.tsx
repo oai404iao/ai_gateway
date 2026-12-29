@@ -51,8 +51,8 @@ export function QuotaWindow({ limit }: { limit: QuotaLimit }) {
 function QuotaBalanceRow({ balance }: { balance: QuotaBalance }) {
   const { t } = useI18n();
   const flags = [
-    balance.has_credits != null && `has_credits=${balance.has_credits}`,
-    balance.unlimited != null && `unlimited=${balance.unlimited}`,
+    balance.has_credits ? t("Credits enabled") : null,
+    balance.unlimited ? t("Unlimited") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -66,7 +66,7 @@ function QuotaBalanceRow({ balance }: { balance: QuotaBalance }) {
       </p>
       <p className="text-muted-foreground">
         {[
-          flags && t("Provider flags: {flags}", { flags }),
+          flags,
           scopeLabel(balance.scope),
           balance.expires_at && t("Expires {time}", { time: formatDateTime(balance.expires_at) }),
         ]

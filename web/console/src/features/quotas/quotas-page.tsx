@@ -9,10 +9,15 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useOwnQuotas } from "./api";
 import { formatDateTime } from "@/lib/dates";
 import { resourceLabels } from "@/lib/resource-labels";
+
+function formatPlanType(planType: string | null | undefined, fallback: string) {
+  if (!planType) return fallback;
+  return planType.charAt(0).toUpperCase() + planType.slice(1);
+}
 
 export function QuotasPage() {
   const { t } = useI18n();
@@ -40,7 +45,7 @@ export function QuotasPage() {
       key: "subscription",
       header: t("Subscription"),
       render: (credential) => (
-        <Badge variant="secondary">{credential.plan_type ?? t("Unknown")}</Badge>
+        <Badge variant="secondary">{formatPlanType(credential.plan_type, t("Unknown"))}</Badge>
       ),
     },
     {
@@ -57,21 +62,17 @@ export function QuotasPage() {
     {
       key: "last-checked",
       header: t("Last checked"),
-      render: (credential) => (
-        <>
-          {formatDateTime(credential.observed_at)}
-          {credential.fresh_until && (
-            <p className="text-xs text-muted-foreground">
-              {t(
-                Date.parse(credential.fresh_until) <= quotas.dataUpdatedAt
-                  ? "Snapshot stale since {time}"
-                  : "Snapshot fresh until {time}",
-                { time: formatDateTime(credential.fresh_until) },
-              )}
-            </p>
-          )}
-        </>
-      ),
+      render: (credential) => {
+        const isStale =
+          credential.fresh_until != null &&
+          Date.parse(credential.fresh_until) <= quotas.dataUpdatedAt;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>{formatDateTime(credential.observed_at)}</span>
+            {isStale ? <Badge variant="warning">{t("Stale")}</Badge> : null}
+          </div>
+        );
+      },
     },
     {
       key: "actions",
@@ -111,12 +112,7 @@ export function QuotasPage() {
         <div className="flex flex-col gap-6">
           <Card variant="section" className="min-w-0">
             <CardHeader>
-              <CardTitle>{t("Credentials")}</CardTitle>
-              <CardDescription>
-                {t(
-                  "Quota snapshots guide routing but do not guarantee successful requests. The provider determines actual charges.",
-                )}
-              </CardDescription>
+              <CardTitle>{t("Subscription accounts")}</CardTitle>
             </CardHeader>
             <CardContent>
               <ResourceTable

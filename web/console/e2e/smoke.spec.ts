@@ -299,7 +299,7 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("button", { name: "全选" }).click();
     await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(9);
     await expect(page.getByRole("switch", { name: "进入后锁定渠道" })).toHaveAccessibleDescription(
-      /不接收缺少会话 ID 的业务请求/,
+      /要求请求携带会话 ID/,
     );
     await expect(page.getByLabel("上游会话 Header")).toHaveValue("");
     const control = page.getByRole("switch", { name: "允许使用额外 Credits" });
@@ -741,6 +741,10 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("link", { name: "System load" }).click();
     await expect(page).toHaveURL(/\/admin\/system-load/);
     await expect(page.getByRole("heading", { name: "System load" })).toBeVisible();
+    const diagnosticsSummary = page.getByText("Advanced runtime diagnostics");
+    if ((await diagnosticsSummary.locator("..").getAttribute("open")) === null) {
+      await diagnosticsSummary.click();
+    }
     await expect(page.getByText("Upstream HTTP pools")).toBeVisible();
     await expect(page.getByText("Accounting Available")).toBeVisible();
     await expect(

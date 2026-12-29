@@ -138,9 +138,11 @@ function RequestLogDiagnosticsPanel({
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="font-mono text-xs">
-                {query.data.trigger_kind}
-              </Badge>
+              {query.data.trigger_kind !== "lifecycle" ? (
+                <Badge variant="outline" className="font-mono text-xs">
+                  {query.data.trigger_kind}
+                </Badge>
+              ) : null}
               {query.data.upstream_body_truncated ? (
                 <Badge variant="destructive">{t("Truncated")}</Badge>
               ) : null}
@@ -449,13 +451,10 @@ export function LogInspectorDrawer({
                   />
                   <DetailField
                     label={t("Credential")}
-                    value={detail.data.upstream_credential_id ?? t("Unknown")}
+                    value={detail.data.upstream_credential_id ?? "—"}
                     mono
                   />
-                  <DetailField
-                    label={t("Provider")}
-                    value={detail.data.provider_kind ?? t("Unknown")}
-                  />
+                  <DetailField label={t("Provider")} value={detail.data.provider_kind ?? "—"} />
                   <DetailField
                     label={t("Allow extra Credits")}
                     value={t(
@@ -478,7 +477,13 @@ export function LogInspectorDrawer({
                   />
                   <DetailField
                     label={t("Provider-reported Credits cost")}
-                    value={`${detail.data.credits_cost ?? t("Unknown")} · ${detail.data.credits_unit ?? t("Unknown")}`}
+                    value={
+                      detail.data.credits_cost == null && detail.data.credits_unit == null
+                        ? "—"
+                        : [detail.data.credits_cost, detail.data.credits_unit]
+                            .filter((part) => part != null && part !== "")
+                            .join(" ")
+                    }
                   />
                   <DetailField
                     label={t("User")}
@@ -511,34 +516,37 @@ export function LogInspectorDrawer({
               {isSystemView && (
                 <>
                   <DetailField
-                    label="Upstream outcome"
-                    value={detail.data.upstream_outcome ?? "—"}
-                    mono
+                    label={t("Upstream outcome")}
+                    value={detail.data.upstream_outcome ? t(detail.data.upstream_outcome) : "—"}
                   />
                   <DetailField
-                    label="Delivery outcome"
-                    value={detail.data.delivery_outcome ?? "—"}
-                    mono
+                    label={t("Delivery outcome")}
+                    value={detail.data.delivery_outcome ? t(detail.data.delivery_outcome) : "—"}
                   />
                   <DetailField
-                    label="Upstream status"
+                    label={t("Upstream status")}
                     value={detail.data.upstream_status_code ?? "—"}
                   />
-                  <DetailField label="Usage state" value={detail.data.usage_state ?? "—"} mono />
                   <DetailField
-                    label="Gateway estimate"
-                    value={requestAmount(detail.data.calculated_amount)}
+                    label={t("Usage state")}
+                    value={detail.data.usage_state ? t(detail.data.usage_state) : "—"}
                   />
-                  <DetailField label="Amount due" value={requestAmount(detail.data.cost_amount)} />
+                  {detail.data.calculated_amount != null &&
+                  detail.data.calculated_amount !== detail.data.cost_amount ? (
+                    <DetailField
+                      label={t("Gateway estimate")}
+                      value={requestAmount(detail.data.calculated_amount)}
+                    />
+                  ) : null}
                 </>
               )}
               <DetailField
-                label={isSystemView ? "Customer charge" : "Cost"}
+                label={t(isSystemView ? "Customer charge" : "Cost")}
                 value={<RequestCost log={detail.data} exact={isSystemView} />}
               />
               <DetailField label={t("Duration")} value={<RequestDuration log={detail.data} />} />
               <DetailField
-                label={isSystemView ? "Client status" : "HTTP"}
+                label={t(isSystemView ? "Client status" : "HTTP")}
                 value={detail.data.response_status_code ?? "—"}
               />
               <DetailField label={t("Error code")} value={detail.data.error_code ?? "—"} mono />

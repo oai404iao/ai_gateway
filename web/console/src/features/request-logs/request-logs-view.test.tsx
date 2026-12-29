@@ -177,8 +177,8 @@ describe("RequestLogsView", () => {
 
     const modelCell = await screen.findByRole("cell", { name: /Requested model:/ });
     expect(modelCell).toHaveTextContent(`Requested model: ${REQUEST_LOG.client_model}`);
-    expect(modelCell).toHaveTextContent(`Upstream model: ${REQUEST_LOG.client_model}`);
-    expect(modelCell).toHaveTextContent("Response model: —");
+    expect(modelCell).not.toHaveTextContent("Upstream model:");
+    expect(modelCell).not.toHaveTextContent("Response model:");
     expect(screen.queryByLabelText(/Reasoning effort:/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Service tier:/)).not.toBeInTheDocument();
   });
@@ -421,8 +421,6 @@ describe("RequestLogsView", () => {
       "Delivery outcome",
       "Upstream status",
       "Usage state",
-      "Gateway estimate",
-      "Amount due",
       "Customer charge",
       "Duration",
       "Client status",
@@ -573,13 +571,14 @@ describe("RequestLogsView", () => {
       expect(row).toHaveTextContent(`Requested model: ${log.client_model}`);
       expect(row).toHaveTextContent("Upstream model: mobile-wire");
       expect(row).toHaveTextContent("Response model: mobile-response");
-      const missing = screen.getByRole("row", { name: /Response model:\s*—/ });
+      const rows = screen.getAllByRole("row");
+      const missing = rows[rows.length - 1]!;
       expect(missing).not.toHaveTextContent("none");
       expect(
         within(missing).queryByRole("button", { name: "Copy session ID" }),
       ).not.toBeInTheDocument();
-      expect(missing).toHaveTextContent("Upstream model: —");
-      expect(missing).toHaveTextContent("Response model: —");
+      expect(missing).not.toHaveTextContent("Upstream model:");
+      expect(missing).not.toHaveTextContent("Response model:");
       await userEvent.click(within(missing).getByRole("button", { name: "View details" }));
       const detail = within(await screen.findByRole("dialog", { name: "Request log" }));
       const model = (await detail.findByText("Model", { selector: "dt" })).parentElement;

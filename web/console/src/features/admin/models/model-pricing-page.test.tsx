@@ -474,7 +474,7 @@ describe("ModelPricingPage", () => {
     await user.type(screen.getByLabelText("Input modalities"), "text, image");
 
     const wsGroup = screen.getByRole("group", { name: "Prefer WebSockets" });
-    await user.click(within(wsGroup).getByRole("button", { name: "true" }));
+    await user.click(within(wsGroup).getByRole("button", { name: "Enabled" }));
 
     await user.click(screen.getByRole("button", { name: /save model pricing/i }));
 

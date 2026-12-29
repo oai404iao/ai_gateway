@@ -1,5 +1,6 @@
 import type { LogicalChannelView } from "@/api/types";
 import { useI18n } from "@/app/i18n";
+import { StatusBadge } from "@/components/shared/status-badge";
 import { formatDateTime } from "@/lib/dates";
 import { API_OPERATIONS, apiOperationLabel } from "@/lib/permissions";
 
@@ -52,8 +53,15 @@ export function ChannelDecisions({
                   : t("Routable")
               : t("Paused: {state}", { state: t(state) });
           return (
-            <div key={JSON.stringify([model, operation])}>
-              <p className="font-medium">{label}</p>
+            <div
+              key={JSON.stringify([model, operation])}
+              className="flex flex-col items-start gap-0.5"
+            >
+              <StatusBadge
+                value={state === "available"}
+                label={label}
+                variant={state === "available" ? "success" : "warning"}
+              />
               <p className="text-muted-foreground">
                 {[
                   model,

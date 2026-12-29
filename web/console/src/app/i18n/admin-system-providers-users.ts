@@ -24,6 +24,14 @@ export const adminSystemProvidersUsersZhCN = {
   "Web search response header timeout (seconds)": "Web Search 响应头超时（秒）",
   "Stream idle timeout (seconds)": "流空闲超时（秒）",
   "Request failover": "请求故障转移",
+  "Automatically retry replayable requests on another candidate when upstream dispatch fails or returns a retryable status.":
+    "当上游发送失败或返回可重试状态码时，自动将可重放请求切换至其他候选重试。",
+  "Skips already-failed capabilities and network paths when retrying.":
+    "重试时自动跳过已失败的能力与网络路径。",
+  "Comma-separated 4xx/5xx status codes. Leave blank to retry unsent requests only.":
+    "以逗号分隔的 4xx/5xx 状态码；留空则仅重试确认未发出的请求。",
+  "Automatically disable a capability on repeated matching errors (excludes auth, rate-limit, and quota errors).":
+    "连续匹配错误时自动禁用该能力（不含鉴权、限流与额度错误）。",
   "Failover requires a replayable request and either proof it was not sent or a listed upstream HTTP status. Never retry after a response-header timeout following dispatch, after delivery starts, or for strict sessions or continuations.":
     "只有可重放请求在确认未发送或命中指定上游 HTTP 状态码时才可换路。发送后等待响应头超时、已开始向客户端交付、严格会话或续接请求均不重发。",
   "Enable automatic retry": "启用自动重试",

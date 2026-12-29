@@ -136,17 +136,6 @@ export function CapabilitiesPage({
             ),
           },
           {
-            key: "auto_disabled",
-            header: t("Automatically disabled"),
-            render: (capability) => (
-              <StatusBadge
-                value={capability.auto_disabled}
-                label={t(capability.auto_disabled ? "Yes" : "No")}
-                variant={capability.auto_disabled ? "warning" : "secondary"}
-              />
-            ),
-          },
-          {
             key: "channel",
             header: t("Channel"),
             render: (capability) => channelNames.get(capability.channel_id) ?? t("Unknown channel"),
@@ -165,6 +154,16 @@ export function CapabilitiesPage({
             key: "enabled",
             header: t("Enabled"),
             render: (capability) => <StatusBadge value={capability.settings.enabled} />,
+          },
+          {
+            key: "auto_disabled",
+            header: t("Automatically disabled"),
+            render: (capability) =>
+              capability.auto_disabled ? (
+                <StatusBadge value={true} label={t("Yes")} variant="warning" />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
           },
         ]}
       />

@@ -517,12 +517,14 @@ export function LogFilterBar({
     value ? [{ label, value }] : [],
   );
 
+  const [mountedAt] = useState(() => Date.now());
   const activePreset = useMemo(() => {
     if (!filters.started_after || !filters.started_before) return null;
-    const diff = Date.parse(filters.started_before) - Date.parse(filters.started_after);
-    if (!Number.isFinite(diff)) return null;
+    const beforeMs = Date.parse(filters.started_before);
+    const diff = beforeMs - Date.parse(filters.started_after);
+    if (!Number.isFinite(diff) || beforeMs < mountedAt - 5 * 60_000) return null;
     return TIME_RANGE_PRESETS.find((preset) => Math.abs(diff - preset.ms) <= 1_000)?.key ?? null;
-  }, [filters.started_after, filters.started_before]);
+  }, [filters.started_after, filters.started_before, mountedAt]);
 
   const applyTimePreset = (ms: number) => {
     const now = new Date();
