@@ -43,7 +43,13 @@ func readQuota(ctx context.Context, db *sql.DB, sqlite bool, id string, limit in
 	}
 	if limit != 0 {
 		periods, err := quota.History(ctx, tx, id, limit)
-		return object{"periods": periods}, err
+		if err != nil {
+			return nil, err
+		}
+		if err = quota.AttachWindowCosts(ctx, tx, sqlite, id, periods, time.Now().UTC()); err != nil {
+			return nil, err
+		}
+		return object{"periods": periods}, nil
 	}
 	out := object{"credential_id": id, "provider_kind": kind, "snapshot": nil, "fresh_until": nil, "last_error_code": nil}
 	code, err := quota.LastError(ctx, tx, id)
@@ -58,6 +64,9 @@ func readQuota(ctx context.Context, db *sql.DB, sqlite bool, id string, limit in
 		return out, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err = quota.AttachLimitCosts(ctx, tx, sqlite, id, current.Snapshot.Limits, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	out["snapshot"], out["fresh_until"] = current.Snapshot, current.FreshUntil
@@ -117,8 +126,14 @@ func read(ctx context.Context, db *sql.DB, sqlite bool, userID, id string, limit
 	}
 	if limit != 0 {
 		periods, err := quota.History(ctx, tx, id, limit)
+		if err != nil {
+			return nil, "", err
+		}
+		if err = quota.AttachWindowCosts(ctx, tx, sqlite, id, periods, time.Now().UTC()); err != nil {
+			return nil, "", err
+		}
 		v := views[0]
-		return object{"credential_id": id, "periods": periods, "name": v["name"], "channel_ids": v["channel_ids"], "plan_type": v["plan_type"]}, "", err
+		return object{"credential_id": id, "periods": periods, "name": v["name"], "channel_ids": v["channel_ids"], "plan_type": v["plan_type"]}, "", nil
 	}
 	now := time.Now()
 	for _, v := range views {
@@ -129,6 +144,9 @@ func read(ctx context.Context, db *sql.DB, sqlite bool, userID, id string, limit
 				continue
 			}
 			if err != nil {
+				return nil, "", err
+			}
+			if err = quota.AttachLimitCosts(ctx, tx, sqlite, v["id"].(string), current.Snapshot.Limits, now.UTC()); err != nil {
 				return nil, "", err
 			}
 			v["observed_at"], v["fresh_until"] = current.Snapshot.ObservedAt, current.FreshUntil

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"time"
 
 	"github.com/google/uuid"
@@ -225,8 +226,81 @@ type Window struct {
 	Used         *string       `json:"used,omitempty"`
 	Capacity     *string       `json:"capacity,omitempty"`
 	UsedRatio    *string       `json:"used_ratio,omitempty"`
+	CostAmount   *string       `json:"cost_amount,omitempty"`
 	Unit         provider.Unit `json:"unit"`
 	ObservedAt   time.Time     `json:"observed_at"`
+}
+
+func sumWindowCost(ctx context.Context, db reader, sqlite bool, id string, start, end time.Time) (*string, error) {
+	if start.IsZero() || !end.After(start) {
+		return nil, nil
+	}
+	w := writer{sqlite: sqlite}
+	rows, err := db.QueryContext(ctx, `SELECT CAST(cost_amount AS TEXT) FROM request_metering_facts
+ WHERE upstream_credential_id=$1 AND cost_amount IS NOT NULL AND started_at>=$2 AND started_at<$3`,
+		id, w.stamp(start), w.stamp(end))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	total := new(big.Rat)
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if r, ok := new(big.Rat).SetString(raw); ok {
+			total.Add(total, r)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	s := total.FloatString(8)
+	return &s, nil
+}
+
+func AttachLimitCosts(ctx context.Context, db reader, sqlite bool, id string, limits []provider.Limit, now time.Time) error {
+	for i := range limits {
+		p := limits[i].Period
+		var start time.Time
+		switch {
+		case p.Start != nil:
+			start = *p.Start
+		case p.ResetAt != nil && p.DurationSeconds != nil && *p.DurationSeconds > 0:
+			start = p.ResetAt.Add(-time.Duration(*p.DurationSeconds) * time.Second)
+		default:
+			continue
+		}
+		end := now.UTC()
+		if p.ResetAt != nil && p.ResetAt.Before(end) {
+			end = *p.ResetAt
+		}
+		cost, err := sumWindowCost(ctx, db, sqlite, id, start, end)
+		if err != nil {
+			return err
+		}
+		limits[i].CostAmount = cost
+	}
+	return nil
+}
+
+func AttachWindowCosts(ctx context.Context, db reader, sqlite bool, id string, periods []Window, now time.Time) error {
+	for i := range periods {
+		if periods[i].PeriodStart == nil {
+			continue
+		}
+		end := now.UTC()
+		if periods[i].PeriodEnd != nil && periods[i].PeriodEnd.Before(end) {
+			end = *periods[i].PeriodEnd
+		}
+		cost, err := sumWindowCost(ctx, db, sqlite, id, *periods[i].PeriodStart, end)
+		if err != nil {
+			return err
+		}
+		periods[i].CostAmount = cost
+	}
+	return nil
 }
 
 func History(ctx context.Context, db reader, id string, limit int) ([]Window, error) {

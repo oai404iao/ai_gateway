@@ -3131,6 +3131,7 @@ export interface components {
             unlimited?: boolean;
             /** @description Decimal fraction between 0 and 1. */
             used_ratio?: string;
+            cost_amount?: components["schemas"]["Decimal"];
             unit: components["schemas"]["QuotaUnit"];
             state: components["schemas"]["QuotaState"];
         };
@@ -3180,6 +3181,7 @@ export interface components {
             used?: components["schemas"]["Decimal"];
             capacity?: components["schemas"]["Decimal"];
             used_ratio?: components["schemas"]["Decimal"];
+            cost_amount?: components["schemas"]["Decimal"];
             unit: components["schemas"]["QuotaUnit"];
             observed_at: components["schemas"]["DateTime"];
         };

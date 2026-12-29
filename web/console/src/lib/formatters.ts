@@ -66,6 +66,29 @@ export function formatUsd(value: DecimalInput, locale?: ConsoleLocale): string {
   return amount === "—" ? amount : `${amount} USD`;
 }
 
+export function formatEstimatedQuotaTotal(
+  spendAmount: string | null | undefined,
+  usedPercent: number | null | undefined,
+  locale?: ConsoleLocale,
+): string {
+  if (
+    typeof spendAmount !== "string" ||
+    spendAmount.trim() === "" ||
+    typeof usedPercent !== "number" ||
+    !Number.isFinite(usedPercent) ||
+    usedPercent <= 0 ||
+    usedPercent > 100
+  ) {
+    return "—";
+  }
+  const spend = Number(spendAmount);
+  if (!Number.isFinite(spend) || spend < 0) return "—";
+  const estimatedTotal = (spend * 100) / usedPercent;
+  return Number.isFinite(estimatedTotal) && estimatedTotal >= 0
+    ? formatUsd(String(estimatedTotal), locale)
+    : "—";
+}
+
 export function formatMultiplier(value: DecimalInput, locale?: ConsoleLocale): string {
   return formatDecimal(value, { maximumFractionDigits: 4, locale });
 }

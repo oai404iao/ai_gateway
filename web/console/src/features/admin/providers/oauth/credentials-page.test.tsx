@@ -227,7 +227,7 @@ describe("OAuthPage", () => {
     const dialog = within(await screen.findByRole("dialog"));
     expect(await dialog.findByText("96% used")).toBeVisible();
     expect(dialog.getByText("4.7500 / 10 points")).toBeVisible();
-    expect(dialog.getAllByText("—")).toHaveLength(2);
+    expect(dialog.getAllByText("—")).toHaveLength(6);
     expect(dialog.queryByText(/USD/)).not.toBeInTheDocument();
   });
   it("does not retry an unconfirmed redemption or offer it again while status is unknown", async () => {

@@ -5202,6 +5202,7 @@ components:
         remaining_percent: { type: string }
         unlimited: { type: boolean }
         used_ratio: { type: string, description: Decimal fraction between 0 and 1. }
+        cost_amount: { $ref: "#/components/schemas/Decimal" }
         unit: { $ref: "#/components/schemas/QuotaUnit" }
         state: { $ref: "#/components/schemas/QuotaState" }
 
@@ -5263,6 +5264,7 @@ components:
         used: { $ref: "#/components/schemas/Decimal" }
         capacity: { $ref: "#/components/schemas/Decimal" }
         used_ratio: { $ref: "#/components/schemas/Decimal" }
+        cost_amount: { $ref: "#/components/schemas/Decimal" }
         unit: { $ref: "#/components/schemas/QuotaUnit" }
         observed_at: { $ref: "#/components/schemas/DateTime" }
 
