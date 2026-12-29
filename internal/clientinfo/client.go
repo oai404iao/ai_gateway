@@ -55,7 +55,7 @@ func collect(h http.Header) signals {
 		case "connection", "user-agent", "originator", "x-gateway-client", "x-claude-code-session-id",
 			"x-opencode-session-id", "x-grok-client-identifier", "x-grok-session-id", "x-zcode-app-version",
 			"x-title", "x-deepseek-harness-session-id", "session-id", "x-session-id", "session_id",
-			"x-session-affinity", turnSource:
+			"x-session-affinity", turnSource, "x-codex-window-id", "x-codex-turn-state", "x-codex-parent-thread-id":
 			s[name] = append(s[name], values...)
 		}
 	}
@@ -138,6 +138,10 @@ func (s signals) identify() matches {
 			}
 		}
 	}
+	// Codex wire headers (e.g. from pi-codex plugins) identify Codex traffic when no other client matched.
+	if len(c) == 0 && s.hasCodexWireHeader() {
+		c.add(Codex)
+	}
 	// pi-ai also emits pi/… when embedded in another application.
 	if len(c) == 0 && pi {
 		c.add(Pi)
@@ -150,6 +154,28 @@ func (s signals) identify() matches {
 
 func codexProduct(name string) bool {
 	return name == "codex_cli_rs" || name == "codex-tui" || name == "codex_vscode"
+}
+
+func (s signals) hasCodexWireHeader() bool {
+	for _, raw := range s[turnSource] {
+		var turn Info
+		turn.metadata(turnSource, []byte(raw), nil)
+		if turn.Source != "" && !turn.Invalid {
+			return true
+		}
+	}
+	piOriginator := slices.ContainsFunc(s["originator"], func(v string) bool {
+		return strings.EqualFold(strings.TrimSpace(v), "pi")
+	})
+	if !piOriginator {
+		return false
+	}
+	for _, name := range []string{turnSource, "x-codex-window-id", "x-codex-turn-state", "x-codex-parent-thread-id"} {
+		if slices.ContainsFunc(s[name], func(v string) bool { return strings.TrimSpace(v) != "" }) {
+			return true
+		}
+	}
+	return false
 }
 
 // A User-Agent comment can contain nested comments and quoted parentheses.
