@@ -182,3 +182,51 @@ func TestCodexNestedTurnMetadata(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestCodexWireHeaderIdentification(t *testing.T) {
+	// pi-codex standalone web_search: no Codex UA, only originator=pi + x-codex-turn-metadata.
+	h := http.Header{
+		"Originator":            {"pi"},
+		"X-Codex-Turn-Metadata": {`{"session_id":"019d0000-0000-7000-8000-000000000001","thread_id":"t1","turn_id":"r1"}`},
+	}
+	got := FromHeader(h, "web_search")
+	if got.Client != (Client{Kind: Codex}) || got.SessionID != "019d0000-0000-7000-8000-000000000001" || got.Source != "x-codex-turn-metadata" || got.Invalid {
+		t.Fatalf("web_search codex wire header: got %+v", got)
+	}
+	// pi-codex responses with pi (...) UA + x-codex-window-id + client_metadata.
+	hResp := http.Header{
+		"User-Agent":        {"pi (linux 6.12.0; x64)"},
+		"Originator":        {"pi"},
+		"X-Codex-Window-Id": {"thread-1:0"},
+		"Session-Id":        {"cache-id"},
+	}
+	gotResp := FromHeader(hResp, "responses").WithMetadata([]byte(`{"session_id":"019d0000-0000-7000-8000-000000000002"}`))
+	if gotResp.Client != (Client{Kind: Codex}) || gotResp.SessionID != "019d0000-0000-7000-8000-000000000002" || gotResp.Source != "client_metadata.session_id" || gotResp.Invalid {
+		t.Fatalf("responses codex wire header: got %+v", gotResp)
+	}
+	// Codex wire headers override weak pi/version UA without conflict.
+	hPiVer := http.Header{
+		"User-Agent":            {"pi/1.12.0"},
+		"X-Codex-Turn-Metadata": {`{"session_id":"root-pi"}`},
+	}
+	if got := FromHeader(hPiVer, "web_search"); got.Client != (Client{Kind: Codex}) || got.SessionID != "root-pi" || got.Invalid {
+		t.Fatalf("pi/ver + codex turn metadata: got %+v", got)
+	}
+	// Strong clients (e.g. omp) do not conflict with Codex wire headers.
+	hOmp := http.Header{
+		"User-Agent":            {"omp/19.8.15"},
+		"X-Codex-Turn-Metadata": {`{"session_id":"root-omp"}`},
+		"Session-Id":            {"omp-ses"},
+	}
+	if got := FromHeader(hOmp, "responses"); got.Client != (Client{Kind: OMP}) || got.SessionID != "omp-ses" || got.Invalid {
+		t.Fatalf("omp + codex turn metadata: got %+v", got)
+	}
+	// Blank Codex wire header does not identify as Codex.
+	if got := Identify(http.Header{"X-Codex-Turn-Metadata": {"   "}}); got != (Client{Kind: Other}) {
+		t.Fatalf("blank codex wire header: got %+v", got)
+	}
+	// Hop-by-hop Connection header strips Codex wire headers.
+	if got := Identify(http.Header{"Connection": {"x-codex-turn-metadata"}, "X-Codex-Turn-Metadata": {`{"session_id":"root"}`}}); got != (Client{Kind: Other}) {
+		t.Fatalf("hop-by-hop stripped codex wire header: got %+v", got)
+	}
+}
