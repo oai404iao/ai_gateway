@@ -14,6 +14,7 @@ func TestHeaderWaitAfterConnect(t *testing.T) {
 	t.Parallel()
 	for _, dial := range []time.Duration{0, 500 * time.Millisecond} {
 		t.Run(dial.String(), func(t *testing.T) {
+			t.Parallel()
 			var received atomic.Int32
 			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if n, err := io.Copy(io.Discard, r.Body); err != nil || n == 0 {

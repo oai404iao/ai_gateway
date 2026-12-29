@@ -59,6 +59,10 @@ jobs:
   go-race:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [relay, other]
     services: &database
       postgres:
         image: *postgres
@@ -69,6 +73,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
+          --tmpfs /var/lib/postgresql:rw,noexec,nosuid,size=1g
           --health-cmd "pg_isready -U ai_gateway -d postgres"
           --health-interval 2s --health-timeout 5s --health-retries 20
     steps:
@@ -110,12 +115,20 @@ jobs:
       - &tag_postgres
         name: Provide pinned short tag for isolated tests
         run: docker tag "$PG_IMAGE" postgres:18.4-alpine
-      - run: make require-postgres test-go-race
+      - name: Run Go race tests (${{ matrix.shard }})
+        shell: bash
         env: &test_db
           AI_GATEWAY_LEDGER_TEST_POSTGRES: postgres://ai_gateway:ci-test-password@127.0.0.1:5432/postgres?sslmode=disable
           OAUTH_TEST_POSTGRES: '1'
-      - &save_go
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go_cache.outputs.cache-hit != 'true'
+        run: |
+          make require-postgres
+          if [[ "${{ matrix.shard }}" == "relay" ]]; then
+            go test -count=1 -vet=off -race ./internal/relay
+          else
+            mapfile -t pkgs < <(go list ./... | grep -v '/internal/relay$')
+            go test -count=1 -vet=off -race "${pkgs[@]}"
+          fi
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.shard == 'other' && steps.go_cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *go_dirs
@@ -134,7 +147,12 @@ jobs:
       - *tag_postgres
       - run: make require-postgres test-go-normal test-sqlite
         env: *test_db
-      - *save_go
+      - &save_go
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *go_dirs
+          key: ${{ steps.go_cache.outputs.cache-primary-key }}
 
   static:
     runs-on: ubuntu-24.04
@@ -185,7 +203,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *resources
@@ -194,7 +212,7 @@ jobs:
       - *store
       - *restore_pnpm
       - *install
-      - run: pnpm --dir web/console test --shard=${{ matrix.shard }}/2
+      - run: pnpm --dir web/console test --shard=${{ matrix.shard }}/3
 
   console-browser:
     runs-on: ubuntu-24.04
@@ -202,7 +220,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - *checkout
       - *resources
@@ -226,7 +244,7 @@ jobs:
         id: spa
         run: |
           export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/spa.json"
-          pnpm --dir web/console e2e --shard=${{ matrix.shard }}/2 --workers="$PW_WORKERS" --reporter=line,json
+          pnpm --dir web/console e2e --shard=${{ matrix.shard }}/4 --workers="$PW_WORKERS" --reporter=line,json
       - name: Report first attempts and retries
         if: ${{ !cancelled() && steps.spa.outcome != 'skipped' }}
         run: |
@@ -234,7 +252,7 @@ jobs:
             echo '::warning::Missing Playwright JSON report'
             exit 1
           fi
-          jq -r '"### SPA (shard ${{ matrix.shard }}/2): \(.stats.expected) first pass, \(.stats.flaky) passed on retry, \(.stats.unexpected) failed, \(.stats.skipped) skipped",
+          jq -r '"### SPA (shard ${{ matrix.shard }}/4): \(.stats.expected) first pass, \(.stats.flaky) passed on retry, \(.stats.unexpected) failed, \(.stats.skipped) skipped",
             (.. | objects | select(has("tests")) | .file as $file | .title as $title | .tests[] |
             select(.results | length > 1) | "- \($file): \($title) · \([.results[].status] | join(" → "))")' \
             "$RUNNER_TEMP/spa.json" >> "$GITHUB_STEP_SUMMARY"
@@ -267,11 +285,37 @@ jobs:
       - *store
       - *restore_pnpm
       - *install
-      - id: assets
-        run: make build-console
+      - &restore_pip
+        id: pip_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('e2e/requirements.txt') }}
+      - *restore_pw
+      - id: prep
+        name: Build console, install E2E deps & Chromium, and pull Postgres in parallel
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          make build-console > "$RUNNER_TEMP/build-console.log" 2>&1 &
+          pid_console=$!
+          (python3 -m venv "$RUNNER_TEMP/checks" && "$RUNNER_TEMP/checks/bin/python" -m pip install --require-hashes -r e2e/requirements.txt) > "$RUNNER_TEMP/pip.log" 2>&1 &
+          pid_pip=$!
+          pnpm --dir web/console exec playwright install --with-deps chromium > "$RUNNER_TEMP/pw.log" 2>&1 &
+          pid_pw=$!
+          (docker pull "$PG_IMAGE" && docker tag "$PG_IMAGE" postgres:18.4-alpine) > "$RUNNER_TEMP/pg-pull.log" 2>&1 &
+          pid_pg=$!
+          rc=0
+          wait "$pid_console" || { echo "::group::build-console (FAILED)"; cat "$RUNNER_TEMP/build-console.log"; echo "::endgroup::"; rc=1; }
+          wait "$pid_pip"     || { echo "::group::pip install (FAILED)";   cat "$RUNNER_TEMP/pip.log";           echo "::endgroup::"; rc=1; }
+          wait "$pid_pw"      || { echo "::group::playwright (FAILED)";    cat "$RUNNER_TEMP/pw.log";            echo "::endgroup::"; rc=1; }
+          wait "$pid_pg"      || { echo "::group::postgres pull (FAILED)"; cat "$RUNNER_TEMP/pg-pull.log";       echo "::endgroup::"; rc=1; }
+          echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
+          exit "$rc"
       - id: gateway
-        name: Build gateway, check embedded assets, and pull Postgres
-        if: ${{ !cancelled() && steps.assets.outcome == 'success' }}
+        name: Build gateway and check embedded assets in parallel
+        if: ${{ !cancelled() && steps.prep.outcome == 'success' }}
         shell: bash
         run: |
           set -uo pipefail
@@ -279,32 +323,13 @@ jobs:
           pid_emb=$!
           make build-gateway > "$RUNNER_TEMP/build-gateway.log" 2>&1 &
           pid_gw=$!
-          (docker pull "$PG_IMAGE" && docker tag "$PG_IMAGE" postgres:18.4-alpine) > "$RUNNER_TEMP/pg-pull.log" 2>&1 &
-          pid_pg=$!
           rc=0
           wait "$pid_emb" || { echo "::group::check-embedded (FAILED)"; cat "$RUNNER_TEMP/check-embedded.log"; echo "::endgroup::"; rc=1; }
           wait "$pid_gw"  || { echo "::group::build-gateway (FAILED)";  cat "$RUNNER_TEMP/build-gateway.log";  echo "::endgroup::"; rc=1; }
-          wait "$pid_pg"  || { echo "::group::postgres pull (FAILED)";  cat "$RUNNER_TEMP/pg-pull.log";        echo "::endgroup::"; rc=1; }
           exit "$rc"
-      - &restore_pip
-        id: pip_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/pip
-          key: pip-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('e2e/requirements.txt') }}
-      - &python
-        id: python
-        name: Install system E2E dependencies
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: |
-          python3 -m venv "$RUNNER_TEMP/checks"
-          "$RUNNER_TEMP/checks/bin/python" -m pip install --require-hashes -r e2e/requirements.txt
-          echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
-      - *restore_pw
-      - *chromium
       - id: system_e2e
         name: Run SQLite E2E, PostgreSQL E2E, and parity in parallel
-        if: ${{ !cancelled() && steps.gateway.outcome == 'success' && steps.chromium.outcome == 'success' && steps.python.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.gateway.outcome == 'success' }}
         shell: bash
         run: |
           set -uo pipefail
@@ -361,7 +386,13 @@ jobs:
       - *resources
       - *node
       - *restore_pip
-      - *python
+      - id: python
+        name: Install system E2E dependencies
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/checks"
+          "$RUNNER_TEMP/checks/bin/python" -m pip install --require-hashes -r e2e/requirements.txt
+          echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
       - run: python3 -m pip install PyYAML==6.0.3
       - run: python3 scripts/test-ci.py
       - run: scripts/test-release-automation.sh

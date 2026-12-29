@@ -10,14 +10,19 @@ import (
 	"time"
 
 	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
-func TestFlowPostgres(t *testing.T)    { postgresTest(t, testFlow) }
-func TestRefreshPostgres(t *testing.T) { postgresTest(t, testRefresh) }
+func TestFlowPostgres(t *testing.T)    { t.Parallel(); postgresTest(t, testFlow) }
+func TestRefreshPostgres(t *testing.T) { t.Parallel(); postgresTest(t, testRefresh) }
 func postgresTest(t *testing.T, test func(*testing.T, *sql.DB, bool)) {
 	t.Helper()
 	if os.Getenv("OAUTH_TEST_POSTGRES") != "1" {
 		t.Skip("set OAUTH_TEST_POSTGRES=1 to run against a disposable local PostgreSQL container")
+	}
+	if os.Getenv("AI_GATEWAY_LEDGER_TEST_POSTGRES") != "" {
+		test(t, testutil.Postgres(t), false)
+		return
 	}
 	docker := func(args ...string) string {
 		t.Helper()

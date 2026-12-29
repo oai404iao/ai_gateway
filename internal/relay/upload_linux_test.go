@@ -38,30 +38,33 @@ func TestUploadTimeoutHTTP1(t *testing.T) {
 		{"zstd", uploadHeaders + fmt.Sprintf("Transfer-Encoding: chunked\r\nContent-Encoding: zstd\r\n\r\n%x\r\n%s\r\n", len(frame), frame)},
 		{"multipart", edit + "Content-Length: 32\r\n\r\n--x\r\n"},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			c, closed := uploadSocket(t, h)
-			start := time.Now()
-			check(t, c.SetReadDeadline(start.Add(time.Second)))
-			_, err := io.WriteString(c, tc.request)
-			check(t, err)
-			res, err := http.ReadResponse(bufio.NewReader(c), nil)
-			check(t, err)
-			defer res.Body.Close()
-			data, err := io.ReadAll(res.Body)
-			check(t, err)
-			elapsed := time.Since(start)
-			if res.StatusCode != 408 || !res.Close || !strings.Contains(string(data), `"code":"request_body_timeout"`) || elapsed < s.UploadIdleTimeout {
-				t.Fatal(res.Status, elapsed, string(data))
-			}
-			select {
-			case <-closed:
-				t.Logf("%s in %v closed in %v", res.Status, elapsed, time.Since(start))
-			case <-time.After(time.Second):
-				t.Fatal("server did not close")
-			}
-		})
-	}
+	t.Run("cases", func(t *testing.T) {
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				c, closed := uploadSocket(t, h)
+				start := time.Now()
+				check(t, c.SetReadDeadline(start.Add(time.Second)))
+				_, err := io.WriteString(c, tc.request)
+				check(t, err)
+				res, err := http.ReadResponse(bufio.NewReader(c), nil)
+				check(t, err)
+				defer res.Body.Close()
+				data, err := io.ReadAll(res.Body)
+				check(t, err)
+				elapsed := time.Since(start)
+				if res.StatusCode != 408 || !res.Close || !strings.Contains(string(data), `"code":"request_body_timeout"`) || elapsed < s.UploadIdleTimeout {
+					t.Fatal(res.Status, elapsed, string(data))
+				}
+				select {
+				case <-closed:
+					t.Logf("%s in %v closed in %v", res.Status, elapsed, time.Since(start))
+				case <-time.After(time.Second):
+					t.Fatal("server did not close")
+				}
+			})
+		}
+	})
 	l := s.Load()
 	sp := s.ImageSpool.Stats(s.ImageDir)
 	inputUsage(t, s, 0, len(cases), 0)
@@ -85,6 +88,7 @@ func TestUploadProgress(t *testing.T) {
 	t.Parallel()
 	for _, proto := range []int{1, 2} {
 		t.Run(fmt.Sprint(proto), func(t *testing.T) {
+			t.Parallel()
 			const idle = 300 * time.Millisecond
 			mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")

@@ -33,6 +33,11 @@ type sessionFlow struct {
 
 func newSessionFlow(t *testing.T) *sessionFlow {
 	t.Helper()
+	return newSessionFlowWithConfig(t, nil)
+}
+
+func newSessionFlowWithConfig(t *testing.T, configure func(*relay.Service)) *sessionFlow {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
 	f := &sessionFlow{wsReload: wsReload{ctx: ctx, seen: make(chan wsCreate, 8)}}
@@ -77,6 +82,9 @@ func newSessionFlow(t *testing.T) *sessionFlow {
 	up := httptest.NewServer(mux)
 	t.Cleanup(up.Close)
 	f.s = publicationService(t, up.URL)
+	if configure != nil {
+		configure(f.s)
+	}
 	f.h = f.s.Handler()
 	t.Cleanup(func() {
 		f.s.Close()
@@ -400,15 +408,15 @@ func TestSessionFlowLockedHandshakeRefusal(t *testing.T) {
 
 func TestSessionFlowHandshakeEOF(t *testing.T) {
 	t.Parallel()
-	testSessionFlowHandshake(t, func(f *sessionFlow) { f.dropDial.Store(true) })
+	testSessionFlowHandshake(t, nil, func(f *sessionFlow) { f.dropDial.Store(true) })
 }
 
 func TestSessionFlowHandshakeTimeout(t *testing.T) {
 	t.Parallel()
-	testSessionFlowHandshake(t, func(f *sessionFlow) { f.stallDial.Store(true) })
+	testSessionFlowHandshake(t, func(s *relay.Service) { s.WSDialTimeout = 150 * time.Millisecond }, func(f *sessionFlow) { f.stallDial.Store(true) })
 }
 
-func testSessionFlowHandshake(t *testing.T, failDial func(*sessionFlow)) {
+func testSessionFlowHandshake(t *testing.T, configure func(*relay.Service), failDial func(*sessionFlow)) {
 	for _, tc := range []struct {
 		name, body, channel, binding string
 		status                       int
@@ -419,7 +427,7 @@ func testSessionFlowHandshake(t *testing.T, failDial func(*sessionFlow)) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newSessionFlow(t)
+			f := newSessionFlowWithConfig(t, configure)
 			h := http.Header{"Session-Id": {"handshake"}}
 			f.sent(t, tc.body, h, tc.channel)
 			failDial(f)

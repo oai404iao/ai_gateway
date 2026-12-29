@@ -32,7 +32,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    css: true,
+    css: false,
     projects: [
       { extends: true, test: { name: "logic", environment: "node", include: logicTests } },
       {

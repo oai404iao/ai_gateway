@@ -26,6 +26,7 @@ type Service struct {
 	uploadTimeouts     atomic.Uint64
 	MaxDownstreamWS    int
 	CancelDrainTimeout time.Duration
+	WSDialTimeout      time.Duration
 	gate               sync.Mutex
 	handlers           sync.WaitGroup
 	accepting          context.Context
@@ -119,7 +120,7 @@ func (s *Service) Handler() http.Handler {
 	for path, op := range map[string]string{"/v1/responses": "responses", "/v1/chat/completions": "chat_completion", "/v1/alpha/search": "web_search", "/v1/images/generations": "images_generation", "/v1/images/edits": "images_edit"} {
 		m.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) { s.forward(w, r, op) })
 	}
-	s.sockets = ws.New(ws.Config{MaxSessions: s.MaxDownstreamWS, CancelDrainTimeout: s.CancelDrainTimeout, Authenticate: func(r *http.Request, upgrade bool) (string, error) {
+	s.sockets = ws.New(ws.Config{MaxSessions: s.MaxDownstreamWS, CancelDrainTimeout: s.CancelDrainTimeout, DialTimeout: s.WSDialTimeout, Authenticate: func(r *http.Request, upgrade bool) (string, error) {
 		snap, k, e := s.authenticate(r)
 		if e != nil {
 			return "", e
