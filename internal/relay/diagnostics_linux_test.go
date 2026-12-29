@@ -80,6 +80,7 @@ func diagnosticReader(t *testing.T, s *relay.Service) func(string) map[string]an
 }
 
 func TestOversizedResponseFrame(t *testing.T) {
+	t.Parallel()
 	const head = `{"type":"response.output_text.delta","delta":"`
 	tail := `","logprobs":[{"token":"x","logprob":-0.25` + strings.Repeat("0", 1020) + `}]}`
 	payload := head + strings.Repeat("x", (8<<20)-len(head)-len(tail)) + tail + " "
@@ -151,6 +152,7 @@ func TestOversizedResponseFrame(t *testing.T) {
 }
 
 func TestRawDiagnostics(t *testing.T) {
+	t.Parallel()
 	const first = `{"type":"response.created","response":{"id":"resp_raw"}}`
 	const terminal = `{"type":"response.completed","response":{"id":"resp_raw","model":"wire-model","usage":{"input_tokens":4,"output_tokens":1,"attribution":"UNFILTERED"}}}`
 	const stream = "data: " + first + "\r\n\r\nevent: response.completed\r\ndata: " + terminal + "\r\n\r\n"
@@ -280,6 +282,7 @@ func TestRawDiagnostics(t *testing.T) {
 }
 
 func TestDiagnosticHTTPAnomaly(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	const response = `{"error":{"code":"custom error","message":"未脱敏的错误"}}`
@@ -502,6 +505,7 @@ func TestSessionDiagnosticsRetryFallback(t *testing.T) {
 }
 
 func TestLifecycleRetryStream(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
@@ -564,6 +568,7 @@ func TestLifecycleRetryStream(t *testing.T) {
 }
 
 func TestLifecycleJSONWriteFailure(t *testing.T) {
+	t.Parallel()
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"usage":{"input_tokens":4,"output_tokens":1}}`)
@@ -587,6 +592,7 @@ func TestLifecycleJSONWriteFailure(t *testing.T) {
 }
 
 func TestLifecycleUnavailable(t *testing.T) {
+	t.Parallel()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "99")
 		w.WriteHeader(429)

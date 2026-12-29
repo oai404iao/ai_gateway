@@ -21,6 +21,7 @@ import (
 )
 
 func TestRetryBoundaries(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, op, first        string
 		codex, retry, fallback bool
@@ -53,6 +54,7 @@ func TestRetryBoundaries(t *testing.T) {
 		{"codex-ws-written", "responses-ws", "drop", true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
 			var firstCalls, lastCalls atomic.Int32
@@ -428,6 +430,7 @@ func TestRetryBoundaries(t *testing.T) {
 }
 
 func TestRetryModelSlotsAndBudget(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		limit, status int
 		want          string
@@ -491,6 +494,7 @@ func TestRetryModelSlotsAndBudget(t *testing.T) {
 }
 
 func TestRejectContinuationPatch(t *testing.T) {
+	t.Parallel()
 	_, err := transform.Compile("open_ai_responses", "responses", nil, []byte(`{"version":1,"api_format":"open_ai_responses","request_json":[{"op":"add","path":"/previous_response_id","value":"resp_added"}]}`))
 	if err == nil {
 		t.Fatal("channel injected continuation")
@@ -498,6 +502,7 @@ func TestRejectContinuationPatch(t *testing.T) {
 }
 
 func TestFirstSSEErrorDoesNotReplay(t *testing.T) {
+	t.Parallel()
 	const first = ": ping\n\ndata: {\"type\":\"error\",\"status\":429,\"code\":\"insufficient_quota\"}\n\n"
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -2,23 +2,36 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
+	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	sqlite "github.com/ncruces/go-sqlite3"
 	sqliteDriver "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
+	"github.com/tetratelabs/wazero"
 	"golang.org/x/sys/unix"
 )
+
+func init() {
+	if testing.Testing() && sqlite.RuntimeConfig == nil {
+		if cache, err := wazero.NewCompilationCacheWithDir(filepath.Join(os.TempDir(), "ai-gateway-wazero-cache")); err == nil {
+			sqlite.RuntimeConfig = wazero.NewRuntimeConfig().WithCompilationCache(cache)
+		}
+	}
+}
 
 var errIdentity = errors.New("unsafe SQLite path or database identity mismatch")
 
@@ -264,7 +277,158 @@ func openSQLite(ctx context.Context, dsn string) (*sql.DB, error) {
 	return openSQLitePath(ctx, path, false)
 }
 
+var (
+	sqliteTemplateOnce           sync.Once
+	sqliteTemplateBytes          []byte
+	sqliteTemplateErr            error
+	disableSQLiteTemplateForTest bool
+)
+
+func sqliteTemplateCachePath() (string, error) {
+	entries, err := loadMigrations(true)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for _, m := range entries {
+		h.Write([]byte(m.description))
+		h.Write(m.checksum)
+	}
+	for _, k := range []string{"_gateway_sqlite_identity", "_gateway_sqlite_migrations", "gateway_identity_no_update", "gateway_identity_no_delete"} {
+		h.Write([]byte(identityDDL[k]))
+	}
+	return filepath.Join(os.TempDir(), "ai-gateway-sqlite-tpl-"+hex.EncodeToString(h.Sum(nil)[:12])+".sqlite"), nil
+}
+
+func getSQLiteTemplate() ([]byte, error) {
+	sqliteTemplateOnce.Do(func() {
+		cachePath, err := sqliteTemplateCachePath()
+		if err == nil {
+			if data, rerr := os.ReadFile(cachePath); rerr == nil && len(data) > 0 {
+				sqliteTemplateBytes = data
+				return
+			}
+		}
+		dir, err := os.MkdirTemp("", "ai-gateway-sqlite-tpl-*")
+		if err != nil {
+			sqliteTemplateErr = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		if err := os.Chmod(dir, 0700); err != nil {
+			sqliteTemplateErr = err
+			return
+		}
+		tplPath := filepath.Join(dir, "tpl.sqlite")
+		db, err := openSQLitePathFresh(context.Background(), tplPath, false)
+		if err != nil {
+			sqliteTemplateErr = err
+			return
+		}
+		if _, err := db.Exec(`DROP TRIGGER gateway_identity_no_update`); err != nil {
+			db.Close()
+			sqliteTemplateErr = err
+			return
+		}
+		if _, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;`); err != nil {
+			db.Close()
+			sqliteTemplateErr = err
+			return
+		}
+		if err := db.Close(); err != nil {
+			sqliteTemplateErr = err
+			return
+		}
+		data, err := os.ReadFile(tplPath)
+		if err != nil {
+			sqliteTemplateErr = err
+			return
+		}
+		if cachePath != "" {
+			tmp := cachePath + "." + uuid.NewString()
+			if os.WriteFile(tmp, data, 0600) == nil {
+				if os.Rename(tmp, cachePath) != nil {
+					os.Remove(tmp)
+				}
+			}
+		}
+		sqliteTemplateBytes = data
+	})
+	return sqliteTemplateBytes, sqliteTemplateErr
+}
+
 func openSQLitePath(ctx context.Context, path string, currentOnly bool) (*sql.DB, error) {
+	if testing.Testing() && !disableSQLiteTemplateForTest && !currentOnly {
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return openSQLitePathFromTemplate(ctx, path)
+		}
+	}
+	return openSQLitePathFresh(ctx, path, currentOnly)
+}
+
+func openSQLitePathFromTemplate(ctx context.Context, path string) (*sql.DB, error) {
+	tplBytes, err := getSQLiteTemplate()
+	if err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw&_txlock=immediate"}
+	conn, err := (&sqliteDriver.SQLite{}).OpenConnector(uri.String())
+	if err != nil {
+		return nil, err
+	}
+	owner := &sqliteOwner{Connector: conn}
+	if err = owner.acquire(path); err != nil {
+		owner.Close()
+		return nil, err
+	}
+	if !owner.fresh {
+		owner.Close()
+		return nil, errIdentity
+	}
+	if _, err = owner.file.WriteAt(tplBytes, 0); err != nil {
+		owner.Close()
+		return nil, err
+	}
+	db := sql.OpenDB(owner)
+	db.SetMaxOpenConns(1)
+	if err = finalizeClonedSQLite(ctx, db, owner.id); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func finalizeClonedSQLite(ctx context.Context, db *sql.DB, id string) error {
+	c, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	tx, err := c.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `UPDATE _gateway_sqlite_identity SET database_id=? WHERE singleton=1`, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, identityDDL["gateway_identity_no_update"]); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	var mode string
+	if err = c.QueryRowContext(ctx, `PRAGMA journal_mode=WAL`).Scan(&mode); err != nil {
+		return err
+	}
+	if mode != "wal" {
+		return errors.New("SQLite WAL unavailable")
+	}
+	return nil
+}
+
+func openSQLitePathFresh(ctx context.Context, path string, currentOnly bool) (*sql.DB, error) {
 	if currentOnly {
 		st, err := os.Lstat(path)
 		if err != nil || !safeFile(st) || st.Size() == 0 {

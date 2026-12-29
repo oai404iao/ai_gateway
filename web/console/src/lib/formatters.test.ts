@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { setCurrentLocale } from "@/app/i18n";
 import {
   formatAgeSeconds,
@@ -20,6 +20,10 @@ import {
   formatUsdAmount,
   truncate,
 } from "@/lib/formatters";
+
+afterEach(() => {
+  setCurrentLocale("en-US");
+});
 
 describe("formatters", () => {
   it("formats USD amounts and balances without trailing zeros", () => {
@@ -123,7 +127,6 @@ describe("formatters", () => {
     setCurrentLocale("zh-CN");
     expect(formatCompactNumber(12_500)).toBe("1.25万");
     expect(formatUsd("12.50000")).toBe("12.5 USD");
-    setCurrentLocale("en-US");
   });
 
   it("formats booleans, lists, and truncates", () => {

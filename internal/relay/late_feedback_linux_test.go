@@ -17,6 +17,7 @@ import (
 )
 
 func TestLateCredentialFeedback(t *testing.T) {
+	t.Parallel()
 	entered, release := make(chan struct{}), make(chan struct{})
 	resume := sync.OnceFunc(func() { close(release) })
 	var calls atomic.Int32

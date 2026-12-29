@@ -12,6 +12,7 @@ import (
 )
 
 func TestModelsCatalog(t *testing.T) {
+	t.Parallel()
 	svc, endpoint := relayFixture(t, t.Context(), "http://127.0.0.1:9", nil)
 	endpoint = strings.TrimSuffix(endpoint, "responses") + "models"
 	reload := func(sql string) {
@@ -115,6 +116,7 @@ func TestModelsCatalog(t *testing.T) {
 }
 
 func TestCodexModelOrderAndDefaults(t *testing.T) {
+	t.Parallel()
 	svc, endpoint := relayFixture(t, t.Context(), "http://127.0.0.1:9", nil)
 	_, err := svc.DB.Exec(`CREATE TEMP TABLE extra AS SELECT 'provider/GPT-6' AS slug, -2 AS priority UNION ALL SELECT 'o3',-2 UNION ALL SELECT 'custom-codex',3;
  INSERT INTO models(id,source_model_id,display_name,price_unit_tokens,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,price_effective_at,advanced_billing)

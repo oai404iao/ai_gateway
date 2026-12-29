@@ -10,6 +10,7 @@ import (
 )
 
 func TestTerminalAmounts(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
 		checkAmounts(t, testutil.SQLite(t), true)
 	})
@@ -115,6 +116,7 @@ func checkAmounts(t *testing.T, db *sql.DB, sqlite bool) {
 }
 
 func TestPartialUsageNeverCharges(t *testing.T) {
+	t.Parallel()
 	db := testutil.SQLite(t)
 	e := seedTerminal(t, db)
 	e.UpstreamOutcome, e.DeliveryOutcome, e.UsageState = "completed", "delivered", "partial"
@@ -130,6 +132,7 @@ func TestPartialUsageNeverCharges(t *testing.T) {
 }
 
 func TestZeroReceiptsSkipAccountWrites(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
 		db := testutil.SQLite(t)
 		seed := seedTerminal(t, db)

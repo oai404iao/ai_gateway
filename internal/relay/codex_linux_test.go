@@ -101,6 +101,7 @@ func fixtureServiceIDs(t *testing.T, ctx context.Context, base, kind, data strin
 }
 
 func TestCodexRelay(t *testing.T) {
+	t.Parallel()
 	t.Run("accepted", func(t *testing.T) { codexRoundTrip(t, false) })
 	t.Run("late-rejection", func(t *testing.T) { codexRoundTrip(t, true) })
 }

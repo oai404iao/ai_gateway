@@ -163,6 +163,7 @@ func (f *retirementWS) turn(t *testing.T, c *websocket.Conn, n int32, req, prev,
 }
 
 func TestWSRetireSubject(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, sql, reply, denied string }{
 		{"revoke", revokeFirst, retireDone, "invalid_api_key"},
 		{"rotate-unclaimed", `UPDATE api_keys SET secret_value='changed-local',updated_at=ag_now() WHERE name='parity'`, strings.Replace(retireDone, `"id":"first",`, "", 1), "invalid_api_key"},
@@ -191,6 +192,7 @@ func TestWSRetireSubject(t *testing.T) {
 }
 
 func TestWSRetireExpiry(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, publicationService)
 	hosts, extra := `ARRAY['127.0.0.1']`, `ARRAY['127.0.0.1','unused.test']`
 	if f.SQLite {
@@ -219,6 +221,7 @@ func TestWSRetireExpiry(t *testing.T) {
 }
 
 func TestWSRetireOAuthExpiry(t *testing.T) {
+	t.Parallel()
 	var deadline time.Time
 	f := newRetirementWS(t, func(t *testing.T, base string) *relay.Service {
 		s := fixtureService(t, t.Context(), base, "codex", `{"account_id":"mock-account"}`, true, nil)
@@ -251,6 +254,7 @@ func TestWSRetireOAuthExpiry(t *testing.T) {
 }
 
 func TestWSRetireOnlyAfterPublication(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, publicationService)
 	a := f.dial(t, "local-parity-only")
 	f.turn(t, a, 1, retireCreate, "", retireDone)
@@ -306,6 +310,7 @@ func (f *retirementWS) receipt(t *testing.T, outcome string, amount float64) {
 }
 
 func TestWSRetireActive(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, publicationService)
 	a := f.dial(t, "local-parity-only")
 	f.send(t, a, retireCreate)
@@ -338,6 +343,7 @@ func (f *retirementWS) interrupt(t *testing.T) (*websocket.Conn, *websocket.Conn
 	return a, up
 }
 func TestWSRetireBeforeACK(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, singleSlotService)
 	a, up := f.interrupt(t)
 	f.send(t, up, retireDone)
@@ -374,6 +380,7 @@ func TestWSRetireBeforeACK(t *testing.T) {
 }
 
 func TestWSRebindDuringHandoff(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, publicationService)
 	a, up := f.interrupt(t)
 	b := f.dial(t, "local-parity-only")
@@ -423,6 +430,7 @@ func (f *retirementWS) disconnectAwaitingACK(t *testing.T) *websocket.Conn {
 }
 
 func TestWSRetireDuringDrain(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, func(t *testing.T, base string) *relay.Service {
 		s := singleSlotService(t, base)
 		s.MaxDownstreamWS = 1
@@ -447,6 +455,7 @@ func TestWSRetireDuringDrain(t *testing.T) {
 }
 
 func TestWSShutdownDuringDrain(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, singleSlotService)
 	f.disconnectAwaitingACK(t)
 	if l := f.Load(); l.WebSocket.Sessions != 0 || l.WebSocket.Leased != 1 {
@@ -462,6 +471,7 @@ func TestWSShutdownDuringDrain(t *testing.T) {
 }
 
 func TestWSRetireCollision(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, publicationService)
 	a, up := f.interrupt(t)
 	f.send(t, up, retireDone)

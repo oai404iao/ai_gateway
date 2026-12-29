@@ -72,6 +72,7 @@ func poolPost(t *testing.T, s *relay.Service, h http.Handler) string {
 	return out.ID
 }
 func TestHTTPPoolLifecycle(t *testing.T) {
+	t.Parallel()
 	u := numberedUpstream{closed: make(chan struct{}, 16)}
 	u.token.Store("local-mock-only")
 	a, b := u.server(t, &u), u.server(t, &u)
@@ -146,6 +147,7 @@ func TestHTTPPoolLifecycle(t *testing.T) {
 	}
 }
 func TestHTTPPoolLatePlan(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := poolService(t, u.server(t, &u).URL)
@@ -175,6 +177,7 @@ func TestHTTPPoolLatePlan(t *testing.T) {
 	}
 }
 func TestHTTPPoolOAuth(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("mock-access")
 	a := u.server(t, &u)
@@ -209,6 +212,7 @@ func TestHTTPPoolOAuth(t *testing.T) {
 	}
 }
 func TestHTTPPoolProxy(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	a := u.server(t, &u)
@@ -279,6 +283,7 @@ func TestHTTPPoolProxy(t *testing.T) {
 }
 
 func TestHTTPPoolPermittedDial(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := poolService(t, u.server(t, &u).URL)
@@ -332,6 +337,7 @@ func TestHTTPPoolPermittedDial(t *testing.T) {
 }
 
 func TestHTTPPoolUnpublished(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := poolService(t, u.server(t, &u).URL)
@@ -387,6 +393,7 @@ func TestHTTPPoolUnpublished(t *testing.T) {
 }
 
 func TestHTTPPoolHeadersAndAnonymousAccess(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	var header atomic.Value
 	header.Store("X-Fixture-A")

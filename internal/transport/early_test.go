@@ -59,6 +59,7 @@ func (b *pausedUpload) Close() error {
 }
 
 func TestHTTP2EarlyClose(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	upload := newPausedUpload(os.ErrClosed)
@@ -107,10 +108,12 @@ func TestHTTP2EarlyClose(t *testing.T) {
 }
 
 func TestResponseDuringUploadClose(t *testing.T) {
+	t.Parallel()
 	earlyResponse(t, Options{}, true)
 }
 
 func TestHTTP2EarlyResponseDisconnect(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{200, 413} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)

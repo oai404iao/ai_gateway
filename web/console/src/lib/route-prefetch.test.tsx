@@ -15,6 +15,7 @@ const memberUser: ConsoleUser = {
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -92,8 +93,6 @@ describe("prefetchRoute", () => {
         ],
       }),
     );
-
-    vi.useRealTimers();
   });
 
   it("skips prefetch when unauthenticated, non-admin for admin routes, or saveData is enabled", () => {

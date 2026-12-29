@@ -33,10 +33,12 @@ func twoModels(s *routing.Snapshot, op string) {
 }
 
 func TestResumeSameChannelDifferentModels(t *testing.T) {
+	t.Parallel()
 	testResumeConflict(t, "a", func(s *routing.Snapshot) { twoModels(s, "responses-ws") })
 }
 
 func TestResumeAcrossProviders(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"", "original"} {
 		t.Run("initial-key="+key, func(t *testing.T) {
 			testResumeConflict(t, key, func(s *routing.Snapshot) {
@@ -114,6 +116,7 @@ func testResumeConflict(t *testing.T, firstKey string, setup func(*routing.Snaps
 }
 
 func TestAffinityUsesModelAndForgetsFailedHit(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Model string }
@@ -178,6 +181,7 @@ func holdProbe(t *testing.T, svc *relay.Service, op, model string) *routing.Leas
 }
 
 func TestSessionPriorityRecovery(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct{ Model string }

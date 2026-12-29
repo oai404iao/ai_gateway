@@ -19,6 +19,7 @@ import (
 )
 
 func TestExecutionHealth(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -65,6 +66,7 @@ func TestExecutionHealth(t *testing.T) {
 }
 
 func TestWSNetworkEvidence(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	var connections atomic.Int32
@@ -128,6 +130,7 @@ func TestWSNetworkEvidence(t *testing.T) {
 }
 
 func TestDrainResourceRejection(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +176,7 @@ func checkSubscriptionCooldown(t *testing.T, decisions []routing.ChannelDecision
 }
 
 func TestHTTPFeedbackOrder(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	statuses := []int{503, 503, 200, 500, 400, 502, 504}
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -203,6 +207,7 @@ func TestHTTPFeedbackOrder(t *testing.T) {
 }
 
 func TestWSRejectionScope(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	var calls atomic.Int32
@@ -249,6 +254,7 @@ func TestWSRejectionScope(t *testing.T) {
 }
 
 func TestHTTPHalfOpenConnection(t *testing.T) {
+	t.Parallel()
 	var connections atomic.Int32
 	up := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"id":"ok"}`) }))
 	up.Config.ConnState = func(_ net.Conn, st http.ConnState) {
@@ -285,6 +291,7 @@ func TestHTTPHalfOpenConnection(t *testing.T) {
 }
 
 func TestPreHeaderEOFHealth(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
@@ -305,6 +312,7 @@ func TestPreHeaderEOFHealth(t *testing.T) {
 }
 
 func TestPreHeaderAbortHealth(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"client", "shutdown"} {
 		t.Run(reason, func(t *testing.T) {
 			ready := make(chan struct{})
@@ -354,6 +362,7 @@ func rejectedHandshake(t *testing.T, endpoint string) {
 }
 
 func TestWSInvalidHandshakeHealth(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{200, 101, 502, 503} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			var calls atomic.Int32
@@ -386,6 +395,7 @@ func TestWSInvalidHandshakeHealth(t *testing.T) {
 }
 
 func TestWSAuthRejection(t *testing.T) {
+	t.Parallel()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) }))
 	defer up.Close()
 	s, ep := codexRelay(t, t.Context(), up.URL)
@@ -398,6 +408,7 @@ func TestWSAuthRejection(t *testing.T) {
 }
 
 func TestWSConnectFailure(t *testing.T) {
+	t.Parallel()
 	up := httptest.NewServer(http.NotFoundHandler())
 	up.Close()
 	s, ep := relayFixture(t, t.Context(), up.URL, func(s *routing.Snapshot) { s.Settings.Health.Threshold = 1 })
@@ -410,6 +421,7 @@ func TestWSConnectFailure(t *testing.T) {
 }
 
 func TestRustIPCStallHealth(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "t.sock")
 	l, err := net.Listen("unix", socket)
 	check(t, err)

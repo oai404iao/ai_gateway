@@ -84,6 +84,7 @@ func (c client) exec(t *testing.T, q string, args ...any) {
 }
 
 func TestOwnKeys(t *testing.T) {
+	t.Parallel()
 	c := setup(t, "admin")
 	for _, id := range []string{first, second, hidden, restricted} {
 		uid := owner
@@ -134,6 +135,7 @@ func (c client) fact(t *testing.T, id, user, source, when string) {
 }
 
 func TestSelfLogs(t *testing.T) {
+	t.Parallel()
 	c := logClient(t)
 	channel, group := uuid.NewString(), uuid.NewString()
 	c.exec(t, `INSERT INTO channel_identity_registry(id,label) VALUES($1,'private-channel')`, channel)
@@ -176,6 +178,7 @@ func TestSelfLogs(t *testing.T) {
 }
 
 func TestFinancialStatsWithoutRequestLogs(t *testing.T) {
+	t.Parallel()
 	c := logClient(t)
 	c.exec(t, `DROP TABLE request_logs`)
 	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
@@ -217,6 +220,7 @@ func TestFinancialStatsWithoutRequestLogs(t *testing.T) {
 }
 
 func TestCalendar(t *testing.T) {
+	t.Parallel()
 	c := logClient(t)
 	now := time.Now().UTC()
 	for _, day := range []int{-365, -4, -1, 0} {
@@ -237,6 +241,7 @@ func TestCalendar(t *testing.T) {
 }
 
 func TestSessionScope(t *testing.T) {
+	t.Parallel()
 	c := setup(t, "user")
 	if body := c.get(t, "me/sessions", 200).Body.String(); !strings.Contains(body, `"is_current":true`) {
 		t.Fatalf("expected current session, got %s", body)
@@ -245,6 +250,7 @@ func TestSessionScope(t *testing.T) {
 	c.get(t, "me/usage", 401)
 }
 func TestInvitationScope(t *testing.T) {
+	t.Parallel()
 	c := setup(t, "user")
 	c.get(t, "registration-invitation-codes", 403)
 	c.get(t, "registration-invitation-codes/"+first, 403)
@@ -259,6 +265,7 @@ func TestInvitationScope(t *testing.T) {
 }
 
 func TestChargeFollowsSettlementRetry(t *testing.T) {
+	t.Parallel()
 	c := logClient(t)
 	ctx := t.Context()
 	var model string

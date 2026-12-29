@@ -33,6 +33,7 @@ func (heldReader) CloseNow() error    { return nil }
 func (heldReader) SetReadLimit(int64) {}
 
 func TestHandoffPrecedesAdmissionAndDenialPreservesExpiry(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		attempts := 0
 		h := New(Config{MaxIdle: 1, IdleTimeout: time.Second,
@@ -87,6 +88,7 @@ func TestHandoffPrecedesAdmissionAndDenialPreservesExpiry(t *testing.T) {
 }
 
 func TestRetirementDrainsOutsideLocks(t *testing.T) {
+	t.Parallel()
 	db := testutil.SQLite(t)
 	h := New(Config{MaxIdle: 1})
 	defer h.Close()
@@ -133,6 +135,7 @@ func TestRetirementDrainsOutsideLocks(t *testing.T) {
 }
 
 func TestRetirementTimerAndPublication(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := New(Config{MaxIdle: 1, IdleTimeout: time.Second})
 		defer h.Close()
@@ -173,6 +176,7 @@ func TestRetirementTimerAndPublication(t *testing.T) {
 }
 
 func TestFullPoolKeepsLiveClaimBeforeExpiryCallback(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := New(Config{MaxIdle: 2, MaxAge: 2 * time.Second})
 		defer h.Close()

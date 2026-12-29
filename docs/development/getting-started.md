@@ -74,7 +74,9 @@ go run ./cmd/gateway
 
 | 修改内容 | 本地入口 |
 | --- | --- |
-| 文档和工作流 | `make check-docs` |
+| 工作树或指定路径 | `make feedback` |
+| 完整本机预检 | `make verify-local` |
+| 文档和工作流约束 | `make check-docs` |
 | 常规静态检查 | `make check-fast` |
 | 核心算法 | `make test-core` |
 | 关键业务回归 | `make test-critical` |

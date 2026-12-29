@@ -12,6 +12,7 @@ import (
 )
 
 func TestPoolStatsExcludePeerClosedIdle(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, "ok")
 	}))
@@ -54,6 +55,7 @@ func TestPoolStatsExcludePeerClosedIdle(t *testing.T) {
 }
 
 func TestRetireDuringDial(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	closed := make(chan struct{}, 2)
@@ -107,6 +109,7 @@ func TestRetireDuringDial(t *testing.T) {
 }
 
 func TestRetireHTTP2(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	finish := make(chan struct{})
 	closed := make(chan struct{}, 2)

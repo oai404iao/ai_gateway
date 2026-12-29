@@ -190,10 +190,12 @@ func (f *wsReload) holdUpload(t *testing.T) func() {
 }
 
 func TestWSResumeAfterConcurrentLimit(t *testing.T) {
+	t.Parallel()
 	checkWSResumeAfterLimit(t, publicationService, 1, 429, "concurrent_limit_exceeded", 3)
 }
 
 func TestWSResumeAfterGatewayBusy(t *testing.T) {
+	t.Parallel()
 	checkWSResumeAfterLimit(t, singleSlotService, 2, 503, "gateway_busy", 2)
 }
 
@@ -223,6 +225,7 @@ func checkWSResumeAfterLimit(t *testing.T, service func(*testing.T, string) *rel
 }
 
 func TestWSReloadBilling(t *testing.T) {
+	t.Parallel()
 	const revision = `revision='af34a370-632d-4485-a9da-9a99e354bec1',updated_at=ag_now() WHERE operation='responses-ws'`
 	t.Run("save_multiplier_and_revision", func(t *testing.T) {
 		f := newWSReload(t, publicationService)
@@ -274,6 +277,7 @@ func TestWSReloadChannelUserAgent(t *testing.T) {
 }
 
 func TestWSReloadTarget(t *testing.T) {
+	t.Parallel()
 	f := newWSReload(t, publicationService)
 	publishChange(t, f.s, fmt.Sprintf(`UPDATE upstream_credentials SET allowed_base_urls='["%s","%s/next"]',updated_at=ag_now()`, f.base, f.base))
 	f.turn(t, "", 1, 1, .006)
@@ -295,6 +299,7 @@ func TestWSReloadTarget(t *testing.T) {
 }
 
 func TestWSReloadProxy(t *testing.T) {
+	t.Parallel()
 	f := newWSReload(t, publicationService)
 	var hops atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -349,6 +354,7 @@ func TestWSReloadProxy(t *testing.T) {
 }
 
 func TestWSReloadOAuth(t *testing.T) {
+	t.Parallel()
 	f := newWSReload(t, func(t *testing.T, base string) *relay.Service {
 		s := fixtureService(t, t.Context(), base, "codex", `{"account_id":"mock-account"}`, true, nil)
 		s.TransportSocket = os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")

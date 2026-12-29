@@ -57,6 +57,7 @@ func interruptTurn(t *testing.T, timeout time.Duration) (context.Context, *relay
 }
 
 func TestWSCompletedDisconnectDuringAck(t *testing.T) {
+	t.Parallel()
 	ctx, s, c, up := interruptTurn(t, 5*time.Second)
 	check(t, up.Write(ctx, websocket.MessageText, []byte(`{"type":"response.completed","response":{"id":"resp","usage":{"input_tokens":4,"output_tokens":1}}}`)))
 	_, msg, err := c.Read(ctx)
@@ -69,6 +70,7 @@ func TestWSCompletedDisconnectDuringAck(t *testing.T) {
 }
 
 func TestWSInterruptedDisconnectDuringAck(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ ack, want string }{{"accepted", "interrupted"}, {"failed", "failed"}} {
 		t.Run(tc.ack, func(t *testing.T) {
 			ctx, s, c, up := interruptTurn(t, 8*time.Second)
@@ -110,6 +112,7 @@ func checkInterruptReceipt(t *testing.T, ctx context.Context, s *relay.Service, 
 }
 
 func TestWSContinuationBeforeAck(t *testing.T) {
+	t.Parallel()
 	ctx, s, c, up := interruptTurn(t, 6*time.Second)
 	const completed = `{"type":"response.completed","response":{"id":"resp","usage":{"input_tokens":4,"output_tokens":1}}}`
 	check(t, up.Write(ctx, websocket.MessageText, []byte(completed)))

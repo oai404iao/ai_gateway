@@ -61,6 +61,7 @@ func waitForDrain(t *testing.T, s *relay.Service) {
 }
 
 func TestRetrySSEDrainAdmission(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	arrived, resume := make(chan struct{}), make(chan struct{})
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +151,7 @@ func TestRetrySSEDrainAdmission(t *testing.T) {
 }
 
 func TestInstanceAdmission(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := poolService(t, u.server(t, &u).URL)
@@ -194,6 +196,7 @@ func TestInstanceAdmission(t *testing.T) {
 }
 
 func TestImageAdmission(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := poolService(t, u.server(t, &u).URL)
@@ -232,6 +235,7 @@ func (p pausedUpgrade) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 func TestDownstreamAdmission(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	s := publicationService(t, "http://127.0.0.1:1")
@@ -298,6 +302,7 @@ func TestDownstreamAdmission(t *testing.T) {
 }
 
 func TestQuietSSEDrain(t *testing.T) {
+	t.Parallel()
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		io.WriteString(w, createdSSE)
@@ -352,6 +357,7 @@ func TestQuietSSEDrain(t *testing.T) {
 }
 
 func TestEditSizeError(t *testing.T) {
+	t.Parallel()
 	const body = "--x\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nclient-model\r\n--x\r\nContent-Disposition: form-data; name=\"image\"; filename=\"x.png\"\r\nContent-Type: image/png\r\n\r\npng\r\n--x--\r\n"
 	s := singleSlotService(t, "http://127.0.0.1:1")
 	s.Runtime.Current().Settings.Limits.Edit = int64(len(body) - 1)

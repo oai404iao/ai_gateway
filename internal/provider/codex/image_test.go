@@ -16,6 +16,7 @@ import (
 )
 
 func TestImageGeneration(t *testing.T) {
+	t.Parallel()
 	body := []byte(`{ "model":"image", "prompt":"x", "output_format":"jpeg", "future":true }`)
 	got, err := imageGeneration(body)
 	if err != nil || !bytes.Equal(got, body) {
@@ -60,6 +61,7 @@ func editOutput(t *testing.T, spool *body.Spool, dir string) func() (body.EditFi
 }
 
 func TestImageEdit(t *testing.T) {
+	t.Parallel()
 	pixels := strings.Repeat("\xf1", 131073)
 	wire := imageFile + pixels + "\r\n--mock\r\nContent-Disposition: form-data; name=\"image[]\"; filename=\"x.JPG\"\r\n\r\nh\r\n" + imageField("prompt", "a\n\"b") + imageField("model", "m") + imageField("stream", "false") + imageField("n", "2") + imageField("output_format", "gif") + imageField("frame_count", "16") + imageField("frame_duration_ms", "20") + imageEnd
 	body, size, err := imageEdit(t.Context(), imageContentType, io.NopCloser(iotest.HalfReader(strings.NewReader(wire))), editOutput(t, new(body.Spool), t.TempDir()))
@@ -94,6 +96,7 @@ func TestImageEditLargeEpilogue(t *testing.T) {
 }
 
 func TestImageEditImplicitFlush(t *testing.T) {
+	t.Parallel()
 	// Leave 1, 0 or 2 bytes in the 32 KiB buffer before the indicated JSON token.
 	first := imageFile + strings.Repeat("a", 24537) + "\r\n"
 	for _, tc := range []struct{ name, parts string }{
@@ -119,6 +122,7 @@ func TestImageEditImplicitFlush(t *testing.T) {
 }
 
 func TestImageEditReadFailure(t *testing.T) {
+	t.Parallel()
 	var spool body.Spool
 	dir := t.TempDir()
 	output := editOutput(t, &spool, dir)
@@ -146,6 +150,7 @@ func TestImageEditReadFailure(t *testing.T) {
 }
 
 func TestImageEditFailures(t *testing.T) {
+	t.Parallel()
 	var spool body.Spool
 	dir := t.TempDir()
 	output := editOutput(t, &spool, dir)

@@ -33,6 +33,7 @@ func (b *heldBody) Read(p []byte) (int, error) {
 	return b.Reader.Read(p)
 }
 func TestSlowUploadRevocation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, update string
 		status       int
@@ -106,6 +107,7 @@ func (b admissionBarrier) Handle(_ context.Context, r slog.Record) error {
 	return nil
 }
 func TestRevokeAfterIntent(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(500) }))
 	defer mock.Close()
@@ -151,6 +153,7 @@ func TestRevokeAfterIntent(t *testing.T) {
 	}
 }
 func TestRevokeDuringHandshake(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	entered, resume := make(chan struct{}), make(chan struct{})
@@ -219,6 +222,7 @@ func TestRevokeDuringHandshake(t *testing.T) {
 }
 
 func TestFreezeSSEAfterPermit(t *testing.T) {
+	t.Parallel()
 	const first = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"resp\"}}\n\n"
 	const last = "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp\",\"usage\":{\"input_tokens\":4,\"output_tokens\":1}}}\n\n"
 	var calls atomic.Int32
@@ -296,6 +300,7 @@ func TestFreezeSSEAfterPermit(t *testing.T) {
 }
 
 func TestRevokeIdleWS(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var handshakes, creates atomic.Int32
@@ -352,6 +357,7 @@ func TestRevokeIdleWS(t *testing.T) {
 	}
 }
 func TestRevokeRetryCandidate(t *testing.T) {
+	t.Parallel()
 	const response = `{"error":{"code":"busy","message":"original"},"usage":{"input_tokens":4,"output_tokens":1}}`
 	var calls atomic.Int32
 	ready, resume := make(chan struct{}), make(chan struct{})
@@ -393,6 +399,7 @@ func TestRevokeRetryCandidate(t *testing.T) {
 	}
 }
 func TestFreezePriceAtBodyReady(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -436,6 +443,7 @@ func TestFreezePriceAtBodyReady(t *testing.T) {
 }
 
 func TestPermitNaturalExpiry(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer mock.Close()
@@ -504,6 +512,7 @@ func postPermit(h http.Handler) *httptest.ResponseRecorder {
 	return w
 }
 func TestRevokeRetryAfterLargeResponse(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -547,6 +556,7 @@ func (b *pauseOnce) Handle(ctx context.Context, r slog.Record) error {
 	return nil
 }
 func TestPermitConcurrentSettlement(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, setup, clear, code string
 		status                   int
@@ -618,6 +628,7 @@ func TestPermitConcurrentSettlement(t *testing.T) {
 }
 
 func TestRevokeDuringWSPrepare(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var handshakes atomic.Int32

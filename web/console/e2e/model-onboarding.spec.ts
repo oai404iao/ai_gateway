@@ -42,7 +42,7 @@ const caps = (["chat_completion", "responses"] as const).flatMap((operation, op)
 );
 
 async function prepare(page: Page, existing: boolean) {
-  await mockConsoleApi(page);
+  await mockConsoleApi(page, "admin");
   let version = old,
     saved = false;
   const posts: ModelOnboardingInput[] = [];
@@ -95,11 +95,6 @@ async function prepare(page: Page, existing: boolean) {
     saved = true;
     return r.fulfill({ json: { model_id: model.id } });
   });
-  await page.goto("/login");
-  await page.getByLabel(/^(Email|邮箱)$/).fill("admin@example.com");
-  await page.getByLabel(/^(Password|密码)$/).fill("correct-horse-battery-staple");
-  await page.getByRole("button", { name: /^(Sign in|登录)$/ }).click();
-  await expect(page).toHaveURL("/");
   return { posts, writes };
 }
 
@@ -266,6 +261,7 @@ test("a lost response never reports success or retries automatically", async ({ 
   await page.route("**/console/v1/models/onboarding", (r) => r.abort("connectionreset"));
   await page.goto(`/admin/models/${model.id}/onboarding`);
   const apply = page.getByRole("button", { name: "Apply route additions" });
+  await expect(apply).toBeVisible();
   await apply.click();
   await expect(
     page.getByText("Result unknown. Reload the preview before trying again."),

@@ -13,6 +13,7 @@ import (
 )
 
 func TestUnpricedUsageDelivery(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, media, wire, want string
 		setup                   func(*routing.Snapshot)

@@ -12,6 +12,7 @@ import (
 )
 
 func TestAffinityRefreshAndExpiry(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var b bindings
 		snap := new(routing.Snapshot)

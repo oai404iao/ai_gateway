@@ -21,6 +21,7 @@ type maintenanceSender func(*http.Request) (*http.Response, error)
 func (s maintenanceSender) RoundTrip(r *http.Request) (*http.Response, error) { return s(r) }
 
 func TestMaintenanceModels(t *testing.T) {
+	t.Parallel()
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.URL.RequestURI() != "/backend-api/codex/models?client_version=9.8.7" || r.Header.Get("Version") != "9.8.7" || r.Header.Get("Originator") != "configured" || r.UserAgent() != "configured/9.8.7" || r.Header.Get("Authorization") != "Bearer fixture" {
 			t.Error("wrong discovery request")
@@ -51,6 +52,7 @@ func TestMaintenanceModels(t *testing.T) {
 }
 
 func TestMaintenanceRejectedResponses(t *testing.T) {
+	t.Parallel()
 	send := func(status int, body string) maintenanceSender {
 		return func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -72,6 +74,7 @@ func TestMaintenanceRejectedResponses(t *testing.T) {
 }
 
 func TestMaintenanceExactFields(t *testing.T) {
+	t.Parallel()
 	send := func(body string) maintenanceSender {
 		return func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -114,6 +117,7 @@ func TestMaintenanceExactFields(t *testing.T) {
 }
 
 func TestImportedAndRotatedCredentialData(t *testing.T) {
+	t.Parallel()
 	jwt := func(raw string) string { return "h." + base64.RawURLEncoding.EncodeToString([]byte(raw)) + ".sig" }
 	access := jwt(`{"sub":"user-a","exp":1234,"https://api.openai.com/auth":{"chatgpt_account_is_fedramp":true}}`)
 	refresh := "fixture"
@@ -165,6 +169,7 @@ func TestImportedAndRotatedCredentialData(t *testing.T) {
 }
 
 func TestPartialReauthorization(t *testing.T) {
+	t.Parallel()
 	account, user := "org", "user"
 	previous := provider.Identity{Account: &account, User: &user}
 	incoming := provider.Tokens{Identity: provider.Identity{Account: &account}, ProviderData: []byte(`{"account_id":"org","is_fedramp":true}`)}
@@ -184,6 +189,7 @@ func TestPartialReauthorization(t *testing.T) {
 }
 
 func TestRedeemSpecificBenefit(t *testing.T) {
+	t.Parallel()
 	a := provider.Account{Credential: provider.Credential{Kind: "oauth", Token: "fixture", Data: CredentialData{}}}
 	send := maintenanceSender(func(r *http.Request) (*http.Response, error) {
 		var payload map[string]string

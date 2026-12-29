@@ -14,12 +14,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PG_IMAGE: &postgres postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
 
 jobs:
   changes:
-    name: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -28,53 +30,312 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Resolve changed files
+      - name: Check candidate and dependency changes
         id: areas
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PUSH_BASE_SHA: ${{ github.event.before }}
-          PUSH_HEAD_SHA: ${{ github.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          if [[ "$EVENT_NAME" == pull_request ]]; then
-            base="$PR_BASE_SHA"
-            head="$PR_HEAD_SHA"
+          candidate=$(git rev-parse HEAD)
+          echo "Run $GITHUB_RUN_ID PR=$PR base=$BASE head=$HEAD_SHA candidate=$candidate" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$candidate" == "$GITHUB_SHA" ]]
+          deps=true
+          if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]] && git cat-file -e "${BASE}^{commit}"; then
+            git diff --check "$BASE" "$HEAD_SHA" --
+            if git diff --quiet --no-renames "$BASE" "$HEAD_SHA" -- go.{mod,sum} transport/Cargo.{toml,lock} \
+                web/console/{package.json,pnpm-lock.yaml,pnpm-workspace.yaml} e2e/{requirements.txt,clients.json}; then
+              deps=false
+            else
+              [[ $? == 1 ]]
+            fi
           else
-            base="$PUSH_BASE_SHA"
-            head="$PUSH_HEAD_SHA"
+            echo '::warning::Missing baseline; assuming dependency changes'
+            git show --check --format= "$HEAD_SHA"
           fi
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
 
-          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            git ls-files > "$RUNNER_TEMP/changed-files"
-          else
-            git diff --check "$base" "$head" --
-            git diff --name-only "$base" "$head" -- > "$RUNNER_TEMP/changed-files"
+  go-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services: &database
+      postgres:
+        image: *postgres
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: ai_gateway
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ai_gateway -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - &checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &resources
+        name: Runner budget and tool versions
+        shell: bash
+        run: |
+          python3 scripts/ci_resources.py | tee -a "$GITHUB_ENV"
+          python3 --version
+          docker --version
+      - &go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - &go_paths
+        id: paths
+        run: |
+          go version
+          {
+            echo "version=$(go env GOVERSION)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "build=$(go env GOCACHE)"
+          } >> "$GITHUB_OUTPUT"
+      - &restore_go
+        id: go_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &go_dirs |
+            ${{ steps.paths.outputs.modules }}
+            ${{ steps.paths.outputs.build }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.version }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}
+      - &tag_postgres
+        name: Provide pinned short tag for isolated tests
+        run: docker tag "$PG_IMAGE" postgres:18.4-alpine
+      - run: make require-postgres test-go-race
+        env: &test_db
+          AI_GATEWAY_LEDGER_TEST_POSTGRES: postgres://ai_gateway:ci-test-password@127.0.0.1:5432/postgres?sslmode=disable
+          OAUTH_TEST_POSTGRES: '1'
+      - &save_go
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *go_dirs
+          key: ${{ steps.go_cache.outputs.cache-primary-key }}
+
+  go-normal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services: *database
+    steps:
+      - *checkout
+      - *resources
+      - *go
+      - *go_paths
+      - *restore_go
+      - *tag_postgres
+      - run: make require-postgres test-go-normal test-sqlite
+        env: *test_db
+      - *save_go
+
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *resources
+      - *go
+      - *go_paths
+      - *restore_go
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.23.0
+          run_install: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - &store
+        id: pnpm_store
+        run: |
+          node --version
+          pnpm --version
+          echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - &restore_pnpm
+        id: pnpm_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm_store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/console/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-${{ runner.arch }}-
+      - &install
+        id: install
+        run: pnpm --dir web/console install --frozen-lockfile
+      - run: make check-fast
+      - *save_go
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pnpm_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm_store.outputs.path }}
+          key: ${{ steps.pnpm_cache.outputs.cache-primary-key }}
+
+  console-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *resources
+      - *pnpm
+      - *node
+      - *store
+      - *restore_pnpm
+      - *install
+      - run: make test-console
+
+  console-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *resources
+      - *pnpm
+      - *node
+      - *store
+      - *restore_pnpm
+      - *install
+      - &restore_pw
+        id: pw_cache
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/console/pnpm-lock.yaml') }}
+      - &chromium
+        id: chromium
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm --dir web/console exec playwright install --with-deps chromium
+      - name: SPA scenarios
+        id: spa
+        run: |
+          export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/spa.json"
+          pnpm --dir web/console e2e --workers="$PW_WORKERS" --reporter=line,json
+      - name: Report first attempts and retries
+        if: ${{ !cancelled() && steps.spa.outcome != 'skipped' }}
+        run: |
+          if [[ ! -s "$RUNNER_TEMP/spa.json" ]]; then
+            echo '::warning::Missing Playwright JSON report'
+            exit 1
           fi
+          jq -r '"### SPA: \(.stats.expected) first pass, \(.stats.flaky) passed on retry, \(.stats.unexpected) failed, \(.stats.skipped) skipped",
+            (.. | objects | select(has("tests")) | .file as $file | .title as $title | .tests[] |
+            select(.results | length > 1) | "- \($file): \($title) · \([.results[].status] | join(" → "))")' \
+            "$RUNNER_TEMP/spa.json" >> "$GITHUB_STEP_SUMMARY"
+          jq -e '.stats.expected + .stats.flaky > 0' "$RUNNER_TEMP/spa.json" > /dev/null
+      - name: SPA failure evidence
+        if: ${{ failure() && steps.spa.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spa-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          path: web/console/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.pw_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.pw_cache.outputs.cache-primary-key }}
 
-          if grep -Eq '^(go\.(mod|sum)$|transport/Cargo\.(toml|lock)$|web/console/pnpm-lock\.yaml$|e2e/requirements\.txt$|e2e/clients\.json$)' "$RUNNER_TEMP/changed-files"; then
-            echo "deps=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "deps=false" >> "$GITHUB_OUTPUT"
-          fi
+  embedded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *resources
+      - *go
+      - *go_paths
+      - *restore_go
+      - *pnpm
+      - *node
+      - *store
+      - *restore_pnpm
+      - *install
+      - id: assets
+        run: make build-console
+      - run: make check-embedded
+      - id: gateway
+        if: ${{ !cancelled() && steps.assets.outcome == 'success' }}
+        run: make build-gateway
+      - id: postgres_image
+        if: ${{ !cancelled() && steps.gateway.outcome == 'success' }}
+        run: |
+          docker pull "$PG_IMAGE"
+          docker tag "$PG_IMAGE" postgres:18.4-alpine
+      - &python
+        id: python
+        name: Install system E2E dependencies
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/checks"
+          "$RUNNER_TEMP/checks/bin/python" -m pip install --require-hashes -r e2e/requirements.txt
+          echo "$RUNNER_TEMP/checks/bin" >> "$GITHUB_PATH"
+      - *restore_pw
+      - *chromium
+      - id: sqlite
+        if: ${{ !cancelled() && steps.gateway.outcome == 'success' && steps.chromium.outcome == 'success' && steps.python.outcome == 'success' }}
+        run: python3 e2e/run.py --backend sqlite --browser --output target/system-e2e/sqlite
+      - id: postgres
+        if: ${{ !cancelled() && steps.gateway.outcome == 'success' && steps.chromium.outcome == 'success' && steps.python.outcome == 'success' && steps.postgres_image.outcome == 'success' }}
+        run: python3 e2e/run.py --backend postgres --browser --output target/system-e2e/postgres
+      - id: parity
+        if: ${{ !cancelled() && steps.gateway.outcome == 'success' && steps.postgres_image.outcome == 'success' }}
+        run: make test-parity
+      - name: System test results
+        if: ${{ !cancelled() }}
+        run: |
+          echo '### Embedded: build ${{ steps.gateway.outcome }}, SQLite ${{ steps.sqlite.outcome }}, PostgreSQL ${{ steps.postgres.outcome }}, parity ${{ steps.parity.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+          missing=0
+          for db in sqlite postgres; do
+            if [[ ! -s target/system-e2e/$db/report.json ]]; then
+              echo "::warning::Missing $db system report"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - name: System reports and redacted log tails
+        if: ${{ !cancelled() && steps.gateway.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: system-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          path: |
+            target/system-e2e/*/report.json
+            target/system-e2e/*/*.log
+          if-no-files-found: warn
+          retention-days: 7
+      - *save_go
 
-  quality:
-    name: quality
-    uses: ./.github/workflows/reusable-quality.yml
-    with:
-      save_cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *resources
+      - *node
+      - *python
+      - run: python3 -m pip install PyYAML==6.0.3
+      - run: python3 scripts/test-ci.py
+      - run: scripts/test-release-automation.sh
+      - run: python3 -m unittest discover -s e2e
+      - run: node --test e2e/browser-checks.test.mjs
 
   transport:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - *checkout
+      - *resources
+      - *go
+      - *go_paths
+      - *restore_go
+      - run: cargo --version && rustc --version
       - run: make verify-transport
+      - *save_go
 
   dependency-review:
     name: dependency-review
@@ -96,7 +357,8 @@ jobs:
     env:
       DOCKER_BUILD_RECORD_UPLOAD: "false"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *resources
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -112,29 +374,27 @@ jobs:
             VERSION=ci
             REVISION=${{ github.sha }}
             SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
-      - run: docker run --rm ai-gateway:ci --version
+      - run: docker run --rm --pull=never --network=none ai-gateway:ci --version
 
   ci-gate:
     name: ci-gate
     if: ${{ always() }}
-    needs:
-      - changes
-      - quality
-      - transport
-      - dependency-review
-      - image
+    needs: [changes, dependency-review, static, console-unit, console-browser, go-normal, go-race, embedded, scripts, transport, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      CHANGES_RESULT: ${{ needs.changes.result }}
-      QUALITY_RESULT: ${{ needs.quality.result }}
-      TRANSPORT_RESULT: ${{ needs.transport.result }}
-      DEPENDENCY_REVIEW_RESULT: ${{ needs.dependency-review.result }}
-      IMAGE_RESULT: ${{ needs.image.result }}
+    permissions:
+      contents: read
+      actions: read
     steps:
+      - *checkout
       - name: Evaluate CI
         shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$TRANSPORT_RESULT" == success ]]
-          [[ "$CHANGES_RESULT" == success && "$QUALITY_RESULT" == success && "$IMAGE_RESULT" == success ]]
-          [[ "$DEPENDENCY_REVIEW_RESULT" == success || "$DEPENDENCY_REVIEW_RESULT" == skipped ]]
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"; then
+            echo '::warning::Job links unavailable'
+            echo '{"jobs":[]}' > "$RUNNER_TEMP/jobs.json"
+          fi
+          python3 scripts/ci_gate.py < "$RUNNER_TEMP/jobs.json" | tee -a "$GITHUB_STEP_SUMMARY"

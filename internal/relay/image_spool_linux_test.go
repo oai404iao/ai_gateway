@@ -59,6 +59,7 @@ func editRequest(t *testing.T, n int64) *http.Request {
 }
 
 func TestEditSpoolVolume(t *testing.T) {
+	t.Parallel()
 	var calls, received atomic.Int64
 	s := editService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -94,6 +95,7 @@ func TestEditSpoolVolume(t *testing.T) {
 }
 
 func TestEditSpoolCapture(t *testing.T) {
+	t.Parallel()
 	s := editService(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected dispatch") }))
 	ready, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	req := editRequest(t, 2<<20)
@@ -132,6 +134,7 @@ func TestEditSpoolCapture(t *testing.T) {
 }
 
 func TestEditSpoolConversionFailure(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                  string
 		input, limit, written int64
@@ -190,6 +193,7 @@ func TestEditSpoolConversionFailure(t *testing.T) {
 }
 
 func TestEditSpoolHeadroom(t *testing.T) {
+	t.Parallel()
 	s := editService(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected dispatch") }))
 	s.ImageDir = t.TempDir()
 	s.ImageSpool.MinFreeBytes = 1 << 62

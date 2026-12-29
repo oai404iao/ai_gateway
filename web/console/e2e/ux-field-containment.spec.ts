@@ -5,12 +5,7 @@ const identifier = "abcdefghijklmnopqrstuvwxyz".repeat(7);
 
 test.use({ viewport: { width: 320, height: 780 } });
 test.beforeEach(async ({ page }) => {
-  await mockConsoleApi(page);
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("admin@example.com");
-  await page.getByLabel("Password", { exact: true }).fill("synthetic-password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await mockConsoleApi(page, "admin");
 });
 
 async function expectInside(control: Locator, ancestor: string) {

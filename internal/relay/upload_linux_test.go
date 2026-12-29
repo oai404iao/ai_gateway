@@ -18,6 +18,7 @@ import (
 )
 
 func TestUploadTimeoutHTTP1(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	s.UploadIdleTimeout = 120 * time.Millisecond
 	s.ImageDir = t.TempDir()
@@ -72,6 +73,7 @@ func TestUploadTimeoutHTTP1(t *testing.T) {
 }
 
 func TestUploadTimeoutHTTP2(t *testing.T) {
+	t.Parallel()
 	earlyHTTP2(t, func(t *testing.T, url string) *relay.Service {
 		s := publicationService(t, url)
 		s.UploadIdleTimeout = 120 * time.Millisecond
@@ -80,6 +82,7 @@ func TestUploadTimeoutHTTP2(t *testing.T) {
 }
 
 func TestUploadProgress(t *testing.T) {
+	t.Parallel()
 	for _, proto := range []int{1, 2} {
 		t.Run(fmt.Sprint(proto), func(t *testing.T) {
 			const idle = 300 * time.Millisecond
@@ -175,6 +178,7 @@ func (w *deadlineTrace) SetReadDeadline(d time.Time) error {
 }
 
 func TestUploadWireDeadline(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	h := s.Handler()
 	defer s.Close()
@@ -208,6 +212,7 @@ func TestUploadWireDeadline(t *testing.T) {
 }
 
 func TestUploadHalfClose(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	h := s.Handler()
 	t.Cleanup(s.Close)

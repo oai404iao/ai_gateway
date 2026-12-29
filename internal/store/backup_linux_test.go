@@ -7,6 +7,7 @@ import (
 )
 
 func TestDatabaseBackupRestore(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	path := func(s string) string { return filepath.Join(root, s) }
 	if err := os.Mkdir(path("db"), 0700); err != nil {

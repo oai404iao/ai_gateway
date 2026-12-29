@@ -81,6 +81,7 @@ func (u *interruptedUpload) Read(p []byte) (int, error) {
 }
 
 func TestImageUploadReadFailure(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"partial", "response"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -146,6 +147,7 @@ func TestImageUploadReadFailure(t *testing.T) {
 }
 
 func TestImageLateUploadClose(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +191,7 @@ func TestImageLateUploadClose(t *testing.T) {
 }
 
 func TestImageUploadNotSent(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected dispatch") }))
 	defer srv.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -219,6 +222,7 @@ func TestImageUploadNotSent(t *testing.T) {
 }
 
 func TestImageUploadInterrupted(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"cancel", "upstream disconnect"} {
 		t.Run(reason, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

@@ -12,6 +12,7 @@ import (
 )
 
 func TestWSDownstreamIdle(t *testing.T) {
+	t.Parallel()
 	const idle = 250 * time.Millisecond
 	f := startRetirementWS(t, publicationService, func(s *relay.Service) { s.DownstreamWSIdle = idle })
 	active := f.dial(t, "local-parity-only")
@@ -46,6 +47,7 @@ func TestWSDownstreamIdle(t *testing.T) {
 }
 
 func TestWSInputResume(t *testing.T) {
+	t.Parallel()
 	f := newWSReload(t, publicationService)
 	f.turn(t, "", 1, 1, .006)
 	const resume = `{"type":"response.create","model":"client-model","previous_response_id":"resp1"}`
@@ -63,6 +65,7 @@ func TestWSInputResume(t *testing.T) {
 }
 
 func TestWSInputBoundary(t *testing.T) {
+	t.Parallel()
 	const n = 16 << 10
 	f := newRetirementWSWithLimit(t, singleSlotService, n)
 	create := retireCreate + strings.Repeat(" ", n-len(retireCreate))
@@ -106,6 +109,7 @@ func TestWSInputBoundary(t *testing.T) {
 }
 
 func TestWSInputPartial(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWSWithLimit(t, publicationService, 64<<10)
 	c := f.dial(t, "local-parity-only")
 	c.CloseRead(f.ctx)
@@ -163,6 +167,7 @@ func waitForRefusal(t *testing.T, f *retirementWS) {
 }
 
 func TestWSBusyDisconnect(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		refuse func(*testing.T, *retirementWS, *websocket.Conn)
@@ -192,6 +197,7 @@ func TestWSBusyDisconnect(t *testing.T) {
 }
 
 func TestWSBusyUnfinishedDelivery(t *testing.T) {
+	t.Parallel()
 	f, c, up := busyTurn(t)
 	unfinishedCreate(t, f, c)
 	waitForRefusal(t, f)
@@ -212,6 +218,7 @@ func TestWSBusyUnfinishedDelivery(t *testing.T) {
 }
 
 func TestWSBusyInterruptBeforeACK(t *testing.T) {
+	t.Parallel()
 	f, c, up := busyTurn(t)
 	f.send(t, c, retireResume+strings.Repeat(" ", 12<<10))
 	f.send(t, c, `{"type":"response.interrupt","response_id":"first"}`)
@@ -230,6 +237,7 @@ func TestWSBusyInterruptBeforeACK(t *testing.T) {
 }
 
 func TestWSInputShutdownBeforeACK(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, singleSlotService)
 	c, up := f.interrupt(t)
 	f.send(t, up, retireDone)

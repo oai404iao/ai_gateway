@@ -48,6 +48,7 @@ func loseCommitDB(t *testing.T, url string, armed *atomic.Bool) *sql.DB {
 }
 
 func TestPostgresLostCommitReply(t *testing.T) {
+	t.Parallel()
 	url := testutil.PostgresDSN(t)
 	db := openCrashFixture(t, url)
 	ctx := t.Context()
@@ -75,6 +76,7 @@ func TestPostgresLostCommitReply(t *testing.T) {
 }
 
 func TestAdmissionLostCommitReply(t *testing.T) {
+	t.Parallel()
 	url := testutil.PostgresDSN(t)
 	db := openCrashFixture(t, url)
 	e := seedTerminal(t, db)

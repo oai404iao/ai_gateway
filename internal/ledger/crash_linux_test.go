@@ -38,6 +38,7 @@ func admit(t *testing.T, db *sql.DB, sqlite bool, e *Event) {
 	faultCheck(t, new(Pipeline).Admit(t.Context(), db, sqlite, *e))
 }
 func TestSQLiteCrashDuringReplay(t *testing.T) {
+	t.Parallel()
 	if at := os.Getenv("GATEWAY_TEST_SQLITE_KILL_AT"); at != "" {
 		syscall.Umask(0077)
 		dir, err := os.Getwd()
@@ -119,6 +120,7 @@ func checkReplay(t *testing.T, db *sql.DB, sqlite bool, before ledgerState) {
 }
 
 func TestPostgresDisconnectBeforeCommit(t *testing.T) {
+	t.Parallel()
 	db := testutil.Postgres(t)
 	ctx := t.Context()
 	e := seedTerminal(t, db)
@@ -145,6 +147,7 @@ func TestPostgresDisconnectBeforeCommit(t *testing.T) {
 }
 
 func TestMissingFactsStopsAdmission(t *testing.T) {
+	t.Parallel()
 	db := testutil.SQLite(t)
 	ctx := t.Context()
 	e := seedTerminal(t, db)
@@ -161,6 +164,7 @@ func TestMissingFactsStopsAdmission(t *testing.T) {
 }
 
 func TestDatabaseIdentityStopsRetryAndAdmission(t *testing.T) {
+	t.Parallel()
 	db := testutil.Postgres(t)
 	ctx := t.Context()
 	e := seedTerminal(t, db)
@@ -186,6 +190,7 @@ func TestDatabaseIdentityStopsRetryAndAdmission(t *testing.T) {
 }
 
 func TestRetryBudget(t *testing.T) {
+	t.Parallel()
 	db := testutil.SQLite(t)
 	e := seedTerminal(t, db)
 	ctx := t.Context()

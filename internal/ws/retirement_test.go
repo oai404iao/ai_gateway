@@ -9,6 +9,7 @@ import (
 )
 
 func TestRetirementWakesHandoff(t *testing.T) {
+	t.Parallel()
 	for _, reason := range []string{"revoked", "limits", "collision", "age"} {
 		t.Run(reason, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

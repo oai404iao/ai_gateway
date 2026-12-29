@@ -13,6 +13,7 @@ import (
 )
 
 func TestDisableReportClassification(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

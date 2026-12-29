@@ -5,6 +5,8 @@ import {
   LOGICAL_CHANNEL,
   OPERATION_RULE,
   ROUTING_PROFILE,
+  UPSTREAM_ACCESS,
+  UPSTREAM_CREDENTIAL,
 } from "../src/test/fixtures";
 import { E2E_MODEL, mockConsoleApi } from "./mock-api";
 
@@ -75,6 +77,8 @@ async function prepare(page: Page) {
   });
   for (const [path, json] of Object.entries({
     models: directory,
+    "routing/accesses": [UPSTREAM_ACCESS],
+    "routing/upstream-credentials": [UPSTREAM_CREDENTIAL],
     "routing/logical-channels": [LOGICAL_CHANNEL],
     "routing/capabilities": [
       {
@@ -114,7 +118,9 @@ async function prepare(page: Page) {
     });
   }
   await page.goto("/login");
-  await page.locator("input[type=email]").fill("admin@example.com");
+  const emailInput = page.locator("input[type=email]");
+  await expect(emailInput).toBeVisible();
+  await emailInput.fill("admin@example.com");
   await page.locator("input[type=password]").fill("synthetic-password");
   await page.locator("button[type=submit]").click();
   await expect(page).toHaveURL("/");

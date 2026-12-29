@@ -46,6 +46,7 @@ func inputPost(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 }
 
 func TestInputIdentity(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := poolService(t, u.server(t, &u).URL)
@@ -105,6 +106,7 @@ func TestInputIdentity(t *testing.T) {
 }
 
 func TestInputStreaming(t *testing.T) {
+	t.Parallel()
 	t.Run("chunked", func(t *testing.T) {
 		streamingInput(t, func(b string) []byte { return []byte(b) }, func(b []byte) *http.Request {
 			r := inputRequest(bytes.NewReader(b))

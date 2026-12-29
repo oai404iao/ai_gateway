@@ -17,6 +17,7 @@ import (
 )
 
 func TestIndependentFinancialRetry(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("AI_GATEWAY_LEDGER_TEST_POSTGRES") == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
@@ -53,13 +54,18 @@ func TestIndependentFinancialRetry(t *testing.T) {
 			defer stopRetries()
 			wg.Go(func() { s.RunReload(ctx, 100*time.Millisecond) })
 			wg.Go(func() { s.RunRetries(schedule, ctx) })
-			var operation string
+			var waiter int
 			awaitBackground(t, func() bool {
-				check(t, s.DB.QueryRowContext(ctx, `SELECT coalesce(max(split_part(a.query,' ',1)),'')
- FROM pg_locks l JOIN pg_stat_activity a USING(pid)
- WHERE a.datname=current_database() AND l.relation=$1::text::regclass AND NOT l.granted`, blocked.table).Scan(&operation))
-				return operation != ""
+				check(t, s.DB.QueryRowContext(ctx, `SELECT coalesce((SELECT pid FROM pg_locks
+ WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
+ AND relation=$1::text::regclass AND NOT granted),0)`, blocked.table).Scan(&waiter))
+				return waiter != 0
 			})
+			var operation string
+			check(t, s.DB.QueryRowContext(ctx, `SELECT split_part(a.query,' ',1)
+ FROM pg_locks l JOIN pg_stat_activity a USING(pid)
+ WHERE a.pid=$1 AND a.datname=current_database() AND a.state='active'
+ AND l.relation=$2::text::regclass AND NOT l.granted`, waiter, blocked.table).Scan(&operation))
 			t.Logf("SQL %s waiting on %s, pending id=%s", operation, blocked.table, id)
 			if operation != blocked.operation {
 				t.Fatal(operation)
@@ -96,6 +102,7 @@ func awaitBackground(t *testing.T, ready func() bool) {
 }
 
 func TestShutdownRequestLogs(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	s.Handler()
 	defer s.Close()

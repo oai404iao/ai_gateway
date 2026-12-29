@@ -1,34 +1,23 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ConfigTemplateInput, ProxyTestInput } from "@/api/types";
 import { STORAGE_KEY, setCurrentLocale } from "@/app/i18n";
-import type { ProxyTestInput } from "@/api/types";
-import { PROXY, PROXY_TEST_RESULT } from "@/test/fixtures";
+import { CONFIG_TEMPLATE, CONFIG_TEMPLATE_DETAIL, PROXY, PROXY_TEST_RESULT } from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
+import { renderConsoleApp } from "@/test/render";
 
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
+beforeEach(seedAuthenticatedSession);
 
 afterEach(() => {
+  cleanup();
   window.localStorage.removeItem(STORAGE_KEY);
   setCurrentLocale("en-US");
 });
 
 describe("Proxy detail page", () => {
   it("identifies an existing proxy so hidden saved credentials can be reused", async () => {
-    seedAuthenticatedSession();
     let submitted: ProxyTestInput | undefined;
     server.use(
       http.post("/console/v1/network/proxies/test", async ({ request }) => {
@@ -37,7 +26,7 @@ describe("Proxy detail page", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/network/proxies/${PROXY.id}`);
+    renderConsoleApp(`/admin/network/proxies/${PROXY.id}`);
 
     expect(await screen.findByDisplayValue(PROXY.proxy_url)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /test proxy/i }));
@@ -50,7 +39,6 @@ describe("Proxy detail page", () => {
   });
 
   it("preserves unsaved form edits when window focus triggers a detail refetch", async () => {
-    seedAuthenticatedSession();
     let getCount = 0;
     server.use(
       http.get(`/console/v1/network/proxies/${PROXY.id}`, () => {
@@ -62,7 +50,7 @@ describe("Proxy detail page", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/network/proxies/${PROXY.id}`);
+    renderConsoleApp(`/admin/network/proxies/${PROXY.id}`);
 
     const nameInput = await screen.findByDisplayValue(PROXY.name);
     await user.clear(nameInput);
@@ -74,5 +62,34 @@ describe("Proxy detail page", () => {
 
     await waitFor(() => expect(getCount).toBeGreaterThanOrEqual(2));
     expect(nameInput).toHaveValue("Unsaved local proxy");
+  });
+});
+
+describe("ConfigTemplateDetailPage", () => {
+  it("loads and resubmits the stored template document", async () => {
+    let submitted: ConfigTemplateInput | undefined;
+    server.use(
+      http.put("/console/v1/transforms/templates/:id", async ({ request }) => {
+        submitted = (await request.json()) as ConfigTemplateInput;
+        return HttpResponse.json({
+          id: CONFIG_TEMPLATE.id,
+          correlation_id: "66666666-0000-0000-0000-000000000000",
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderConsoleApp(`/admin/transforms/templates/${CONFIG_TEMPLATE.id}`);
+
+    expect(await screen.findByDisplayValue(CONFIG_TEMPLATE.name)).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /json configuration/i }));
+    expect(screen.getByLabelText(/transform document json/i)).toHaveValue(
+      JSON.stringify(CONFIG_TEMPLATE_DETAIL.document, null, 2),
+    );
+    await user.click(screen.getByRole("button", { name: /save template/i }));
+
+    await waitFor(() => {
+      expect(submitted).toBeDefined();
+    });
+    expect(submitted?.document).toEqual(CONFIG_TEMPLATE_DETAIL.document);
   });
 });

@@ -10,6 +10,7 @@ import (
 )
 
 func TestAdvertisedHandshakeLimit(t *testing.T) {
+	t.Parallel()
 	f := start(t, 1, nil)
 	for _, limit := range []int64{16 << 20, 1 << 20} {
 		if limit != 16<<20 {

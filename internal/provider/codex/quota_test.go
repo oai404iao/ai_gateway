@@ -26,6 +26,7 @@ func readUsage(t *testing.T, body string) provider.QuotaSnapshot {
 }
 
 func TestUsageScopedWindows(t *testing.T) {
+	t.Parallel()
 	q := readUsage(t, `{
  "rate_limit":{"allowed":true,"limit_reached":false,
  "primary_window":{"used_percent":0,"limit_window_seconds":18000,"reset_at":1800000000},
@@ -46,6 +47,7 @@ func TestUsageScopedWindows(t *testing.T) {
 }
 
 func TestUsageIndependentResources(t *testing.T) {
+	t.Parallel()
 	q := readUsage(t, `{"rate_limit":{"allowed":false,"limit_reached":true},"credits":{"has_credits":true,"unlimited":false,"balance":"9007199254740993.000000000000001"},"rate_limit_reset_credits":{"available_count":2}}`)
 	raw, err := json.Marshal(q)
 	if err != nil {
@@ -73,6 +75,7 @@ func TestUsageIndependentResources(t *testing.T) {
 }
 
 func TestCreditEvidence(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ credits, want string }{
 		{`{"balance":"0.000000000000000001"}`, "available"},
 		{`{"balance":"-0.01","has_credits":true}`, "exhausted"},
@@ -90,6 +93,7 @@ func TestCreditEvidence(t *testing.T) {
 }
 
 func TestSpendControlLimitsOnlyCredits(t *testing.T) {
+	t.Parallel()
 	q := readUsage(t, `{"rate_limit":{"allowed":true,"limit_reached":false},"credits":{"balance":"42"},"spend_control":{"reached":false,"individual_limit":{"unit":"usd","limit":"9007199254740993.0001","used":"9007199254740993.0000","remaining_percent":1,"reset_at":1800000000}}}`)
 	if len(q.Limits) != 1 || len(q.Funding) != 2 || len(q.Funding[0].LimitIDs) != 0 || q.Funding[1].LimitIDs[0] != "spend_control" {
 		t.Fatalf("incorrect cap binding: %+v", q)
@@ -107,6 +111,7 @@ func TestSpendControlLimitsOnlyCredits(t *testing.T) {
 }
 
 func TestSpendControlUnitsAndWorkspaceDenial(t *testing.T) {
+	t.Parallel()
 	q := readUsage(t, `{"credits":{"balance":"9.99"},"spend_control":{"reached":false,"individual_limit":{"unit":"future","used":"8","limit":"25","remaining":"17","resets_at":1800000000}},"rate_limit_reached_type":{"type":"workspace_member_credits_depleted"}}`)
 	l := q.Limits[0]
 	if l.Unit.Kind != "unknown" || *l.Remaining != "17" || l.Period.ResetAt.Unix() != 1800000000 || q.Funding[0].Availability != "exhausted" {

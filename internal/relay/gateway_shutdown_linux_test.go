@@ -15,6 +15,7 @@ import (
 )
 
 func TestShutdownAfterPermit(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -44,6 +45,7 @@ func TestShutdownAfterPermit(t *testing.T) {
 }
 
 func TestShutdownBeforeDispatch(t *testing.T) {
+	t.Parallel()
 	s := editService(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected dispatch") }))
 	b := admissionBarrier{slog.DiscardHandler, make(chan struct{}), make(chan struct{})}
 	s.ProxyLog = slog.New(b)
@@ -84,6 +86,7 @@ func TestShutdownBeforeDispatch(t *testing.T) {
 }
 
 func TestShutdownUploadHTTP2(t *testing.T) {
+	t.Parallel()
 	earlyHTTP2(t, func(t *testing.T, url string) *relay.Service {
 		s := publicationService(t, url)
 		state := s.Runtime.State()
@@ -101,6 +104,7 @@ func TestShutdownUploadHTTP2(t *testing.T) {
 }
 
 func TestShutdownWhileWaitingAck(t *testing.T) {
+	t.Parallel()
 	f := newRetirementWS(t, publicationService)
 	a, b := f.dial(t, "local-parity-only"), f.dial(t, "second-local")
 	f.turn(t, a, 1, retireCreate, "", retireDone)

@@ -1,24 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp, renderConsolePage } from "@/test/render";
+import { SystemLoadPage } from "./system-load-page";
 import { http, HttpResponse } from "msw";
 import type { SystemLoadReport } from "@/api/types";
 import { SYSTEM_LOAD_REPORT } from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
-
-function renderApp() {
-  window.history.replaceState({}, "", "/admin/system-load");
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
 
 function expectMetric(label: string, value: string) {
   expect(screen.getByText(label).parentElement?.nextElementSibling?.textContent).toBe(value);
@@ -28,8 +16,9 @@ const spoolBudget = "Original uploads and converted files share the same capacit
 const spoolFailures = "Capacity, free space and I/O failures since process startup.";
 
 describe("SystemLoadPanel", () => {
+  beforeEach(seedAuthenticatedSession);
+
   it("pairs current usage with instance limits and separates process totals by reason", async () => {
-    seedAuthenticatedSession();
     const report: SystemLoadReport = {
       ...SYSTEM_LOAD_REPORT,
       runtime: {
@@ -68,7 +57,7 @@ describe("SystemLoadPanel", () => {
       },
     };
     server.use(http.get("/console/v1/system/load", () => HttpResponse.json(report)));
-    renderApp();
+    renderConsoleApp("/admin/system-load");
     await screen.findByText("In-flight requests");
     expectMetric("In-flight requests", "7 / 96");
     expectMetric("In-flight image requests", "1 / 2");
@@ -100,8 +89,7 @@ describe("SystemLoadPanel", () => {
 
   it("keeps missing limits and unknown readings distinct from zero on refresh", async () => {
     const user = userEvent.setup();
-    seedAuthenticatedSession();
-    renderApp();
+    renderConsoleApp("/admin/system-load");
     await screen.findByText("In-flight requests");
     expectMetric("In-flight requests", "7 / —");
     expectMetric("Active downstream sessions", "3 / —");
@@ -139,8 +127,7 @@ describe("SystemLoadPanel", () => {
   });
 
   it("separates HTTP resources, Go transports, connections and leases from Rust metrics", async () => {
-    seedAuthenticatedSession();
-    renderApp();
+    renderConsolePage("/admin/system-load", <SystemLoadPage />);
     await screen.findByText("Upstream HTTP pools");
     for (const [label, value] of [
       ["Active resources", "7"],
@@ -156,11 +143,10 @@ describe("SystemLoadPanel", () => {
   });
 
   it("shows unavailable HTTP metrics for older gateways", async () => {
-    seedAuthenticatedSession();
     const report = { ...SYSTEM_LOAD_REPORT };
     delete report.http_pool;
     server.use(http.get("/console/v1/system/load", () => HttpResponse.json(report)));
-    renderApp();
+    renderConsolePage("/admin/system-load", <SystemLoadPage />);
     await screen.findByText("Upstream HTTP pools");
     expect(screen.getByText("Active resources").nextElementSibling).toHaveTextContent(
       "Unavailable",
@@ -171,7 +157,6 @@ describe("SystemLoadPanel", () => {
   });
 
   it("distinguishes unavailable accounting counts from zero retries and log failures", async () => {
-    seedAuthenticatedSession();
     const report: SystemLoadReport = {
       ...SYSTEM_LOAD_REPORT,
       runtime: { ...SYSTEM_LOAD_REPORT.runtime, half_open_channels: null },
@@ -183,7 +168,7 @@ describe("SystemLoadPanel", () => {
       },
     };
     server.use(http.get("/console/v1/system/load", () => HttpResponse.json(report)));
-    renderApp();
+    renderConsolePage("/admin/system-load", <SystemLoadPage />);
     await screen.findByText("Accounting");
     for (const [label, value] of [
       ["Configuration Available", "Yes"],
@@ -207,8 +192,7 @@ describe("SystemLoadPanel", () => {
   });
 
   it("keeps legacy spool readings without claiming coverage of converted files or limits", async () => {
-    seedAuthenticatedSession();
-    renderApp();
+    renderConsolePage("/admin/system-load", <SystemLoadPage />);
 
     const title = await screen.findByText("Images edit body spool");
     const card = title.closest('[data-slot="card"]');

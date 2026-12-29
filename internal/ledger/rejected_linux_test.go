@@ -9,6 +9,7 @@ import (
 )
 
 func TestUndispatchedRecovery(t *testing.T) {
+	t.Parallel()
 	t.Run("SQLite", func(t *testing.T) {
 		checkUndispatchedRecovery(t, testutil.SQLite(t), true)
 	})

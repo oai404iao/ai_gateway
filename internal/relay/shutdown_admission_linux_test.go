@@ -34,6 +34,7 @@ func (c admissionCommit) Write(b []byte) (int, error) {
 }
 
 func TestShutdownAdmissionCommit(t *testing.T) {
+	t.Parallel()
 	raw := os.Getenv("AI_GATEWAY_LEDGER_TEST_POSTGRES")
 	if raw == "" {
 		t.Skip("requires disposable PostgreSQL")
@@ -115,6 +116,7 @@ func TestShutdownAdmissionCommit(t *testing.T) {
 }
 
 func TestShutdownErrorResponse(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{})
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)

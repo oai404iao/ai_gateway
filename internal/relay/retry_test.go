@@ -15,6 +15,7 @@ import (
 )
 
 func TestRetrySoftAffinity(t *testing.T) {
+	t.Parallel()
 	primary := &routing.Candidate{Provider: "general", ID: "primary", Group: "g", Weight: 1}
 	a := &routing.Candidate{Provider: "general", ID: "a", Group: "g", Priority: 1, Weight: 1, Strategy: "weighted_round_robin"}
 	b := *a
@@ -58,6 +59,7 @@ func TestRetrySoftAffinity(t *testing.T) {
 }
 
 func TestRetryDispatchBudget(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	cfg := new(routing.Settings)
 	cfg.Retry.Enabled = true
@@ -138,6 +140,7 @@ func TestRetryDispatchBudget(t *testing.T) {
 }
 
 func TestWSRetryOwnsPreparedInputAndObserver(t *testing.T) {
+	t.Parallel()
 	const body = `{"type":"response.create","model":"m"}`
 	q := &request{key: &routing.Key{Groups: []string{"g"}}, route: &routing.Route{Operation: "responses-ws"}}
 	q.intent.Operation = q.route.Operation

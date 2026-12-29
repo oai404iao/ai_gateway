@@ -681,11 +681,16 @@ function paginateMock<T>(items: T[], url: URL, includeTotal = false) {
   };
 }
 
-export async function mockConsoleApi(page: Page): Promise<void> {
-  let authenticated = false;
+const profiles = {
+  admin: ADMIN_PROFILE,
+  user: { user: E2E_USER, access_token: "e2e-user-token" },
+};
+
+export async function mockConsoleApi(page: Page, refreshAs?: keyof typeof profiles): Promise<void> {
   let resetCredits = 2;
   const oauthCredential = { ...E2E_CODEX_CREDENTIAL };
-  let session: { user: ConsoleUser & ConsoleProfile; access_token: string } = ADMIN_PROFILE;
+  let session: { user: ConsoleUser & ConsoleProfile; access_token: string } | undefined =
+    refreshAs && profiles[refreshAs];
   const issuedSession = () => ({ ...session, token_type: "Bearer", expires_in: 900 });
   const sessions = structuredClone(E2E_SESSIONS);
   await page.route("**/console/v1/**", (route: Route) => {
@@ -694,16 +699,12 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     const path = url.pathname;
 
     if (path === "/console/v1/auth/login" && method === "POST") {
-      // The SPA stores the access token from the response body. This in-memory
-      // flag stands in for the HttpOnly refresh cookie after a full reload.
       const input = route.request().postDataJSON() as { email?: string };
       if (input.email === TEMPORARY_PASSWORD_PROFILE.user.email)
         session = TEMPORARY_PASSWORD_PROFILE;
-      else if (input.email === E2E_USER.email)
-        session = { user: E2E_USER, access_token: "e2e-user-token" };
+      else if (input.email === E2E_USER.email) session = profiles.user;
       else if (input.email === ADMIN_PROFILE.user.email) session = ADMIN_PROFILE;
       else return route.fulfill({ status: 401, json: { error: "Unauthorized" } });
-      authenticated = true;
       return route.fulfill({ json: issuedSession() });
     }
     if (path === "/console/v1/auth/register" && method === "POST") {
@@ -712,28 +713,22 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         user: { ...E2E_USER, email, display_name },
         access_token: "e2e-registered-user-token",
       };
-      authenticated = true;
       return route.fulfill({ json: issuedSession() });
     }
     if (path === "/console/v1/auth/refresh" && method === "POST") {
-      if (authenticated) {
+      if (session) {
         return route.fulfill({ json: issuedSession() });
       }
-      // Start unauthenticated so the login page renders; the login or
-      // registration POST above establishes the mocked refresh session.
       return route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
       });
     }
-    if (
-      !authenticated ||
-      route.request().headers().authorization !== `Bearer ${session.access_token}`
-    ) {
+    if (!session || route.request().headers().authorization !== `Bearer ${session.access_token}`) {
       return route.fulfill({ status: 401, json: { error: "Unauthorized" } });
     }
     if (path === "/console/v1/auth/logout" && method === "POST") {
-      authenticated = false;
+      session = undefined;
       return route.fulfill({ status: 204 });
     }
     if (path === "/console/v1/auth/complete-password-reset" && method === "POST") {
@@ -750,7 +745,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     if (targetSession && method === "DELETE") {
       targetSession.state = "revoked";
       targetSession.revoked_at = "2026-07-28T12:00:00.000Z";
-      if (targetSession.is_current) authenticated = false;
+      if (targetSession.is_current) session = undefined;
       return route.fulfill({ status: 204 });
     }
     if (path === "/console/v1/me/usage" && method === "GET") {

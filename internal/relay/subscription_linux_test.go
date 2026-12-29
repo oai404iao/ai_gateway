@@ -35,6 +35,7 @@ func subscriptionPost(t *testing.T, endpoint, session string) int {
 }
 
 func TestSubscriptionRoute(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Workspace-ID") != "abc" || r.Header.Get("Authorization") != "Bearer mock-access" {
@@ -85,6 +86,7 @@ func TestSubscriptionRoute(t *testing.T) {
 }
 
 func TestWSPrivateIdentity(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var connections, creates atomic.Int32
@@ -150,6 +152,7 @@ func TestWSPrivateIdentity(t *testing.T) {
 }
 
 func TestStrictCredentialRebind(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)

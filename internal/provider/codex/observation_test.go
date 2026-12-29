@@ -9,6 +9,7 @@ import (
 )
 
 func TestPassiveErrors(t *testing.T) {
+	t.Parallel()
 	p := Provider{}
 	for _, tc := range []struct {
 		status     int
@@ -42,6 +43,7 @@ func TestPassiveErrors(t *testing.T) {
 }
 
 func TestBalanceIsNotRequestCost(t *testing.T) {
+	t.Parallel()
 	h := http.Header{"X-Codex-Credits-Balance": {"3.25"}}
 	f := upstream.Facts{TerminalFrame: `{"response":{"usage_metadata":{"amount":"0.25"}}}`}
 	if got := provider.ObserveFunding(Provider{}, h, f); got != (provider.FundingObservation{}) {
@@ -50,6 +52,7 @@ func TestBalanceIsNotRequestCost(t *testing.T) {
 }
 
 func TestSpecificQuotaTypePreservesErrorCode(t *testing.T) {
+	t.Parallel()
 	p := Provider{}
 	f := p.Observer("responses-ws", true).WebSocket([]byte(`{"type":"error","error":{"type":"workspace_member_credits_depleted","code":"usage_limit_reached"}}`))
 	if f.Terminal != "failed" || f.ErrorCode != "usage_limit_reached" || provider.ClassifyError(p, 429, f.FailureCode()) != "credits" {
@@ -58,6 +61,7 @@ func TestSpecificQuotaTypePreservesErrorCode(t *testing.T) {
 }
 
 func TestUsageLimitTypeWithUnknownCode(t *testing.T) {
+	t.Parallel()
 	p := Provider{}
 	body := []byte(`{"type":"error","error":{"type":"usage_limit_reached","code":"different_code"}}`)
 	obs := p.Observer("responses", false)
@@ -74,6 +78,7 @@ func TestUsageLimitTypeWithUnknownCode(t *testing.T) {
 }
 
 func TestUsageSources(t *testing.T) {
+	t.Parallel()
 	const usage = `"usage":{"input_tokens":4,"output_tokens":1,"codex_rollout_budget_units":"bad"}`
 	for body, want := range map[string]string{
 		`"response":{"id":"ok"},` + usage:                                                         "final",

@@ -135,6 +135,7 @@ func reply(ctx context.Context, c *websocket.Conn, msg string) {
 }
 
 func TestContinuationAndIsolation(t *testing.T) {
+	t.Parallel()
 	f := start(t, 3, reply)
 	a := f.connect(t, "A")
 	f.send(t, a, create)
@@ -198,6 +199,7 @@ func TestInterruptMetadata(t *testing.T) {
 }
 
 func TestInterrupt(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"early", "late", "detached", "wrong"} {
 		t.Run(mode, func(t *testing.T) {
 			f := start(t, 2, func(ctx context.Context, c *websocket.Conn, msg string) {
@@ -259,6 +261,7 @@ func TestInterrupt(t *testing.T) {
 }
 
 func TestNoPoolAndCancellation(t *testing.T) {
+	t.Parallel()
 	f := start(t, 0, reply)
 	c := f.connect(t, "A")
 	for i := 0; i < 2; i++ {
@@ -302,6 +305,7 @@ func (d *dispatchDialer) Write(ctx context.Context, kind websocket.MessageType, 
 }
 
 func TestDispatchOnContinuation(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	f := &fixture{ctx: ctx, results: make(chan ws.Result, 4)}
@@ -359,6 +363,7 @@ func TestDispatchOnContinuation(t *testing.T) {
 }
 
 func TestCollisionIsNeverDispatched(t *testing.T) {
+	t.Parallel()
 	f := start(t, 3, reply)
 	c := f.connect(t, "A")
 	for _, msg := range []string{create, strings.Replace(create, "test", "other", 1)} {
@@ -409,6 +414,7 @@ func TestCollisionDuringPermit(t *testing.T) {
 }
 
 func TestCompletedInterruptAndShutdown(t *testing.T) {
+	t.Parallel()
 	f := start(t, 1, func(ctx context.Context, c *websocket.Conn, msg string) {
 		c.Write(ctx, websocket.MessageText, []byte(created))
 		reply(ctx, c, msg)
@@ -430,6 +436,7 @@ func TestCompletedInterruptAndShutdown(t *testing.T) {
 }
 
 func TestWSDrainLimits(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, reason string }{
 		{"timeout", "timeout"}, {"bytes", "bytes"}, {"fragment", "bytes"}, {"events", "events"}, {"shutdown", "shutdown"},
 	} {
@@ -520,6 +527,7 @@ func pendingInterrupt(t *testing.T, onDrain func(), gate *gatedDialer) (*fixture
 }
 
 func TestCompletedBeforeInterruptAck(t *testing.T) {
+	t.Parallel()
 	complete := func(t *testing.T) (*fixture, *websocket.Conn, *websocket.Conn) {
 		t.Helper()
 		f, c, up := pendingInterrupt(t, nil, nil)
@@ -586,6 +594,7 @@ func TestCompletedBeforeInterruptAck(t *testing.T) {
 }
 
 func TestInterruptDrain(t *testing.T) {
+	t.Parallel()
 	const incomplete = `{"type":"response.incomplete","response":{"id":"resp1","incomplete_details":{"reason":"interrupted"},"usage":{"input_tokens":4,"output_tokens":1}}}`
 	const metadata = `{"type":"response.metadata","response_id":"resp1"}`
 	for _, tc := range []struct {
@@ -678,6 +687,7 @@ func (c *gatedConn) Close() error {
 }
 
 func TestInterruptWriteDisconnect(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"delivered", "write_error", "timeout", "shutdown"} {
 		t.Run(name, func(t *testing.T) {
 			gate := &gatedDialer{release: make(chan error, 1), closed: make(chan struct{})}

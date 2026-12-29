@@ -30,11 +30,11 @@ func TestGateway(t *testing.T) {
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build gateway: %v %s", err, out)
 	}
-	t.Run("Arguments", func(t *testing.T) { gatewayArguments(t, binary) })
-	t.Run("Startup", func(t *testing.T) { gatewayStartup(t, binary) })
-	t.Run("Grace", func(t *testing.T) { gatewayGrace(t, binary) })
-	t.Run("Force", func(t *testing.T) { gatewayForce(t, binary) })
-	t.Run("SettlementShutdown", func(t *testing.T) { gatewaySettlementShutdown(t, binary) })
+	t.Run("Arguments", func(t *testing.T) { t.Parallel(); gatewayArguments(t, binary) })
+	t.Run("Startup", func(t *testing.T) { t.Parallel(); gatewayStartup(t, binary) })
+	t.Run("Grace", func(t *testing.T) { t.Parallel(); gatewayGrace(t, binary) })
+	t.Run("Force", func(t *testing.T) { t.Parallel(); gatewayForce(t, binary) })
+	t.Run("SettlementShutdown", func(t *testing.T) { t.Parallel(); gatewaySettlementShutdown(t, binary) })
 }
 
 func check(t *testing.T, err error) {

@@ -20,6 +20,7 @@ import (
 )
 
 func TestObservationBackpressure(t *testing.T) {
+	t.Parallel()
 	var u numberedUpstream
 	u.token.Store("local-mock-only")
 	s := singleSlotService(t, u.server(t, &u).URL)
@@ -81,6 +82,7 @@ func TestObservationBackpressure(t *testing.T) {
 }
 
 func TestFinancialFailurePausesAdmission(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

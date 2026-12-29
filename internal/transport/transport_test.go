@@ -24,6 +24,7 @@ import (
 
 func TestNative(t *testing.T) { contract(t, Options{}) }
 func TestRust(t *testing.T) {
+	t.Parallel()
 	bin := os.Getenv("GATEWAY_TRANSPORT_BIN")
 	if bin == "" {
 		t.Skip("set GATEWAY_TRANSPORT_BIN to run against the Rust executable")
@@ -500,6 +501,7 @@ func preHeader(t *testing.T, tr *Transport) {
 }
 
 func TestRustIPCEOF(t *testing.T) {
+	t.Parallel()
 	socket := filepath.Join(t.TempDir(), "t.sock")
 	l, err := net.Listen("unix", socket)
 	if err != nil {
@@ -523,6 +525,7 @@ func TestRustIPCEOF(t *testing.T) {
 }
 
 func TestHTTP2UploadReset(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor != 2 {
 			t.Errorf("want HTTP/2, got %s", r.Proto)

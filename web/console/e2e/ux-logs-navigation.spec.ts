@@ -2,15 +2,6 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { E2E_SYSTEM_REQUEST_LOG, E2E_USER, mockConsoleApi } from "./mock-api";
 
-async function login(page: Page, email = "admin@example.com") {
-  await mockConsoleApi(page);
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill("synthetic-password");
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
-
 function dock(page: Page) {
   return page.getByRole("navigation", { name: "Mobile navigation" });
 }
@@ -37,7 +28,7 @@ test.describe("mobile navigation", () => {
   test("opens management and settings from the page finder; Escape returns to the opener", async ({
     page,
   }) => {
-    await login(page);
+    await mockConsoleApi(page, "admin");
     await page.goto("/admin/models");
     await expect(
       page.getByRole("heading", { level: 1, name: "Model configuration" }),
@@ -77,7 +68,7 @@ test.describe("mobile navigation", () => {
   test("canceling a dirty navigation keeps the draft; confirming a dock link moves to its content", async ({
     page,
   }) => {
-    await login(page);
+    await mockConsoleApi(page, "admin");
     await page.goto("/admin/system/upstream");
     const timeout = page.getByLabel("Connect timeout (seconds)");
     await timeout.fill("23");
@@ -105,7 +96,7 @@ test.describe("mobile request logs", () => {
   for (const scope of ["personal", "system"] as const) {
     test(`${scope}: recent rows, applied filters, and keyboard details`, async ({ page }) => {
       const personal = scope === "personal";
-      await login(page, personal ? E2E_USER.email : undefined);
+      await mockConsoleApi(page, personal ? "user" : "admin");
       const path = personal ? "/usage/request-logs" : "/admin/request-logs";
       const api = personal ? "/console/v1/me/request-logs" : "/console/v1/request-logs";
       const first = {
@@ -126,6 +117,9 @@ test.describe("mobile request logs", () => {
         (url) => url.pathname === api,
         async (route) => {
           expect(route.request().method()).toBe("GET");
+          expect(route.request().headers().authorization).toBe(
+            personal ? "Bearer e2e-user-token" : "Bearer e2e-mock-access-token",
+          );
           const params = new URL(route.request().url()).searchParams;
           queries.push(params);
           const rows = [first, second].filter(
@@ -225,7 +219,7 @@ test.describe("mobile request logs", () => {
 test("request log exports respect routing scope and escape CSV formulas without changing JSONL", async ({
   page,
 }) => {
-  await login(page);
+  await mockConsoleApi(page, "admin");
   const log = { ...E2E_SYSTEM_REQUEST_LOG, response_model: "=SUM(1,2)", session_id: "=1+2" };
   await page.route(
     (url) => ["/console/v1/request-logs", "/console/v1/me/request-logs"].includes(url.pathname),
@@ -266,7 +260,7 @@ test("desktop request logs retain the comparison table without growing for long 
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
-  await login(page);
+  await mockConsoleApi(page, "admin");
   const longModel = "synthetic-provider/" + "unbroken-model-identifier".repeat(16);
   await page.route(
     (url) => url.pathname === "/console/v1/request-logs",
@@ -336,7 +330,7 @@ function tableLayout(table: Locator) {
 test("system log columns share the table width and keep the action reachable in the split inspector", async ({
   page,
 }) => {
-  await login(page);
+  await mockConsoleApi(page, "admin");
   await page.goto("/admin/request-logs");
   const table = page.getByRole("table");
   const details = table.getByRole("button", { name: "View details" });
@@ -403,7 +397,7 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({
 }, testInfo) => {
   await page.setViewportSize({ width: 1618, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
-  await login(page);
+  await mockConsoleApi(page, "admin");
   await page.addInitScript(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
   await page.route(
     (url) => url.pathname === "/console/v1/request-logs",
@@ -452,7 +446,7 @@ test("opening the stacked inspector from a later row brings its controls into vi
   page,
 }) => {
   await page.setViewportSize({ width: 820, height: 650 });
-  await login(page);
+  await mockConsoleApi(page, "admin");
   const rows = Array.from({ length: 18 }, (_, i) => ({
     ...E2E_SYSTEM_REQUEST_LOG,
     id: `00000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`,
@@ -480,7 +474,7 @@ test("opening the stacked inspector from a later row brings its controls into vi
 test("request logs paginate past 100 rows with cursor pagination and remote-search filters", async ({
   page,
 }) => {
-  await login(page);
+  await mockConsoleApi(page, "admin");
   const allRows = Array.from({ length: 120 }, (_, i) => ({
     ...E2E_SYSTEM_REQUEST_LOG,
     id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
@@ -559,7 +553,7 @@ test("request logs paginate past 100 rows with cursor pagination and remote-sear
 });
 
 test("admin sees lifecycle without raw capture after a retry and disconnect", async ({ page }) => {
-  await login(page);
+  await mockConsoleApi(page, "admin");
   const log = {
     ...E2E_SYSTEM_REQUEST_LOG,
     outcome: "cancelled",

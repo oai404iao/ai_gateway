@@ -13,10 +13,12 @@ import (
 )
 
 func TestTerminalPersistence(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { checkPersistence(t, testutil.SQLite(t), true) })
 }
 
 func TestPostgresTerminalPersistence(t *testing.T) {
+	t.Parallel()
 	checkPersistence(t, testutil.Postgres(t), false)
 }
 

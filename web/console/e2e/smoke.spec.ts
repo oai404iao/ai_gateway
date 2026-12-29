@@ -15,6 +15,7 @@ import {
   E2E_USER,
   mockConsoleApi,
 } from "./mock-api";
+import { signIn } from "./sign-in";
 
 function topNav(page: Page) {
   return page.getByRole("navigation", { name: "Console navigation" });
@@ -38,10 +39,7 @@ test.describe("Console SPA smoke", () => {
   test("management opens the model workspace and its price sync tab", async ({ page }) => {
     await mockConsoleApi(page);
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await page
       .getByRole("navigation", { name: "Switch workspace" })
       .getByRole("link", { name: "Admin", exact: true })
@@ -64,12 +62,11 @@ test.describe("Console SPA smoke", () => {
   }) => {
     await mockConsoleApi(page);
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await page.goto("/admin/models");
-    await page.getByRole("button", { name: `Edit ${E2E_MODEL.display_name}` }).click();
+    const editModel = page.getByRole("button", { name: `Edit ${E2E_MODEL.display_name}` });
+    await expect(editModel).toBeVisible();
+    await editModel.click();
 
     const drawer = page.getByRole("complementary", { name: E2E_MODEL.display_name });
     await expect(drawer).toBeVisible();
@@ -108,13 +105,12 @@ test.describe("Console SPA smoke", () => {
 
   test("an administrator permanently deletes a pricing model", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await page.goto(`/admin/models/${E2E_MODEL.id}`);
 
-    await page.getByRole("button", { name: "Delete client model" }).click();
+    const deleteModel = page.getByRole("button", { name: "Delete client model" });
+    await expect(deleteModel).toBeVisible();
+    await deleteModel.click();
     const dialog = page.getByRole("alertdialog", {
       name: "Delete client model?",
     });
@@ -156,11 +152,7 @@ test.describe("Console SPA smoke", () => {
     page,
   }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-
-    await page.getByLabel(/email/i).fill("reset@example.com");
-    await page.getByLabel(/^password$/i).fill("AGW-temporary-password");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page, { email: "reset@example.com", password: "AGW-temporary-password" });
 
     await expect(page).toHaveURL(/\/change-password/);
     await expect(page.getByText("Set a new password")).toBeVisible();
@@ -248,10 +240,7 @@ test.describe("Console SPA smoke", () => {
 
   test("API keys stay masked until explicitly revealed", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await topNav(page).getByRole("link", { name: "API keys", exact: true }).click();
 
     await expect(page.getByRole("textbox", { name: "API host" })).toHaveValue(
@@ -278,10 +267,7 @@ test.describe("Console SPA smoke", () => {
 
   test("a user can permanently delete an API key", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await topNav(page).getByRole("link", { name: "API keys", exact: true }).click();
     await page.getByText(E2E_API_KEY.name, { exact: true }).click();
     await expect(page.getByRole("button", { name: "Delete API key" })).toBeVisible();
@@ -303,10 +289,7 @@ test.describe("Console SPA smoke", () => {
     page,
   }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await expect(page).toHaveURL("/");
     await page.evaluate(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
     await page.setViewportSize({ width: 390, height: 844 });
@@ -342,10 +325,7 @@ test.describe("Console SPA smoke", () => {
     page,
   }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await page.goto(`/admin/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}`);
 
     await expect(page.getByRole("button", { name: "Delete channel" })).toBeVisible();
@@ -368,10 +348,7 @@ test.describe("Console SPA smoke", () => {
 
   test("users can only read sanitized subscription quota windows", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill(E2E_USER.email);
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page, { email: E2E_USER.email });
     await topNav(page).getByRole("link", { name: "Subscription quotas", exact: true }).click();
 
     await expect(page).toHaveURL(/\/quotas/);
@@ -411,10 +388,7 @@ test.describe("Console SPA smoke", () => {
     page,
   }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await expect(page).toHaveURL("/");
     await page.evaluate((path) => {
       window.history.pushState({}, "", path);
@@ -442,10 +416,7 @@ test.describe("Console SPA smoke", () => {
 
   test("users can identify and revoke a specific login session", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await accountPage(page, "Login sessions");
 
     await expect(page).toHaveURL(/\/account\/sessions/);
@@ -477,10 +448,7 @@ test.describe("Console SPA smoke", () => {
 
   test("administrators can test a proxy draft and inspect its egress IP", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await expect(page).toHaveURL("/");
     await page.evaluate((path) => {
       window.history.pushState({}, "", path);
@@ -512,10 +480,7 @@ test.describe("Console SPA smoke", () => {
     page,
   }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await expect(page).toHaveURL("/");
     await managementPage(page, "System settings");
     const settingsNav = page.getByRole("navigation", { name: "System settings navigation" });
@@ -565,10 +530,7 @@ test.describe("Console SPA smoke", () => {
 
   test("administrators browse logical identities and edit canonical groups", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await expect(page).toHaveURL("/");
     await page.evaluate((path) => {
       window.history.pushState({}, "", path);
@@ -610,10 +572,7 @@ test.describe("Console SPA smoke", () => {
 
   test("administrators can inspect and batch-update a Codex OAuth credential", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await expect(page).toHaveURL("/");
     await page.evaluate((path) => {
       window.history.pushState({}, "", path);
@@ -732,10 +691,7 @@ test.describe("Console SPA smoke", () => {
 
   test("all users can open the Channel group status page", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await topNav(page).getByRole("link", { name: "Channel group status", exact: true }).click();
 
     await expect(page).toHaveURL(/\/channel-group-status/);
@@ -747,10 +703,7 @@ test.describe("Console SPA smoke", () => {
     page,
   }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
 
     await topNav(page).getByRole("link", { name: "Usage", exact: true }).click();
     await expect(page).toHaveURL(/\/statistics/);
@@ -802,10 +755,7 @@ test.describe("Console SPA smoke", () => {
     page,
   }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
 
     await topNav(page).getByRole("link", { name: "Request logs" }).click();
     await expect(page).toHaveURL(/\/usage\/request-logs/);
@@ -919,10 +869,7 @@ test.describe("Console SPA smoke", () => {
 
   test("regular users can read the spend leaderboard in rank order", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("batch-user@example.test");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page, { email: "batch-user@example.test" });
     await topNav(page).getByRole("link", { name: "Spend leaderboard", exact: true }).click();
 
     await expect(page).toHaveURL(/\/leaderboard/);
@@ -938,10 +885,7 @@ test.describe("Console SPA smoke", () => {
 
   test("users choose API key targets and per-key limits", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await topNav(page).getByRole("link", { name: "API keys", exact: true }).click();
     await page.getByRole("button", { name: "New API key" }).click();
 
@@ -990,10 +934,7 @@ test.describe("Console SPA smoke", () => {
 
   test("administrators batch-adjust selected user balances", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await managementPage(page, "Users");
 
     await page.getByRole("checkbox", { name: "Select Batch User" }).check();
@@ -1027,10 +968,7 @@ test.describe("Console SPA smoke", () => {
 
   test("administrators manage a user's personal WebSocket setting", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await managementPage(page, "Users");
     await page.getByRole("button", { name: `Edit ${E2E_USER.display_name}`, exact: true }).click();
     const properties = page.getByRole("complementary", { name: E2E_USER.display_name });
@@ -1043,10 +981,7 @@ test.describe("Console SPA smoke", () => {
 
   test("administrators create reusable registration invitation codes", async ({ page }) => {
     await mockConsoleApi(page);
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("admin@example.com");
-    await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-    await page.getByRole("button", { name: /sign in/i }).click();
+    await signIn(page);
     await managementPage(page, "Registration Codes");
     await page.getByRole("button", { name: "New registration code" }).click();
 
@@ -1089,10 +1024,7 @@ test("subscription credentials honor the registry on desktop and mobile", async 
       ],
     }),
   );
-  await page.goto("/login");
-  await page.getByLabel(/email/i).fill("admin@example.com");
-  await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await signIn(page);
   await expect(page).toHaveURL("/");
   await managementPage(page, "Upstream credentials");
   await page.getByRole("tab", { name: SUBSCRIPTION.display_name }).click();

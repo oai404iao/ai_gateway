@@ -18,6 +18,7 @@ import (
 )
 
 func TestPersistedErrorSummary(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, protocol         string
 		status                 int

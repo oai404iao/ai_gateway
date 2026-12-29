@@ -1,31 +1,25 @@
-import { describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp, renderConsolePage } from "@/test/render";
 import type { SystemSettingsSectionPatch } from "@/api/types";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import { SYSTEM_SETTINGS } from "@/test/fixtures";
+import { SETTINGS_SECTIONS, type SettingsSection } from "./settings-sections";
+import { SystemPage } from "./system-page";
 
-function renderApp(section = "upstream") {
-  const path = section ? `/admin/system/${section}` : "/admin/system";
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+function renderSettings(section: SettingsSection = "upstream") {
+  const { label } = SETTINGS_SECTIONS.find(({ id }) => id === section)!;
+  renderConsolePage(`/admin/system/${section}`, <SystemPage section={section} label={label} />);
 }
 
 describe("SystemPage", () => {
+  beforeEach(seedAuthenticatedSession);
+
   it("opens only the selected settings category", async () => {
-    seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderApp("general");
+    renderConsoleApp("/admin/system/general");
     expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/admin/system/general");
     const sidebar = within(screen.getByRole("navigation", { name: "Management navigation" }));
@@ -61,7 +55,6 @@ describe("SystemPage", () => {
   });
 
   it("redirects /admin/system to general, switches sections via internal nav, and patches only the active section", async () => {
-    seedAuthenticatedSession();
     let patchedSection: string | null = null;
     let patchedBody: SystemSettingsSectionPatch | null = null;
     let ifMatch: string | null = null;
@@ -78,7 +71,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("");
+    renderConsoleApp("/admin/system");
     expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/admin/system/general");
 
@@ -130,7 +123,6 @@ describe("SystemPage", () => {
   });
 
   it("reloads the complete settings and ETag after an edit conflict", async () => {
-    seedAuthenticatedSession();
     const { updated_at: oldVersion, ...original } = SYSTEM_SETTINGS;
     const latest = {
       ...original,
@@ -166,7 +158,7 @@ describe("SystemPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp();
+    renderSettings();
     const timeout = await screen.findByLabelText("Connect timeout (seconds)");
     await user.clear(timeout);
     await user.type(timeout, "12");
@@ -207,7 +199,6 @@ describe("SystemPage", () => {
   });
 
   it("persists database-backed forwarding settings with its ETag", async () => {
-    seedAuthenticatedSession();
     let section: string | null = null;
     let received: unknown;
     let ifMatch: string | null = null;
@@ -223,7 +214,7 @@ describe("SystemPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp();
+    renderSettings();
 
     const connectTimeout = await screen.findByLabelText("Connect timeout (seconds)");
     await user.click(screen.getByRole("combobox", { name: "Maintenance transport" }));
@@ -257,9 +248,8 @@ describe("SystemPage", () => {
   });
 
   it("rejects zero as a response-header timeout", async () => {
-    seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderApp();
+    renderSettings();
 
     const input = await screen.findByLabelText("Response header timeout (seconds)");
     await user.clear(input);
@@ -271,9 +261,8 @@ describe("SystemPage", () => {
   });
 
   it("bounds automatic retries after the initial attempt", async () => {
-    seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderApp("reliability");
+    renderSettings("reliability");
 
     const maximumRetries = await screen.findByLabelText("Maximum retries");
     await user.clear(maximumRetries);
@@ -286,9 +275,8 @@ describe("SystemPage", () => {
   });
 
   it("rejects rate limits as automatic disable triggers", async () => {
-    seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderApp("reliability");
+    renderSettings("reliability");
 
     const statuses = await screen.findByLabelText("HTTP error status codes");
     await user.clear(statuses);
@@ -299,7 +287,6 @@ describe("SystemPage", () => {
   });
 
   it("parses retryable upstream statuses into candidate failover policy", async () => {
-    seedAuthenticatedSession();
     let section: string | null = null;
     let received: { request_retry?: { retryable_status_codes?: number[] } } | undefined;
     let releaseResponse!: () => void;
@@ -320,7 +307,7 @@ describe("SystemPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("reliability");
+    renderConsoleApp("/admin/system/reliability");
 
     const statuses = await screen.findByLabelText("Retryable upstream status codes");
     await user.clear(statuses);
@@ -343,15 +330,13 @@ describe("SystemPage", () => {
   });
 
   it("shows Not found for an unknown settings category", async () => {
-    seedAuthenticatedSession();
-    renderApp("codex");
+    renderConsoleApp("/admin/system/codex");
     expect(await screen.findByText("Not found")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/admin/system/codex");
     expect(screen.queryByLabelText("Synthetic Git origin")).not.toBeInTheDocument();
   });
 
   it("shows valid affinity cache counts and clears one rule", async () => {
-    seedAuthenticatedSession();
     let clearedRule: string | null = null;
     server.use(
       http.get("/console/v1/system/settings", () =>
@@ -399,7 +384,7 @@ describe("SystemPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("affinity");
+    renderConsoleApp("/admin/system/affinity");
 
     const rule = await screen.findByText("codex-responses");
     const row = rule.closest("tr");
@@ -418,7 +403,6 @@ describe("SystemPage", () => {
   });
 
   it("saves the active section even when an unmounted section has invalid values", async () => {
-    seedAuthenticatedSession();
     let section: string | null = null;
     let savedBody: SystemSettingsSectionPatch | null = null;
     server.use(
@@ -439,7 +423,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("upstream");
+    renderSettings("upstream");
     const timeout = await screen.findByLabelText("Connect timeout (seconds)");
     await user.clear(timeout);
     await user.type(timeout, "12");
@@ -451,7 +435,6 @@ describe("SystemPage", () => {
   });
 
   it("clears API hosts without sending any other settings", async () => {
-    seedAuthenticatedSession();
     let body: unknown;
     server.use(
       http.patch("/console/v1/system/settings/general", async ({ request }) => {
@@ -460,14 +443,13 @@ describe("SystemPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("general");
+    renderSettings("general");
     await user.clear(await screen.findByRole("textbox", { name: "API hosts" }));
     await user.click(screen.getByRole("button", { name: "Save system settings" }));
     await waitFor(() => expect(body).toEqual({ api_hosts: [] }));
   });
 
   it("loads the stored test mode and stops scheduled tests without replacing the prompt or interval", async () => {
-    seedAuthenticatedSession();
     const stored = {
       mode: "failure_only",
       auto_recover: true,
@@ -488,7 +470,7 @@ describe("SystemPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("testing");
+    renderConsoleApp("/admin/system/testing");
     const mode = await screen.findByRole("combobox", { name: "Test mode" });
     expect(mode).toHaveTextContent("Failures only");
     expect(mode).toHaveAccessibleDescription(/Failures only.*charges/i);
@@ -501,7 +483,6 @@ describe("SystemPage", () => {
   });
 
   it("uses the server's test settings and new ETag after reset", async () => {
-    seedAuthenticatedSession();
     const restored = { mode: "off", auto_recover: false, interval_minutes: 9, prompt: "restored" };
     let current = { ...restored, mode: "global", auto_recover: true };
     let etag = '"v1"';
@@ -524,7 +505,7 @@ describe("SystemPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp("testing");
+    renderSettings("testing");
     const mode = await screen.findByRole("combobox", { name: "Test mode" });
     expect(mode).toHaveTextContent("Global");
     await user.click(screen.getByRole("button", { name: "Restore defaults" }));
@@ -540,7 +521,6 @@ describe("SystemPage", () => {
   });
 
   it("saves the diagnostics section via PATCH with ETag", async () => {
-    seedAuthenticatedSession();
     let section: string | null = null;
     let ifMatch: string | null = null;
     let savedBody: SystemSettingsSectionPatch | null = null;
@@ -557,7 +537,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("diagnostics");
+    renderConsoleApp("/admin/system/diagnostics");
 
     const captureUpstream = await screen.findByRole("switch", {
       name: "Capture raw upstream response headers and body",
@@ -593,9 +573,8 @@ describe("SystemPage", () => {
   });
 
   it("validates diagnostics retention_days bounds", async () => {
-    seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderApp("diagnostics");
+    renderSettings("diagnostics");
 
     const retentionDays = await screen.findByLabelText("Retention days");
     await user.clear(retentionDays);
@@ -608,7 +587,6 @@ describe("SystemPage", () => {
   });
 
   it("saves a smaller image body limit without changing the file limit", async () => {
-    seedAuthenticatedSession();
     let section: string | null = null;
     let ifMatch: string | null = null;
     let savedBody: SystemSettingsSectionPatch | null = null;
@@ -622,7 +600,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("request-limits");
+    renderSettings("request-limits");
 
     expect(await screen.findByRole("heading", { name: "Request size limits" })).toBeInTheDocument();
     const imageBody = await screen.findByLabelText("Image edit multipart body limit (bytes)");
@@ -640,7 +618,6 @@ describe("SystemPage", () => {
   });
 
   it("rejects non-HTTPS models-sync catalog URLs and saves valid HTTPS settings", async () => {
-    seedAuthenticatedSession();
     let section: string | null = null;
     let savedBody: SystemSettingsSectionPatch | null = null;
     server.use(
@@ -652,7 +629,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("models-sync");
+    renderConsoleApp("/admin/system/models-sync");
 
     expect(await screen.findByRole("heading", { name: "Model sync" })).toBeInTheDocument();
     const apiUrl = await screen.findByLabelText("Catalog API URL");
@@ -684,7 +661,6 @@ describe("SystemPage", () => {
   });
 
   it("restores section defaults with If-Match and refreshes form state", async () => {
-    seedAuthenticatedSession();
     let resetSection: string | null = null;
     let resetIfMatch: string | null = null;
     let resetBodyText = "";
@@ -728,7 +704,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("request-limits");
+    renderSettings("request-limits");
 
     const proxyLimit = await screen.findByLabelText("Proxy JSON/SSE request body limit (bytes)");
     expect(proxyLimit).toHaveValue(1_048_576);
@@ -758,7 +734,6 @@ describe("SystemPage", () => {
   });
 
   it("handles 409 conflicts when restoring defaults", async () => {
-    seedAuthenticatedSession();
     server.use(
       http.post("/console/v1/system/settings/:section/reset", () =>
         HttpResponse.json({ error: "conflict", message: "Changed elsewhere" }, { status: 409 }),
@@ -766,7 +741,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("general");
+    renderSettings("general");
 
     expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Restore defaults" }));
@@ -783,7 +758,6 @@ describe("SystemPage", () => {
   });
 
   it("locks fields during delayed refresh after reset and issues a single GET", async () => {
-    seedAuthenticatedSession();
     let resetCompleted = false;
     let getsAfterReset = 0;
     let resolveRefresh!: () => void;
@@ -831,7 +805,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("request-limits");
+    renderSettings("request-limits");
 
     const proxyLimit = await screen.findByLabelText("Proxy JSON/SSE request body limit (bytes)");
     expect(proxyLimit).toHaveValue(1_048_576);
@@ -857,7 +831,6 @@ describe("SystemPage", () => {
   });
 
   it("preserves dirty draft and navigation guard when refresh fails after reset", async () => {
-    seedAuthenticatedSession();
     let resetCompleted = false;
 
     server.use(
@@ -889,7 +862,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("request-limits");
+    renderConsoleApp("/admin/system/request-limits");
 
     const proxyLimit = await screen.findByLabelText("Proxy JSON/SSE request body limit (bytes)");
     await user.clear(proxyLimit);
@@ -917,7 +890,6 @@ describe("SystemPage", () => {
   });
 
   it("rejects models-sync catalog URLs with a trailing empty fragment", async () => {
-    seedAuthenticatedSession();
     let patchCalled = false;
     server.use(
       http.patch("/console/v1/system/settings/:section", () => {
@@ -927,7 +899,7 @@ describe("SystemPage", () => {
     );
 
     const user = userEvent.setup();
-    renderApp("models-sync");
+    renderSettings("models-sync");
 
     const apiUrl = await screen.findByLabelText("Catalog API URL");
     await user.clear(apiUrl);
@@ -943,11 +915,10 @@ describe("SystemPage", () => {
   });
 
   it("translates reset section label and integer validation errors in zh-CN", async () => {
-    seedAuthenticatedSession();
     window.localStorage.setItem("ai-gateway-console.locale", "zh-CN");
     try {
       const user = userEvent.setup();
-      renderApp("request-limits");
+      renderSettings("request-limits");
 
       const proxyLimit = await screen.findByLabelText("代理 JSON/SSE 请求体限额（字节）");
       await user.clear(proxyLimit);

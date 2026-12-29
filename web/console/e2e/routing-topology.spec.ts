@@ -5,7 +5,9 @@ async function prepare(page: Page) {
   await mockConsoleApi(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("admin@example.com");
+  const emailInput = page.getByLabel("Email", { exact: true });
+  await expect(emailInput).toBeVisible();
+  await emailInput.fill("admin@example.com");
   await page.getByLabel("Password", { exact: true }).fill("correct-horse-battery-staple");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL("/");

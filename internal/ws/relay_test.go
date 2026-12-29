@@ -20,6 +20,7 @@ type failedClient struct {
 func (c failedClient) Write(context.Context, websocket.MessageType, []byte) error { return c.err }
 
 func TestTerminalDeliveryFailure(t *testing.T) {
+	t.Parallel()
 	const msg = `{"type":"response.completed","response":{"id":"resp","usage":{"input_tokens":4,"output_tokens":1}}}`
 	for _, tc := range []struct {
 		delivery, code string
@@ -50,6 +51,7 @@ func TestTerminalDeliveryFailure(t *testing.T) {
 }
 
 func TestPrepareDenialWriteFailure(t *testing.T) {
+	t.Parallel()
 	var results []Result
 	h := New(Config{Authenticate: func(*http.Request, bool) (string, error) { return "key", nil }, Admit: func(*http.Request, string, []byte) (Prepare, error) {
 		return func(Route) (Attempt, error) {

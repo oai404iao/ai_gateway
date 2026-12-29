@@ -37,6 +37,7 @@ func errorServer(t *testing.T, configure func(*routing.Snapshot, *routing.Key)) 
 }
 
 func TestPublicErrorContract(t *testing.T) {
+	t.Parallel()
 	base := errorServer(t, func(s *routing.Snapshot, k *routing.Key) {
 		s.Settings.Limits.File = 4
 		s.Routes[[2]string{"responses", "client-model"}].Candidates[0].TokenExpiry = time.Now().Add(-time.Hour)
@@ -101,6 +102,7 @@ func TestPublicErrorContract(t *testing.T) {
 }
 
 func TestPublicAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		status     int
@@ -182,6 +184,7 @@ func TestPublicAdmission(t *testing.T) {
 }
 
 func TestPublicUpgradeUnavailable(t *testing.T) {
+	t.Parallel()
 	base := errorServer(t, func(s *routing.Snapshot, k *routing.Key) { delete(s.Routes, [2]string{"responses-ws", "client-model"}) })
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -202,6 +205,7 @@ func TestPublicUpgradeUnavailable(t *testing.T) {
 }
 
 func TestPublicResponseHeaderTimeout(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	var svc *relay.Service
 	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

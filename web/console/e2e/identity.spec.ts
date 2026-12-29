@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockConsoleApi } from "./mock-api";
+import { signIn } from "./sign-in";
 import { PROVIDER_SETTINGS } from "../src/test/fixtures";
 import type { ProviderSettingsInput } from "../src/api/types";
 
@@ -46,10 +47,7 @@ async function setup(page: Page) {
       return route.fulfill({ json: { id: settings.provider, correlation_id: "settings-saved" } });
     },
   );
-  await page.goto("/login");
-  await page.getByLabel(/email/i).fill("admin@example.com");
-  await page.getByLabel(/^password$/i).fill(password);
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await signIn(page, { password });
   await expect(page).toHaveURL("/");
   await page
     .getByRole("navigation", { name: "Switch workspace" })

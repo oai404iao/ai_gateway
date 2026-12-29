@@ -37,6 +37,7 @@ func saveQuota(t *testing.T, db *sql.DB, name string, q provider.QuotaSnapshot) 
 }
 
 func TestQuotaDispatch(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +108,7 @@ func TestQuotaDispatch(t *testing.T) {
 }
 
 func TestCodexQuotaWSReload(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var calls atomic.Int32
@@ -159,6 +161,7 @@ func TestCodexQuotaWSReload(t *testing.T) {
 }
 
 func TestPassiveFailures(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
@@ -223,6 +226,7 @@ func (p slowPreparation) Prepare(ctx context.Context, in provider.Input) (*http.
 }
 
 func TestDrainingBackupExpiresBeforeDispatch(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer server.Close()
@@ -247,6 +251,7 @@ func TestDrainingBackupExpiresBeforeDispatch(t *testing.T) {
 }
 
 func TestRepeatedQuotaFailureStopsCredits(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, media, body string
 		status            int
@@ -305,6 +310,7 @@ func TestRepeatedQuotaFailureStopsCredits(t *testing.T) {
 }
 
 func TestWSQuotaErrorStopsNextTurn(t *testing.T) {
+	t.Parallel()
 	workspace := withCredits()
 	workspace.Funding[0].Availability = "exhausted"
 	for _, tc := range []struct {

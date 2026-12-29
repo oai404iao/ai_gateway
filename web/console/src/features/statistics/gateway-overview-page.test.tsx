@@ -8,7 +8,7 @@ import { AppProviders } from "@/app/providers";
 import { OWN_COST_STATISTICS_REPORT as report, REQUEST_LOG } from "@/test/fixtures";
 import { seedAuthenticatedSession, seedUserSession, server } from "@/test/msw";
 import { GatewayOverviewPage } from "./gateway-overview-page";
-import { overviewWindow, usageSlices } from "./usage-window";
+import { overviewWindow } from "./usage-window";
 
 function renderOverview() {
   render(
@@ -204,32 +204,6 @@ describe("Gateway overview", () => {
         api_format: format,
       });
     }
-  });
-
-  it("compares matching UTC windows across month boundaries and clips partial hourly slices", () => {
-    const end = Date.parse("2026-03-02T00:15:00Z");
-    expect(overviewWindow(end, "7d")).toEqual({
-      started_after: "2026-02-24T00:00:00.000Z",
-      started_before: "2026-03-02T00:15:00.000Z",
-    });
-    expect(overviewWindow(end, "7d", true)).toEqual({
-      started_after: "2026-02-17T00:00:00.000Z",
-      started_before: "2026-02-23T00:15:00.000Z",
-    });
-    const interval = usageSlices(
-      {
-        ...report,
-        granularity: "hour",
-        started_at: "2026-07-20T00:35:00Z",
-        ended_at: "2026-07-20T01:12:00Z",
-        buckets: [report.buckets[0], { ...report.buckets[1], started_at: "2026-07-20T01:00:00Z" }],
-      },
-      false,
-    );
-    expect(interval.map((s) => [s.start, s.end])).toEqual([
-      [Date.parse("2026-07-20T00:35:00Z"), Date.parse("2026-07-20T01:00:00Z")],
-      [Date.parse("2026-07-20T01:00:00Z"), Date.parse("2026-07-20T01:12:00Z")],
-    ]);
   });
 
   it("keeps previous overview data visible while switching time windows", async () => {

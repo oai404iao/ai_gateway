@@ -18,6 +18,7 @@ const createdSSE = "data: {\"type\":\"response.created\"}\n\n"
 const finalSSE = `data: {"type":"response.completed","response":{"usage":{"input_tokens":4,"output_tokens":1}}}` + "\n\n"
 
 func TestCancelDrain(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, prefix, want, reason string
 		source                     any
@@ -76,6 +77,7 @@ func streamRequest(ctx context.Context) *http.Request {
 }
 
 func TestDrainDeadlines(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name                  string
 		budget, hard, minimum time.Duration
@@ -177,6 +179,7 @@ func TestDrainDeadlines(t *testing.T) {
 }
 
 func TestWSDisconnectDrain(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	release := make(chan struct{})
@@ -240,9 +243,13 @@ func TestWSDisconnectDrain(t *testing.T) {
 }
 
 func TestChatTailIsBounded(t *testing.T) {
+	t.Parallel()
 	const summary = `data: {"choices":[],"usage":{"prompt_tokens":4,"completion_tokens":1}}` + "\n\n"
-	t.Run("summary only", func(t *testing.T) { checkChatTail(t, summary) })
-	t.Run("finished choice", func(t *testing.T) { checkChatTail(t, `data: {"choices":[{"finish_reason":"stop"}]}`+"\n\n"+summary) })
+	t.Run("summary only", func(t *testing.T) { t.Parallel(); checkChatTail(t, summary) })
+	t.Run("finished choice", func(t *testing.T) {
+		t.Parallel()
+		checkChatTail(t, `data: {"choices":[{"finish_reason":"stop"}]}`+"\n\n"+summary)
+	})
 }
 
 func checkChatTail(t *testing.T, summary string) {
@@ -283,6 +290,7 @@ func checkChatTail(t *testing.T, summary string) {
 }
 
 func TestChatClientClosedBeforeSummary(t *testing.T) {
+	t.Parallel()
 	gone := make(chan struct{})
 	done := make(chan struct{})
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -333,6 +341,7 @@ func TestChatClientClosedBeforeSummary(t *testing.T) {
 }
 
 func TestCancelOutsideStream(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ stage, upstream string }{{"before-headers", "unknown"}, {"json-body", "incomplete"}} {
 		t.Run(tc.stage, func(t *testing.T) {
 			ready := make(chan struct{})
@@ -384,6 +393,7 @@ func TestCancelOutsideStream(t *testing.T) {
 }
 
 func TestChatDisconnectAfterFinalUsage(t *testing.T) {
+	t.Parallel()
 	const wire = `data: {"choices":[{"finish_reason":"stop"}]}` + "\n\n" + `data: {"choices":[],"usage":{"prompt_tokens":4,"completion_tokens":1}}` + "\n\n"
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

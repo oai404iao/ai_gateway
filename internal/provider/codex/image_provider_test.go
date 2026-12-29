@@ -15,6 +15,7 @@ import (
 )
 
 func TestImageProvider(t *testing.T) {
+	t.Parallel()
 	const id = "22222222-2222-4222-8222-222222222222"
 	const reply = `{"data":[{"b64_json":"aA=="}],"usage":{"input_tokens":9,"input_tokens_details":{"cached_tokens":3},"output_tokens":7,"output_tokens_details":{"reasoning_tokens":1}}}`
 	z, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))

@@ -57,6 +57,7 @@ func commitChange(t *testing.T, ctx context.Context, s *relay.Service, update st
 }
 
 func TestPermitOldBuildAndCancelledPublisher(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	h := s.Handler()
 	defer s.Close()
@@ -133,6 +134,7 @@ func setPrice(t *testing.T, s *relay.Service, price string) {
 }
 
 func TestPermitCancelledWrites(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"commit", "price", "exec"} {
 		t.Run(mode, func(t *testing.T) {
 			s := publicationService(t, "http://127.0.0.1:1")
@@ -193,6 +195,7 @@ func TestPermitCancelledWrites(t *testing.T) {
 }
 
 func TestPermitSerializationFailure(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	if s.SQLite {
 		t.Skip("requires disposable PostgreSQL")
@@ -225,6 +228,7 @@ func TestPermitSerializationFailure(t *testing.T) {
 }
 
 func TestPermitDeferredForeignKey(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	_, err := s.DB.Exec(`CREATE TABLE test_parent (id INTEGER PRIMARY KEY); CREATE TABLE test_child(id INTEGER REFERENCES test_parent(id) DEFERRABLE INITIALLY DEFERRED)`)
 	check(t, err)
@@ -246,6 +250,7 @@ func TestPermitDeferredForeignKey(t *testing.T) {
 }
 
 func TestPermitAbortedTransaction(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	if s.SQLite {
 		t.Skip("requires disposable PostgreSQL")
@@ -269,6 +274,7 @@ func TestPermitAbortedTransaction(t *testing.T) {
 }
 
 func TestPermitIdleTransactionExpired(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	if s.SQLite {
 		t.Skip("requires disposable PostgreSQL")
@@ -297,6 +303,7 @@ func TestPermitIdleTransactionExpired(t *testing.T) {
 }
 
 func TestPermitDeferredLockTimeout(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	if s.SQLite {
 		t.Skip("requires disposable PostgreSQL")
@@ -343,6 +350,7 @@ func (c lostCommitAck) Read(p []byte) (int, error) {
 }
 
 func TestPermitLostCommitAck(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	if s.SQLite {
 		t.Skip("requires disposable PostgreSQL")

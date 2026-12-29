@@ -12,6 +12,8 @@ import (
 	sqlite "github.com/ncruces/go-sqlite3"
 )
 
+func init() { disableSQLiteTemplateForTest = true }
+
 func TestSQLiteRejectsForeignWALWithoutCheckpoint(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
@@ -168,6 +170,7 @@ func checkRejectedWAL(t *testing.T, path, change string) {
 }
 
 func TestSQLite(t *testing.T) {
+	t.Parallel()
 	d := t.TempDir()
 	if err := os.Chmod(d, 0700); err != nil {
 		t.Fatal(err)
@@ -189,6 +192,7 @@ func TestSQLite(t *testing.T) {
 }
 
 func TestSQLiteIntegrity(t *testing.T) {
+	t.Parallel()
 	d := t.TempDir()
 	if err := os.Chmod(d, 0700); err != nil {
 		t.Fatal(err)

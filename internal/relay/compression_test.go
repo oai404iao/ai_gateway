@@ -12,6 +12,7 @@ import (
 )
 
 func TestNegotiatedCompression(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		accept, want string
 		status       int
@@ -67,6 +68,7 @@ func TestNegotiatedCompression(t *testing.T) {
 }
 
 func TestCompressionBypass(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		media, rangeHeader string
 		size               int

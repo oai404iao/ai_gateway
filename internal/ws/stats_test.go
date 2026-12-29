@@ -10,6 +10,7 @@ import (
 )
 
 func TestPoolLoad(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	f := start(t, 1, func(ctx context.Context, c *websocket.Conn, msg string) {
 		c.Write(ctx, websocket.MessageText, []byte(created))

@@ -48,8 +48,9 @@ func keyLimitedService(t *testing.T, base string) *relay.Service {
 }
 
 func TestEarlyRejectionHTTP1(t *testing.T) {
-	t.Run("key", func(t *testing.T) { earlyHTTP1(t, keyLimitedService, 429, "concurrent_limit_exceeded") })
-	t.Run("instance", func(t *testing.T) { earlyHTTP1(t, singleSlotService, 503, "gateway_busy") })
+	t.Parallel()
+	t.Run("key", func(t *testing.T) { t.Parallel(); earlyHTTP1(t, keyLimitedService, 429, "concurrent_limit_exceeded") })
+	t.Run("instance", func(t *testing.T) { t.Parallel(); earlyHTTP1(t, singleSlotService, 503, "gateway_busy") })
 }
 
 func earlyHTTP1(t *testing.T, service func(*testing.T, string) *relay.Service, status int, code string) {
@@ -121,6 +122,7 @@ func earlyHTTP1(t *testing.T, service func(*testing.T, string) *relay.Service, s
 }
 
 func TestShutdownDuringUpload(t *testing.T) {
+	t.Parallel()
 	s := publicationService(t, "http://127.0.0.1:1")
 	c, closed := uploadSocket(t, s.Handler())
 	_, err := io.WriteString(c, uploadHeaders+"Content-Length: 32\r\nExpect: 100-continue\r\n\r\nx")
@@ -143,6 +145,7 @@ func TestShutdownDuringUpload(t *testing.T) {
 }
 
 func TestEarlyRejectionHTTP2(t *testing.T) {
+	t.Parallel()
 	t.Run("key", func(t *testing.T) { earlyHTTP2(t, keyLimitedService, "429", "concurrent_limit_exceeded") })
 	t.Run("instance", func(t *testing.T) { earlyHTTP2(t, singleSlotService, "503", "gateway_busy") })
 }

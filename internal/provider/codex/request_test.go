@@ -14,6 +14,7 @@ import (
 )
 
 func TestResponsesPreparation(t *testing.T) {
+	t.Parallel()
 	entry, ok := builtin.Default().Lookup("codex")
 	p := entry.Provider()
 	if !ok {
@@ -74,6 +75,7 @@ func TestResponsesPreparation(t *testing.T) {
 }
 
 func TestCodexStreamAccounting(t *testing.T) {
+	t.Parallel()
 	o := codex.Provider{}.Observer("responses", true)
 	o.Push([]byte("event: response.completed\ndata: {}\n\ndata: [DONE]\n\n"))
 	o.Push([]byte(`data: {"type":"response.created","response":{"service_tier":"priority","model":"early","usage":{"input_tokens":999,"output_tokens":10}}}` + "\n\n"))
@@ -102,6 +104,7 @@ func TestCodexStreamAccounting(t *testing.T) {
 }
 
 func TestLargeCompletionMetadata(t *testing.T) {
+	t.Parallel()
 	padding := strings.Repeat("x", 8<<20)
 	for _, tc := range []struct {
 		amount, state string
@@ -117,6 +120,7 @@ func TestLargeCompletionMetadata(t *testing.T) {
 }
 
 func TestCompletionPricingEvidence(t *testing.T) {
+	t.Parallel()
 	const conflict = `data: {"type":"response.created","response":{"usage":{"service_tier":"priority"}},"message":{"usage":{"service_tier":"default"}}}` + "\n\n"
 	const invalid = `data: {"type":"response.in_progress","service_tier":42}` + "\n\n"
 	const end = `data: {"type":"response.completed","response":{"id":"r","usage":{"input_tokens":4,"output_tokens":1}}`

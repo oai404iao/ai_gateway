@@ -9,7 +9,9 @@ import {
 async function login(page: Page, email = "admin@example.com") {
   await mockConsoleApi(page);
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(email);
+  const emailInput = page.getByLabel("Email", { exact: true });
+  await expect(emailInput).toBeVisible();
+  await emailInput.fill(email);
   await page.getByLabel("Password", { exact: true }).fill("synthetic-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL("/");

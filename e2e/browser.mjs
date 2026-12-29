@@ -166,7 +166,8 @@ try {
   }, { timeout: 30_000 }).toBe(true);
   await navigateWithRefresh(`${data.console}/admin/request-logs`);
   const modelCell = page.getByRole("cell").filter({ has: page.getByText("e2e-client", { exact: true }) });
-  await expect(modelCell).toContainText(/e2e-wire.*\/.*e2e-snapshot/);
+  const expectedModels = /^Requested model: e2e-client\s*Upstream model: e2e-wire\s*Response model: e2e-snapshot$/;
+  await expect(modelCell).toHaveText(expectedModels);
   const filters = page.getByRole("button", { name: /^Filters \(/ });
   const modelFilter = page.getByRole("combobox", { name: "Requested model", exact: true });
   await filters.click();
@@ -182,7 +183,7 @@ try {
   await modelFilter.fill("e2e-c");
   await page.getByRole("option", { name: "e2e-client", exact: true }).click();
   await page.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(modelCell).toContainText(/e2e-wire.*\/.*e2e-snapshot/);
+  await expect(modelCell).toHaveText(expectedModels);
   console.log(JSON.stringify({
     id: "console-route-to-settlement", status: "passed",
     browser: browser.version(), refresh_rotated: true, etag_checked: true,

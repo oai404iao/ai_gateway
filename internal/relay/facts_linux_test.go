@@ -26,6 +26,7 @@ type failedWriter struct {
 func (w failedWriter) Write([]byte) (int, error) { return 0, w.err }
 
 func TestDeliveryFacts(t *testing.T) {
+	t.Parallel()
 	const response = `{"id":"resp","usage":{"input_tokens":4,"output_tokens":1}}`
 	const frame = `data: {"type":"response.completed","response":` + response + `}` + "\n\n"
 	for _, tc := range []struct{ name, media, body, want string }{
@@ -104,6 +105,7 @@ func TestSSERewritePreservesIncompleteUsage(t *testing.T) {
 }
 
 func TestChatDoneStopsBeforeEOF(t *testing.T) {
+	t.Parallel()
 	const wire = "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -135,6 +137,7 @@ func TestChatDoneStopsBeforeEOF(t *testing.T) {
 }
 
 func TestSSEBootstrapDeadline(t *testing.T) {
+	t.Parallel()
 	const frame = "data: {\"type\":\"response.completed\"}\n\n"
 	release := make(chan struct{})
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +192,7 @@ func (w cancellingWriter) Flush() {
 }
 
 func TestDeliveryBoundary(t *testing.T) {
+	t.Parallel()
 	const response = `{"id":"resp","usage":{"input_tokens":4,"output_tokens":1}}`
 	const frame = `data: {"type":"response.completed","response":` + response + `}` + "\n\n"
 	for _, tc := range []struct {
@@ -235,6 +239,7 @@ func generalHTTP(snap *routing.Snapshot) {
 }
 
 func TestErrorReplayWriteFailure(t *testing.T) {
+	t.Parallel()
 	const body = `{"error":{"code":"overloaded"},"usage":{"input_tokens":4,"output_tokens":1}}`
 	for _, tc := range []struct{ name, body, want string }{
 		{"full", body, "final 4/1 0.006"},
@@ -266,6 +271,7 @@ func TestErrorReplayWriteFailure(t *testing.T) {
 }
 
 func TestRequiredSSECommitsIdentityBeforeFirstFrame(t *testing.T) {
+	t.Parallel()
 	wire := `data: {"type":"response.created","padding":"` + strings.Repeat("a", 1300) + "\"}\n\n" +
 		`data: {"type":"response.completed","response":{"id":"resp"}}` + "\n\n"
 	release := make(chan struct{})
@@ -304,6 +310,7 @@ func chatHTTP(snap *routing.Snapshot) {
 }
 
 func TestChatOutboundChoices(t *testing.T) {
+	t.Parallel()
 	const first = `{"index":0,"finish_reason":"stop"}`
 	const last = `{"index":1,"finish_reason":"length"}`
 	const usage = `,"usage":{"prompt_tokens":4,"completion_tokens":1}}`
@@ -360,6 +367,7 @@ func TestChatOutboundChoices(t *testing.T) {
 }
 
 func TestQuotaBeforeProjection(t *testing.T) {
+	t.Parallel()
 	t.Run("confirmed", func(t *testing.T) { quotaBeforeProjection(t, false) })
 	t.Run("missed settlement notification", func(t *testing.T) { quotaBeforeProjection(t, true) })
 }
