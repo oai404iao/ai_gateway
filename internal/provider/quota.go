@@ -51,6 +51,7 @@ type Limit struct {
 	UsedRatio        *string `json:"used_ratio,omitempty"`
 	RemainingPercent *string `json:"remaining_percent,omitempty"`
 	Unlimited        bool    `json:"unlimited,omitempty"`
+	CostAmount       *string `json:"cost_amount,omitempty"`
 	Unit             Unit    `json:"unit"`
 	State            string  `json:"state"`
 }

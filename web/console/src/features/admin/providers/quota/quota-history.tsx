@@ -9,6 +9,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { formatDateTime } from "@/lib/dates";
+import { formatEstimatedQuotaTotal, formatUsd } from "@/lib/formatters";
 import { useQuotaHistory } from "./api";
 import { usageLabel } from "./format";
 
@@ -53,6 +54,20 @@ export function QuotaHistory({
               },
               { key: "end", header: t("Period end"), render: (p) => formatDateTime(p.period_end) },
               { key: "usage", header: t("Usage"), render: (p) => usageLabel(p) },
+              {
+                key: "spend",
+                header: t("Period spend"),
+                render: (p) => formatUsd(p.cost_amount),
+              },
+              {
+                key: "estimated",
+                header: t("Estimated total quota"),
+                render: (p) =>
+                  formatEstimatedQuotaTotal(
+                    p.cost_amount,
+                    p.used_ratio != null ? Number(p.used_ratio) * 100 : null,
+                  ),
+              },
               {
                 key: "observed",
                 header: t("Observed at"),

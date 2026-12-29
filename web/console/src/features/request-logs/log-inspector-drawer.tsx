@@ -455,36 +455,48 @@ export function LogInspectorDrawer({
                     mono
                   />
                   <DetailField label={t("Provider")} value={detail.data.provider_kind ?? "—"} />
-                  <DetailField
-                    label={t("Allow extra Credits")}
-                    value={t(
-                      detail.data.allow_extra_credits == null
-                        ? "Unknown"
-                        : detail.data.allow_extra_credits
-                          ? "Enabled"
-                          : "Disabled",
-                    )}
-                  />
-                  <DetailField
-                    label={t("Routing basis")}
-                    value={t(
-                      detail.data.expected_funding_source?.replaceAll("_", " ") ?? "Unknown",
-                    )}
-                  />
-                  <DetailField
-                    label={t("Provider-reported source")}
-                    value={t(detail.data.actual_funding_source?.replaceAll("_", " ") ?? "Unknown")}
-                  />
-                  <DetailField
-                    label={t("Provider-reported Credits cost")}
-                    value={
-                      detail.data.credits_cost == null && detail.data.credits_unit == null
-                        ? "—"
-                        : [detail.data.credits_cost, detail.data.credits_unit]
-                            .filter((part) => part != null && part !== "")
-                            .join(" ")
-                    }
-                  />
+                  {detail.data.allow_extra_credits != null ||
+                  detail.data.expected_funding_source != null ||
+                  detail.data.actual_funding_source != null ||
+                  detail.data.credits_cost != null ||
+                  detail.data.credits_unit != null ? (
+                    <>
+                      <DetailField
+                        label={t("Allow extra Credits")}
+                        value={
+                          detail.data.allow_extra_credits == null
+                            ? "—"
+                            : t(detail.data.allow_extra_credits ? "Enabled" : "Disabled")
+                        }
+                      />
+                      <DetailField
+                        label={t("Routing basis")}
+                        value={
+                          detail.data.expected_funding_source
+                            ? t(detail.data.expected_funding_source.replaceAll("_", " "))
+                            : "—"
+                        }
+                      />
+                      <DetailField
+                        label={t("Provider-reported source")}
+                        value={
+                          detail.data.actual_funding_source
+                            ? t(detail.data.actual_funding_source.replaceAll("_", " "))
+                            : "—"
+                        }
+                      />
+                      <DetailField
+                        label={t("Provider-reported Credits cost")}
+                        value={
+                          detail.data.credits_cost == null && detail.data.credits_unit == null
+                            ? "—"
+                            : [detail.data.credits_cost, detail.data.credits_unit]
+                                .filter((part) => part != null && part !== "")
+                                .join(" ")
+                        }
+                      />
+                    </>
+                  ) : null}
                   <DetailField
                     label={t("User")}
                     value={

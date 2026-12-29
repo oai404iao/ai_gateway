@@ -48,6 +48,8 @@ export const adminProvidersOAuthZhCN = {
   "Routing basis": "路由依据",
   "Provider-reported source": "上游报告的实际扣费来源",
   "Provider-reported Credits cost": "上游报告的 Credits 消耗与单位",
+  "Period spend": "周期消费",
+  "Estimated total quota": "估算总额度",
   cooling: "冷却中",
   expired: "已过期",
   redeemed: "已兑换",

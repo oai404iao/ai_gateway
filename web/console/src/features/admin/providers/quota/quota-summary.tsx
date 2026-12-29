@@ -6,7 +6,9 @@ import type {
   QuotaBenefit,
 } from "@/api/types";
 import { useI18n, translate } from "@/app/i18n";
+import { Progress } from "@/components/ui/progress";
 import { formatDateTime } from "@/lib/dates";
+import { formatEstimatedQuotaTotal, formatUsd } from "@/lib/formatters";
 import { unitLabel, usageLabel } from "./format";
 
 function scopeLabel(scope: QuotaScope) {
@@ -20,30 +22,65 @@ function scopeLabel(scope: QuotaScope) {
     .join(" · ");
 }
 
+function limitUsedPercent(limit: QuotaLimit): number | null {
+  if (limit.used_ratio != null) {
+    const ratio = Number(limit.used_ratio);
+    if (Number.isFinite(ratio)) return ratio * 100;
+  }
+  if (limit.remaining_percent != null) {
+    const remaining = Number(limit.remaining_percent);
+    if (Number.isFinite(remaining)) return 100 - remaining;
+  }
+  return null;
+}
+
 export function QuotaWindow({ limit }: { limit: QuotaLimit }) {
   const { t } = useI18n();
   const { period } = limit;
+  const title = limit.id === "spend_control" ? t("Spending limit") : t(limit.label || limit.id);
+  const usedPercent = limitUsedPercent(limit);
+  const progressValue = usedPercent != null ? Math.min(100, Math.max(0, usedPercent)) : null;
   return (
-    <div>
-      <p className="font-medium">
-        {limit.id === "spend_control" ? t("Spending limit") : t(limit.label || limit.id)} ·{" "}
-        {t(limit.state)}
-      </p>
-      <p>{usageLabel(limit)}</p>
-      <p className="text-muted-foreground">
+    <div className="flex min-w-44 flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="font-medium">
+          {title} · {t(limit.state)}
+        </p>
+        <p className="text-xs tabular-nums">{usageLabel(limit)}</p>
+      </div>
+      {progressValue != null ? <Progress aria-label={title} value={progressValue} /> : null}
+      <p className="text-xs text-muted-foreground">
         {[
           scopeLabel(limit.scope),
           t(period.kind.replaceAll("_", " ")),
           period.duration_seconds != null &&
-            (period.duration_seconds % 3600 === 0
-              ? `${period.duration_seconds / 3600}h`
-              : `${period.duration_seconds}s`),
+            (period.duration_seconds % 86_400 === 0
+              ? `${period.duration_seconds / 86_400}d`
+              : period.duration_seconds % 3_600 === 0
+                ? `${period.duration_seconds / 3_600}h`
+                : `${period.duration_seconds}s`),
           period.start && formatDateTime(period.start),
           period.reset_at && t("Resets {time}", { time: formatDateTime(period.reset_at) }),
         ]
           .filter(Boolean)
           .join(" · ")}
       </p>
+      {limit.cost_amount != null ? (
+        <div className="flex flex-col gap-0.5 text-xs">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-muted-foreground">{t("Period spend")}</span>
+            <span className="font-medium tabular-nums">{formatUsd(limit.cost_amount)}</span>
+          </div>
+          {usedPercent != null ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">{t("Estimated total quota")}</span>
+              <span className="font-medium tabular-nums">
+                {formatEstimatedQuotaTotal(limit.cost_amount, usedPercent)}
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

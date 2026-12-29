@@ -399,7 +399,7 @@ describe("RequestLogsView", () => {
     expect(sessionField).toHaveTextContent("Session source: ws_resume");
     expect(sessionField).toHaveTextContent("Session ID: —");
     expect(screen.getByText("Routing basis").parentElement).toHaveTextContent("extra credits");
-    expect(screen.getByText("Provider-reported source").parentElement).toHaveTextContent("Unknown");
+    expect(screen.getByText("Provider-reported source").parentElement).toHaveTextContent("—");
     expect([...document.querySelectorAll("dt")].map((label) => label.textContent)).toEqual([
       "Started",
       "Model",
