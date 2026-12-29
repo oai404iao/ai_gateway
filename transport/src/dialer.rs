@@ -382,8 +382,13 @@ fn tls_config() -> Arc<ClientConfig> {
     static CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
     Arc::clone(CONFIG.get_or_init(|| {
         let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        #[allow(deprecated)]
+        // transport pins rustls with the ring provider (no aws-lc-rs C toolchain)
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
         Arc::new(
-            ClientConfig::builder()
+            ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .expect("ring default TLS protocol versions")
                 .with_root_certificates(roots)
                 .with_no_client_auth(),
         )

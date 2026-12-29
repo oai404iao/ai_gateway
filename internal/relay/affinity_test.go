@@ -53,6 +53,7 @@ func TestAffinityRefreshAndExpiry(t *testing.T) {
 }
 
 func TestSessionStrictCacheIsolation(t *testing.T) {
+	t.Parallel()
 	var b bindings
 	snap := new(routing.Snapshot)
 	p, err := affinity.Parse([]byte(`{"enabled":true,"max_entries":10,"default_ttl_seconds":60,"rules":[{"name":"sticky","enabled":true,"api_formats":["open_ai_responses"],"model_regex":[],"key_sources":[{"type":"json_pointer","pointer":"/prompt_cache_key"}]}]}`))

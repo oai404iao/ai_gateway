@@ -125,6 +125,7 @@ func (wire identityWire) checkFiltered(t *testing.T) {
 }
 
 func TestCodexNativeIdentity(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	publishChange(t, s, `UPDATE upstream_channels SET upstream_user_agent='channel/1',updated_at=ag_now()`)
 	h := http.Header{
@@ -169,6 +170,7 @@ func TestCodexNativeIdentity(t *testing.T) {
 }
 
 func TestCodexDerivedIdentity(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	var clock atomic.Int64
 	clock.Store(604799)
@@ -208,6 +210,7 @@ func TestCodexDerivedIdentity(t *testing.T) {
 }
 
 func TestCodexWindowContinuation(t *testing.T) {
+	t.Parallel()
 	f := newWSReload(t, codexIdentityService)
 	var clock atomic.Int64
 	clock.Store(1209599)
@@ -229,6 +232,7 @@ func TestCodexWindowContinuation(t *testing.T) {
 }
 
 func TestCodexIdentityBeforeRename(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	publishChange(t, s, `UPDATE channel_capabilities SET updated_at=ag_now(),override_document='{"version":2,"api_format":"open_ai_responses","request_headers":{"rename":{"Session-Id":"X-Codex-Turn-State","X-Client-Request-Id":"X-Codex-Beta-Features"},"set":{"Thread-Id":"forced"}},"request_json":[{"op":"add","path":"/prompt_cache_key","value":"forced"}]}' WHERE operation='responses'`)
 	wire := post(http.Header{"Session-Id": {"ses_B"},
@@ -240,6 +244,7 @@ func TestCodexIdentityBeforeRename(t *testing.T) {
 }
 
 func TestCodexTurnHeaderRename(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	publishChange(t, s, enableCodexFilter)
 	publishChange(t, s, `UPDATE channel_capabilities SET updated_at=ag_now(),override_document='{"version":2,"api_format":"open_ai_responses","request_headers":{"rename":{"X-Codex-Turn-State":"X-Codex-Turn-Metadata"}}}' WHERE operation='responses'`)
@@ -261,6 +266,7 @@ func TestCodexTurnHeaderRename(t *testing.T) {
 }
 
 func TestCodexTurnStateRoundTrip(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	publishChange(t, s, enableCodexFilter)
 	publishChange(t, s, `INSERT INTO config_templates (id,name,document) VALUES (ag_md5_uuid('template'),'turn',
@@ -275,6 +281,7 @@ func TestCodexTurnStateRoundTrip(t *testing.T) {
 }
 
 func TestCodexNativeHTTPTurn(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	publishChange(t, s, `UPDATE channel_capabilities SET updated_at=ag_now(),override_document='{"version":2,"api_format":"open_ai_responses","request_json":[{"op":"replace","path":"/client_metadata/turn_id","value":"override"}]}' WHERE operation='responses'`)
 	h := http.Header{"User-Agent": {"codex_cli_rs/1.0"}, "Session-Id": {"cache"}, "Thread-Id": {"child"},
@@ -287,6 +294,7 @@ func TestCodexNativeHTTPTurn(t *testing.T) {
 }
 
 func TestCodexHeaderTier(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	h := http.Header{"OpenAI-Service-Tier": {"default"}}
 	const hint = "X-Codex-Routing-Hint"
@@ -306,6 +314,7 @@ func TestCodexHeaderTier(t *testing.T) {
 }
 
 func TestCodexFilteredWS(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	seen := make(chan identityWire, 1)
@@ -355,6 +364,7 @@ func TestCodexFilteredWS(t *testing.T) {
 }
 
 func TestCodexFilterPricing(t *testing.T) {
+	t.Parallel()
 	s, post := identityPeer(t)
 	publishChange(t, s, `UPDATE models SET advanced_billing='{"request_multipliers":[{"json_pointer":"/client_metadata/debug_tag","value":"private","multiplier":2},{"json_pointer":"/prompt_cache_key","value":"191c9b3e-ed80-41e0-a0ab-083daee44f71","multiplier":3}]}',updated_at=ag_now()`)
 	h := http.Header{"X-Session-Id": {"ses_B"}}

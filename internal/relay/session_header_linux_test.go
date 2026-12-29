@@ -34,6 +34,7 @@ func (f *sessionFlow) postHeaders(t *testing.T, body string, h http.Header) http
 }
 
 func TestSessionHeaderReal(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	var clock atomic.Int64
 	clock.Store(604799)
@@ -67,6 +68,7 @@ func TestSessionHeaderReal(t *testing.T) {
 }
 
 func TestSessionHeaderWindow(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	var clock atomic.Int64
 	clock.Store(1209599)
@@ -108,6 +110,7 @@ func TestSessionHeaderWindow(t *testing.T) {
 }
 
 func TestSessionHeaderRuntimeConflict(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	// Simulate a bad execution target even though configuration admission rejects it.
 	for _, op := range []string{"responses", "responses-ws"} {
@@ -122,6 +125,7 @@ func TestSessionHeaderRuntimeConflict(t *testing.T) {
 }
 
 func TestSessionHeaderRetry(t *testing.T) {
+	t.Parallel()
 	var clock atomic.Int64
 	clock.Store(604799)
 	seen := make(chan http.Header, 4)

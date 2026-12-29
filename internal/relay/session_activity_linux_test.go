@@ -76,6 +76,7 @@ func readSessionModel(t *testing.T, r *http.Request) string {
 }
 
 func TestSessionConcurrentChannels(t *testing.T) {
+	t.Parallel()
 	var primary, other atomic.Int32
 	started := make(chan struct{}, 2)
 	proceed := make(chan struct{})
@@ -158,6 +159,7 @@ func TestSessionConcurrentChannels(t *testing.T) {
 }
 
 func TestSessionCancelPreparation(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
 	defer up.Close()
@@ -187,6 +189,7 @@ func TestSessionCancelPreparation(t *testing.T) {
 }
 
 func TestSessionDrain(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	finish := make(chan struct{})
 	release := sync.OnceFunc(func() { close(finish) })
@@ -235,6 +238,7 @@ func TestSessionDrain(t *testing.T) {
 }
 
 func TestSessionCoolingAndPrevious(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

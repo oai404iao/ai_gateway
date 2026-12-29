@@ -15,6 +15,7 @@ import (
 )
 
 func TestClientSessionHTTP(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	mock := up.server(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +63,7 @@ func TestClientSessionHTTP(t *testing.T) {
 }
 
 func TestClientSessionWS(t *testing.T) {
+	t.Parallel()
 	f := newWSReload(t, publicationService)
 	c, _, err := websocket.Dial(f.ctx, "ws://"+f.gateway+"/v1/responses", &websocket.DialOptions{HTTPHeader: http.Header{
 		"Authorization": {"Bearer local-parity-only"}, "Originator": {"codex_cli_rs"}, "Session-Id": {"cache"},
@@ -78,6 +80,7 @@ func TestClientSessionWS(t *testing.T) {
 }
 
 func TestClientSessionRequestLogs(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := poolService(t, up.server(t, &up).URL)
@@ -115,6 +118,7 @@ func TestClientSessionRequestLogs(t *testing.T) {
 }
 
 func TestConflictingClientsInvalidSessionHTTP(t *testing.T) {
+	t.Parallel()
 	var up numberedUpstream
 	up.token.Store("local-mock-only")
 	s := poolService(t, up.server(t, &up).URL)
@@ -132,6 +136,7 @@ func TestConflictingClientsInvalidSessionHTTP(t *testing.T) {
 }
 
 func TestClientVersionOnlyChangesPresentation(t *testing.T) {
+	t.Parallel()
 	s := poolService(t, "http://127.0.0.1:9")
 	var log bytes.Buffer
 	s.ProxyLog = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))

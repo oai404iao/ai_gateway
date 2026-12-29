@@ -229,6 +229,7 @@ func (f *sessionFlow) sent(t *testing.T, body string, h http.Header, wire string
 }
 
 func TestSessionFlowOrdinary(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	h := http.Header{"Session-Id": {"same"}}
 	f.sent(t, flowMain, h, "B")
@@ -300,6 +301,7 @@ func (f *sessionFlow) rejected(t *testing.T, body string, status int, code strin
 }
 
 func TestSessionFlowOMP(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	h := http.Header{"User-Agent": {"omp/19.8.15"}, "X-Session-Id": {"omp-one"}}
 	f.sent(t, flowMain, h, "B")
@@ -319,6 +321,7 @@ func TestSessionFlowOMP(t *testing.T) {
 }
 
 func TestSessionFlowExactRoute(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	h := http.Header{"Session-Id": {"moving"}}
 	f.dial(t, h)
@@ -336,6 +339,7 @@ func TestSessionFlowExactRoute(t *testing.T) {
 }
 
 func TestSessionFlowContinuation(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	publishChange(t, f.s, flowDisableB)
 	f.dial(t, http.Header{"Originator": {"codex_cli_rs"}})
@@ -354,6 +358,7 @@ func TestSessionFlowContinuation(t *testing.T) {
 }
 
 func TestSessionFlowUpgrade(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	publishChange(t, f.s, flowDisableB)
 	f.dial(t, http.Header{"Session-Id": {"idle"}})
@@ -380,6 +385,7 @@ func TestSessionFlowUpgrade(t *testing.T) {
 }
 
 func TestSessionFlowLockedHandshakeRefusal(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	h := http.Header{"Session-Id": {"locked"}}
 	f.sent(t, flowChat, h, "A")
@@ -393,10 +399,12 @@ func TestSessionFlowLockedHandshakeRefusal(t *testing.T) {
 }
 
 func TestSessionFlowHandshakeEOF(t *testing.T) {
+	t.Parallel()
 	testSessionFlowHandshake(t, func(f *sessionFlow) { f.dropDial.Store(true) })
 }
 
 func TestSessionFlowHandshakeTimeout(t *testing.T) {
+	t.Parallel()
 	testSessionFlowHandshake(t, func(f *sessionFlow) { f.stallDial.Store(true) })
 }
 
@@ -427,6 +435,7 @@ func testSessionFlowHandshake(t *testing.T, failDial func(*sessionFlow)) {
 }
 
 func TestSessionFlowSources(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	const id = "ce111d5a-ee6d-4390-8d45-e016f491240d"
 	f.sent(t, flowChat, http.Header{"X-Claude-Code-Session-Id": {strings.ToUpper(id)}}, "A")
@@ -438,6 +447,7 @@ func TestSessionFlowSources(t *testing.T) {
 }
 
 func TestSessionFlowPi(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	publishChange(t, f.s, flowDisableB)
 	f.sent(t, flowMain, http.Header{"User-Agent": {"pi/1.12.0"}, "Session-Id": {"pi-one"}}, "A")
@@ -458,6 +468,7 @@ func (f *sessionFlow) affinity(t *testing.T) {
 }
 
 func TestSessionFlowOpenCode(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	f.affinity(t)
 	publishChange(t, f.s, flowDisableB)
@@ -472,6 +483,7 @@ func TestSessionFlowOpenCode(t *testing.T) {
 }
 
 func TestSessionFlowOldLock(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	f.affinity(t)
 	h := http.Header{"Session-Id": {"locked"}}
@@ -498,6 +510,7 @@ func TestSessionFlowOldLock(t *testing.T) {
 }
 
 func TestSessionFlowCooldown(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	h := http.Header{"Session-Id": {"locked"}}
 	publishChange(t, f.s, flowDisableB)
@@ -521,6 +534,7 @@ func TestSessionFlowCooldown(t *testing.T) {
 }
 
 func TestSessionFlowRecreated(t *testing.T) {
+	t.Parallel()
 	f := newSessionFlow(t)
 	h := http.Header{"Session-Id": {"original"}}
 	f.sent(t, flowChat, h, "A")

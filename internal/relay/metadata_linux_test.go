@@ -60,6 +60,7 @@ func checkUserAgent(t *testing.T, h http.Header, want string) {
 }
 
 func TestGeneralMetadata(t *testing.T) {
+	t.Parallel()
 	seen := make(chan metadataWire, 2)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen <- readMetadata(t, r)
@@ -106,6 +107,7 @@ func TestGeneralMetadata(t *testing.T) {
 }
 
 func TestGeneralMetadataRetry(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		filteredChannel string
 		rawIndex        int
@@ -146,6 +148,7 @@ func TestGeneralMetadataRetry(t *testing.T) {
 }
 
 func TestGeneralMetadataStream(t *testing.T) {
+	t.Parallel()
 	seen := make(chan metadataWire, 2)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		dec, err := zstd.NewReader(r.Body)
@@ -198,6 +201,7 @@ type failingMetadata struct{ general.Provider }
 func (failingMetadata) FilterJSON(provider.Input) ([]byte, error) { return nil, provider.ErrInvalid }
 
 func TestGeneralMetadataFailure(t *testing.T) {
+	t.Parallel()
 	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("filter failure dispatched") }))
 	defer up.Close()
 	s := publicationService(t, up.URL)
@@ -218,6 +222,7 @@ func TestGeneralMetadataFailure(t *testing.T) {
 }
 
 func TestGeneralMetadataOperations(t *testing.T) {
+	t.Parallel()
 	const userPart = "--abc\r\nContent-Disposition: form-data; name=\"user\"\r\n\r\nprivate\r\n"
 	const multipart = "multipart/form-data; boundary=abc"
 	const jsonType = "application/json"
@@ -256,6 +261,7 @@ func TestGeneralMetadataOperations(t *testing.T) {
 }
 
 func TestGeneralMetadataWS(t *testing.T) {
+	t.Parallel()
 	const beta = "responses_websockets=2026-02-06"
 	const create = `{"type":"response.create","model":"client-model","prompt_cache_key":"private","client_metadata":{"tag":"private","ws_request_header_x_openai_internal_codex_responses_lite":"true"}}`
 	f := newRetirementWS(t, publicationService)

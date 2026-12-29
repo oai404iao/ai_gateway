@@ -265,6 +265,7 @@ func TestPublicResponseHeaderTimeout(t *testing.T) {
 }
 
 func TestPublicUpstreamUploadTimeout(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	release := make(chan struct{})
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -78,6 +78,7 @@ func TestDeliveryFacts(t *testing.T) {
 }
 
 func TestSSERewritePreservesIncompleteUsage(t *testing.T) {
+	t.Parallel()
 	const delta = `data: {"delta":"raw","type":"response.output_text.delta"}` + "\n\n"
 	const terminal = `data: {"type":"response.incomplete","response":{"status":"incomplete","usage":{"input_tokens":4,"output_tokens":1}}}` + "\n\n"
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
