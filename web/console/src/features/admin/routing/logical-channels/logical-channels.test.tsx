@@ -76,6 +76,7 @@ describe("logical channels", () => {
         ]),
       ),
     );
+    await import("@/features/admin/routing/channel-configuration-page");
     renderAt("/admin/routing/channels");
     expect(await screen.findByText("Primary channel")).toBeVisible();
     expect(
