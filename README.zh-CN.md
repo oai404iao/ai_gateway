@@ -16,8 +16,8 @@
 准备好上游的 Base URL、模型 ID 和 API Key，按[本地快速开始](docs/user/quickstart.md)初始化
 PostgreSQL，配置第一条路由，再通过网关向上游发送 Chat Completions 请求。
 
-Go 网关尚未首发。在服务器上运行，请用 [Docker Compose 从源码构建本地候选镜像](docs/user/production-deployment.md)。
-已有的 `v0.15.3` 标签对应旧 Rust 网关。
+在服务器上运行，可使用 `v0.16.0` Go 网关正式发行镜像，或用 [Docker Compose 从源码构建本地候选镜像](docs/user/production-deployment.md)。
+早期的 `v0.15.3` 标签对应旧 Rust 网关。
 
 使用 Linux 归档时，在下载目录执行 `sha256sum -c SHA256SUMS`，校验通过后解压，进入解压目录运行 `./ai-gateway --version`。
 程序已嵌入 Console，[快速开始](docs/user/quickstart.md)中的 `./bin/ai-gateway` 指向同一程序。跳过源码构建步骤，包内 Compose 只使用配套的 Go 预构建镜像。

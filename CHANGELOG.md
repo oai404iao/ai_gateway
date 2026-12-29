@@ -7,6 +7,25 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-29
+
+### Upgrade notice
+
+- **Breaking cutover to the Go gateway (`#307`, `#314`):** Start with an empty PostgreSQL database or a new SQLite path (`0001_baseline.sql`). Neither the `v0.15.3` Rust release nor earlier Go development databases support in-place upgrades; incompatible migration histories fail startup. Drain the old service with the old binary, keep a complete backup, and see the [upgrades and recovery guide](docs/user/upgrades.md).
+- **Single instance & updated configuration (`#314`):** Run one gateway per database and reserve an extra direct PostgreSQL connection for the runtime lock. Replace legacy plugin and disk-journal TOML settings using `config.example.toml`. The optional [Rust transport](docs/user/connector-plugins.md) ships separately from the gateway image and release archive.
+- **Console API changes (`#314`):** Provider settings replace plugin administration, `/console/v1/me/quotas` replaces `/console/v1/me/codex-quotas`, and logical-channel `PUT` requests require the full policy with `If-Match`. Review raw diagnostic capture settings before serving traffic.
+
+### Added
+
+- **Built-in providers & optional Rust transport (`#314`):** Run `general` and `codex` providers directly in the Go gateway with Go networking by default, or delegate inference and maintenance traffic independently to the standalone Rust transport over a Unix socket. Manage OAuth credentials, quota history, and Codex identity in Console.
+- **Durable accounting intents & atomic settlement (`#314`):** Persist a request intent before paid dispatch and commit usage facts, a unique settlement receipt, account/API-key updates, and intent retirement atomically. Retry frozen financial events under the same UUID without replaying upstream calls.
+- **Session, client-scope & quota-aware routing (`#314`):** Route by client scope, session binding, credential quota, Credits policy, and passive health; recheck eligibility on retries and WebSocket continuations. Added channel session headers, outbound metadata filtering, General `User-Agent` overrides, topology route-decision/recovery views, and session-grouped request logs.
+
+### Changed
+
+- **Go gateway architecture (`#307`, `#314`):** Replaced the Rust gateway runtime with Go while embedding the React Console, bounding concurrent requests, image staging, uploads, and downstream WebSockets, and separating upstream completion from downstream delivery in reporting.
+- **Dependency upgrades & CI acceleration (`#322`):** Upgraded Go modules (including `go-sqlite3` `0.39.0` and `pgx/v5` `5.14.0`), Rust transport crates (`tokio` `1.55.1`, `rustls` `0.23.49`, `hyper` `1.13.1`), Console packages (`@hookform/resolvers` 7, `motion` 15, `@tanstack/react-table` 9, Vite `8.4.6`), and SHA-pinned GitHub Actions; sharded Console unit/browser jobs and parallelized embedded E2E/parity and relay race tests.
+
 ## [0.15.3] - 2026-12-18
 
 ### Upgrade notice
