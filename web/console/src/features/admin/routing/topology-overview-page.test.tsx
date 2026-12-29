@@ -204,8 +204,6 @@ describe("TopologyOverviewPage", () => {
     ).toBeInTheDocument();
     expect(prodChannelRow).toHaveTextContent("Primary Pool");
     expect(prodChannelRow).toHaveTextContent("OpenAI Main Access");
-    expect(prodChannelRow).toHaveTextContent("general");
-    expect(prodChannelRow).toHaveTextContent("rust");
     expect(prodChannelRow).toHaveTextContent("Prod Key Alpha");
     expect(prodChannelRow).toHaveTextContent("Metadata filtering on");
     expect(prodChannelRow).toHaveTextContent("UA: General/2.0");

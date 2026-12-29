@@ -64,7 +64,7 @@ describe("SystemLoadPanel", () => {
     expectMetric("Active downstream sessions", "3 / 64");
     expectMetric("Idle upstream pool", "12 / 128");
     expectMetric("Decoded input", "1.5 MiB / 256 MiB");
-    expect(screen.getByText(/logical bytes.*not RSS/i)).toBeVisible();
+    expect(screen.getByText(/Buffered HTTP JSON and WebSocket request payloads/i)).toBeVisible();
     expectMetric("Requests draining", "3");
     expectMetric("Drain stops", "12");
     expect(screen.getByText(/Completed: 10.*Drain timeout: 2/)).toBeVisible();

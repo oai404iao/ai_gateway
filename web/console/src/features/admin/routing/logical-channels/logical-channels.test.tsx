@@ -280,7 +280,7 @@ describe("logical channels", () => {
     await user.click(screen.getByRole("button", { name: "Select all" }));
     const lock = screen.getByRole("switch", { name: lockLabel });
     await user.click(lock);
-    expect(lock).toHaveAccessibleDescription(/without a session ID are rejected/);
+    expect(lock).toHaveAccessibleDescription(/Rejects requests without a session ID/);
     const header = screen.getByLabelText(headerLabel);
     await user.type(header, "Foo: bar");
     await user.click(save);
@@ -537,7 +537,7 @@ describe("logical channels", () => {
     const lock = screen.getByRole("switch", { name: lockLabel });
     expect(lock).toBeChecked();
     await user.click(lock);
-    expect(lock).toHaveAccessibleDescription(/does not release existing locks/);
+    expect(lock).toHaveAccessibleDescription(/binds incoming sessions to this channel/);
     await user.clear(header);
     let written: unknown;
     server.use(
@@ -593,16 +593,13 @@ describe("logical channels", () => {
     renderAt(`/admin/routing/logical-channels/${LOGICAL_CHANNEL.id}`);
     await user.click(await screen.findByRole("combobox", { name: "Credential" }));
     await user.click(await screen.findByRole("option", { name: oauthCredential.name }));
-    const identity = await screen.findByText(/Codex adapts sessions even with filtering off/);
-    expect(identity).toBeVisible();
-    const ua = screen.getByLabelText(uaLabel);
-    expect(ua).toHaveAccessibleDescription(/Codex identity or its built-in default/);
-    await user.type(ua, "Saved/1.0");
+    const ua = await screen.findByLabelText(uaLabel);
+    expect(ua).toBeDisabled();
+    expect(ua).toHaveAccessibleDescription(/User-Agent configured in Codex identity/);
     await user.click(screen.getByRole("switch", { name: filterLabel }));
-    expect(identity).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save channel" }));
     await waitFor(() => expect(submitted?.credential_id).toBe(oauthCredential.id));
     expect(submitted?.filter_client_metadata).toBe(true);
-    expect(submitted?.upstream_user_agent).toBe("Saved/1.0");
+    expect(submitted?.upstream_user_agent).toBe("");
   });
 });

@@ -23,7 +23,7 @@ export function ProxyField({
   const { t } = useI18n();
   return (
     <Field>
-      <FieldLabel>{t("Outbound proxy")}</FieldLabel>
+      <FieldLabel>{t("Maintenance proxy")}</FieldLabel>
       <Select
         value={value || NO_PROXY}
         onValueChange={(next) => onChange(next === NO_PROXY ? "" : next)}

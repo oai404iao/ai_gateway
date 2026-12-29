@@ -133,8 +133,8 @@ export function ClientCapabilitiesCard({
                   aria-label={t("Prefer WebSockets")}
                 >
                   <ToggleGroupItem value="auto">{t("Auto")}</ToggleGroupItem>
-                  <ToggleGroupItem value="true">true</ToggleGroupItem>
-                  <ToggleGroupItem value="false">false</ToggleGroupItem>
+                  <ToggleGroupItem value="true">{t("Enabled")}</ToggleGroupItem>
+                  <ToggleGroupItem value="false">{t("Disabled")}</ToggleGroupItem>
                 </ToggleGroup>
                 <FieldDescription>
                   {t("Auto derives true when this API key has an enabled responses-ws route.")}
@@ -160,8 +160,8 @@ export function ClientCapabilitiesCard({
                   aria-label={t("Use responses lite")}
                 >
                   <ToggleGroupItem value="auto">{t("Auto")}</ToggleGroupItem>
-                  <ToggleGroupItem value="true">true</ToggleGroupItem>
-                  <ToggleGroupItem value="false">false</ToggleGroupItem>
+                  <ToggleGroupItem value="true">{t("Enabled")}</ToggleGroupItem>
+                  <ToggleGroupItem value="false">{t("Disabled")}</ToggleGroupItem>
                 </ToggleGroup>
               </Field>
             )}

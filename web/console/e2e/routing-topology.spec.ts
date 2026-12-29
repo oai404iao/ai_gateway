@@ -232,9 +232,12 @@ test.describe("canonical routing topology", () => {
     await ua.fill("Partner/1.0");
     await access.click();
     await page.getByRole("option", { name: /Codex access/ }).click();
-    await expect(ua).toHaveAccessibleDescription(/Codex identity or its built-in default/);
+    await expect(ua).toHaveAccessibleDescription(
+      /Codex always uses the User-Agent configured in Codex identity/,
+    );
+    await expect(ua).toBeDisabled();
     await expect(ua).toHaveValue("Partner/1.0");
-    const identity = page.getByText(/Native Codex clients keep valid protocol IDs/);
+    const identity = page.getByText(/keeping required Codex protocol fields/);
     await expect(identity).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     const filter = page.getByRole("switch", { name: "Filter client metadata" });
@@ -247,7 +250,8 @@ test.describe("canonical routing topology", () => {
     await access.click();
     await page.getByRole("option", { name: /General access/ }).click();
     await expect(identity).toHaveCount(0);
-    await expect(ua).toHaveAccessibleDescription(/General sends this value/);
+    await expect(ua).toBeEnabled();
+    await expect(ua).toHaveAccessibleDescription(/Optional User-Agent override sent upstream/);
     await expect(ua).toHaveValue("Partner/1.0");
     await expect(filter).toBeChecked();
   });

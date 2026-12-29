@@ -268,7 +268,7 @@ function NotFound() {
       title={t("Not found")}
       description={t("The page you were looking for does not exist.")}
       className="min-h-80 border"
-      actions={<NavigationLink to="/account">{t("Back to account")}</NavigationLink>}
+      actions={<NavigationLink to="/">{t("Back to overview")}</NavigationLink>}
     />
   );
 }

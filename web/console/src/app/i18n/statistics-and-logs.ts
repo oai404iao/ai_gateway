@@ -31,7 +31,7 @@ export const statisticsAndLogsZhCN = {
   "All models": "所有模型",
   Outcome: "结果",
   "All outcomes": "所有结果",
-  "Find request ID": "查找请求 ID 或前缀",
+  "Find request ID": "查找请求 ID",
   "Response model": "响应模型",
   "No matching suggestions": "没有匹配的建议项",
   "Choose a priced model or enter the exact model ID from the request.":
@@ -326,6 +326,10 @@ export const statisticsAndLogsZhCN = {
   "Trigger kind": "触发类型",
   "Captured at": "抓包时间",
   "Upstream status": "上游状态码",
+  "Allow extra Credits": "允许使用额外 Credits",
+  "Routing basis": "路由依据",
+  "Provider-reported source": "供应商上报来源",
+  "Provider-reported Credits cost": "供应商上报 Credits 消耗",
   "Response size": "响应体大小",
   Truncated: "已截断",
   "Client headers reflect the incoming request. Request multipliers use channel JSON after transforms and metadata filtering. The provider may still rewrite the request before sending it.":

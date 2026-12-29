@@ -275,7 +275,7 @@ export function SystemSettingsFormSections({
             <CardTitle>{t("Request failover")}</CardTitle>
             <CardDescription>
               {t(
-                "Failover requires a replayable request and either proof it was not sent or a listed upstream HTTP status. Never retry after a response-header timeout following dispatch, after delivery starts, or for strict sessions or continuations.",
+                "Automatically retry replayable requests on another candidate when upstream dispatch fails or returns a retryable status.",
               )}
             </CardDescription>
           </CardHeader>
@@ -287,9 +287,7 @@ export function SystemSettingsFormSections({
                     {t(settingsLabels["request_retry.enabled"])}
                   </FieldLabel>
                   <FieldDescription>
-                    {t(
-                      "Retries skip every tier’s copies of the same capability and upstream model. A confirmed connection failure also rules out the same network path for this request.",
-                    )}
+                    {t("Skips already-failed capabilities and network paths when retrying.")}
                   </FieldDescription>
                 </FieldContent>
                 <Switch
@@ -344,7 +342,7 @@ export function SystemSettingsFormSections({
                 />
                 <FieldDescription>
                   {t(
-                    "Separate 4xx/5xx codes with commas. Leave blank to retry only confirmed unsent requests. Status retries can run a request twice. Avoid input errors such as 400.",
+                    "Comma-separated 4xx/5xx status codes. Leave blank to retry unsent requests only.",
                   )}
                 </FieldDescription>
                 {form.formState.errors.request_retry?.retryable_status_codes ? (
@@ -437,7 +435,7 @@ export function SystemSettingsFormSections({
                   </FieldLabel>
                   <FieldDescription>
                     {t(
-                      "Resource rules take precedence. Authentication, rate limit and quota rejections handled there (such as 401 or 429) do not trigger automatic disable. Neither do errors limited to one model.",
+                      "Automatically disable a capability on repeated matching errors (excludes auth, rate-limit, and quota errors).",
                     )}
                   </FieldDescription>
                 </FieldContent>

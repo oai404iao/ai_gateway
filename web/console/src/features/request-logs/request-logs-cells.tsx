@@ -196,6 +196,12 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
 
   const upstream = log.upstream_model ?? "—";
   const response = log.response_model ?? "—";
+  const showUpstream =
+    !compact || (Boolean(log.upstream_model) && log.upstream_model !== log.client_model);
+  const showResponse =
+    !compact ||
+    (Boolean(log.response_model) &&
+      log.response_model !== (log.upstream_model ?? log.client_model));
   const labelClass = compact ? "sr-only" : "text-xs text-muted-foreground";
 
   return (
@@ -207,27 +213,33 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
         <span className={labelClass}>{t("Requested model")}: </span>
         <span className="font-medium">{log.client_model}</span>
       </span>
-      <span
-        className={cn(
-          "flex max-w-full flex-col gap-0.5 text-xs",
-          compact && "text-muted-foreground",
-        )}
-      >
+      {showUpstream || showResponse ? (
         <span
-          className={cn(compact && "truncate")}
-          title={compact ? `${t("Upstream model")}: ${upstream}` : undefined}
+          className={cn(
+            "flex max-w-full flex-col gap-0.5 text-xs",
+            compact && "text-muted-foreground",
+          )}
         >
-          <span className={labelClass}>{t("Upstream model")}: </span>
-          <span>{upstream}</span>
+          {showUpstream ? (
+            <span
+              className={cn(compact && "truncate")}
+              title={compact ? `${t("Upstream model")}: ${upstream}` : undefined}
+            >
+              <span className={labelClass}>{t("Upstream model")}: </span>
+              <span>{upstream}</span>
+            </span>
+          ) : null}
+          {showResponse ? (
+            <span
+              className={cn(compact && "truncate")}
+              title={compact ? `${t("Response model")}: ${response}` : undefined}
+            >
+              <span className={labelClass}>{t("Response model")}: </span>
+              <span>{response}</span>
+            </span>
+          ) : null}
         </span>
-        <span
-          className={cn(compact && "truncate")}
-          title={compact ? `${t("Response model")}: ${response}` : undefined}
-        >
-          <span className={labelClass}>{t("Response model")}: </span>
-          <span>{response}</span>
-        </span>
-      </span>
+      ) : null}
       {effort || showServiceTierBadge ? (
         <span className="flex max-w-full flex-wrap gap-1.5">
           {effort && (

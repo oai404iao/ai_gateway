@@ -80,9 +80,9 @@ describe("upstream credential management", () => {
     renderAt(UPSTREAM_CREDENTIAL.id);
     expect(await screen.findByText("0 USD")).toBeVisible();
     expect(screen.getByText("Unknown pts")).toBeVisible();
-    expect(screen.getByText("Provider flags: unlimited=true")).toBeVisible();
+    expect(screen.getByText("Unlimited")).toBeVisible();
     expect(screen.getByText("0.00 Codex Credits")).toBeVisible();
-    expect(screen.getByText("Provider flags: has_credits=true · unlimited=true")).toBeVisible();
+    expect(screen.getByText("Credits enabled · Unlimited")).toBeVisible();
     expect(screen.getByText("Extra Credits · exhausted")).toBeVisible();
     expect(screen.queryByText(/Credits available/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reset quota/i })).not.toBeInTheDocument();

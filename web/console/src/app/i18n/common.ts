@@ -96,6 +96,28 @@ export const commonZhCN = {
   Wed: "周三",
   Fri: "周五",
   Unavailable: "不可用",
+  "{name} identity": "{name} 身份配置",
+  "Subscription accounts": "订阅账号",
+  Stale: "已过期",
+  "Credits enabled": "已启用 Credits",
+  Unlimited: "无限制",
+  "Advanced runtime diagnostics": "高级运行诊断",
+  "Buffered HTTP JSON and WebSocket request payloads.":
+    "已缓冲的 HTTP JSON 与 WebSocket 请求负载。",
+  "Rejects requests without a session ID and binds new sessions to this channel.":
+    "拒绝无会话 ID 的请求，并将新会话锁定到此渠道。",
+  "When enabled, binds incoming sessions to this channel and requires a session ID.":
+    "启用后将新会话锁定到此渠道，并要求请求携带会话 ID。",
+  "Optional header name for forwarding the session ID upstream.":
+    "可选，向上游透传会话 ID 所使用的请求头名称。",
+  "Strips non-essential client tracing metadata while keeping required Codex protocol fields.":
+    "移除非必要的客户端追踪元数据，同时保留 Codex 必需协议字段。",
+  "Strips client session and tracing metadata before forwarding requests on this channel.":
+    "转发请求前移除客户端会话与追踪元数据。",
+  "Codex always uses the User-Agent configured in Codex identity.":
+    "Codex 始终使用 Codex 身份配置中的 User-Agent。",
+  "Optional User-Agent override sent upstream. Leave blank to keep default rules.":
+    "可选，向上游发送的自定义 User-Agent；留空则沿用默认规则。",
   Console: "控制台",
   Administrator: "管理员",
   User: "用户",
