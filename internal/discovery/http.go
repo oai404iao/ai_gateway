@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -13,47 +12,40 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/billing"
-	"github.com/oai404iao/ai_gateway/internal/connector"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/maintenance"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
+
+var errWriteUnavailable = errors.New("write unavailable")
 
 type service struct {
 	db        *sql.DB
 	sqlite    bool
 	reload    func(context.Context) error
-	child     *connector.Client
+	network   maintenance.Network
 	transport http.RoundTripper
 }
 
-func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error, client *connector.Client) {
-	s := service{db, sqlite, reload, client, catalogTransport}
+func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error, socket string) {
+	s := service{db, sqlite, reload, maintenance.Network{Socket: socket}, catalogTransport}
 	s.register(m, svc.Authenticate)
 }
 
 func (s service) register(m *http.ServeMux, authenticate func(*http.Request) (auth.Principal, error)) {
 	for _, path := range []string{"catalog/models/sync/preview", "catalog/models/import", "routing/channels/models/discover"} {
 		m.HandleFunc("POST /console/v1/"+path, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
-			fail := func(n int) { w.WriteHeader(n); _ = json.NewEncoder(w).Encode(object{"error": http.StatusText(n)}) }
-			p, e := authenticate(r)
-			if errors.Is(e, auth.ErrPasswordChangeRequired) {
-				fail(403)
+			fail := func(n int) { consolehttp.Error(w, n, http.StatusText(n)) }
+			p, admitted := auth.RequireAdmin(w, r, authenticate)
+			if !admitted {
 				return
 			}
-			if e != nil || p.UserID == "" {
-				fail(401)
-				return
-			}
-			if p.Role != "admin" {
-				fail(403)
-				return
-			}
-			raw, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 262144))
-			if e != nil {
-				fail(422)
+
+			raw, e := consolehttp.Body(r, consolehttp.BodyLimit)
+			if consolehttp.RequestError(w, e) {
 				return
 			}
 			var result object
@@ -65,12 +57,16 @@ func (s service) register(m *http.ServeMux, authenticate func(*http.Request) (au
 			}
 			switch e {
 			case nil:
-				_ = json.NewEncoder(w).Encode(result)
+				consolehttp.Write(w, 200, result)
+			case auth.ErrForbidden:
+				fail(403)
 			case ErrInvalid:
 				fail(422)
 			case ErrConflict:
 				fail(409)
-			case unavailable:
+			case errWriteUnavailable:
+				fail(503)
+			case ErrUpstream:
 				fail(502)
 			default:
 				fail(500)
@@ -91,7 +87,7 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 		IDs []string `json:"provider_ids"`
 	}
 	if apply {
-		if !decode(raw, &in) || len(in.Selections) == 0 || len(in.Selections) > cfg.Sync.Limit {
+		if !consolehttp.Decode(raw, &in) || len(in.Selections) == 0 || len(in.Selections) > cfg.Sync.Limit {
 			return nil, ErrInvalid
 		}
 		seen := map[string]bool{}
@@ -102,7 +98,7 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 			seen[v.Model] = true
 			preview.IDs = append(preview.IDs, v.Provider)
 		}
-	} else if !decode(raw, &preview) || strings.TrimSpace(string(raw)) == "null" {
+	} else if !consolehttp.Decode(raw, &preview) {
 		return nil, ErrInvalid
 	}
 	c, err := fetch(ctx, cfg, preview.IDs, s.transport)
@@ -181,13 +177,15 @@ func merge(old object, new object) object {
 
 func (s service) apply(ctx context.Context, p auth.Principal, c catalog, selections []selection) (object, error) {
 	if s.reload == nil {
-		return nil, unavailable
+		return nil, errWriteUnavailable
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	routing.Writing(ctx)
+	write, err := routing.BeginWrite(ctx, s.db, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	lock := " FOR UPDATE"
 	now := "now()"
 	if s.sqlite {
@@ -197,9 +195,8 @@ func (s service) apply(ctx context.Context, p auth.Principal, c catalog, selecti
 			return nil, err
 		}
 	}
-	var ok int
-	if err = tx.QueryRowContext(ctx, `SELECT 1 FROM users WHERE id=$1 AND role='admin' AND status='active' AND auth_version=$2 AND NOT password_change_required AND deleted_at IS NULL`+lock, p.UserID, p.AuthVersion).Scan(&ok); err != nil {
-		return nil, ErrInvalid
+	if err := auth.CheckAdmin(ctx, tx, s.sqlite, p, auth.UpdateAdmin); err != nil {
+		return nil, err
 	}
 	corr := uuid.NewString()
 	added := 0
@@ -251,7 +248,11 @@ func (s service) apply(ctx context.Context, p auth.Principal, c catalog, selecti
 			}
 			for rows.Next() {
 				var factor string
-				if rows.Scan(&factor) != nil || policy.ValidatePrice(price, factor) != nil {
+				if err := rows.Scan(&factor); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				if policy.ValidatePrice(price, factor) != nil {
 					rows.Close()
 					return nil, ErrInvalid
 				}
@@ -276,17 +277,25 @@ func (s service) apply(ctx context.Context, p auth.Principal, c catalog, selecti
 		if n, _ := res.RowsAffected(); n != 1 {
 			return nil, ErrConflict
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_user_id,actor_type,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id) VALUES($1,$2,'user','admin',$3,'model',$4,$5,$6,$7)`, uuid.NewString(), p.UserID, action, id, string(encode(before)), string(encode(f)), corr); err != nil {
+		if err = audit.Insert(ctx, tx, audit.Entry{
+			Actor:  audit.User(p.UserID, p.Role),
+			Action: action, ObjectType: "model", ObjectID: id,
+			CorrelationID: corr,
+			Before:        string(encode(before)), After: string(encode(f)),
+		}); err != nil {
 			return nil, err
 		}
 	}
-	if routing.Validate(ctx, tx, s.sqlite) != nil {
+	if err = routing.Validate(ctx, tx, s.sqlite); err != nil {
+		if !errors.Is(err, routing.ErrInvalidConfig) {
+			return nil, err
+		}
 		return nil, ErrInvalid
 	}
-	if err = tx.Commit(); err != nil {
+	if err = routing.Commit(ctx, write); err != nil {
 		return nil, err
 	}
-	publish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	publish, cancel := routing.CompletionContext(ctx, 15*time.Second)
 	defer cancel()
 	if err = s.reload(publish); err != nil {
 		return nil, err

@@ -13,6 +13,11 @@ type Usage struct {
 	ReasoningTokens   int64 `json:"reasoning_tokens"`
 }
 
+func (u Usage) sameBillableTokens(other Usage) bool {
+	return u.InputTokens == other.InputTokens && u.OutputTokens == other.OutputTokens &&
+		u.CachedInputTokens == other.CachedInputTokens && u.CacheWriteTokens == other.CacheWriteTokens
+}
+
 type object = map[string]any
 
 func token(v any) int64 {
@@ -36,53 +41,40 @@ func details(v any) (object, bool) {
 }
 
 func optional(m object, key string, fallback int64) int64 {
-	if m[key] == nil {
+	v, ok := m[key]
+	if !ok {
 		return fallback
 	}
-	return token(m[key])
+	return token(v)
 }
 
-func openAIUsage(m object, chat bool) (*Usage, bool) {
+func openAIUsage(m object, chat bool) (Usage, bool) {
 	in, out := "input_tokens", "output_tokens"
 	if chat {
 		in, out = "prompt_tokens", "completion_tokens"
 	}
-	input, ok := details(m[in+"_details"])
-	if !ok {
-		return nil, false
-	}
-	output, ok := details(m[out+"_details"])
-	if !ok {
-		return nil, false
-	}
+	input, inputOK := details(m[in+"_details"])
+	output, outputOK := details(m[out+"_details"])
 	cached := optional(input, "cached_tokens", 0)
 	created := optional(input, "cache_creation_tokens", 0)
-	if cached < 0 || created < 0 {
-		return nil, false
-	}
+	valid := inputOK && outputOK && cached >= 0 && created >= 0 && optional(m, "total_tokens", 0) >= 0
 	if chat {
-		if optional(m, "prompt_cache_miss_tokens", 0) < 0 {
-			return nil, false
-		}
+		valid = valid && optional(m, "prompt_cache_miss_tokens", 0) >= 0
 		cached = optional(m, "prompt_cache_hit_tokens", cached)
 	}
-	u := Usage{InputTokens: token(m[in]), OutputTokens: token(m[out]), CachedInputTokens: cached, CacheWriteTokens: optional(input, "cache_write_tokens", created), ReasoningTokens: optional(output, "reasoning_tokens", 0)}
-	if u.InputTokens < 0 || u.OutputTokens < 0 || u.CachedInputTokens < 0 || u.CacheWriteTokens < 0 || u.ReasoningTokens < 0 {
-		return nil, false
-	}
-	before := u
-	u.CachedInputTokens = min(u.CachedInputTokens, u.InputTokens)
-	u.CacheWriteTokens = min(u.CacheWriteTokens, u.InputTokens)
-	u.ReasoningTokens = min(u.ReasoningTokens, u.OutputTokens)
-	return &u, u != before
+	return Usage{
+		InputTokens: token(m[in]), OutputTokens: token(m[out]),
+		CachedInputTokens: cached, CacheWriteTokens: optional(input, "cache_write_tokens", created),
+		ReasoningTokens: optional(output, "reasoning_tokens", 0),
+	}, valid
 }
 
 // Anthropic sends cumulative snapshots. A malformed counter stays unknown until replaced.
-func (o *Observer) anthropicUsage(m object) *Usage {
+func (o *Observer) anthropicUsage(m object) Usage {
 	a := &o.cumulative
 	if m == nil {
 		*a = Usage{InputTokens: -1, OutputTokens: -1, CachedInputTokens: -1, CacheWriteTokens: -1}
-		return nil
+		return *a
 	}
 	if v, ok := m["input_tokens"]; ok {
 		a.InputTokens = token(v)
@@ -92,30 +84,50 @@ func (o *Observer) anthropicUsage(m object) *Usage {
 	}
 	a.CachedInputTokens = optional(m, "cache_read_input_tokens", a.CachedInputTokens)
 	a.CacheWriteTokens = optional(m, "cache_creation_input_tokens", a.CacheWriteTokens)
-	if a.InputTokens < 0 || a.OutputTokens < 0 || a.CachedInputTokens < 0 || a.CacheWriteTokens < 0 || a.InputTokens > math.MaxInt64-a.CachedInputTokens-a.CacheWriteTokens {
-		return nil
-	}
 	u := *a
-	u.InputTokens += u.CachedInputTokens + u.CacheWriteTokens
-	return &u
+	if u.InputTokens >= 0 && u.CachedInputTokens >= 0 && u.CacheWriteTokens >= 0 {
+		if u.InputTokens > math.MaxInt64-u.CachedInputTokens-u.CacheWriteTokens {
+			u.InputTokens = -1
+		} else {
+			u.InputTokens += u.CachedInputTokens + u.CacheWriteTokens
+		}
+	}
+	return u
 }
 
 func (o *Observer) recordUsage(value any, terminal bool) {
 	m, _ := value.(object)
-	var u *Usage
-	var clamped bool
+	var u Usage
+	valid := true
 	if o.format == anthropic {
 		u = o.anthropicUsage(m)
 	} else {
-		u, clamped = openAIUsage(m, o.format == chat)
+		u, valid = openAIUsage(m, o.format == chat)
 	}
-	if terminal || !o.summarySeen || u == nil {
-		o.facts.Usage = u
-		o.facts.UsageInvalid = u == nil
+	valid = valid && u.InputTokens >= 0 && u.OutputTokens >= 0 && u.CachedInputTokens >= 0 && u.CacheWriteTokens >= 0 && u.ReasoningTokens >= 0
+	cacheClamped := u.CachedInputTokens > max(0, u.InputTokens) || u.CacheWriteTokens > max(0, u.InputTokens)
+	if o.summarySeen && !terminal && valid && !cacheClamped {
+		return
 	}
-	if terminal {
-		o.summarySeen = true
-		o.facts.UsageClamped = false
+	o.summarySeen = o.summarySeen || terminal
+	f := &o.facts
+	f.UsageClamped = false
+	f.UsageInvalid = u.InputTokens < 0 && u.OutputTokens < 0
+	if f.UsageInvalid {
+		f.Usage = nil
+		f.UsageState = "invalid"
+		return
 	}
-	o.facts.UsageClamped = o.facts.UsageClamped || clamped
+	// Missing counters have display placeholders only; never price a repaired snapshot.
+	u.InputTokens = max(0, u.InputTokens)
+	u.OutputTokens = max(0, u.OutputTokens)
+	f.UsageClamped = cacheClamped || u.ReasoningTokens > u.OutputTokens
+	u.CachedInputTokens = min(max(0, u.CachedInputTokens), u.InputTokens)
+	u.CacheWriteTokens = min(max(0, u.CacheWriteTokens), u.InputTokens)
+	u.ReasoningTokens = min(max(0, u.ReasoningTokens), u.OutputTokens)
+	f.Usage = &u
+	f.UsageState = "partial"
+	if terminal && valid && !cacheClamped {
+		f.UsageState = "final"
+	}
 }

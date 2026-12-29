@@ -14,7 +14,6 @@ import shutil
 import signal
 import socket
 import sqlite3
-import stat
 import subprocess
 import sys
 import tempfile
@@ -49,14 +48,14 @@ def free_port():
         return listener.getsockname()[1]
 
 
-def request(base, path, method="GET", body=None, token=None, etag=None, plugin_authorization=None):
+def request(base, path, method="GET", body=None, token=None, etag=None, provider_authorization=None):
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if etag:
         headers["If-Match"] = etag
-    if plugin_authorization:
-        headers["X-Plugin-Authorization"] = plugin_authorization
+    if provider_authorization:
+        headers["X-Provider-Authorization"] = provider_authorization
     if body is not None:
         headers["Content-Type"] = "application/json"
     req = Request(base + path, method=method, headers=headers,
@@ -97,53 +96,46 @@ def redact(text, values):
     return re.sub(r"(?i)Bearer\s+\S+", "Bearer [redacted]", text)
 
 
-def connector_config(path):
-    check(path.is_absolute() and path.resolve(strict=True) == path,
-          "connector requires an absolute path without symlinks")
-    info = path.stat()
-    check(stat.S_ISREG(info.st_mode) and info.st_uid in (0, os.geteuid())
-          and not info.st_mode & 0o022 and os.access(path, os.X_OK), "unsafe connector executable")
-    with path.open("rb") as file:
-        return {"executable": str(path), "sha256": hashlib.file_digest(file, "sha256").hexdigest()}
-
-
-def exercise_connector(data, digest):
+def exercise_providers(data):
     console, token = data["console"], data["token"]
-    path = "/console/v1/plugins/codex"
-    detail, _ = request(console, path, token=token)
-    check(detail["status"] == "active" and detail["artifact_digest"] == digest,
-          "unexpected connector identity")
-    settings, headers = request(console, path + "/settings", token=token)
+    providers, _ = request(console, "/console/v1/system/providers", token=token)
+    check({"general", "codex"} <= {p["id"] for p in providers if p["built_in"] and p["operations"]},
+          "unexpected provider identity")
+    system, _ = request(console, "/console/v1/system/settings", token=token)
+    check(system["upstream"]["maintenance_transport"] == "go", "unexpected maintenance transport")
+    path = "/console/v1/providers/codex/settings"
+    settings, headers = request(console, path, token=token)
+    check(settings["provider"] == "codex", "unexpected settings provider")
     stale = headers["ETag"]
     values = {**settings["values"], "client_version": "0.146.0-e2e"}
 
     def save():
-        auth, _ = request(console, "/console/v1/plugins/reauth", "POST", {"password": data["password"]}, token)
-        request(console, path + "/settings", "PUT", {
+        auth, _ = request(console, "/console/v1/providers/reauth", "POST", {"password": data["password"]}, token)
+        request(console, path, "PUT", {
             "schema_version": settings["schema_version"], "values": values,
         }, token, stale, auth["token"])
 
     save()
-    changed, headers = request(console, path + "/settings", token=token)
-    check(changed["values"] == values and headers["ETag"] != stale, "connector settings lost")
+    changed, headers = request(console, path, token=token)
+    check(changed["values"] == values and headers["ETag"] != stale, "provider settings lost")
     try:
         save()
     except RuntimeError as error:
         check("HTTP 409" in str(error), "wrong settings conflict")
     else:
         raise RuntimeError("stale settings accepted")
-    return {"id": "connector-identity-and-settings", "status": "passed", "sha256": digest}
+    return {"id": "provider-identity-and-settings", "status": "passed"}
 
 
 def verify_oauth_plan(value):
     url = urlsplit(value["authorization_url"])
     query = parse_qs(url.query)
     check(url.scheme == "https" and url.hostname == "auth.openai.com"
-          and url.path == "/oauth/authorize", "Codex plugin authorization target mismatch")
+          and url.path == "/oauth/authorize", "Codex provider authorization target mismatch")
     check(query.get("response_type") == ["code"]
           and query.get("code_challenge_method") == ["S256"]
           and query.get("redirect_uri") == ["http://localhost:1455/auth/callback"],
-          "Codex plugin authorization shape mismatch")
+          "Codex provider authorization shape mismatch")
     check(len(query.get("state", [""])[0]) >= 32
           and len(query.get("code_challenge", [""])[0]) == 43,
           "Codex OAuth state or PKCE challenge missing")
@@ -152,7 +144,7 @@ def verify_oauth_plan(value):
 
 def exercise_codex_oauth(data):
     path = "/console/v1/routing/upstream-credentials/codex/oauth/flows"
-    flow, _ = request(data["console"], path, "POST", {"label": "System E2E plugin"},
+    flow, _ = request(data["console"], path, "POST", {"label": "System E2E provider"},
                       token=data["token"])
     verify_oauth_plan(flow)
     callback = "http://localhost:1455/auth/callback?" + urlencode({
@@ -166,7 +158,7 @@ def exercise_codex_oauth(data):
               f"OAuth callback failed for the wrong reason: {error}")
     else:
         raise RuntimeError("OAuth callback accepted an incorrect state")
-    return {"id": "codex-plugin-oauth-plan", "status": "passed", "provider_requests": 0}
+    return {"id": "codex-provider-oauth-plan", "status": "passed", "provider_requests": 0}
 
 
 class Resources:
@@ -181,7 +173,7 @@ class Resources:
         self.directories = []
         self.secret_values = []
         self.container = None
-        self.connector = None
+        self.transport_socket = None
         self.browser = False
         self.env = {
             "PATH": os.environ.get("PATH", ""),
@@ -275,14 +267,19 @@ class Resources:
         wait_until(ready)
         return f"postgres://postgres:{password}@{address}/{database}", password
 
+    def psql(self, sql):
+        return self.docker("exec", self.container, "psql", "-U", "postgres", "-d", self.database_name,
+                           "-Atc", sql)
+
     @contextmanager
-    def database_outage(self):
+    def block_intent_writes(self):
         if self.backend == "postgres":
-            self.docker("pause", self.container)
+            # Keep the gateway lock session healthy while rejecting new intents.
+            self.psql("ALTER TABLE request_intents ADD CONSTRAINT e2e_reject_insert CHECK (false) NOT VALID")
             try:
                 yield
             finally:
-                self.docker("unpause", self.container)
+                self.psql("ALTER TABLE request_intents DROP CONSTRAINT e2e_reject_insert")
         else:
             # Test-only contention: take SQLite's writer lock without mutating application data.
             connection = sqlite3.connect(str(self.database_file), timeout=10)
@@ -293,13 +290,13 @@ class Resources:
                 connection.rollback()
                 connection.close()
 
-    def ingress_empty(self):
+    def intents(self):
+        sql = "SELECT id FROM request_intents"
         if self.backend == "postgres":
-            return self.docker("exec", self.container, "psql", "-U", "postgres", "-d", self.database_name,
-                               "-Atc", "SELECT count(*) FROM request_log_ingest") == "0"
+            return set(self.psql(sql).splitlines())
         connection = sqlite3.connect(f"file:{self.database_file}?mode=ro", uri=True)
         try:
-            return connection.execute("SELECT count(*) FROM request_log_ingest").fetchone()[0] == 0
+            return {row[0] for row in connection.execute(sql)}
         finally:
             connection.close()
 
@@ -375,14 +372,11 @@ verification_key_path = {quote(str(public))}
 [request_limits]
 image_edit_spool_directory = {quote(str(resources.directory / "images"))}
 [request_logging]
-spool_directory = {quote(str(resources.directory / "spool"))}
 shutdown_drain_seconds = 5
 """)
-    if resources.connector:
+    if resources.transport_socket:
         with config.open("a") as file:
-            file.write("[plugins]\n")
-            for name, value in resources.connector.items():
-                file.write(f"{name} = {quote(value)}\n")
+            file.write(f"[transport]\nsocket = {quote(str(resources.transport_socket))}\n")
     config.chmod(0o600)
     password = secrets.token_urlsafe(24)
     resources.run([
@@ -410,7 +404,7 @@ shutdown_drain_seconds = 5
     return console, password
 
 
-def seed(console, password, upstream):
+def seed(console, password, upstream, transport):
     login, _ = request(console, "/console/v1/auth/login", "POST", {
         "email": "system-e2e@example.test", "password": password,
     })
@@ -436,7 +430,7 @@ def seed(console, password, upstream):
     })
     key, _ = api("/api-keys", "POST", {
         "user_id": user, "name": "system-e2e",
-        "permissions": ["proxy", "models.read"], "allowed_group_ids": [group["id"]], "allowed_channel_ids": [],
+        "allowed_group_ids": [group["id"]], "allowed_channel_ids": [],
     })
     upstream_secret = secrets.token_urlsafe(24)
     credential, _ = api("/routing/upstream-credentials", "POST", {
@@ -444,9 +438,12 @@ def seed(console, password, upstream):
         "allowed_base_urls": [upstream], "enabled": True,
     })
     access, _ = api("/routing/accesses", "POST", {
-        "name": "system-e2e", "connector_kind": "general",
+        "name": "system-e2e", "provider_kind": "general", "transport_kind": transport,
         "base_url": upstream, "enabled": True,
     })
+    access, _ = api(f"/routing/accesses/{access['id']}")
+    check(access["provider_kind"] == "general" and access["transport_kind"] == transport,
+          "access provider or transport mismatch")
     channel, _ = api("/routing/logical-channels", "POST", {
         "group_id": group["id"], "access_id": access["id"],
         "name": "system-e2e", "enabled": True, "credential_id": credential["id"],
@@ -512,7 +509,10 @@ def exercise_group_membership(data):
     path = f"/console/v1/routing/logical-channels/{data['logical_channel_id']}"
     def move(group_id):
         channel, headers = request(console, path, token=token)
-        update = {k: channel[k] for k in ("access_id", "credential_id", "name", "enabled")}
+        update = {k: channel[k] for k in (
+            "access_id", "credential_id", "name", "enabled", "allow_extra_credits",
+            "allowed_clients", "lock_session", "filter_client_metadata", "upstream_session_header", "upstream_user_agent",
+        )}
         request(console, path, "PUT", {**update, "group_id": group_id}, token, headers["ETag"])
 
     check(visible(), "a group key must see channels created after issuance")
@@ -538,7 +538,8 @@ def set_upstream(data, url):
     path = f"/routing/accesses/{data['access_id']}"
     access, headers = api(path)
     api(path, "PUT", {
-        "name": access["name"], "connector_kind": access["connector_kind"],
+        "name": access["name"], "provider_kind": access["provider_kind"],
+        "transport_kind": access["transport_kind"],
         "base_url": url, "enabled": access["enabled"], "proxy_id": access["proxy_id"],
         "connect_timeout_ms": access["connect_timeout_ms"],
         "response_header_timeout_ms": access["response_header_timeout_ms"],
@@ -739,7 +740,7 @@ def main():
     parser.add_argument("--backend", choices=("postgres", "sqlite"), default="postgres")
     parser.add_argument("--browser", action="store_true", help="edit through Playwright instead of Console API")
     parser.add_argument("--clients", action="store_true", help="use pinned Codex and Pi CLIs instead of Python")
-    parser.add_argument("--connector", type=Path, help="trusted local Codex executable for settings and OAuth planning")
+    parser.add_argument("--transport-socket", type=Path, help="use a running Rust transport at this Unix socket")
     parser.add_argument("--codex", default=shutil.which("codex"))
     parser.add_argument("--pi", default=shutil.which("pi"))
     parser.add_argument("--output", type=Path, help="new directory under target/system-e2e")
@@ -763,8 +764,11 @@ def main():
             resources.browser = args.browser
             if args.clients:
                 check(args.codex and args.pi, "install the pinned Codex and Pi CLIs")
-            if args.connector:
-                resources.connector = connector_config(args.connector)
+            if args.transport_socket:
+                check(args.transport_socket.is_absolute() and args.transport_socket.is_socket(),
+                      "transport requires an absolute Unix socket path")
+                resources.transport_socket = args.transport_socket
+            report["transport"] = "rust" if resources.transport_socket else "go"
             from usage_normalization import exercise_usage_normalization
             for command in ("openssl", *(("node",) if args.browser else ()),
                             *(("docker",) if args.backend == "postgres" else ())):
@@ -796,20 +800,19 @@ def main():
             rotated_secret = secrets.token_urlsafe(24)
             with Upstream(marker, secret=rotated_secret) as upstream:
                 report["stage"] = "provision"
-                data = seed(console, password, upstream.url)
+                data = seed(console, password, upstream.url, report["transport"])
+                data["transport"] = report["transport"]
                 data["upstream_rotated_secret"] = rotated_secret
                 secret_values.extend([data["token"], data["api_key"], data["upstream_secret"], data["upstream_rotated_secret"]])
                 data["public"] = f"http://127.0.0.1:{public_port}"
                 report["stage"] = "group-membership"
                 report["scenarios"].append(exercise_group_membership(data))
-                if resources.connector:
-                    report["stage"] = "connector-settings"
-                    report["scenarios"].append(exercise_connector(data, resources.connector["sha256"]))
-                    report["stage"] = "codex-oauth"
-                    report["scenarios"].append(exercise_codex_oauth(data))
+                report["stage"] = "provider-settings"
+                report["scenarios"].append(exercise_providers(data))
+                report["stage"] = "codex-oauth"
+                report["scenarios"].append(exercise_codex_oauth(data))
                 if args.browser:
                     report["stage"] = "browser"
-                    data["connector"] = bool(resources.connector)
                     browser_env = {
                         **resources.env,
                         "PLAYWRIGHT_BROWSERS_PATH": os.environ.get(

@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/maintenance"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 var errConflict = errors.New("credential conflict")
@@ -17,78 +21,80 @@ var errConflict = errors.New("credential conflict")
 type existing struct {
 	id, revision, label, scope string
 	generation                 int64
+	enabled                    bool
+	user                       *string
 }
 
 func (h handler) lookup(ctx context.Context, tx *sql.Tx, c credential) (existing, error) {
+	if c.Identity.Account == nil && c.Identity.User == nil {
+		return existing{}, nil
+	}
 	lock := " FOR UPDATE OF c,u"
 	if h.sqlite {
 		lock = ""
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.channel_id,u.revision,c.label,u.allowed_base_urls,c.refresh_generation,c.user_id,c.email
- FROM codex_oauth_credentials c JOIN upstream_credentials u ON c.channel_id=u.id
- WHERE c.plugin_id='codex' AND c.account_id IS NOT DISTINCT FROM $1 AND c.deleted_at IS NULL
- AND u.deleted_at IS NULL AND u.kind='codex_oauth' AND u.connector_kind='codex' ORDER BY c.channel_id`+lock, c.Identity.Account)
+	rows, err := tx.QueryContext(ctx, `SELECT c.credential_id,u.revision,c.label,u.allowed_base_urls,c.refresh_generation,c.user_id,c.email,u.enabled
+ FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id
+ WHERE c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2 AND c.deleted_at IS NULL
+ AND u.deleted_at IS NULL AND u.kind='oauth' AND u.provider_kind=c.provider_kind ORDER BY c.credential_id`+lock, c.Identity.Account, c.Kind)
 	if err != nil {
 		return existing{}, err
 	}
 	defer rows.Close()
-	var exact, legacy []existing
-	user, email := c.Identity.User, c.Identity.Email
+	var records []existing
+	var candidates []maintenance.IdentityCandidate
 	for rows.Next() {
 		var row existing
-		var uid, mail *string
-		if err := rows.Scan(&row.id, &row.revision, &row.label, &row.scope, &row.generation, &uid, &mail); err != nil {
+		var email *string
+		if err := rows.Scan(&row.id, &row.revision, &row.label, &row.scope, &row.generation, &row.user, &email, &row.enabled); err != nil {
 			return existing{}, err
 		}
-		if (user == nil && uid == nil) || (user != nil && uid != nil && *user == *uid) {
-			exact = append(exact, row)
-		}
-		if email != nil && mail != nil && strings.EqualFold(*email, *mail) && (user == nil || uid == nil) {
-			legacy = append(legacy, row)
-		}
+		records = append(records, row)
+		candidates = append(candidates, maintenance.IdentityCandidate{User: row.user, Email: email})
 	}
 	if err := rows.Err(); err != nil {
 		return existing{}, err
 	}
-	matches := exact
-	if email != nil && (len(exact) == 0 || user == nil && c.Identity.Account != nil) {
-		matches = legacy
+	index, err := maintenance.IdentityMatch(c.Identity.User, c.Identity.Email, candidates)
+	if err != nil {
+		return existing{}, errConflict
 	}
-	if len(matches) == 0 {
+	if index < 0 {
 		return existing{}, nil
 	}
-	if len(matches) != 1 {
-		return existing{}, errConflict
-	}
+	match := records[index]
 	var allowed []string
-	if json.Unmarshal([]byte(matches[0].scope), &allowed) != nil || !slices.Contains(allowed, c.Base) {
+	if json.Unmarshal([]byte(match.scope), &allowed) != nil || !slices.Contains(allowed, c.Base) {
 		return existing{}, errConflict
 	}
-	return matches[0], nil
+	return match, nil
 }
 
 func (h handler) persist(ctx context.Context, p auth.Principal, flowID string, c credential) (string, string, string, error) {
-	tx, err := h.db.BeginTx(ctx, nil)
+	routing.Writing(ctx)
+	write, err := routing.BeginWrite(ctx, h.db, nil)
 	if err != nil {
 		return "", "", "", err
 	}
-	defer tx.Rollback()
-	lock := ""
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	if !h.sqlite {
 		// Serialize identity lookup and insert even when no matching credential exists yet.
 		if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(5270932423974)`); err != nil {
 			return "", "", "", err
 		}
-		lock = " FOR SHARE OF u,s"
+	}
+	if err := auth.CheckAdmin(ctx, tx, h.sqlite, p, auth.ShareAdmin); err != nil {
+		return "", "", "", err
 	}
 	var live int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM users u JOIN user_sessions s ON u.id=s.user_id JOIN codex_oauth_flows f ON f.actor_user_id=u.id
- WHERE u.id=$1 AND s.id=$2 AND u.auth_version=$3 AND f.id=$4 AND f.plugin_id='codex' AND f.completed_at IS NOT NULL
- AND u.role='admin' AND u.status='active' AND NOT u.password_change_required AND u.deleted_at IS NULL
- AND s.revoked_at IS NULL AND s.purpose='normal' AND s.expires_at>`+h.now()+`
- AND (f.proxy_id IS NULL OR EXISTS(SELECT 1 FROM proxies WHERE id=f.proxy_id AND enabled))`+lock, p.UserID, p.SessionID, p.AuthVersion, flowID).Scan(&live)
-	if err != nil {
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM oauth_flows f WHERE f.actor_user_id=$1 AND f.id=$2 AND f.provider_kind=$3 AND f.completed_at IS NOT NULL
+ AND (f.proxy_id IS NULL OR EXISTS(SELECT 1 FROM proxies WHERE id=f.proxy_id AND enabled))`, p.UserID, flowID, c.Kind).Scan(&live)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", "", errConflict
+	}
+	if err != nil {
+		return "", "", "", err
 	}
 	before, err := h.lookup(ctx, tx, c)
 	if err != nil {
@@ -98,6 +104,12 @@ func (h handler) persist(ctx context.Context, p auth.Principal, flowID string, c
 	if id == "" {
 		id = uuid.NewString()
 		action = "create"
+	} else if before.user != nil && c.Identity.User == nil {
+		impl, _ := builtin.From(ctx).Lookup(c.Kind)
+		c.Tokens, err = provider.MergeIdentity(impl.Provider(), provider.Identity{Account: c.Identity.Account, User: before.user}, c.Tokens)
+		if err != nil {
+			return "", "", "", errConflict
+		}
 	}
 	if err = h.save(ctx, tx, c, before, id, flowID); err != nil {
 		return "", "", "", err
@@ -108,13 +120,18 @@ func (h handler) persist(ctx context.Context, p auth.Principal, flowID string, c
 		previous["refresh_generation"] = before.generation
 	}
 	old, _ := json.Marshal(previous)
-	after, _ := json.Marshal(map[string]any{"label": c.Label, "enabled": true, "plugin_id": "codex", "quota_threshold_percent": c.Threshold, "proxy_id": c.Proxy})
+	after, _ := json.Marshal(map[string]any{"label": c.Label, "enabled": action == "create" || before.enabled, "provider_kind": c.Kind, "quota_threshold_percent": c.Threshold, "proxy_id": c.Proxy})
 	correlation := uuid.NewString()
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_user_id,actor_type,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id) VALUES($1,$2,'user','admin',$3,'codex_oauth_credential',$4,$5,$6,$7)`, uuid.NewString(), p.UserID, action, id, string(old), string(after), correlation)
+	err = audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.User(p.UserID, p.Role),
+		Action: action, ObjectType: "oauth_credential", ObjectID: id,
+		CorrelationID: correlation,
+		Before:        string(old), After: string(after),
+	})
 	if err != nil {
 		return "", "", "", err
 	}
-	return id, action, correlation, tx.Commit()
+	return id, action, correlation, routing.Commit(ctx, write)
 }
 
 func (h handler) save(ctx context.Context, tx *sql.Tx, c credential, before existing, id, flowID string) error {
@@ -123,27 +140,26 @@ func (h handler) save(ctx context.Context, tx *sql.Tx, c credential, before exis
 	if c.Expiry != nil {
 		expiry = h.stamp(*c.Expiry)
 	}
-	args := []any{c.Label, c.Proxy, c.Identity.Email, c.Identity.Plan, c.Identity.Fedramp, c.Tokens.ID, c.Tokens.Access, c.Tokens.Refresh, expiry, c.Threshold, string(models), c.Identity.User, id}
+	args := []any{c.Label, c.Proxy, c.Identity.Email, c.Identity.Plan, c.Tokens.ID, c.Tokens.Access, c.Tokens.Refresh, expiry, string(models), c.Identity.User, string(c.ProviderData), id, c.Kind}
 	if before.id == "" {
 		scope, _ := json.Marshal([]string{c.Base})
-		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,connector_kind) VALUES($1,$2,'codex_oauth',$3,'codex')`, id, c.Label, string(scope)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,quota_threshold_percent) VALUES($1,$2,'oauth',$3,$4,$5)`, id, c.Label, string(scope), c.Kind, c.Threshold); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO codex_oauth_credentials(label,proxy_id,email,plan_type,is_fedramp,id_token,access_token,refresh_token,access_token_expires_at,quota_threshold_percent,available_models,user_id,channel_id,account_id,last_refreshed_at,plugin_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,`+h.now()+`,'codex')`, append(args, c.Identity.Account)...)
+		_, err := tx.ExecContext(ctx, `INSERT INTO oauth_credentials(label,proxy_id,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,provider_kind,account_id,last_refreshed_at)
+ VALUES($1,$2,$3,$4,coalesce($5,''),$6,$7,$8,$9,$10,$11,$12,$13,$14,`+h.now()+`)`, append(args, c.Identity.Account)...)
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET name=$1,revision=$2,enabled=true,updated_at=`+h.now()+` WHERE id=$3 AND revision=$4 AND deleted_at IS NULL`, c.Label, uuid.NewString(), id, before.revision)
+	res, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,updated_at=`+h.now()+` WHERE id=$3 AND revision=$4 AND deleted_at IS NULL`, c.Label, c.Threshold, id, before.revision)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return errConflict
 	}
-	res, err = tx.ExecContext(ctx, `UPDATE codex_oauth_credentials SET label=$1,proxy_id=$2,email=$3,plan_type=$4,is_fedramp=$5,id_token=$6,access_token=$7,refresh_token=$8,access_token_expires_at=$9,quota_threshold_percent=CAST($10 AS SMALLINT),available_models=$11,user_id=COALESCE($12,user_id),
- updated_at=`+h.now()+`,last_refreshed_at=`+h.now()+`,enabled=true,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,refresh_generation=refresh_generation+1,
- runtime_status=CASE WHEN NOT quota_allowed OR quota_limit_reached THEN 'unavailable' WHEN primary_used_percent >= CAST($10 AS SMALLINT) OR secondary_used_percent >= CAST($10 AS SMALLINT) THEN 'draining' ELSE 'active' END
- WHERE channel_id=$13 AND refresh_generation=$14 AND deleted_at IS NULL AND last_refreshed_at <= (SELECT created_at FROM codex_oauth_flows WHERE id=$15)`, append(args, before.generation, flowID)...)
+	res, err = tx.ExecContext(ctx, `UPDATE oauth_credentials SET label=$1,proxy_id=$2,email=$3,plan_type=$4,id_token=coalesce($5,''),access_token=$6,refresh_token=$7,access_token_expires_at=$8,available_models=$9,user_id=$10,provider_data=$11,
+ updated_at=`+h.now()+`,last_refreshed_at=`+h.now()+`,refresh_state='idle',reauth_required=false,last_error_code=NULL,last_error_summary=NULL,refresh_generation=refresh_generation+1
+ WHERE credential_id=$12 AND provider_kind=$13 AND refresh_generation=$14 AND deleted_at IS NULL AND last_refreshed_at <= (SELECT created_at FROM oauth_flows WHERE id=$15)`, append(args, before.generation, flowID)...)
 	if err != nil {
 		return err
 	}

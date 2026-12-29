@@ -12,10 +12,10 @@ INSERT INTO routing_groups(id,name,enabled) SELECT grp,'parity',1 FROM fixture;
 INSERT INTO group_identity_registry(id,label,created_at,canonical_group_id) SELECT grp,'parity',ag_now(),grp FROM fixture;
 INSERT INTO upstream_credentials(id,name,kind,secret,allowed_base_urls)
     SELECT ch,'parity','bearer','local-mock-only',json_array(:mock) FROM fixture;
-INSERT INTO upstream_accesses(id,name,connector_kind,base_url,enabled) SELECT ch,'parity','general',:mock,1 FROM fixture;
+INSERT INTO upstream_accesses(id,name,provider_kind,base_url,enabled) SELECT ch,'parity','general',:mock,1 FROM fixture;
 INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name,enabled) SELECT ch,grp,ch,ch,'parity',1 FROM fixture;
-INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions,allowed_group_ids)
-    SELECT ag_md5_uuid('key'),uid,'parity','local-parity-only','active',json_array('proxy','models.read'),json_array(grp) FROM fixture;
+INSERT INTO api_keys(id,user_id,name,secret_value,status,allowed_group_ids)
+    SELECT ag_md5_uuid('key'),uid,'parity','local-parity-only','active',json_array(grp) FROM fixture;
 INSERT INTO model_routing_profiles(id,model_id) SELECT profile,model FROM fixture;
 INSERT INTO channel_capabilities(id,channel_id,operation,enabled,available_models)
     SELECT capability,ch,op,1,json_array('upstream-alias') FROM fixture,operations;

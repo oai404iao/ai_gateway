@@ -5,13 +5,54 @@ async function prepare(page: Page) {
   await mockConsoleApi(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("admin@example.com");
+  const emailInput = page.getByLabel("Email", { exact: true });
+  await expect(emailInput).toBeVisible();
+  await emailInput.fill("admin@example.com");
   await page.getByLabel("Password", { exact: true }).fill("correct-horse-battery-staple");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL("/");
 }
 
 test.describe("canonical routing topology", () => {
+  test("only the topology shows new-session decisions and retry details", async ({ page }) => {
+    await prepare(page);
+    await page.evaluate(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
+    await page.goto("/admin/routing/channels");
+    const table = page.getByRole("table");
+    await expect(table.getByRole("columnheader")).toHaveText([
+      "名称",
+      "渠道组",
+      "上游接入",
+      "凭证",
+      "客户端与会话",
+      "已启用",
+      "操作",
+    ]);
+    await expect(table.getByRole("row", { name: /Upstream A/ })).toBeVisible();
+    await expect(table).not.toContainText(/gpt-5|Chat Completions|可路由|暂停路由|Credits/);
+    expect(await table.evaluate((el) => el.clientWidth <= el.parentElement!.clientWidth)).toBe(
+      true,
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/admin/routing/topology");
+    const ordinary = page.getByRole("row", { name: /Upstream A/ });
+    await expect(
+      ordinary.getByRole("cell", { name: "可路由 gpt-5 · Chat Completions", exact: true }),
+    ).toBeVisible();
+    const codex = page.getByRole("row", { name: /Personal Plus/ });
+    await expect(codex).toContainText("依据订阅额度路由");
+    await expect(codex).toContainText("依据额外 Credits 路由");
+    await expect(codex).toContainText("订阅额度已耗尽，暂停路由");
+    await expect(codex).toContainText(
+      /busy-model · Responses WebSocket · 请求限速 · 重试时间：2030年/,
+    );
+  });
+
   test("the cross-channel catalog action stays usable on narrow and short screens", async ({
     page,
   }) => {
@@ -151,6 +192,18 @@ test.describe("canonical routing topology", () => {
     await page.goto("/admin/routing/channels");
     await page.getByText("Upstream A", { exact: true }).click();
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Upstream A");
+    await page.getByRole("button", { name: "Selected clients" }).click();
+    await page.getByRole("checkbox", { name: "Pi", exact: true }).check();
+    await page.getByRole("switch", { name: "Lock sessions to this channel on entry" }).click();
+    await page.getByLabel("Upstream session header").fill("X-Session-Id");
+    const filter = page.getByRole("switch", { name: "Filter client metadata" });
+    await expect(filter).not.toBeChecked();
+    await filter.press("Space");
+    await expect(filter).toBeChecked();
+    await filter.press("Tab");
+    const ua = page.getByLabel("Upstream User-Agent");
+    await expect(ua).toBeFocused();
+    await ua.fill("  Partner/1.0 (Linux)  ");
     const requestPromise = page.waitForRequest(
       (request) =>
         request.method() === "PUT" && request.url().includes("/routing/logical-channels/"),
@@ -158,8 +211,45 @@ test.describe("canonical routing topology", () => {
     await page.getByRole("button", { name: "Save channel", exact: true }).click();
     const request = await requestPromise;
     expect(request.headers()["if-match"]).toBe(E2E_CHANNEL_ETAG);
-    expect(request.postDataJSON().credential_id).toBeNull();
+    expect(request.postDataJSON()).toMatchObject({
+      credential_id: null,
+      allowed_clients: ["pi"],
+      lock_session: true,
+      upstream_session_header: "X-Session-Id",
+      filter_client_metadata: true,
+      upstream_user_agent: "Partner/1.0 (Linux)",
+    });
     await expect(page.getByText("Channel saved", { exact: true })).toBeVisible();
+  });
+
+  test("Codex session guidance follows the selected access, not metadata filtering", async ({
+    page,
+  }) => {
+    await prepare(page);
+    await page.goto("/admin/routing/logical-channels/new");
+    const access = page.getByRole("combobox", { name: "Upstream access" });
+    const ua = page.getByLabel("Upstream User-Agent");
+    await ua.fill("Partner/1.0");
+    await access.click();
+    await page.getByRole("option", { name: /Codex access/ }).click();
+    await expect(ua).toHaveAccessibleDescription(/Codex identity or its built-in default/);
+    await expect(ua).toHaveValue("Partner/1.0");
+    const identity = page.getByText(/Native Codex clients keep valid protocol IDs/);
+    await expect(identity).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const filter = page.getByRole("switch", { name: "Filter client metadata" });
+    await filter.click();
+    await expect(filter).toBeChecked();
+    await expect(identity).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await access.click();
+    await page.getByRole("option", { name: /General access/ }).click();
+    await expect(identity).toHaveCount(0);
+    await expect(ua).toHaveAccessibleDescription(/General sends this value/);
+    await expect(ua).toHaveValue("Partner/1.0");
+    await expect(filter).toBeChecked();
   });
 
   test("unified credentials fit the desktop viewport", async ({ page }) => {

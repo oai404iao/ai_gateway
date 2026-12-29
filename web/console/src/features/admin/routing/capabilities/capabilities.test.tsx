@@ -7,6 +7,8 @@ import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import {
+  PROVIDERS,
+  SUBSCRIPTION,
   CHANNEL_CAPABILITY,
   LOGICAL_CHANNEL,
   MODEL,
@@ -32,21 +34,21 @@ function renderAt(path: string) {
 }
 
 describe("channel capabilities", () => {
-  it("limits operation choices to the selected provider manifest", async () => {
+  it("limits operation choices to the selected provider operation list", async () => {
     server.use(
-      http.get("/console/v1/system/connectors", () =>
+      http.get("/console/v1/system/providers", () => HttpResponse.json([SUBSCRIPTION])),
+      http.get("/console/v1/routing/accesses", () =>
+        HttpResponse.json([{ ...UPSTREAM_ACCESS, provider_kind: SUBSCRIPTION.id }]),
+      ),
+      http.get("/console/v1/routing/upstream-credentials", () =>
         HttpResponse.json([
           {
-            id: "acme",
-            version: "1.0.0",
-            abi_version: 1,
-            built_in: false,
-            operations: ["responses"],
+            ...UPSTREAM_CREDENTIAL,
+            provider_kind: SUBSCRIPTION.id,
+            kind: "oauth",
+            provider_managed: true,
           },
         ]),
-      ),
-      http.get("/console/v1/routing/accesses", () =>
-        HttpResponse.json([{ ...UPSTREAM_ACCESS, connector_kind: "acme" }]),
       ),
     );
     const user = userEvent.setup();
@@ -56,10 +58,38 @@ describe("channel capabilities", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Save capability" })).toBeEnabled(),
     );
+    expect(screen.queryByRole("button", { name: "Fetch models" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: "Operation" }));
     expect(await screen.findByRole("option", { name: "Responses" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Responses WebSocket" })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Images generation" })).not.toBeInTheDocument();
+  });
+  it("rejects a provider operation that requires a different credential kind", async () => {
+    const general = PROVIDERS[0];
+    server.use(
+      http.get("/console/v1/system/providers", () =>
+        HttpResponse.json([
+          {
+            ...general,
+            operation_specs: {
+              ...general.operation_specs,
+              responses: {
+                credential_kinds: ["header"],
+                allow_anonymous: false,
+                stream: "optional",
+              },
+            },
+          },
+        ]),
+      ),
+    );
+    renderAt(
+      `/admin/routing/logical-channels/${LOGICAL_CHANNEL.id}?view=capabilities&capability=new`,
+    );
+    await userEvent.setup().click(await screen.findByRole("combobox", { name: "Operation" }));
+    expect(await screen.findByRole("option", { name: "Responses WebSocket" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "Responses" })).not.toBeInTheDocument();
+    expect(screen.getByText("Save capability").closest("button")).toBeDisabled();
   });
   it("creates a capability inside its channel without changing the binding", async () => {
     let submitted: ChannelCapabilityInput | undefined;
@@ -133,8 +163,8 @@ describe("channel capabilities", () => {
     const oauth = {
       ...UPSTREAM_CREDENTIAL,
       id: "00000000-0000-0000-0000-000000001801",
-      connector_kind: "codex",
-      kind: "codex_oauth",
+      provider_kind: "codex",
+      kind: "oauth",
       provider_managed: true,
       channel_ids: [LOGICAL_CHANNEL.id],
       allowed_base_urls: ["https://codex.test"],
@@ -142,7 +172,7 @@ describe("channel capabilities", () => {
     server.use(
       http.get("/console/v1/routing/accesses", () =>
         HttpResponse.json([
-          { ...UPSTREAM_ACCESS, connector_kind: "codex", base_url: "https://codex.test" },
+          { ...UPSTREAM_ACCESS, provider_kind: "codex", base_url: "https://codex.test" },
         ]),
       ),
       http.get("/console/v1/routing/logical-channels", () =>
@@ -468,7 +498,8 @@ describe("channel capabilities", () => {
     );
     const user = userEvent.setup();
     renderAt(`/admin/routing/capabilities/${CHANNEL_CAPABILITY.id}`);
-    await user.click(await screen.findByRole("button", { name: "Recover capability" }));
+    expect(await screen.findByText(/Recover this capability manually/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Recover capability" }));
     await user.click(screen.getByRole("button", { name: "Recover" }));
     await waitFor(() => expect(ifMatch).toBe(`"${CHANNEL_CAPABILITY.updated_at}"`));
     await waitFor(() => expect(screen.queryByText("HTTP 429")).not.toBeInTheDocument());

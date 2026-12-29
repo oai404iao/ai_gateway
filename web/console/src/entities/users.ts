@@ -179,7 +179,7 @@ export function useUpdateUserGroup(id: string) {
       void queryClient.invalidateQueries({ queryKey: userKeys.userGroupDetail(id) });
       void queryClient.invalidateQueries({ queryKey: userKeys.users });
       void queryClient.invalidateQueries({
-        queryKey: ["console", "me", "codex-quotas"],
+        queryKey: ["console", "me", "quotas"],
       });
     },
   });
@@ -200,7 +200,7 @@ export function useDeleteUserGroup(id: string) {
         queryKey: ["console", "me", "api-key-options"],
       });
       void queryClient.invalidateQueries({
-        queryKey: ["console", "me", "codex-quotas"],
+        queryKey: ["console", "me", "quotas"],
       });
       void queryClient.removeQueries({ queryKey: userKeys.userGroupDetail(id) });
     },

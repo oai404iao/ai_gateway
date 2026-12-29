@@ -44,9 +44,26 @@ const TOPOLOGY_FIXTURE: TopologySummaryResponse = {
       group_name: "Primary Pool",
       access_id: "00000000-0000-4000-8000-000000000301",
       access_name: "OpenAI Main Access",
-      connector_kind: "openai_compatible",
+      provider_kind: "general",
+      transport_kind: "rust",
       credential_id: "00000000-0000-4000-8000-000000000401",
       credential_name: "Prod Key Alpha",
+      allow_extra_credits: false,
+      allowed_clients: [],
+      lock_session: false,
+      upstream_session_header: null,
+      filter_client_metadata: true,
+      upstream_user_agent: "General/2.0",
+      route_decisions: [
+        {
+          model: "gpt-4o",
+          operation: "chat_completion",
+          state: "available",
+          reason: "unmetered",
+          funding_kind: "",
+          retry_at: null,
+        },
+      ],
       capability_count: 3,
       enabled_capability_count: 3,
     },
@@ -58,9 +75,17 @@ const TOPOLOGY_FIXTURE: TopologySummaryResponse = {
       group_name: "Fallback Pool",
       access_id: "00000000-0000-4000-8000-000000000302",
       access_name: "Anthropic Direct",
-      connector_kind: "anthropic",
+      provider_kind: "codex",
+      transport_kind: "go",
       credential_id: null,
       credential_name: null,
+      allow_extra_credits: false,
+      allowed_clients: [],
+      lock_session: false,
+      upstream_session_header: null,
+      filter_client_metadata: false,
+      upstream_user_agent: "Inactive/1.0",
+      route_decisions: [],
       capability_count: 2,
       enabled_capability_count: 0,
     },
@@ -179,22 +204,75 @@ describe("TopologyOverviewPage", () => {
     ).toBeInTheDocument();
     expect(prodChannelRow).toHaveTextContent("Primary Pool");
     expect(prodChannelRow).toHaveTextContent("OpenAI Main Access");
-    expect(prodChannelRow).toHaveTextContent("openai_compatible");
+    expect(prodChannelRow).toHaveTextContent("general");
+    expect(prodChannelRow).toHaveTextContent("rust");
     expect(prodChannelRow).toHaveTextContent("Prod Key Alpha");
+    expect(prodChannelRow).toHaveTextContent("Metadata filtering on");
+    expect(prodChannelRow).toHaveTextContent("UA: General/2.0");
     expect(prodChannelRow).toHaveTextContent("3 / 3 active");
+    expect(
+      within(prodChannelRow).getByRole("cell", { name: "Routable gpt-4o · Chat Completions" }),
+    ).toBeVisible();
 
     const backupChannelRow = screen.getByRole("row", { name: /Anthropic Backup/ });
     expect(
       within(backupChannelRow).getByRole("button", { name: "Anthropic Backup" }),
     ).toBeInTheDocument();
     expect(backupChannelRow).toHaveTextContent("No authentication");
+    expect(backupChannelRow).toHaveTextContent("Metadata filtering off");
+    expect(backupChannelRow).toHaveTextContent("UA: Codex identity");
+    expect(backupChannelRow).not.toHaveTextContent("Inactive/1.0");
     expect(backupChannelRow).toHaveTextContent("0 / 2 active");
+    expect(backupChannelRow).toHaveTextContent("Channel disabled");
 
     // Channel groups
     const primaryGroupRow = screen.getByRole("row", { name: /Primary Pool.*1 \/ 2 active/ });
     expect(
       within(primaryGroupRow).getByRole("button", { name: "Primary Pool" }),
     ).toBeInTheDocument();
+  });
+
+  it("distinguishes subscription routing, backup Credits and paused routes", async () => {
+    const channel = TOPOLOGY_FIXTURE.channels[1];
+    const subscription = {
+      model: "alpha",
+      operation: "responses",
+      state: "available",
+      funding_kind: "subscription",
+      reason: "funding",
+      retry_at: null,
+    } as const;
+    const credits = { ...subscription, model: "beta", funding_kind: "extra_credits" } as const;
+    const summary: TopologySummaryResponse = {
+      ...TOPOLOGY_FIXTURE,
+      channels: [
+        {
+          ...channel,
+          enabled: true,
+          allow_extra_credits: true,
+          route_decisions: [
+            { ...subscription, reason: "credits_backup" },
+            credits,
+            { ...subscription, model: "gamma", state: "exhausted" },
+            { ...credits, model: "delta", state: "unknown", reason: "balance" },
+            { ...credits, model: "epsilon", state: "cooling", reason: "credits_path_rejected" },
+          ],
+        },
+      ],
+    };
+    server.use(http.get("/console/v1/routing/topology-summary", () => HttpResponse.json(summary)));
+    renderTopologyPage();
+    expect(await screen.findByText("Routed based on subscription")).toBeVisible();
+    expect(
+      screen.getByText("alpha · Responses · Local threshold reached, Credits available as backup"),
+    ).toBeVisible();
+    expect(screen.getByText("Routed based on extra Credits")).toBeVisible();
+    expect(screen.getByText("beta · Responses")).toBeVisible();
+    expect(screen.getByText("Paused: subscription exhausted")).toBeVisible();
+    expect(screen.getByText("delta · Responses · Balance unknown")).toBeVisible();
+    expect(
+      screen.getByText("epsilon · Responses · Upstream rejected the Credits route"),
+    ).toBeVisible();
   });
 
   it("filters models, channels, and groups client-side by name, model ID, access, and credential", async () => {

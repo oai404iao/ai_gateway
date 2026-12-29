@@ -1,13 +1,3 @@
--- Current SQLite schema. Money is stored as validated decimal text.
-
-CREATE TABLE _gateway_codex_operations (
-    credential_id TEXT PRIMARY KEY REFERENCES codex_oauth_credentials(channel_id) ON DELETE RESTRICT,
-    attempt_id TEXT NOT NULL UNIQUE CHECK(ag_uuid_valid(attempt_id)),
-    kind TEXT NOT NULL CHECK(kind IN ('refresh','quota_reset')),
-    generation INTEGER NOT NULL CHECK(generation>=0),
-    started_at TEXT NOT NULL DEFAULT (ag_now()) CHECK(ag_time_valid(started_at))
-) STRICT;
-
 CREATE TABLE api_key_channel_grants (
     api_key_id TEXT NOT NULL CONSTRAINT api_key_channel_grants_api_key_id_storage CHECK (ag_uuid_valid(api_key_id) AND instr(api_key_id,char(0))=0),
     channel_id TEXT NOT NULL CONSTRAINT api_key_channel_grants_channel_id_storage CHECK (ag_uuid_valid(channel_id) AND instr(channel_id,char(0))=0),
@@ -47,7 +37,6 @@ CREATE TABLE "api_keys" (
     secret_value TEXT NOT NULL CHECK (secret_value IS NULL OR instr(secret_value, char(0))=0),
     status TEXT NOT NULL CHECK (status IS NULL OR instr(status, char(0))=0),
     expires_at TEXT CONSTRAINT api_keys_expires_at_storage CHECK (expires_at IS NULL OR (ag_time_valid(expires_at))) CHECK (expires_at IS NULL OR instr(expires_at, char(0))=0),
-    permissions TEXT NOT NULL CONSTRAINT api_keys_permissions_storage CHECK (permissions IS NULL OR (ag_array_valid(permissions, 'text'))) CHECK (permissions IS NULL OR instr(permissions, char(0))=0),
     allowed_group_ids TEXT DEFAULT ('[]') NOT NULL CONSTRAINT api_keys_allowed_group_ids_storage CHECK (allowed_group_ids IS NULL OR (ag_array_valid(allowed_group_ids, 'uuid'))) CHECK (allowed_group_ids IS NULL OR instr(allowed_group_ids, char(0))=0),
     requests_per_minute INTEGER CONSTRAINT api_keys_requests_per_minute_storage CHECK (requests_per_minute IS NULL OR (requests_per_minute BETWEEN -2147483648 AND 2147483647)),
     max_concurrent_requests INTEGER CONSTRAINT api_keys_max_concurrent_requests_storage CHECK (max_concurrent_requests IS NULL OR (max_concurrent_requests BETWEEN -2147483648 AND 2147483647)),
@@ -65,9 +54,6 @@ CREATE TABLE "api_keys" (
     CONSTRAINT api_keys_deleted_actor_check CHECK (((deleted_at IS NULL) = (deleted_by IS NULL))),
     CONSTRAINT api_keys_deleted_state_check CHECK (((deleted_at IS NULL) OR (status = 'revoked'))),
     CONSTRAINT api_keys_max_concurrent_requests_check CHECK (((max_concurrent_requests IS NULL) OR (max_concurrent_requests > 0))),
-    CONSTRAINT api_keys_permissions_check CHECK (ag_array_subset(permissions, json_array('proxy', 'models.read'))),
-    CONSTRAINT api_keys_permissions_check1 CHECK ((ag_array_position(permissions, NULL) IS NULL)),
-    CONSTRAINT api_keys_permissions_nonempty CHECK ((json_array_length(permissions) > 0)),
     CONSTRAINT api_keys_quota_limit_amount_check CHECK (((quota_limit_amount IS NULL) OR (ag_decimal_cmp(quota_limit_amount, '0') >= 0))),
     CONSTRAINT api_keys_quota_used_amount_check CHECK ((ag_decimal_cmp(quota_used_amount, '0') >= 0)),
     CONSTRAINT api_keys_requests_per_minute_check CHECK (((requests_per_minute IS NULL) OR (requests_per_minute > 0))),
@@ -160,127 +146,6 @@ CREATE TABLE channel_identity_registry (
     CONSTRAINT channel_identity_registry_pkey PRIMARY KEY (id),
     CONSTRAINT channel_identity_registry_canonical_channel_id_fkey FOREIGN KEY (canonical_channel_id) REFERENCES upstream_channels (id) ON DELETE RESTRICT,
     CONSTRAINT channel_identity_registry_capability_id_fkey FOREIGN KEY (capability_id) REFERENCES channel_capabilities (id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE TABLE "codex_oauth_credentials" (
-    channel_id TEXT NOT NULL CONSTRAINT codex_oauth_credentials_channel_id_storage CHECK (channel_id IS NULL OR (ag_uuid_valid(channel_id))) CHECK (channel_id IS NULL OR instr(channel_id, char(0))=0),
-    label TEXT NOT NULL CONSTRAINT codex_oauth_credentials_label_storage CHECK (label IS NULL OR (length(label) <= 100)) CHECK (label IS NULL OR instr(label, char(0))=0),
-    email TEXT CONSTRAINT codex_oauth_credentials_email_storage CHECK (email IS NULL OR (length(email) <= 320)) CHECK (email IS NULL OR instr(email, char(0))=0),
-    account_id TEXT CONSTRAINT codex_oauth_credentials_account_id_storage CHECK (account_id IS NULL OR (length(account_id) <= 300)) CHECK (account_id IS NULL OR instr(account_id, char(0))=0),
-    plan_type TEXT CONSTRAINT codex_oauth_credentials_plan_type_storage CHECK (plan_type IS NULL OR (length(plan_type) <= 100)) CHECK (plan_type IS NULL OR instr(plan_type, char(0))=0),
-    is_fedramp INTEGER DEFAULT (0) NOT NULL CONSTRAINT codex_oauth_credentials_is_fedramp_storage CHECK (is_fedramp IS NULL OR (is_fedramp IN (0,1))),
-    id_token TEXT NOT NULL CHECK (id_token IS NULL OR instr(id_token, char(0))=0),
-    access_token TEXT NOT NULL CHECK (access_token IS NULL OR instr(access_token, char(0))=0),
-    refresh_token TEXT NOT NULL CHECK (refresh_token IS NULL OR instr(refresh_token, char(0))=0),
-    access_token_expires_at TEXT CONSTRAINT codex_oauth_credentials_access_token_expires_at_storage CHECK (access_token_expires_at IS NULL OR (ag_time_valid(access_token_expires_at))) CHECK (access_token_expires_at IS NULL OR instr(access_token_expires_at, char(0))=0),
-    last_refreshed_at TEXT NOT NULL CONSTRAINT codex_oauth_credentials_last_refreshed_at_storage CHECK (last_refreshed_at IS NULL OR (ag_time_valid(last_refreshed_at))) CHECK (last_refreshed_at IS NULL OR instr(last_refreshed_at, char(0))=0),
-    refresh_generation INTEGER DEFAULT (0) NOT NULL,
-    reauth_required INTEGER DEFAULT (0) NOT NULL CONSTRAINT codex_oauth_credentials_reauth_required_storage CHECK (reauth_required IS NULL OR (reauth_required IN (0,1))),
-    enabled INTEGER DEFAULT (1) NOT NULL CONSTRAINT codex_oauth_credentials_enabled_storage CHECK (enabled IS NULL OR (enabled IN (0,1))),
-    quota_threshold_percent INTEGER DEFAULT (95) NOT NULL CONSTRAINT codex_oauth_credentials_quota_threshold_percent_storage CHECK (quota_threshold_percent IS NULL OR (quota_threshold_percent BETWEEN -32768 AND 32767)),
-    runtime_status TEXT DEFAULT ('active') NOT NULL CHECK (runtime_status IS NULL OR instr(runtime_status, char(0))=0),
-    quota_allowed INTEGER CONSTRAINT codex_oauth_credentials_quota_allowed_storage CHECK (quota_allowed IS NULL OR (quota_allowed IN (0,1))),
-    quota_limit_reached INTEGER CONSTRAINT codex_oauth_credentials_quota_limit_reached_storage CHECK (quota_limit_reached IS NULL OR (quota_limit_reached IN (0,1))),
-    primary_used_percent INTEGER CONSTRAINT codex_oauth_credentials_primary_used_percent_storage CHECK (primary_used_percent IS NULL OR (primary_used_percent BETWEEN -2147483648 AND 2147483647)),
-    primary_window_seconds INTEGER CONSTRAINT codex_oauth_credentials_primary_window_seconds_storage CHECK (primary_window_seconds IS NULL OR (primary_window_seconds BETWEEN -2147483648 AND 2147483647)),
-    primary_reset_at TEXT CONSTRAINT codex_oauth_credentials_primary_reset_at_storage CHECK (primary_reset_at IS NULL OR (ag_time_valid(primary_reset_at))) CHECK (primary_reset_at IS NULL OR instr(primary_reset_at, char(0))=0),
-    secondary_used_percent INTEGER CONSTRAINT codex_oauth_credentials_secondary_used_percent_storage CHECK (secondary_used_percent IS NULL OR (secondary_used_percent BETWEEN -2147483648 AND 2147483647)),
-    secondary_window_seconds INTEGER CONSTRAINT codex_oauth_credentials_secondary_window_seconds_storage CHECK (secondary_window_seconds IS NULL OR (secondary_window_seconds BETWEEN -2147483648 AND 2147483647)),
-    secondary_reset_at TEXT CONSTRAINT codex_oauth_credentials_secondary_reset_at_storage CHECK (secondary_reset_at IS NULL OR (ag_time_valid(secondary_reset_at))) CHECK (secondary_reset_at IS NULL OR instr(secondary_reset_at, char(0))=0),
-    quota_checked_at TEXT CONSTRAINT codex_oauth_credentials_quota_checked_at_storage CHECK (quota_checked_at IS NULL OR (ag_time_valid(quota_checked_at))) CHECK (quota_checked_at IS NULL OR instr(quota_checked_at, char(0))=0),
-    last_error_code TEXT CONSTRAINT codex_oauth_credentials_last_error_code_storage CHECK (last_error_code IS NULL OR (length(last_error_code) <= 100)) CHECK (last_error_code IS NULL OR instr(last_error_code, char(0))=0),
-    last_error_summary TEXT CONSTRAINT codex_oauth_credentials_last_error_summary_storage CHECK (last_error_summary IS NULL OR (length(last_error_summary) <= 1000)) CHECK (last_error_summary IS NULL OR instr(last_error_summary, char(0))=0),
-    created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT codex_oauth_credentials_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
-    updated_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT codex_oauth_credentials_updated_at_storage CHECK (updated_at IS NULL OR (ag_time_valid(updated_at))) CHECK (updated_at IS NULL OR instr(updated_at, char(0))=0),
-    user_id TEXT CONSTRAINT codex_oauth_credentials_user_id_storage CHECK (user_id IS NULL OR (length(user_id) <= 300)) CHECK (user_id IS NULL OR instr(user_id, char(0))=0),
-    deleted_at TEXT CONSTRAINT codex_oauth_credentials_deleted_at_storage CHECK (deleted_at IS NULL OR (ag_time_valid(deleted_at))) CHECK (deleted_at IS NULL OR instr(deleted_at, char(0))=0),
-    quota_reset_credits_available INTEGER, proxy_id TEXT
-    REFERENCES proxies(id) ON DELETE RESTRICT CHECK(proxy_id IS NULL OR ag_uuid_valid(proxy_id)), available_models TEXT NOT NULL DEFAULT '[]'
-    CHECK(json_valid(available_models) AND json_type(available_models)='array'),
-    CONSTRAINT codex_oauth_credentials_access_token_check CHECK ((length(access_token) > 0)),
-    CONSTRAINT codex_oauth_credentials_account_id_check CHECK ((trim(account_id) <> '')),
-    CONSTRAINT codex_oauth_credentials_account_or_user_check CHECK (((account_id IS NOT NULL) OR (user_id IS NOT NULL))),
-    CONSTRAINT codex_oauth_credentials_check CHECK (((NOT reauth_required) OR ag_array_contains(json_array('unavailable', 'disabled'), runtime_status))),
-    CONSTRAINT codex_oauth_credentials_id_token_check CHECK ((length(id_token) > 0)),
-    CONSTRAINT codex_oauth_credentials_label_check CHECK ((trim(label) <> '')),
-    CONSTRAINT codex_oauth_credentials_primary_used_percent_check CHECK (((primary_used_percent >= 0) AND (primary_used_percent <= 100))),
-    CONSTRAINT codex_oauth_credentials_primary_window_seconds_check CHECK ((primary_window_seconds > 0)),
-    CONSTRAINT codex_oauth_credentials_quota_threshold_percent_check CHECK (((quota_threshold_percent >= 1) AND (quota_threshold_percent <= 100))),
-    CONSTRAINT codex_oauth_credentials_refresh_generation_check CHECK ((refresh_generation >= 0)),
-    CONSTRAINT codex_oauth_credentials_refresh_token_check CHECK ((length(refresh_token) > 0)),
-    CONSTRAINT codex_oauth_credentials_reset_credits_check CHECK (((quota_reset_credits_available IS NULL) OR (quota_reset_credits_available >= 0))),
-    CONSTRAINT codex_oauth_credentials_runtime_status_check CHECK (ag_array_contains(json_array('active', 'draining', 'unavailable', 'disabled'), runtime_status)),
-    CONSTRAINT codex_oauth_credentials_secondary_used_percent_check CHECK (((secondary_used_percent >= 0) AND (secondary_used_percent <= 100))),
-    CONSTRAINT codex_oauth_credentials_secondary_window_seconds_check CHECK ((secondary_window_seconds > 0)),
-    CONSTRAINT codex_oauth_credentials_user_id_check CHECK (((user_id IS NULL) OR (trim(user_id) <> ''))),
-    CONSTRAINT codex_oauth_credentials_pkey PRIMARY KEY (channel_id),
-    CONSTRAINT codex_oauth_credentials_channel_id_fkey FOREIGN KEY (channel_id) REFERENCES upstream_credentials (id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE TABLE "codex_oauth_flows" (
-    id TEXT NOT NULL CONSTRAINT codex_oauth_flows_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id))) CHECK (id IS NULL OR instr(id, char(0))=0),
-    actor_user_id TEXT NOT NULL CONSTRAINT codex_oauth_flows_actor_user_id_storage CHECK (actor_user_id IS NULL OR (ag_uuid_valid(actor_user_id))) CHECK (actor_user_id IS NULL OR instr(actor_user_id, char(0))=0),
-    label TEXT NOT NULL CONSTRAINT codex_oauth_flows_label_storage CHECK (label IS NULL OR (length(label) <= 100)) CHECK (label IS NULL OR instr(label, char(0))=0),
-    proxy_id TEXT CONSTRAINT codex_oauth_flows_proxy_id_storage CHECK (proxy_id IS NULL OR (ag_uuid_valid(proxy_id))) CHECK (proxy_id IS NULL OR instr(proxy_id, char(0))=0),
-    quota_threshold_percent INTEGER NOT NULL CONSTRAINT codex_oauth_flows_quota_threshold_percent_storage CHECK (quota_threshold_percent IS NULL OR (quota_threshold_percent BETWEEN -32768 AND 32767)),
-    state_hash BLOB NOT NULL,
-    code_verifier TEXT NOT NULL CHECK (code_verifier IS NULL OR instr(code_verifier, char(0))=0),
-    expires_at TEXT NOT NULL CONSTRAINT codex_oauth_flows_expires_at_storage CHECK (expires_at IS NULL OR (ag_time_valid(expires_at))) CHECK (expires_at IS NULL OR instr(expires_at, char(0))=0),
-    completed_at TEXT CONSTRAINT codex_oauth_flows_completed_at_storage CHECK (completed_at IS NULL OR (ag_time_valid(completed_at))) CHECK (completed_at IS NULL OR instr(completed_at, char(0))=0),
-    created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT codex_oauth_flows_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
-    CONSTRAINT codex_oauth_flows_code_verifier_check CHECK (((length(code_verifier) >= 43) AND (length(code_verifier) <= 128))),
-    CONSTRAINT codex_oauth_flows_label_check CHECK ((trim(label) <> '')),
-    CONSTRAINT codex_oauth_flows_quota_threshold_percent_check CHECK (((quota_threshold_percent >= 1) AND (quota_threshold_percent <= 100))),
-    CONSTRAINT codex_oauth_flows_state_hash_check CHECK ((length(state_hash) = 32)),
-    CONSTRAINT codex_oauth_flows_pkey PRIMARY KEY (id),
-    CONSTRAINT codex_oauth_flows_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users (id) ON DELETE RESTRICT,
-    CONSTRAINT codex_oauth_flows_proxy_id_fkey FOREIGN KEY (proxy_id) REFERENCES proxies (id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE TABLE codex_quota_reset_events (
-    id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id))) CHECK (id IS NULL OR instr(id, char(0))=0),
-    credential_id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_credential_id_storage CHECK (credential_id IS NULL OR (ag_uuid_valid(credential_id))) CHECK (credential_id IS NULL OR instr(credential_id, char(0))=0),
-    actor_user_id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_actor_user_id_storage CHECK (actor_user_id IS NULL OR (ag_uuid_valid(actor_user_id))) CHECK (actor_user_id IS NULL OR instr(actor_user_id, char(0))=0),
-    requested_at TEXT NOT NULL CONSTRAINT codex_quota_reset_events_requested_at_storage CHECK (requested_at IS NULL OR (ag_time_valid(requested_at))) CHECK (requested_at IS NULL OR instr(requested_at, char(0))=0),
-    outcome TEXT NOT NULL CHECK (outcome IS NULL OR instr(outcome, char(0))=0),
-    windows_reset INTEGER NOT NULL CONSTRAINT codex_quota_reset_events_windows_reset_storage CHECK (windows_reset IS NULL OR (windows_reset BETWEEN -2147483648 AND 2147483647)),
-    primary_applied_at TEXT CONSTRAINT codex_quota_reset_events_primary_applied_at_storage CHECK (primary_applied_at IS NULL OR (ag_time_valid(primary_applied_at))) CHECK (primary_applied_at IS NULL OR instr(primary_applied_at, char(0))=0),
-    secondary_applied_at TEXT CONSTRAINT codex_quota_reset_events_secondary_applied_at_storage CHECK (secondary_applied_at IS NULL OR (ag_time_valid(secondary_applied_at))) CHECK (secondary_applied_at IS NULL OR instr(secondary_applied_at, char(0))=0),
-    correlation_id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_correlation_id_storage CHECK (correlation_id IS NULL OR (ag_uuid_valid(correlation_id))) CHECK (correlation_id IS NULL OR instr(correlation_id, char(0))=0),
-    created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT codex_quota_reset_events_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
-    CONSTRAINT codex_quota_reset_events_outcome_check CHECK (ag_array_contains(json_array('reset', 'nothing_to_reset', 'no_credit', 'already_redeemed'), outcome)),
-    CONSTRAINT codex_quota_reset_events_windows_reset_check CHECK (((windows_reset >= 0) AND (windows_reset <= 2))),
-    CONSTRAINT codex_quota_reset_events_pkey PRIMARY KEY (id),
-    CONSTRAINT codex_quota_reset_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users (id) ON DELETE RESTRICT,
-    CONSTRAINT codex_quota_reset_events_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES codex_oauth_credentials (channel_id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE TABLE codex_quota_window_periods (
-    id TEXT NOT NULL CONSTRAINT codex_quota_window_periods_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id))) CHECK (id IS NULL OR instr(id, char(0))=0),
-    credential_id TEXT NOT NULL CONSTRAINT codex_quota_window_periods_credential_id_storage CHECK (credential_id IS NULL OR (ag_uuid_valid(credential_id))) CHECK (credential_id IS NULL OR instr(credential_id, char(0))=0),
-    window_kind TEXT NOT NULL CHECK (window_kind IS NULL OR instr(window_kind, char(0))=0),
-    window_seconds INTEGER NOT NULL CONSTRAINT codex_quota_window_periods_window_seconds_storage CHECK (window_seconds IS NULL OR (window_seconds BETWEEN -2147483648 AND 2147483647)),
-    started_at TEXT NOT NULL CONSTRAINT codex_quota_window_periods_started_at_storage CHECK (started_at IS NULL OR (ag_time_valid(started_at))) CHECK (started_at IS NULL OR instr(started_at, char(0))=0),
-    scheduled_reset_at TEXT NOT NULL CONSTRAINT codex_quota_window_periods_scheduled_reset_at_storage CHECK (scheduled_reset_at IS NULL OR (ag_time_valid(scheduled_reset_at))) CHECK (scheduled_reset_at IS NULL OR instr(scheduled_reset_at, char(0))=0),
-    ended_at TEXT CONSTRAINT codex_quota_window_periods_ended_at_storage CHECK (ended_at IS NULL OR (ag_time_valid(ended_at))) CHECK (ended_at IS NULL OR instr(ended_at, char(0))=0),
-    reset_reason TEXT CHECK (reset_reason IS NULL OR instr(reset_reason, char(0))=0),
-    initial_used_percent INTEGER NOT NULL CONSTRAINT codex_quota_window_periods_initial_used_percent_storage CHECK (initial_used_percent IS NULL OR (initial_used_percent BETWEEN -2147483648 AND 2147483647)),
-    last_used_percent INTEGER NOT NULL CONSTRAINT codex_quota_window_periods_last_used_percent_storage CHECK (last_used_percent IS NULL OR (last_used_percent BETWEEN -2147483648 AND 2147483647)),
-    first_observed_at TEXT NOT NULL CONSTRAINT codex_quota_window_periods_first_observed_at_storage CHECK (first_observed_at IS NULL OR (ag_time_valid(first_observed_at))) CHECK (first_observed_at IS NULL OR instr(first_observed_at, char(0))=0),
-    last_observed_at TEXT NOT NULL CONSTRAINT codex_quota_window_periods_last_observed_at_storage CHECK (last_observed_at IS NULL OR (ag_time_valid(last_observed_at))) CHECK (last_observed_at IS NULL OR instr(last_observed_at, char(0))=0),
-    created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT codex_quota_window_periods_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
-    updated_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT codex_quota_window_periods_updated_at_storage CHECK (updated_at IS NULL OR (ag_time_valid(updated_at))) CHECK (updated_at IS NULL OR instr(updated_at, char(0))=0),
-    CONSTRAINT codex_quota_window_periods_check CHECK ((scheduled_reset_at > started_at)),
-    CONSTRAINT codex_quota_window_periods_check1 CHECK (((ended_at IS NULL) OR (ended_at >= started_at))),
-    CONSTRAINT codex_quota_window_periods_check2 CHECK ((((ended_at IS NULL) AND (reset_reason IS NULL)) OR ((ended_at IS NOT NULL) AND (reset_reason IS NOT NULL)))),
-    CONSTRAINT codex_quota_window_periods_check3 CHECK ((last_observed_at >= first_observed_at)),
-    CONSTRAINT codex_quota_window_periods_initial_used_percent_check CHECK (((initial_used_percent >= 0) AND (initial_used_percent <= 100))),
-    CONSTRAINT codex_quota_window_periods_last_used_percent_check CHECK (((last_used_percent >= 0) AND (last_used_percent <= 100))),
-    CONSTRAINT codex_quota_window_periods_reset_reason_check CHECK (ag_array_contains(json_array('natural', 'manual', 'openai_official'), reset_reason)),
-    CONSTRAINT codex_quota_window_periods_window_kind_check CHECK (ag_array_contains(json_array('primary', 'secondary'), window_kind)),
-    CONSTRAINT codex_quota_window_periods_window_seconds_check CHECK ((window_seconds > 0)),
-    CONSTRAINT codex_quota_window_periods_pkey PRIMARY KEY (id),
-    CONSTRAINT codex_quota_window_periods_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES codex_oauth_credentials (channel_id) ON DELETE RESTRICT
 ) STRICT;
 
 CREATE TABLE config_templates (
@@ -414,48 +279,6 @@ CREATE TABLE models (
     CONSTRAINT models_deleted_by_fkey FOREIGN KEY (deleted_by) REFERENCES users (id) ON DELETE RESTRICT
 ) STRICT;
 
-CREATE TABLE plugin_artifacts (
-    plugin_id TEXT NOT NULL CHECK (plugin_id <> 'general'),
-    digest TEXT NOT NULL CHECK (length(digest) = 64),
-    version TEXT NOT NULL,
-    manifest TEXT NOT NULL CHECK (json_valid(manifest) AND json_type(manifest) = 'object'),
-    created_at TEXT NOT NULL DEFAULT (ag_now()),
-    deleted_at TEXT,
-    PRIMARY KEY (plugin_id, digest)
-) STRICT;
-
-CREATE TABLE plugin_install_jobs (
-    id TEXT PRIMARY KEY NOT NULL,
-    actor_user_id TEXT NOT NULL REFERENCES users(id),
-    operation TEXT NOT NULL CHECK (operation IN ('install','discover')),
-    status TEXT NOT NULL CHECK (status IN ('queued','running','succeeded','failed')),
-    plugin_id TEXT,
-    artifact_digest TEXT,
-    error_code TEXT,
-    created_at TEXT NOT NULL DEFAULT (ag_now()),
-    updated_at TEXT NOT NULL DEFAULT (ag_now()),
-    CHECK (operation <> 'install' OR status <> 'succeeded' OR
-           (plugin_id IS NOT NULL AND artifact_digest IS NOT NULL))
-) STRICT;
-
-CREATE TABLE plugin_settings (
-    plugin_id TEXT PRIMARY KEY NOT NULL CHECK (plugin_id <> 'general'),
-    schema_version INTEGER NOT NULL CHECK (schema_version > 0),
-    settings_value TEXT NOT NULL CHECK (json_valid(settings_value) AND json_type(settings_value) = 'object'),
-    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
-    updated_at TEXT NOT NULL DEFAULT (ag_now())
-) STRICT;
-
-CREATE TABLE plugin_states (
-    plugin_id TEXT PRIMARY KEY NOT NULL CHECK (plugin_id <> 'general'),
-    enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
-    artifact_digest TEXT,
-    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
-    updated_at TEXT NOT NULL DEFAULT (ag_now()),
-    CHECK (NOT enabled OR artifact_digest IS NOT NULL),
-    FOREIGN KEY (plugin_id, artifact_digest) REFERENCES plugin_artifacts(plugin_id, digest)
-) STRICT;
-
 CREATE TABLE proxies (
     id TEXT NOT NULL CONSTRAINT proxies_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id))) CHECK (id IS NULL OR instr(id, char(0))=0),
     name TEXT NOT NULL CONSTRAINT proxies_name_storage CHECK (name IS NULL OR (length(name) <= 100)) CHECK (name IS NULL OR instr(name, char(0))=0),
@@ -496,23 +319,6 @@ CREATE TABLE registration_invitation_codes (
     CONSTRAINT registration_invitation_codes_user_group_id_fkey FOREIGN KEY (user_group_id) REFERENCES user_groups (id) ON DELETE RESTRICT
 ) STRICT;
 
-CREATE TABLE request_log_ingest (
-    sequence INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-    request_log_id TEXT NOT NULL CONSTRAINT request_log_ingest_request_log_id_storage CHECK (request_log_id IS NULL OR (ag_uuid_valid(request_log_id))) CHECK (request_log_id IS NULL OR instr(request_log_id, char(0))=0),
-    schema_version INTEGER NOT NULL CONSTRAINT request_log_ingest_schema_version_storage CHECK (schema_version IS NULL OR (schema_version BETWEEN -32768 AND 32767)),
-    payload BLOB NOT NULL,
-    staged_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT request_log_ingest_staged_at_storage CHECK (staged_at IS NULL OR (ag_time_valid(staged_at))) CHECK (staged_at IS NULL OR instr(staged_at, char(0))=0),
-    attempt_count INTEGER DEFAULT (0) NOT NULL CONSTRAINT request_log_ingest_attempt_count_storage CHECK (attempt_count IS NULL OR (attempt_count BETWEEN -2147483648 AND 2147483647)),
-    next_attempt_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT request_log_ingest_next_attempt_at_storage CHECK (next_attempt_at IS NULL OR (ag_time_valid(next_attempt_at))) CHECK (next_attempt_at IS NULL OR instr(next_attempt_at, char(0))=0),
-    last_error_code TEXT CONSTRAINT request_log_ingest_last_error_code_storage CHECK (last_error_code IS NULL OR (length(last_error_code) <= 100)) CHECK (last_error_code IS NULL OR instr(last_error_code, char(0))=0),
-    metered_at TEXT CONSTRAINT request_log_ingest_metered_at_storage CHECK (metered_at IS NULL OR (ag_time_valid(metered_at))) CHECK (metered_at IS NULL OR instr(metered_at, char(0))=0),
-    metering_attempt_count INTEGER DEFAULT (0) NOT NULL CONSTRAINT request_log_ingest_metering_attempt_count_storage CHECK (metering_attempt_count IS NULL OR (metering_attempt_count BETWEEN -2147483648 AND 2147483647)),
-    metering_next_attempt_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT request_log_ingest_metering_next_attempt_at_storage CHECK (metering_next_attempt_at IS NULL OR (ag_time_valid(metering_next_attempt_at))) CHECK (metering_next_attempt_at IS NULL OR instr(metering_next_attempt_at, char(0))=0),
-    metering_last_error_code TEXT CHECK (metering_last_error_code IS NULL OR instr(metering_last_error_code, char(0))=0),
-    CONSTRAINT request_log_ingest_attempt_count_check CHECK ((attempt_count >= 0)),
-    CONSTRAINT request_log_ingest_schema_version_check CHECK ((schema_version > 0))
-) STRICT;
-
 CREATE TABLE "request_logs" (
     id TEXT NOT NULL CONSTRAINT request_logs_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id))) CHECK (id IS NULL OR instr(id, char(0))=0),
     started_at TEXT NOT NULL CONSTRAINT request_logs_started_at_storage CHECK (started_at IS NULL OR (ag_time_valid(started_at))) CHECK (started_at IS NULL OR instr(started_at, char(0))=0),
@@ -549,9 +355,12 @@ CREATE TABLE "request_logs" (
     request_protocol TEXT DEFAULT ('non_stream') NOT NULL CHECK (request_protocol IS NULL OR instr(request_protocol, char(0))=0),
     reasoning_tokens INTEGER,
     reasoning_effort TEXT CONSTRAINT request_logs_reasoning_effort_storage CHECK (reasoning_effort IS NULL OR (length(reasoning_effort) <= 32)) CHECK (reasoning_effort IS NULL OR instr(reasoning_effort, char(0))=0),
-    fast_mode INTEGER DEFAULT (0) NOT NULL CONSTRAINT request_logs_fast_mode_storage CHECK (fast_mode IS NULL OR (fast_mode IN (0,1))),
     api_operation TEXT NOT NULL CHECK (api_operation IS NULL OR instr(api_operation, char(0))=0),
-    peak_pricing INTEGER DEFAULT (0) NOT NULL CONSTRAINT request_logs_peak_pricing_storage CHECK (peak_pricing IS NULL OR (peak_pricing IN (0,1))),
+    peak_pricing INTEGER DEFAULT (0) NOT NULL CONSTRAINT request_logs_peak_pricing_storage CHECK (peak_pricing IS NULL OR (peak_pricing IN (0,1))), requested_service_tier TEXT CONSTRAINT request_logs_requested_service_tier_storage CHECK (requested_service_tier IS NULL OR (length(requested_service_tier) <= 32)) CHECK (requested_service_tier IS NULL OR instr(requested_service_tier, char(0))=0), service_tier TEXT CONSTRAINT request_logs_service_tier_storage CHECK (service_tier IS NULL OR (length(service_tier) <= 32)) CHECK (service_tier IS NULL OR instr(service_tier, char(0))=0), response_model TEXT
+    CONSTRAINT request_logs_response_model_storage CHECK (response_model IS NULL OR (length(response_model) <= 300 AND instr(response_model, char(0))=0)), upstream_credential_id TEXT, provider_kind TEXT, allow_extra_credits INTEGER CHECK (allow_extra_credits IN (0,1)), expected_funding_source TEXT, actual_funding_source TEXT, credits_cost TEXT, credits_unit TEXT, upstream_outcome TEXT CHECK (upstream_outcome IN ('not_started','completed','interrupted','failed','incomplete','unknown')), delivery_outcome TEXT CHECK (delivery_outcome IN ('not_committed','delivered','disconnected','write_failed','transform_failed')), usage_state TEXT CHECK (usage_state IN ('final','partial','missing','invalid')), upstream_status_code INTEGER CHECK (upstream_status_code BETWEEN 100 AND 599), calculated_amount TEXT CHECK (calculated_amount IS NULL OR (ag_decimal_valid(calculated_amount,24,8) AND ag_decimal_cmp(calculated_amount,'0') >= 0)),
+    client_kind TEXT,
+    session_source TEXT,
+    session_id TEXT,
     CONSTRAINT request_logs_api_operation_format_check CHECK ((api_format='open_ai_chat_completions' AND api_operation='chat_completion')
                  OR (api_format='open_ai_responses' AND api_operation IN ('responses','responses-ws','web_search'))
                  OR (api_format='open_ai_images' AND api_operation IN ('images_generation','images_edit'))),
@@ -621,7 +430,7 @@ CREATE TABLE "request_metering_facts" (
     cost_amount TEXT CONSTRAINT request_metering_facts_cost_amount_storage CHECK (cost_amount IS NULL OR (ag_decimal_valid(cost_amount, 24, 8))) CHECK (cost_amount IS NULL OR instr(cost_amount, char(0))=0),
     peak_pricing INTEGER NOT NULL CONSTRAINT request_metering_facts_peak_pricing_storage CHECK (peak_pricing IS NULL OR (peak_pricing IN (0,1))),
     amount_state TEXT GENERATED ALWAYS AS (CASE WHEN ag_array_contains(json_array('failed', 'cancelled'), outcome) THEN 'zero_by_policy' WHEN ((cost_amount IS NULL) AND ((outcome = 'rejected') OR (api_operation='web_search'))) THEN 'not_applicable' WHEN (cost_amount IS NULL) THEN 'unknown' WHEN ((model_id IS NOT NULL) AND (currency IS NOT NULL)) THEN 'priced' ELSE 'invalid' END) STORED NOT NULL CHECK (amount_state IS NULL OR instr(amount_state, char(0))=0),
-    upstream_credential_id TEXT CONSTRAINT request_metering_facts_upstream_credential_id_storage CHECK (upstream_credential_id IS NULL OR ag_uuid_valid(upstream_credential_id)),
+    upstream_credential_id TEXT CONSTRAINT request_metering_facts_upstream_credential_id_storage CHECK (upstream_credential_id IS NULL OR ag_uuid_valid(upstream_credential_id)), upstream_outcome TEXT CHECK (upstream_outcome IN ('not_started','completed','interrupted','failed','incomplete','unknown')), delivery_outcome TEXT CHECK (delivery_outcome IN ('not_committed','delivered','disconnected','write_failed','transform_failed')), usage_state TEXT CHECK (usage_state IN ('final','partial','missing','invalid')), upstream_status_code INTEGER CHECK (upstream_status_code BETWEEN 100 AND 599), calculated_amount TEXT CHECK (calculated_amount IS NULL OR (ag_decimal_valid(calculated_amount,24,8) AND ag_decimal_cmp(calculated_amount,'0') >= 0)), billing_version INTEGER, terminal_digest BLOB,
     CONSTRAINT request_metering_facts_upstream_credential_id_fkey FOREIGN KEY (upstream_credential_id) REFERENCES upstream_credentials (id) ON DELETE RESTRICT,
     CONSTRAINT request_metering_facts_cache_write_unit_price_check CHECK ((ag_decimal_cmp(cache_write_unit_price, '0') >= 0)),
     CONSTRAINT request_metering_facts_cached_input_unit_price_check CHECK ((ag_decimal_cmp(cached_input_unit_price, '0') >= 0)),
@@ -654,13 +463,6 @@ CREATE TABLE "request_metering_facts" (
     CONSTRAINT request_metering_facts_model_id_fkey FOREIGN KEY (model_id) REFERENCES models (id) ON DELETE RESTRICT,
     CONSTRAINT request_metering_facts_model_rule_id_fkey FOREIGN KEY (model_rule_id) REFERENCES model_rule_identity_registry (id) ON DELETE RESTRICT,
     CONSTRAINT request_metering_facts_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
-) STRICT;
-
-CREATE TABLE request_settlement_pending (
-    request_id TEXT NOT NULL CONSTRAINT request_settlement_pending_request_id_storage CHECK (request_id IS NULL OR (ag_uuid_valid(request_id))) CHECK (request_id IS NULL OR instr(request_id, char(0))=0),
-    completed_at TEXT NOT NULL CONSTRAINT request_settlement_pending_completed_at_storage CHECK (completed_at IS NULL OR (ag_time_valid(completed_at))) CHECK (completed_at IS NULL OR instr(completed_at, char(0))=0),
-    CONSTRAINT request_settlement_pending_pkey PRIMARY KEY (request_id),
-    CONSTRAINT request_settlement_pending_request_id_fkey FOREIGN KEY (request_id) REFERENCES request_metering_facts (id) ON DELETE RESTRICT
 ) STRICT;
 
 CREATE TABLE request_settlements (
@@ -731,7 +533,7 @@ CREATE TABLE system_settings (
 CREATE TABLE "upstream_accesses" (
     id TEXT NOT NULL CONSTRAINT upstream_accesses_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id) AND instr(id, char(0))=0)),
     name TEXT NOT NULL CONSTRAINT upstream_accesses_name_storage CHECK (name IS NULL OR (length(name) <= 100 AND instr(name, char(0))=0)),
-    connector_kind TEXT NOT NULL CONSTRAINT upstream_accesses_connector_kind_storage CHECK (connector_kind IS NULL OR instr(connector_kind, char(0))=0),
+    provider_kind TEXT NOT NULL CONSTRAINT upstream_accesses_connector_kind_storage CHECK (provider_kind IS NULL OR instr(provider_kind, char(0))=0),
     base_url TEXT NOT NULL CONSTRAINT upstream_accesses_base_url_storage CHECK (base_url IS NULL OR instr(base_url, char(0))=0),
     proxy_id TEXT CONSTRAINT upstream_accesses_proxy_id_storage CHECK (proxy_id IS NULL OR (ag_uuid_valid(proxy_id) AND instr(proxy_id, char(0))=0)),
     connect_timeout_ms INTEGER CONSTRAINT upstream_accesses_connect_timeout_ms_storage CHECK (connect_timeout_ms IS NULL OR connect_timeout_ms BETWEEN -2147483648 AND 2147483647),
@@ -741,10 +543,11 @@ CREATE TABLE "upstream_accesses" (
     revision TEXT NOT NULL DEFAULT (ag_md5_uuid(hex(randomblob(32)))) CONSTRAINT upstream_accesses_revision_storage CHECK (revision IS NULL OR (ag_uuid_valid(revision) AND instr(revision, char(0))=0)),
     created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT upstream_accesses_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at) AND instr(created_at, char(0))=0)),
     updated_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT upstream_accesses_updated_at_storage CHECK (updated_at IS NULL OR (ag_time_valid(updated_at) AND instr(updated_at, char(0))=0)),
-    deleted_at TEXT CONSTRAINT upstream_accesses_deleted_at_storage CHECK (deleted_at IS NULL OR (ag_time_valid(deleted_at) AND instr(deleted_at, char(0))=0)),
+    deleted_at TEXT CONSTRAINT upstream_accesses_deleted_at_storage CHECK (deleted_at IS NULL OR (ag_time_valid(deleted_at) AND instr(deleted_at, char(0))=0)), transport_kind TEXT NOT NULL DEFAULT 'go'
+    CHECK (transport_kind IN ('go', 'rust')),
     CONSTRAINT upstream_accesses_name_check
         CHECK (length(trim(name)) BETWEEN 1 AND 100),
-    CONSTRAINT upstream_accesses_connector_kind_check CHECK (length(connector_kind) BETWEEN 1 AND 64 AND connector_kind GLOB '[a-z]*' AND connector_kind NOT GLOB '*[^a-z0-9_-]*'),
+    CONSTRAINT upstream_accesses_connector_kind_check CHECK (length(provider_kind) BETWEEN 1 AND 64 AND provider_kind GLOB '[a-z]*' AND provider_kind NOT GLOB '*[^a-z0-9_-]*'),
     CONSTRAINT upstream_accesses_base_url_check
         CHECK (ag_regex('^https?://', base_url)),
     CONSTRAINT upstream_accesses_connect_timeout_check
@@ -770,6 +573,12 @@ CREATE TABLE upstream_channels (
     created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT upstream_channels_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at) AND instr(created_at, char(0))=0)),
     updated_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT upstream_channels_updated_at_storage CHECK (updated_at IS NULL OR (ag_time_valid(updated_at) AND instr(updated_at, char(0))=0)),
     deleted_at TEXT CONSTRAINT upstream_channels_deleted_at_storage CHECK (deleted_at IS NULL OR (ag_time_valid(deleted_at) AND instr(deleted_at, char(0))=0)),
+    allow_extra_credits INTEGER NOT NULL DEFAULT 0 CHECK (allow_extra_credits IN (0,1)),
+    allowed_clients TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(allowed_clients) AND json_type(allowed_clients)='array' AND instr(allowed_clients, char(0))=0),
+    lock_session INTEGER NOT NULL DEFAULT 0 CHECK (lock_session IN (0,1)),
+    filter_client_metadata INTEGER NOT NULL DEFAULT 0 CHECK (filter_client_metadata IN (0,1)),
+    upstream_session_header TEXT CHECK (length(upstream_session_header)>0 AND instr(upstream_session_header, char(0))=0),
+    upstream_user_agent TEXT NOT NULL DEFAULT '' CHECK (length(upstream_user_agent)<=1024 AND upstream_user_agent=trim(upstream_user_agent) AND instr(upstream_user_agent, char(0))=0 AND upstream_user_agent NOT GLOB '*[^ -~]*'),
     CONSTRAINT upstream_channels_name_check
         CHECK (length(trim(name)) BETWEEN 1 AND 100),
     CONSTRAINT upstream_channels_deleted_state_check
@@ -780,32 +589,17 @@ CREATE TABLE upstream_channels (
     CONSTRAINT upstream_channels_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES upstream_credentials (id) ON DELETE RESTRICT
 ) STRICT;
 
-CREATE TABLE "upstream_credentials" (
-    id TEXT CONSTRAINT upstream_credentials_pkey PRIMARY KEY NOT NULL CHECK (ag_uuid_valid(id)),
-    name TEXT NOT NULL CONSTRAINT upstream_credentials_name_check CHECK (length(trim(name)) BETWEEN 1 AND 100),
-    kind TEXT NOT NULL CONSTRAINT upstream_credentials_kind_check CHECK (kind IN ('bearer','header','codex_oauth')),
-    header_name TEXT,
-    secret TEXT,
-    allowed_base_urls TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(allowed_base_urls)),
-    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
-    revision TEXT NOT NULL DEFAULT (ag_md5_uuid(hex(randomblob(32)))) CHECK (ag_uuid_valid(revision)),
-    created_at TEXT NOT NULL DEFAULT (ag_now()) CHECK (ag_time_valid(created_at)),
-    updated_at TEXT NOT NULL DEFAULT (ag_now()) CHECK (ag_time_valid(updated_at)),
-    deleted_at TEXT CHECK (deleted_at IS NULL OR ag_time_valid(deleted_at)), connector_kind TEXT NOT NULL DEFAULT 'general' CONSTRAINT upstream_credentials_connector_kind_check CHECK (length(connector_kind) BETWEEN 1 AND 64 AND connector_kind GLOB '[a-z]*' AND connector_kind NOT GLOB '*[^a-z0-9_-]*' AND ((kind='codex_oauth')=(connector_kind='codex'))),
-    CONSTRAINT upstream_credentials_scope_check CHECK (json_type(allowed_base_urls)='array'),
-    CONSTRAINT upstream_credentials_auth_check CHECK (
-        (deleted_at IS NOT NULL AND secret IS NULL AND NOT enabled)
-        OR (deleted_at IS NULL AND (
-            (kind='codex_oauth' AND secret IS NULL AND header_name IS NULL AND json_array_length(allowed_base_urls)>0)
-            OR (kind='bearer' AND secret IS NOT NULL AND length(trim(secret))>0
-                AND header_name IS NULL AND json_array_length(allowed_base_urls)>0)
-            OR (kind='header' AND secret IS NOT NULL AND length(trim(secret))>0
-                AND header_name IS NOT NULL AND json_array_length(allowed_base_urls)>0)
-        ))
-    )
+CREATE TABLE session_channel_bindings (
+    api_key_id TEXT NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+    session_digest BLOB NOT NULL CHECK (length(session_digest)=32),
+    channel_id TEXT NOT NULL REFERENCES upstream_channels(id) ON DELETE RESTRICT,
+    locked INTEGER NOT NULL CHECK (locked IN (0,1)),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision>0),
+    updated_at TEXT NOT NULL DEFAULT (ag_now()) CHECK (ag_time_valid(updated_at) AND instr(updated_at, char(0))=0),
+    PRIMARY KEY (api_key_id, session_digest)
 ) STRICT;
 
-CREATE TABLE "user_group_codex_quota_visibility" (
+CREATE TABLE "user_group_quota_visibility" (
     user_group_id TEXT NOT NULL CONSTRAINT user_group_codex_quota_visibility_user_group_id_storage CHECK (user_group_id IS NULL OR (ag_uuid_valid(user_group_id))) CHECK (user_group_id IS NULL OR instr(user_group_id, char(0))=0),
     channel_group_id TEXT NOT NULL CONSTRAINT user_group_codex_quota_visibility_channel_group_id_storage CHECK (channel_group_id IS NULL OR (ag_uuid_valid(channel_group_id))) CHECK (channel_group_id IS NULL OR instr(channel_group_id, char(0))=0),
     created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT user_group_codex_quota_visibility_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
@@ -822,7 +616,6 @@ CREATE TABLE user_groups (
     system_role TEXT CHECK (system_role IS NULL OR instr(system_role, char(0))=0),
     created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT user_groups_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
     updated_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT user_groups_updated_at_storage CHECK (updated_at IS NULL OR (ag_time_valid(updated_at))) CHECK (updated_at IS NULL OR instr(updated_at, char(0))=0),
-    filter_fast_mode INTEGER DEFAULT (0) NOT NULL CONSTRAINT user_groups_filter_fast_mode_storage CHECK (filter_fast_mode IS NULL OR (filter_fast_mode IN (0,1))),
     deleted_at TEXT CONSTRAINT user_groups_deleted_at_storage CHECK (deleted_at IS NULL OR (ag_time_valid(deleted_at))) CHECK (deleted_at IS NULL OR instr(deleted_at, char(0))=0),
     deleted_by TEXT CONSTRAINT user_groups_deleted_by_storage CHECK (deleted_by IS NULL OR (ag_uuid_valid(deleted_by))) CHECK (deleted_by IS NULL OR instr(deleted_by, char(0))=0),
     CONSTRAINT user_groups_deleted_actor_check CHECK (((deleted_at IS NULL) = (deleted_by IS NULL))),
@@ -882,7 +675,6 @@ CREATE TABLE users (
     user_group_id TEXT DEFAULT ('00000000-0000-0000-0000-000000000101') NOT NULL CONSTRAINT users_user_group_id_storage CHECK (user_group_id IS NULL OR (ag_uuid_valid(user_group_id))) CHECK (user_group_id IS NULL OR instr(user_group_id, char(0))=0),
     deleted_at TEXT CONSTRAINT users_deleted_at_storage CHECK (deleted_at IS NULL OR (ag_time_valid(deleted_at))) CHECK (deleted_at IS NULL OR instr(deleted_at, char(0))=0),
     deleted_by TEXT CONSTRAINT users_deleted_by_storage CHECK (deleted_by IS NULL OR (ag_uuid_valid(deleted_by))) CHECK (deleted_by IS NULL OR instr(deleted_by, char(0))=0),
-    websocket_enabled INTEGER DEFAULT (0) NOT NULL CONSTRAINT users_websocket_enabled_storage CHECK (websocket_enabled IS NULL OR (websocket_enabled IN (0,1))),
     password_change_required INTEGER DEFAULT (0) NOT NULL CONSTRAINT users_password_change_required_storage CHECK (password_change_required IS NULL OR (password_change_required IN (0,1))),
     temporary_password_issued_at TEXT CONSTRAINT users_temporary_password_issued_at_storage CHECK (temporary_password_issued_at IS NULL OR (ag_time_valid(temporary_password_issued_at))) CHECK (temporary_password_issued_at IS NULL OR instr(temporary_password_issued_at, char(0))=0),
     temporary_password_expires_at TEXT CONSTRAINT users_temporary_password_expires_at_storage CHECK (temporary_password_expires_at IS NULL OR (ag_time_valid(temporary_password_expires_at))) CHECK (temporary_password_expires_at IS NULL OR instr(temporary_password_expires_at, char(0))=0),
@@ -896,6 +688,161 @@ CREATE TABLE users (
     CONSTRAINT users_default_api_key_policy_id_fkey FOREIGN KEY (default_api_key_policy_id) REFERENCES api_key_policies (id) ON DELETE RESTRICT,
     CONSTRAINT users_deleted_by_fkey FOREIGN KEY (deleted_by) REFERENCES users (id) ON DELETE RESTRICT,
     CONSTRAINT users_user_group_id_fkey FOREIGN KEY (user_group_id) REFERENCES user_groups (id) ON DELETE RESTRICT
+) STRICT;
+
+CREATE TABLE "upstream_credentials" (
+    id TEXT CONSTRAINT upstream_credentials_pkey PRIMARY KEY NOT NULL CHECK (ag_uuid_valid(id)),
+    name TEXT NOT NULL CONSTRAINT upstream_credentials_name_check CHECK (length(trim(name)) BETWEEN 1 AND 100),
+    kind TEXT NOT NULL CONSTRAINT upstream_credentials_kind_check CHECK (kind IN ('bearer','header','oauth')),
+    header_name TEXT,
+    secret TEXT,
+    allowed_base_urls TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(allowed_base_urls)),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    revision TEXT NOT NULL DEFAULT (ag_md5_uuid(hex(randomblob(32)))) CHECK (ag_uuid_valid(revision)),
+    created_at TEXT NOT NULL DEFAULT (ag_now()) CHECK (ag_time_valid(created_at)),
+    updated_at TEXT NOT NULL DEFAULT (ag_now()) CHECK (ag_time_valid(updated_at)),
+    deleted_at TEXT CHECK (deleted_at IS NULL OR ag_time_valid(deleted_at)), provider_kind TEXT NOT NULL DEFAULT 'general' CONSTRAINT upstream_credentials_provider_kind_check CHECK (instr(provider_kind,char(0))=0 AND length(provider_kind) BETWEEN 1 AND 64 AND provider_kind GLOB '[a-z]*' AND provider_kind NOT GLOB '*[^a-z0-9_-]*'), quota_threshold_percent INTEGER NOT NULL DEFAULT 95 CHECK (quota_threshold_percent BETWEEN 1 AND 100),
+    UNIQUE (id, provider_kind, kind),
+    CONSTRAINT upstream_credentials_scope_check CHECK (json_type(allowed_base_urls)='array'),
+    CONSTRAINT upstream_credentials_auth_check CHECK (
+        (deleted_at IS NOT NULL AND secret IS NULL AND NOT enabled)
+        OR (deleted_at IS NULL AND (
+            (kind='oauth' AND secret IS NULL AND header_name IS NULL AND json_array_length(allowed_base_urls)>0)
+            OR (kind='bearer' AND secret IS NOT NULL AND length(trim(secret))>0
+                AND header_name IS NULL AND json_array_length(allowed_base_urls)>0)
+            OR (kind='header' AND secret IS NOT NULL AND length(trim(secret))>0
+                AND header_name IS NOT NULL AND json_array_length(allowed_base_urls)>0)
+        ))
+    )
+) STRICT;
+
+CREATE TABLE "oauth_flows" (
+    id TEXT NOT NULL CONSTRAINT oauth_flows_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id))) CHECK (id IS NULL OR instr(id, char(0))=0),
+    actor_user_id TEXT NOT NULL CONSTRAINT oauth_flows_actor_user_id_storage CHECK (actor_user_id IS NULL OR (ag_uuid_valid(actor_user_id))) CHECK (actor_user_id IS NULL OR instr(actor_user_id, char(0))=0),
+    label TEXT NOT NULL CONSTRAINT oauth_flows_label_storage CHECK (label IS NULL OR (length(label) <= 100)) CHECK (label IS NULL OR instr(label, char(0))=0),
+    proxy_id TEXT CONSTRAINT oauth_flows_proxy_id_storage CHECK (proxy_id IS NULL OR (ag_uuid_valid(proxy_id))) CHECK (proxy_id IS NULL OR instr(proxy_id, char(0))=0),
+    quota_threshold_percent INTEGER NOT NULL CONSTRAINT oauth_flows_quota_threshold_percent_storage CHECK (quota_threshold_percent IS NULL OR (quota_threshold_percent BETWEEN -32768 AND 32767)),
+    state_hash BLOB NOT NULL,
+    code_verifier TEXT NOT NULL CHECK (code_verifier IS NULL OR instr(code_verifier, char(0))=0),
+    expires_at TEXT NOT NULL CONSTRAINT oauth_flows_expires_at_storage CHECK (expires_at IS NULL OR (ag_time_valid(expires_at))) CHECK (expires_at IS NULL OR instr(expires_at, char(0))=0),
+    completed_at TEXT CONSTRAINT oauth_flows_completed_at_storage CHECK (completed_at IS NULL OR (ag_time_valid(completed_at))) CHECK (completed_at IS NULL OR instr(completed_at, char(0))=0),
+    created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT oauth_flows_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
+    provider_kind TEXT NOT NULL CHECK (instr(provider_kind,char(0))=0 AND length(provider_kind) BETWEEN 1 AND 64 AND provider_kind GLOB '[a-z]*' AND provider_kind NOT GLOB '*[^a-z0-9_-]*'),
+    CONSTRAINT oauth_flows_code_verifier_check CHECK (((length(code_verifier) >= 43) AND (length(code_verifier) <= 128))),
+    CONSTRAINT oauth_flows_label_check CHECK ((trim(label) <> '')),
+    CONSTRAINT oauth_flows_quota_threshold_percent_check CHECK (((quota_threshold_percent >= 1) AND (quota_threshold_percent <= 100))),
+    CONSTRAINT oauth_flows_state_hash_check CHECK ((length(state_hash) = 32)),
+    CONSTRAINT oauth_flows_pkey PRIMARY KEY (id),
+    CONSTRAINT oauth_flows_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+    CONSTRAINT oauth_flows_proxy_id_fkey FOREIGN KEY (proxy_id) REFERENCES proxies (id) ON DELETE RESTRICT
+) STRICT;
+
+CREATE TABLE "provider_settings" (
+    provider_kind TEXT PRIMARY KEY NOT NULL CHECK (instr(provider_kind,char(0))=0 AND length(provider_kind) BETWEEN 1 AND 64 AND provider_kind GLOB '[a-z]*' AND provider_kind NOT GLOB '*[^a-z0-9_-]*'),
+    schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+    settings_value TEXT NOT NULL CHECK (json_valid(settings_value) AND json_type(settings_value) = 'object'),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+    updated_at TEXT NOT NULL DEFAULT (ag_now())
+) STRICT;
+
+CREATE TABLE credential_quota_snapshots (
+    credential_id TEXT PRIMARY KEY REFERENCES upstream_credentials(id) ON DELETE RESTRICT,
+    provider_kind text NOT NULL,
+    schema_version integer NOT NULL CHECK (schema_version > 0),
+    observed_at TEXT CHECK (observed_at IS NULL OR ag_time_valid(observed_at)),
+    fresh_until TEXT CHECK (fresh_until IS NULL OR ag_time_valid(fresh_until)),
+    credential_revision TEXT NOT NULL CHECK (ag_uuid_valid(credential_revision)),
+    snapshot_json TEXT CHECK (snapshot_json IS NULL OR json_valid(snapshot_json) AND json_type(snapshot_json)='object'),
+    last_error_code text,
+    last_error_at TEXT CHECK (last_error_at IS NULL OR ag_time_valid(last_error_at)),
+    CHECK ((last_error_code IS NULL) = (last_error_at IS NULL)),
+    CHECK ((snapshot_json IS NULL AND observed_at IS NULL AND fresh_until IS NULL AND last_error_at IS NOT NULL)
+        OR (snapshot_json IS NOT NULL AND observed_at IS NOT NULL AND fresh_until IS NOT NULL AND fresh_until > observed_at))
+) STRICT;
+
+CREATE TABLE credential_quota_history (
+    credential_id TEXT NOT NULL REFERENCES upstream_credentials(id) ON DELETE RESTRICT,
+    provider_kind text NOT NULL,
+    resource_id text NOT NULL,
+    period_start TEXT CHECK (period_start IS NULL OR ag_time_valid(period_start)),
+    period_end TEXT CHECK (period_end IS NULL OR ag_time_valid(period_end)),
+    used text,
+    capacity text,
+    used_ratio text,
+    unit TEXT NOT NULL CHECK (json_valid(unit) AND json_type(unit)='object'),
+    observed_at TEXT NOT NULL CHECK (observed_at IS NULL OR ag_time_valid(observed_at)),
+    CHECK (period_start IS NOT NULL OR period_end IS NOT NULL),
+    CHECK (period_end > period_start)
+) STRICT;
+
+CREATE TABLE "oauth_credentials" (
+    credential_id TEXT NOT NULL CONSTRAINT oauth_credentials_credential_id_storage CHECK (credential_id IS NULL OR (ag_uuid_valid(credential_id))) CHECK (credential_id IS NULL OR instr(credential_id, char(0))=0),
+    label TEXT NOT NULL CONSTRAINT oauth_credentials_label_storage CHECK (label IS NULL OR (length(label) <= 100)) CHECK (label IS NULL OR instr(label, char(0))=0),
+    email TEXT CONSTRAINT oauth_credentials_email_storage CHECK (email IS NULL OR (length(email) <= 320)) CHECK (email IS NULL OR instr(email, char(0))=0),
+    account_id TEXT CONSTRAINT oauth_credentials_account_id_storage CHECK (account_id IS NULL OR (length(account_id) <= 300)) CHECK (account_id IS NULL OR instr(account_id, char(0))=0),
+    plan_type TEXT CONSTRAINT oauth_credentials_plan_type_storage CHECK (plan_type IS NULL OR (length(plan_type) <= 100)) CHECK (plan_type IS NULL OR instr(plan_type, char(0))=0),
+    id_token TEXT NOT NULL DEFAULT '' CHECK (id_token IS NULL OR instr(id_token, char(0))=0),
+    access_token TEXT NOT NULL CHECK (access_token IS NULL OR instr(access_token, char(0))=0),
+    refresh_token TEXT NOT NULL CHECK (refresh_token IS NULL OR instr(refresh_token, char(0))=0),
+    access_token_expires_at TEXT CONSTRAINT oauth_credentials_access_token_expires_at_storage CHECK (access_token_expires_at IS NULL OR (ag_time_valid(access_token_expires_at))) CHECK (access_token_expires_at IS NULL OR instr(access_token_expires_at, char(0))=0),
+    last_refreshed_at TEXT NOT NULL CONSTRAINT oauth_credentials_last_refreshed_at_storage CHECK (last_refreshed_at IS NULL OR (ag_time_valid(last_refreshed_at))) CHECK (last_refreshed_at IS NULL OR instr(last_refreshed_at, char(0))=0),
+    refresh_generation INTEGER DEFAULT (0) NOT NULL,
+    reauth_required INTEGER DEFAULT (0) NOT NULL CONSTRAINT oauth_credentials_reauth_required_storage CHECK (reauth_required IS NULL OR (reauth_required IN (0,1))),
+    last_error_code TEXT CONSTRAINT oauth_credentials_last_error_code_storage CHECK (last_error_code IS NULL OR (length(last_error_code) <= 100)) CHECK (last_error_code IS NULL OR instr(last_error_code, char(0))=0),
+    last_error_summary TEXT CONSTRAINT oauth_credentials_last_error_summary_storage CHECK (last_error_summary IS NULL OR (length(last_error_summary) <= 1000)) CHECK (last_error_summary IS NULL OR instr(last_error_summary, char(0))=0),
+    created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT oauth_credentials_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
+    updated_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT oauth_credentials_updated_at_storage CHECK (updated_at IS NULL OR (ag_time_valid(updated_at))) CHECK (updated_at IS NULL OR instr(updated_at, char(0))=0),
+    user_id TEXT CONSTRAINT oauth_credentials_user_id_storage CHECK (user_id IS NULL OR (length(user_id) <= 300)) CHECK (user_id IS NULL OR instr(user_id, char(0))=0),
+    deleted_at TEXT CONSTRAINT oauth_credentials_deleted_at_storage CHECK (deleted_at IS NULL OR (ag_time_valid(deleted_at))) CHECK (deleted_at IS NULL OR instr(deleted_at, char(0))=0),
+    proxy_id TEXT
+    REFERENCES proxies(id) ON DELETE RESTRICT CHECK(proxy_id IS NULL OR ag_uuid_valid(proxy_id)), available_models TEXT NOT NULL DEFAULT '[]'
+    CHECK(json_valid(available_models) AND json_type(available_models)='array'),
+    provider_kind TEXT NOT NULL,
+    provider_data TEXT NOT NULL DEFAULT '{}' CHECK (ag_json_valid(provider_data) AND json_type(provider_data)='object'),
+    credential_kind TEXT NOT NULL DEFAULT 'oauth' CHECK (credential_kind='oauth'),
+    is_fedramp INTEGER GENERATED ALWAYS AS (json_type(provider_data,'$.is_fedramp') IS 'true') VIRTUAL NOT NULL,
+    refresh_state TEXT NOT NULL DEFAULT 'idle' CHECK (refresh_state IN ('idle','uncertain')),
+    CONSTRAINT oauth_credentials_access_token_check CHECK ((length(access_token) > 0)),
+    CONSTRAINT oauth_credentials_account_id_check CHECK ((trim(account_id) <> '')),
+    CONSTRAINT oauth_credentials_account_or_user_check CHECK (provider_kind <> 'codex' OR account_id IS NOT NULL OR user_id IS NOT NULL),
+    CONSTRAINT oauth_credentials_id_token_check CHECK (provider_kind <> 'codex' OR length(id_token) > 0),
+    CONSTRAINT oauth_credentials_label_check CHECK ((trim(label) <> '')),
+    CONSTRAINT oauth_credentials_refresh_generation_check CHECK ((refresh_generation >= 0)),
+    CONSTRAINT oauth_credentials_refresh_token_check CHECK ((length(refresh_token) > 0)),
+    CONSTRAINT oauth_credentials_user_id_check CHECK (((user_id IS NULL) OR (trim(user_id) <> ''))),
+    CONSTRAINT oauth_credentials_pkey PRIMARY KEY (credential_id),
+    CONSTRAINT oauth_credentials_credential_id_fkey FOREIGN KEY (credential_id, provider_kind, credential_kind) REFERENCES upstream_credentials (id, provider_kind, kind) ON DELETE RESTRICT
+) STRICT;
+
+CREATE TABLE "quota_reset_events" (
+    id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_id_storage CHECK (id IS NULL OR (ag_uuid_valid(id))) CHECK (id IS NULL OR instr(id, char(0))=0),
+    credential_id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_credential_id_storage CHECK (credential_id IS NULL OR (ag_uuid_valid(credential_id))) CHECK (credential_id IS NULL OR instr(credential_id, char(0))=0),
+    actor_user_id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_actor_user_id_storage CHECK (actor_user_id IS NULL OR (ag_uuid_valid(actor_user_id))) CHECK (actor_user_id IS NULL OR instr(actor_user_id, char(0))=0),
+    requested_at TEXT NOT NULL CONSTRAINT codex_quota_reset_events_requested_at_storage CHECK (requested_at IS NULL OR (ag_time_valid(requested_at))) CHECK (requested_at IS NULL OR instr(requested_at, char(0))=0),
+    outcome TEXT NOT NULL CHECK (outcome IS NULL OR instr(outcome, char(0))=0),
+    windows_reset INTEGER NOT NULL CONSTRAINT codex_quota_reset_events_windows_reset_storage CHECK (windows_reset IS NULL OR (windows_reset BETWEEN -2147483648 AND 2147483647)),
+    correlation_id TEXT NOT NULL CONSTRAINT codex_quota_reset_events_correlation_id_storage CHECK (correlation_id IS NULL OR (ag_uuid_valid(correlation_id))) CHECK (correlation_id IS NULL OR instr(correlation_id, char(0))=0),
+    created_at TEXT DEFAULT (ag_now()) NOT NULL CONSTRAINT codex_quota_reset_events_created_at_storage CHECK (created_at IS NULL OR (ag_time_valid(created_at))) CHECK (created_at IS NULL OR instr(created_at, char(0))=0),
+    benefit_id TEXT NOT NULL CHECK (length(trim(benefit_id))>0),
+    completed_at TEXT CHECK (completed_at IS NULL OR ag_time_valid(completed_at)),
+    reconciled INTEGER NOT NULL DEFAULT 0 CHECK (reconciled IN (0,1)),
+    CHECK ((outcome='redeeming')=(completed_at IS NULL)),
+    CONSTRAINT codex_quota_reset_events_outcome_check CHECK (ag_array_contains(json_array('reset', 'nothing_to_reset', 'no_credit', 'already_redeemed', 'redeeming', 'unknown'), outcome)),
+    CONSTRAINT codex_quota_reset_events_windows_reset_check CHECK (windows_reset >= 0),
+    CONSTRAINT codex_quota_reset_events_pkey PRIMARY KEY (id),
+    CONSTRAINT codex_quota_reset_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users (id) ON DELETE RESTRICT,
+    CONSTRAINT codex_quota_reset_events_credential_id_fkey FOREIGN KEY (credential_id) REFERENCES upstream_credentials (id) ON DELETE RESTRICT
+) STRICT;
+
+CREATE TABLE request_intents (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    api_key_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    api_operation TEXT NOT NULL,
+    client_model TEXT NOT NULL,
+    failure_code TEXT,
+    failed_terminal BLOB
 ) STRICT;
 
 CREATE INDEX api_key_channel_grants_channel_id_idx ON api_key_channel_grants(channel_id);
@@ -916,23 +863,6 @@ CREATE INDEX channel_capabilities_deleted_at_idx
     ON channel_capabilities (deleted_at)
     WHERE deleted_at IS NOT NULL;
 
-CREATE INDEX codex_credentials_account_identity_idx
-    ON codex_oauth_credentials(account_id,user_id) WHERE deleted_at IS NULL;
-
-CREATE INDEX codex_oauth_credentials_quota_idx ON codex_oauth_credentials (runtime_status, quota_checked_at);
-
-CREATE INDEX codex_oauth_credentials_refresh_idx ON codex_oauth_credentials (runtime_status, access_token_expires_at);
-
-CREATE INDEX codex_oauth_flows_expiry_idx ON codex_oauth_flows (expires_at) WHERE (completed_at IS NULL);
-
-CREATE INDEX codex_quota_reset_events_pending_idx ON codex_quota_reset_events (credential_id, requested_at DESC) WHERE (ag_array_contains(json_array('reset', 'already_redeemed'), outcome) AND (windows_reset > ((CASE WHEN (primary_applied_at IS NULL) THEN 0 ELSE 1 END) + (CASE WHEN (secondary_applied_at IS NULL) THEN 0 ELSE 1 END))));
-
-CREATE UNIQUE INDEX codex_quota_window_periods_current_idx ON codex_quota_window_periods (credential_id, window_kind) WHERE (ended_at IS NULL);
-
-CREATE INDEX codex_quota_window_periods_history_idx ON codex_quota_window_periods (credential_id, window_kind, started_at DESC);
-
-CREATE UNIQUE INDEX codex_quota_window_periods_identity_idx ON codex_quota_window_periods (credential_id, window_kind, started_at, scheduled_reset_at);
-
 CREATE INDEX model_capability_candidates_capability_id_idx
     ON model_capability_candidates (capability_id);
 
@@ -940,17 +870,7 @@ CREATE UNIQUE INDEX models_active_source_model_id_idx ON models (source_model_id
 
 CREATE INDEX models_deleted_at_idx ON models (deleted_at) WHERE (deleted_at IS NOT NULL);
 
-CREATE INDEX plugin_install_jobs_status_idx ON plugin_install_jobs(status, created_at);
-
 CREATE INDEX registration_invitation_codes_user_group_id_idx ON registration_invitation_codes (user_group_id);
-
-CREATE INDEX request_log_ingest_metering_idx ON request_log_ingest (sequence) WHERE (metered_at IS NULL);
-
-CREATE INDEX request_log_ingest_metering_retry_idx ON request_log_ingest (metering_next_attempt_at, sequence) WHERE ((metered_at IS NULL) AND (metering_attempt_count > 0));
-
-CREATE INDEX request_log_ingest_projection_idx ON request_log_ingest (sequence) WHERE (metered_at IS NOT NULL);
-
-CREATE INDEX request_log_ingest_retry_idx ON request_log_ingest (next_attempt_at, sequence) WHERE (attempt_count > 0);
 
 CREATE INDEX request_logs_api_format_started_at_idx ON request_logs (api_format, started_at DESC, id DESC);
 
@@ -986,8 +906,6 @@ CREATE INDEX request_metering_time_idx ON request_metering_facts (started_at);
 
 CREATE INDEX request_metering_user_time_idx ON request_metering_facts (user_id, started_at);
 
-CREATE INDEX request_settlement_pending_order_idx ON request_settlement_pending (completed_at, request_id);
-
 CREATE UNIQUE INDEX routing_groups_active_name_idx
     ON routing_groups (name)
     WHERE deleted_at IS NULL;
@@ -1021,7 +939,7 @@ CREATE INDEX upstream_channels_deleted_at_idx
     ON upstream_channels (deleted_at)
     WHERE deleted_at IS NOT NULL;
 
-CREATE INDEX user_group_codex_quota_visibility_channel_group_idx ON user_group_codex_quota_visibility (channel_group_id);
+CREATE INDEX user_group_codex_quota_visibility_channel_group_idx ON "user_group_quota_visibility" (channel_group_id);
 
 CREATE UNIQUE INDEX user_groups_active_name_idx ON user_groups (name) WHERE (deleted_at IS NULL);
 
@@ -1040,6 +958,23 @@ CREATE INDEX users_deleted_at_idx ON users (deleted_at) WHERE (deleted_at IS NOT
 CREATE UNIQUE INDEX users_email_lower_unique_idx ON users (ag_lower(email)) WHERE (email IS NOT NULL);
 
 CREATE INDEX users_user_group_id_idx ON users (user_group_id) WHERE (deleted_at IS NULL);
+
+CREATE INDEX request_metering_facts_upstream_credential_id_idx ON request_metering_facts (upstream_credential_id) WHERE upstream_credential_id IS NOT NULL;
+
+CREATE INDEX oauth_flows_expiry_idx ON oauth_flows (expires_at) WHERE completed_at IS NULL;
+
+CREATE UNIQUE INDEX credential_quota_period_idx ON credential_quota_history(credential_id,resource_id,(period_start IS NULL),coalesce(period_start,period_end),coalesce(period_end,period_start));
+
+CREATE INDEX credential_quota_history_idx ON credential_quota_history(credential_id,observed_at DESC);
+
+CREATE UNIQUE INDEX oauth_identity_idx ON oauth_credentials(provider_kind,coalesce(account_id,''),coalesce(user_id,''))
+    WHERE deleted_at IS NULL AND (account_id IS NOT NULL OR user_id IS NOT NULL);
+
+CREATE INDEX oauth_credentials_refresh_idx ON oauth_credentials(access_token_expires_at) WHERE deleted_at IS NULL;
+
+CREATE INDEX quota_reset_events_lookup_idx ON quota_reset_events(credential_id,benefit_id,requested_at DESC);
+
+CREATE UNIQUE INDEX quota_reset_events_pending_idx ON quota_reset_events(credential_id,benefit_id) WHERE outcome='redeeming';
 
 CREATE TRIGGER api_key_policies_timestamp BEFORE UPDATE ON api_key_policies
 WHEN NEW.updated_at IS NOT ag_now() BEGIN
@@ -1061,53 +996,6 @@ END;
 
 CREATE TRIGGER audit_logs_immutable_update BEFORE UPDATE ON audit_logs BEGIN
     SELECT RAISE(ABORT, 'audit_logs_immutable_update');
-END;
-
-CREATE TRIGGER canonical_access_codex_operation_fence BEFORE UPDATE ON upstream_accesses
-WHEN EXISTS (
-    SELECT 1 FROM upstream_channels c
-    JOIN _gateway_codex_operations pending ON pending.credential_id=c.credential_id
-    WHERE c.access_id=OLD.id AND c.deleted_at IS NULL
-) BEGIN
-    SELECT RAISE(ABORT, 'codex_operation_pending');
-END;
-
-CREATE TRIGGER canonical_capability_codex_operation_insert_fence BEFORE INSERT ON channel_capabilities
-WHEN EXISTS (
-    SELECT 1 FROM upstream_channels c
-    JOIN _gateway_codex_operations pending ON pending.credential_id=c.credential_id
-    WHERE c.id=NEW.channel_id
-) BEGIN
-    SELECT RAISE(ABORT, 'codex_operation_pending');
-END;
-
-CREATE TRIGGER canonical_capability_codex_operation_update_fence BEFORE UPDATE ON channel_capabilities
-WHEN EXISTS (
-    SELECT 1 FROM upstream_channels c
-    JOIN _gateway_codex_operations pending ON pending.credential_id=c.credential_id
-    WHERE c.id IN (OLD.channel_id,NEW.channel_id)
-) BEGIN
-    SELECT RAISE(ABORT, 'codex_operation_pending');
-END;
-
-CREATE TRIGGER canonical_channel_codex_operation_insert_fence BEFORE INSERT ON upstream_channels
-WHEN EXISTS (
-    SELECT 1 FROM _gateway_codex_operations WHERE credential_id=NEW.credential_id
-) BEGIN
-    SELECT RAISE(ABORT, 'codex_operation_pending');
-END;
-
-CREATE TRIGGER canonical_channel_codex_operation_update_fence BEFORE UPDATE ON upstream_channels
-WHEN EXISTS (
-    SELECT 1 FROM _gateway_codex_operations WHERE credential_id IN (OLD.credential_id,NEW.credential_id)
-)
-BEGIN SELECT RAISE(ABORT,'codex_operation_pending'); END;
-
-CREATE TRIGGER canonical_credential_codex_operation_fence BEFORE UPDATE ON upstream_credentials
-WHEN OLD.kind='codex_oauth' AND EXISTS (
-    SELECT 1 FROM _gateway_codex_operations WHERE credential_id=OLD.id
-) BEGIN
-    SELECT RAISE(ABORT, 'codex_operation_pending');
 END;
 
 CREATE TRIGGER capabilities_active_probe_insert BEFORE INSERT ON channel_capabilities
@@ -1142,31 +1030,6 @@ END;
 
 CREATE TRIGGER channel_identity_registry_immutable_update BEFORE UPDATE ON channel_identity_registry BEGIN
     SELECT RAISE(ABORT, 'channel_identity_registry_immutable');
-END;
-
-CREATE TRIGGER codex_oauth_credentials_timestamp BEFORE UPDATE ON codex_oauth_credentials
-WHEN NEW.updated_at IS NOT ag_now() BEGIN
-    SELECT RAISE(ABORT, 'codex_oauth_credentials_timestamp');
-END;
-
-CREATE TRIGGER codex_operation_delete_fence BEFORE DELETE ON codex_oauth_credentials
-WHEN EXISTS(SELECT 1 FROM _gateway_codex_operations WHERE credential_id=OLD.channel_id)
-BEGIN SELECT RAISE(ABORT,'codex_operation_pending'); END;
-
-CREATE TRIGGER codex_operation_update_fence BEFORE UPDATE ON codex_oauth_credentials
-WHEN EXISTS(SELECT 1 FROM _gateway_codex_operations WHERE credential_id=OLD.channel_id)
-BEGIN SELECT RAISE(ABORT,'codex_operation_pending'); END;
-
-CREATE TRIGGER codex_quota_window_periods_timestamp BEFORE UPDATE ON codex_quota_window_periods
-WHEN NEW.updated_at IS NOT ag_now() BEGIN
-    SELECT RAISE(ABORT, 'codex_quota_window_periods_timestamp');
-END;
-
-CREATE TRIGGER codex_token_revision AFTER UPDATE OF access_token ON codex_oauth_credentials
-WHEN OLD.access_token IS NOT NEW.access_token AND NEW.deleted_at IS NULL
-BEGIN
-    UPDATE upstream_credentials SET revision=ag_md5_uuid(hex(randomblob(32))),updated_at=ag_now()
-    WHERE id=NEW.channel_id;
 END;
 
 CREATE TRIGGER config_templates_timestamp BEFORE UPDATE ON config_templates
@@ -1215,17 +1078,6 @@ WHEN NEW.updated_at IS NOT ag_now() BEGIN
     SELECT RAISE(ABORT, 'models_timestamp');
 END;
 
-CREATE TRIGGER models_tombstone BEFORE UPDATE ON models
-WHEN OLD.deleted_at IS NOT NULL OR (
-    NEW.deleted_at IS NOT NULL AND (
-        EXISTS (SELECT 1 FROM channel_capabilities WHERE test_pricing_model_id=NEW.id AND deleted_at IS NULL)
-        OR EXISTS (SELECT 1 FROM model_routing_profiles p JOIN model_operation_rules r
-                   ON r.model_routing_profile_id=p.id WHERE p.model_id=NEW.id AND r.enabled)
-    )
-) BEGIN
-    SELECT RAISE(ABORT,'models_tombstone');
-END;
-
 CREATE TRIGGER operation_rules_active_model_insert BEFORE INSERT ON model_operation_rules
 WHEN EXISTS (SELECT 1 FROM model_routing_profiles p JOIN models m ON m.id=p.model_id
              WHERE p.id=NEW.model_routing_profile_id AND m.deleted_at IS NOT NULL)
@@ -1260,13 +1112,6 @@ WHEN NEW.updated_at IS NOT ag_now() BEGIN
     SELECT RAISE(ABORT, 'registration_invitation_codes_timestamp');
 END;
 
-CREATE TRIGGER request_log_ingest_ack_guard BEFORE DELETE ON request_log_ingest
-WHEN OLD.metered_at IS NULL
-  OR NOT EXISTS (SELECT 1 FROM request_metering_facts WHERE id=OLD.request_log_id)
-  OR NOT EXISTS (SELECT 1 FROM request_logs WHERE id=OLD.request_log_id) BEGIN
-    SELECT RAISE(ABORT, 'request_log_ingest_ack_guard');
-END;
-
 CREATE TRIGGER request_logs_immutable_update BEFORE UPDATE ON request_logs BEGIN
     SELECT RAISE(ABORT, 'request_logs_immutable_update');
 END;
@@ -1277,15 +1122,6 @@ END;
 
 CREATE TRIGGER request_metering_facts_immutable_update BEFORE UPDATE ON request_metering_facts BEGIN
     SELECT RAISE(ABORT, 'request_metering_facts_immutable_update');
-END;
-
-CREATE TRIGGER request_settlement_pending_delete BEFORE DELETE ON request_settlement_pending
-WHEN NOT EXISTS (SELECT 1 FROM request_settlements WHERE request_id=OLD.request_id) BEGIN
-    SELECT RAISE(ABORT, 'request_settlement_pending_protect');
-END;
-
-CREATE TRIGGER request_settlement_pending_update BEFORE UPDATE ON request_settlement_pending BEGIN
-    SELECT RAISE(ABORT, 'request_settlement_pending_protect');
 END;
 
 CREATE TRIGGER request_settlements_immutable_delete BEFORE DELETE ON request_settlements BEGIN
@@ -1352,20 +1188,6 @@ WHEN NEW.updated_at IS NOT ag_now() BEGIN
     SELECT RAISE(ABORT, 'upstream_channels_timestamp');
 END;
 
-CREATE TRIGGER upstream_credentials_connector_guard BEFORE UPDATE ON upstream_credentials
-WHEN NEW.connector_kind<>OLD.connector_kind
-BEGIN SELECT RAISE(ABORT,'credential connector is immutable'); END;
-
-CREATE TRIGGER upstream_credentials_lifecycle BEFORE UPDATE ON upstream_credentials
-WHEN OLD.deleted_at IS NOT NULL OR NEW.id<>OLD.id OR NEW.kind<>OLD.kind
- OR (NEW.deleted_at IS NOT NULL AND EXISTS (
-    SELECT 1 FROM upstream_channels WHERE credential_id=NEW.id AND deleted_at IS NULL
-))
-BEGIN SELECT RAISE(ABORT,'upstream_credentials_lifecycle'); END;
-
-CREATE TRIGGER upstream_credentials_no_delete BEFORE DELETE ON upstream_credentials
-BEGIN SELECT RAISE(ABORT,'upstream_credentials_lifecycle'); END;
-
 CREATE TRIGGER user_groups_no_hard_delete BEFORE DELETE ON user_groups BEGIN
     SELECT RAISE(ABORT, 'user_groups_no_hard_delete');
 END;
@@ -1384,7 +1206,46 @@ WHEN NEW.updated_at IS NOT ag_now() BEGIN
     SELECT RAISE(ABORT, 'users_timestamp');
 END;
 
-CREATE INDEX request_metering_facts_upstream_credential_id_idx ON request_metering_facts (upstream_credential_id) WHERE upstream_credential_id IS NOT NULL;
+CREATE TRIGGER models_tombstone BEFORE UPDATE ON models
+WHEN OLD.deleted_at IS NOT NULL OR (
+    NEW.deleted_at IS NOT NULL AND (
+        EXISTS (SELECT 1 FROM channel_capabilities WHERE test_pricing_model_id=NEW.id AND deleted_at IS NULL)
+        OR EXISTS (SELECT 1 FROM model_routing_profiles p JOIN model_operation_rules r
+                   ON r.model_routing_profile_id=p.id WHERE p.model_id=NEW.id AND r.enabled)
+    )
+) BEGIN
+    SELECT RAISE(ABORT,'models_tombstone');
+END;
+
+CREATE TRIGGER upstream_credentials_provider_guard BEFORE UPDATE ON upstream_credentials
+WHEN NEW.provider_kind<>OLD.provider_kind
+BEGIN SELECT RAISE(ABORT,'credential provider is immutable'); END;
+
+CREATE TRIGGER upstream_credentials_no_delete BEFORE DELETE ON upstream_credentials
+BEGIN SELECT RAISE(ABORT,'upstream_credentials_lifecycle'); END;
+
+CREATE TRIGGER oauth_flow_provider_guard BEFORE UPDATE ON oauth_flows
+WHEN NEW.provider_kind<>OLD.provider_kind
+BEGIN SELECT RAISE(ABORT,'flow provider is immutable'); END;
+
+CREATE TRIGGER upstream_credentials_lifecycle BEFORE UPDATE ON upstream_credentials
+WHEN OLD.deleted_at IS NOT NULL OR NEW.id<>OLD.id OR NEW.kind<>OLD.kind
+ OR (NEW.deleted_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM upstream_channels WHERE credential_id=NEW.id AND deleted_at IS NULL
+))
+BEGIN SELECT RAISE(ABORT,'upstream_credentials_lifecycle'); END;
+
+CREATE TRIGGER oauth_credentials_timestamp BEFORE UPDATE ON oauth_credentials
+WHEN NEW.updated_at IS NOT ag_now() BEGIN
+    SELECT RAISE(ABORT, 'oauth_credentials_timestamp');
+END;
+
+CREATE TRIGGER oauth_token_revision AFTER UPDATE OF access_token,refresh_generation,account_id,user_id ON oauth_credentials
+WHEN NEW.deleted_at IS NULL AND (OLD.access_token IS NOT NEW.access_token OR OLD.refresh_generation <> NEW.refresh_generation
+    OR OLD.account_id IS NOT NEW.account_id OR OLD.user_id IS NOT NEW.user_id)
+BEGIN
+    UPDATE upstream_credentials SET revision=ag_md5_uuid(revision),updated_at=ag_now() WHERE id=NEW.credential_id;
+END;
 
 INSERT INTO user_groups (id, name, description, system_role) VALUES
     ('00000000-0000-0000-0000-000000000101', 'Default Users', 'Default group for newly invited users.', 'user'),

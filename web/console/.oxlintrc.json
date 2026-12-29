@@ -11,7 +11,6 @@
         "src/components/ui/**/*.tsx",
         "src/app/theme.tsx",
         "src/features/request-logs/request-logs-cells.tsx",
-        "src/features/admin/providers/codex-oauth/codex-import-dialog.tsx",
         "src/features/admin/transforms/transform-document-rules.tsx"
       ],
       "rules": {

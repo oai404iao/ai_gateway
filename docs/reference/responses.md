@@ -49,7 +49,7 @@ Response 在途。`previous_response_id` 的增量缓存属于具体连接，断
 
 ### HTTP 与事件
 
-- HTTP 请求与 WS `response.create` 分别检查顶层白名单；未知字段在入口静默删除，允许字段内部由上游或插件解释。`response.interrupt` 控制帧不接受额外字段。
+- HTTP 请求与 WS `response.create` 分别检查顶层白名单；未知字段在入口静默删除，允许字段内部由上游或供应商解释。`response.interrupt` 控制帧不接受额外字段。
 - 不在 `input` 与 Chat `messages` 之间转换。模型别名只改顶层 `model`；无任何 body
   修改时保留原始字节。
 - HTTP `Content-Encoding: zstd` 在大小限制内解码后才检查策略；其他 JSON 操作不因此获得 zstd 入口。
@@ -58,10 +58,10 @@ Response 在途。`previous_response_id` 的增量缓存属于具体连接，断
 - JSON/SSE 默认逐块转发；若响应包含 `usage.attribution`（或事件中的 `response.usage.attribution`），网关会在发往下游前仅剔除该字段，未出现时保持零改写快路径。Responses SSE 规则按事件类型选择；WS 可使用相同事件选择器和
   JSON patch，但没有 SSE 文本 envelope。显式响应适配仍限定同格式。
 - 内置 Responses usage 支持 `input_tokens`、`output_tokens`、缓存命中/写入和 reasoning
-  细分；插件供应商解析见[usage 规范化](../development/usage-normalization.md)。
+  细分；供应商解析见[usage 规范化](../development/usage-normalization.md)。
 - `response.completed` / `response.failed` 可在 EOF 前确定日志终态。2xx SSE 在没有终态时结束，仍按上游响应体错误记日志，不向流中补写成功或失败事件。
 - Codex 流的无状态码 `error` 按错误码区分：例如额度耗尽或过载可结束本轮，未知通知和 `response.cancelled` 仍转发，但不终结请求，也不提供计费用量。
-  `response.incomplete` 的原因是 `interrupted` 时与 `response.completed` 一样检查完成对象：`id` 必须是字符串，若提供 usage、usage metadata 或 `end_turn`，其结构也必须有效。其他 incomplete 原因不记为成功。客户端的重试建议不授权网关重放请求。
+  `response.incomplete` 的原因是 `interrupted` 时与 `response.completed` 一样检查完成对象：`id` 必须是字符串，若提供 `end_turn`，其结构也必须有效。usage 或 usage metadata 缺失或损坏只影响计量，不改变合法终态。其他 incomplete 原因不记为成功。客户端的重试建议不授权网关重放请求。
 
 ### WebSocket 状态与复用
 

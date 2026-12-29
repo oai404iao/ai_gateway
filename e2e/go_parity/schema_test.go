@@ -7,11 +7,13 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	sqlite3 "github.com/ncruces/go-sqlite3"
+	"github.com/oai404iao/ai_gateway/internal/forwarding"
 	"github.com/oai404iao/ai_gateway/internal/store"
 )
 
@@ -48,6 +50,77 @@ func checkSchema(t *testing.T, label string, got, want []string) {
 	}
 }
 
+func checkPolicySeed(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var raw []byte
+	if err := db.QueryRow(`SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	policy, got, err := forwarding.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, want, err := forwarding.Parse([]byte(forwarding.Defaults()))
+	if err != nil || !reflect.DeepEqual(got, want) || policy.Test.Mode != "off" || policy.Test.Recover || policy.Diagnostics.Capture || policy.Diagnostics.Full {
+		t.Fatal("expected complete, safe forwarding policy seed", err)
+	}
+}
+
+func TestPostgresRejectsBrokenBaseline(t *testing.T) {
+	parityBinary(t)
+	dsn, sql := temporaryPostgres(t)
+	reject := func(t *testing.T) {
+		t.Helper()
+		db, err := store.Open(t.Context(), dsn)
+		if db != nil {
+			db.Close()
+		}
+		if !errors.Is(err, store.ErrHistory) {
+			t.Fatalf("expected incompatible history, got %v", err)
+		}
+	}
+	sql(`CREATE TABLE unrelated(id int); INSERT INTO unrelated VALUES(7)`, "")
+	reject(t)
+	if sql(`SELECT id FROM unrelated WHERE to_regclass('public._sqlx_migrations') IS NULL`, "") != "7" {
+		t.Fatal("modified unknown database")
+	}
+	sql(`DROP TABLE unrelated`, "")
+	db, err := store.Open(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sql(`CREATE TABLE saved AS TABLE _sqlx_migrations`, "")
+	for name, change := range map[string]string{
+		"failed":   `UPDATE _sqlx_migrations SET success=false`,
+		"checksum": `UPDATE _sqlx_migrations SET checksum=''`,
+		"gap":      `UPDATE _sqlx_migrations SET version=99 WHERE version=1`,
+		"missing":  `DELETE FROM _sqlx_migrations`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			sql(change, "")
+			const history = `SELECT * FROM _sqlx_migrations ORDER BY version`
+			before := sql(history, "")
+			reject(t)
+			if sql(history, "") != before {
+				t.Fatal("changed rejected history")
+			}
+			sql(`TRUNCATE _sqlx_migrations; INSERT INTO _sqlx_migrations TABLE saved`, "")
+		})
+	}
+	sql(`ALTER TABLE _sqlx_migrations DROP CONSTRAINT _sqlx_migrations_pkey`, "")
+	reject(t)
+	sql(`ALTER TABLE _sqlx_migrations ADD PRIMARY KEY(description)`, "")
+	reject(t)
+	sql(`ALTER TABLE _sqlx_migrations DROP CONSTRAINT _sqlx_migrations_pkey, ADD PRIMARY KEY(version);
+        ALTER TABLE request_intents DROP COLUMN client_model`, "")
+	reject(t)
+	sql(`DROP TABLE request_intents`, "")
+	reject(t)
+}
+
 func TestCanonicalSchema(t *testing.T) {
 	raw, err := os.ReadFile("canonical-schema-inventory.json")
 	if err != nil {
@@ -67,8 +140,11 @@ func TestCanonicalSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sq.Close()
+	checkPolicySeed(t, sq)
+	checkSchema(t, "SQLite baseline", schemaRows(t, sq, `SELECT lower(hex(checksum)) FROM _gateway_sqlite_migrations WHERE version=1 AND description='baseline'`),
+		[]string{"75e6400b08bea745d532ed706f0374d6cad199d163bb5b478ba758390b0405fc"})
 	checkSchema(t, "SQLite tables", schemaRows(t, sq, `SELECT name FROM pragma_table_list WHERE schema='main' AND type='table'
- AND name NOT IN ('sqlite_schema','sqlite_sequence','_gateway_sqlite_identity','_gateway_sqlite_migrations','_gateway_codex_operations') ORDER BY name`), tables)
+ AND name NOT IN ('sqlite_schema','sqlite_sequence','_gateway_sqlite_identity','_gateway_sqlite_migrations') ORDER BY name`), tables)
 	checkSchema(t, "non-STRICT tables", schemaRows(t, sq, `SELECT name FROM pragma_table_list WHERE schema='main' AND type='table' AND NOT strict AND name NOT LIKE 'sqlite_%'`), nil)
 	for _, table := range tables {
 		spec := inventory[table]
@@ -108,7 +184,11 @@ func TestCanonicalSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer pg.Close()
-		checkSchema(t, "PostgreSQL tables", schemaRows(t, pg, `SELECT tablename::text FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('_sqlx_migrations','_gateway_journal_identity') ORDER BY tablename COLLATE "C"`), tables)
+		checkPolicySeed(t, pg)
+		checkSessionBindings(t, pg)
+		checkSchema(t, "PostgreSQL baseline", schemaRows(t, pg, `SELECT encode(checksum,'hex') FROM _sqlx_migrations WHERE version=1 AND success AND description='baseline'`),
+			[]string{"06ccd7a84eafb553e6c1292801c041fb68102de8af51fbc23f6f89212ce98e54d3803a4ac710ab9431f8e5fad9b87069"})
+		checkSchema(t, "PostgreSQL tables", schemaRows(t, pg, `SELECT tablename::text FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('_sqlx_migrations','_gateway_database_identity') ORDER BY tablename COLLATE "C"`), tables)
 		for _, table := range tables {
 			spec := inventory[table]
 			var columns []string
@@ -145,6 +225,40 @@ func TestCanonicalSchema(t *testing.T) {
 		checkSchema(t, "format order", schemaRows(t, sq, `SELECT value FROM (SELECT 'open_ai_images' AS value UNION ALL SELECT 'open_ai_responses' UNION ALL SELECT 'open_ai_chat_completions') ORDER BY value COLLATE ag_api_format`), schemaRows(t, pg, `SELECT v::text FROM unnest(enum_range(NULL::api_format)) v`))
 	})
 	t.Run("SQLiteChecks", func(t *testing.T) { checkSQLiteConstraints(t, sq) })
+	t.Run("SQLiteSessionBindings", func(t *testing.T) { checkSessionBindings(t, sq) })
+}
+
+func checkSessionBindings(t *testing.T, db *sql.DB) {
+	t.Helper()
+	const id = "88628323-039a-4137-b6cc-410a222a58c9"
+	for _, stmt := range []string{
+		`INSERT INTO users(id,display_name) VALUES($1,'owner')`,
+		`INSERT INTO api_keys(id,user_id,name,secret_value,status) VALUES($1,$1,'key','test-only','active')`,
+		`INSERT INTO routing_groups(id,name) VALUES($1,'group')`,
+		`INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES($1,'access','general','https://example.test')`,
+		`INSERT INTO upstream_channels(id,group_id,access_id,name) VALUES($1,$1,$1,'channel')`,
+	} {
+		if _, err := db.Exec(stmt, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkSchema(t, "channel defaults", schemaRows(t, db, `SELECT CAST(allowed_clients AS text) FROM upstream_channels WHERE NOT lock_session AND NOT filter_client_metadata AND upstream_session_header IS NULL AND upstream_user_agent=''`), []string{"[]"})
+	const insert = `INSERT INTO session_channel_bindings(api_key_id,session_digest,channel_id,locked) VALUES($1,$2,$1,true)`
+	digest := make([]byte, 32)
+	if _, err := db.Exec(insert, id, digest); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]byte{digest, digest[:31], make([]byte, 33)} {
+		if _, err := db.Exec(insert, id, bad); err == nil {
+			t.Fatalf("accepted duplicate or invalid digest of length %d", len(bad))
+		}
+	}
+	for _, change := range []string{"revision=0", "locked=NULL", "channel_id='00000000-0000-0000-0000-000000000099'"} {
+		if _, err := db.Exec(`UPDATE session_channel_bindings SET ` + change); err == nil {
+			t.Fatalf("accepted %s", change)
+		}
+	}
+	checkSchema(t, "binding", schemaRows(t, db, `SELECT CAST(channel_id AS text) FROM session_channel_bindings WHERE locked AND revision=1 AND updated_at IS NOT NULL`), []string{id})
 }
 
 func checkSQLiteConstraints(t *testing.T, db *sql.DB) {
@@ -155,7 +269,7 @@ func checkSQLiteConstraints(t *testing.T, db *sql.DB) {
 	defer tx.Rollback()
 	for _, q := range []string{
 		`INSERT INTO users(id,display_name) VALUES(ag_md5_uuid('user'),'Parity')`,
-		`INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions) VALUES(ag_md5_uuid('key'),ag_md5_uuid('user'),'Parity','test-only','active','["proxy"]')`,
+		`INSERT INTO api_keys(id,user_id,name,secret_value,status) VALUES(ag_md5_uuid('key'),ag_md5_uuid('user'),'Parity','test-only','active')`,
 	} {
 		if _, err := tx.Exec(q); err != nil {
 			t.Fatal(err)

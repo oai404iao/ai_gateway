@@ -8,11 +8,13 @@ info:
     `/v1/*` data plane. `admin` is a `users.role` value, not a separate
     namespace or static bearer token.
 
+    Use `/routing/upstream-credentials/oauth` for OAuth administration and
+    `/{id}/quota` under `/routing/upstream-credentials` for quota resources.
+    Backups default to v4. Select version 3 for Codex-only exports.
+
     Conventions:
-    - Decimals (`rust_decimal::Decimal`) and timestamps (`chrono::DateTime<Utc>`)
-      serialize as RFC 3339 / decimal strings; all such fields are `string`.
-    - All monetary balances, quotas, prices, request costs, and statistics are
-      denominated and settled in USD. Currency is not a configurable field.
+    - Decimals are strings and timestamps use RFC 3339.
+    - Gateway billing uses USD. Provider quota resources carry their own units.
     - Most mutable resources return an `ETag` on detail `GET` and require
       `If-Match` on `PUT` for optimistic concurrency. A stale `If-Match`
       yields `409`.
@@ -48,7 +50,8 @@ tags:
   - name: ChannelGroups
   - name: Channels
   - name: ModelRules
-  - name: CodexOAuth
+  - name: OAuth
+  - name: Quota
   - name: RoutingTopology
   - name: Proxies
   - name: Templates
@@ -356,6 +359,12 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ApiHostsView" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: The forwarding policy is missing.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorBody" }
+        "500": { $ref: "#/components/responses/SettingsReadError" }
 
   /model-options:
     get:
@@ -462,8 +471,9 @@ paths:
       tags: [Self, RequestLogs]
       operationId: listOwnRequestLogs
       description: |
-        Returns only request logs owned by the authenticated user. Concrete
-        channel identity and the user display name are redacted for every
+        Logs may be incomplete if storage fails. Settlement records determine charges.
+        Returns only request logs owned by the authenticated user. Channel and
+        channel group fields are omitted and user_name is null for every
         self-service caller, including administrators. The owner comes from the
         authenticated session. A `user_id` query parameter returns `400`.
       security: [{ bearerAuth: [] }]
@@ -493,9 +503,8 @@ paths:
       tags: [Self, RequestLogs]
       operationId: getOwnRequestLog
       description: |
-        Returns an owner-scoped request log. Concrete channel identity and the
-        user display name are redacted for every self-service caller,
-        including administrators.
+        Returns an owner-scoped request log. Channel and channel group fields
+        are omitted and user_name is null even for administrators.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -525,48 +534,45 @@ paths:
               schema: { $ref: "#/components/schemas/PersonalUsageReport" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
-  /me/codex-quotas:
+  /me/quotas:
     get:
-      tags: [Self, CodexOAuth]
-      operationId: listOwnCodexQuotas
+      tags: [Self, Quota]
+      operationId: listOwnQuotas
       description: |
-        Returns current quota-window snapshots for Codex credentials in the
+        Returns current quota-window snapshots for subscription credentials in the
         canonical routing groups granted to the authenticated
         user's user group. Credential labels and account identity are never
-        returned; `name` is the credential UUID string. Window costs aggregate
-        all priced requests routed through the credential's Responses and
-        Images projections, regardless of the requesting user.
+        returned; `name` is the credential UUID string.
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Read-only Codex quota snapshots visible to the current user.
+          description: Read-only subscription quota snapshots visible to the current user.
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/SelfCodexQuotaCredentialView" }
+                items: { $ref: "#/components/schemas/SelfQuotaCredentialView" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
-  /me/codex-quotas/{id}/windows:
+  /me/quotas/{id}/history:
     get:
-      tags: [Self, CodexOAuth]
-      operationId: getOwnCodexQuotaWindowHistory
+      tags: [Self, Quota]
+      operationId: getOwnQuotaHistory
       description: |
-        Returns read-only primary and secondary quota-window history only
-        when the credential belongs to a Codex channel group granted through
+        Returns read-only quota history only
+        when the credential belongs to a quota-enabled channel group granted through
         the authenticated user's user group. Hidden and missing credentials
-        both return `404`. Each period's cost is credential-wide rather than
-        scoped to the authenticated user.
+        both return `404`.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
-        - $ref: "#/components/parameters/CodexQuotaHistoryLimit"
+        - $ref: "#/components/parameters/QuotaHistoryLimit"
       responses:
         "200":
           description: Sanitized quota-window history visible to the current user.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/SelfCodexQuotaWindowHistory" }
+              schema: { $ref: "#/components/schemas/SelfQuotaHistory" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -856,7 +862,7 @@ paths:
       description: |
         Irreversibly hides a custom group. Existing members move to the
         built-in group matching their role, associated registration codes are
-        disabled, and Codex quota visibility assignments are removed. The
+        disabled, and subscription quota visibility assignments are removed. The
         built-in default user and administrator groups are protected.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -1195,6 +1201,7 @@ paths:
               schema: { $ref: "#/components/schemas/ModelSyncPreview" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/SettingsReadError" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
   /catalog/models/import:
@@ -1218,6 +1225,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/SettingsReadError" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
   /api-keys:
@@ -1402,7 +1410,7 @@ paths:
     put:
       tags: [Channels]
       operationId: updateUpstreamAccess
-      description: Connector kind is immutable. Target scope is checked against every non-deleted binding, including disabled channels. Changes invalidate the access revision without changing grants or capability configuration.
+      description: Provider kind is immutable. Target scope is checked against every non-deleted binding, including disabled channels. Changes invalidate the access revision without changing grants or capability configuration.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -1542,7 +1550,7 @@ paths:
     post:
       tags: [RoutingTopology]
       operationId: createLogicalChannel
-      description: Binds one access and at most one credential to a group. Keys authorizing this group include the new channel; capabilities and routes are configured separately.
+      description: Binds one access and at most one credential to a group. Keys authorizing this group include the new channel; capabilities and routes are configured separately. By default all clients are allowed, session locking and metadata filtering are off, and no extra session header or User-Agent override is applied. A null or non-boolean filter_client_metadata or an invalid upstream_user_agent returns 422.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1559,6 +1567,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
 
   /routing/logical-channels/{id}:
     get:
@@ -1581,7 +1590,7 @@ paths:
     put:
       tags: [RoutingTopology]
       operationId: updateLogicalChannel
-      description: Replaces the group/access/credential binding. Moving a channel changes its group-derived access on snapshot publication. Direct channel grants are independent. `credential_id` is required and nullable; rebinding invalidates connection identity.
+      description: Replaces the binding and channel policies. Moving a channel changes its group-derived access on snapshot publication. Direct channel grants are independent. Rebinding invalidates connection identity. Supply filter_client_metadata as a boolean and upstream_user_agent as a string. Missing required policy fields, invalid values or conflicting session headers return 422; a stale If-Match returns 409.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -1590,7 +1599,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/LogicalChannelInput" }
+            schema: { $ref: "#/components/schemas/LogicalChannelUpdateInput" }
       responses:
         "200":
           description: Logical channel updated.
@@ -1602,6 +1611,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
     delete:
       tags: [RoutingTopology]
       operationId: deleteLogicalChannel
@@ -1988,7 +1998,7 @@ paths:
     put:
       tags: [Channels]
       operationId: updateUpstreamCredential
-      description: Updates all referencing channels atomically. Kind is immutable. Omitting secret preserves it; null is rejected. Codex identities require provider-specific management.
+      description: Updates all referencing channels atomically. Kind is immutable. Omitting secret preserves it; null is rejected. OAuth identities require managed credential endpoints.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2012,7 +2022,7 @@ paths:
     delete:
       tags: [Channels]
       operationId: deleteUpstreamCredential
-      description: Clears a static secret and preserves the identity tombstone. Any non-deleted referencing channel, including disabled channels, blocks deletion. Codex identities require provider-specific management.
+      description: Clears a static secret and preserves the identity tombstone. Any non-deleted referencing channel, including disabled channels, blocks deletion. OAuth identities require managed credential endpoints.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2038,9 +2048,9 @@ paths:
         persisting any channel changes. Ordinary credentials use an
         OpenAI-compatible `GET /v1/models` request built from the unsaved
         channel draft's base URL, proxy, timeout, request-header transforms,
-        and upstream authentication. Provider-managed Codex OAuth credentials
-        instead fetch the Codex backend model catalog with the credential's
-        OAuth token, proxy, and connector outbound identity.
+        and upstream authentication. Provider-managed OAuth credentials
+        instead fetch the provider model catalog with the credential's
+        OAuth token, proxy, and provider outbound identity.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -2058,30 +2068,30 @@ paths:
         "422": { $ref: "#/components/responses/Unprocessable" }
         "502": { $ref: "#/components/responses/BadGateway" }
 
-  /routing/upstream-credentials/codex:
+  /routing/upstream-credentials/oauth:
     get:
-      tags: [CodexOAuth]
-      operationId: listCodexOAuthCredentials
+      tags: [OAuth]
+      operationId: listOAuthCredentials
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Independent Codex credentials, including credentials not yet referenced by a channel.
+          description: Independent OAuth credentials, including credentials not yet referenced by a channel.
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/CodexCredentialView" }
+                items: { $ref: "#/components/schemas/OAuthCredentialView" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
-      tags: [CodexOAuth]
-      operationId: importCodexOAuthCredential
+      tags: [OAuth]
+      operationId: importOAuthCredential
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CodexCredentialImportInput" }
+            schema: { $ref: "#/components/schemas/OAuthCredentialImportInput" }
       responses:
         "200":
           description: Existing managed credential reauthorized in place.
@@ -2100,12 +2110,12 @@ paths:
         "502": { $ref: "#/components/responses/BadGateway" }
         "504": { $ref: "#/components/responses/GatewayTimeout" }
 
-  /routing/upstream-credentials/codex/export:
+  /routing/upstream-credentials/oauth/export:
     post:
-      tags: [CodexOAuth]
-      operationId: exportCodexOAuthCredentials
+      tags: [OAuth]
+      operationId: exportOAuthCredentials
       description: >
-        Exports selected or all Codex credentials, including raw OAuth tokens
+        Exports selected or all OAuth credentials, including raw OAuth tokens
         and optionally their maintenance proxy definitions. The
         response is a sensitive portable backup and is never cached.
       security: [{ bearerAuth: [] }]
@@ -2113,67 +2123,74 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CodexCredentialExportInput" }
+            schema: { $ref: "#/components/schemas/OAuthCredentialExportInput" }
       responses:
         "200":
-          description: Sensitive Codex credential bundle.
+          description: Sensitive OAuth credential bundle.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CodexCredentialExportBundle" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OAuthCredentialExportBundle"
+                  - $ref: "#/components/schemas/LegacyCodexExportBundle"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /routing/upstream-credentials/codex/batch:
+  /routing/upstream-credentials/oauth/batch:
     post:
-      tags: [CodexOAuth]
-      operationId: updateCodexOAuthCredentialsBatch
+      tags: [OAuth]
+      operationId: updateOAuthCredentialsBatch
       description: >
         Atomically enables, disables, or deletes up to 100 selected
-        independent Codex credentials. A live channel binding blocks deletion.
+        independent OAuth credentials. A live channel binding blocks deletion.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CodexCredentialBatchInput" }
+            schema: { $ref: "#/components/schemas/OAuthCredentialBatchInput" }
       responses:
         "200":
           description: Selected credentials were updated.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CodexCredentialBatchResponse" }
+              schema: { $ref: "#/components/schemas/OAuthCredentialBatchResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /routing/upstream-credentials/codex/oauth/flows:
+  /routing/upstream-credentials/{provider}/oauth/flows:
+    parameters:
+      - $ref: "#/components/parameters/Provider"
     post:
-      tags: [CodexOAuth]
-      operationId: startCodexOAuthFlow
+      tags: [OAuth]
+      operationId: startOAuthFlow
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CodexOauthStartInput" }
+            schema: { $ref: "#/components/schemas/OAuthStartInput" }
       responses:
         "201":
           description: One-time PKCE flow created.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CodexOauthStartResponse" }
+              schema: { $ref: "#/components/schemas/OAuthStartResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /routing/upstream-credentials/codex/oauth/flows/{id}/complete:
+  /routing/upstream-credentials/{provider}/oauth/flows/{id}/complete:
+    parameters:
+      - $ref: "#/components/parameters/Provider"
     post:
-      tags: [CodexOAuth]
-      operationId: completeCodexOAuthFlow
+      tags: [OAuth]
+      operationId: completeOAuthFlow
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2181,7 +2198,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CodexOauthCompleteInput" }
+            schema: { $ref: "#/components/schemas/OAuthCompleteInput" }
       responses:
         "200":
           description: Existing managed credential reauthorized in place.
@@ -2205,27 +2222,27 @@ paths:
         "502": { $ref: "#/components/responses/BadGateway" }
         "504": { $ref: "#/components/responses/GatewayTimeout" }
 
-  /routing/upstream-credentials/codex/{id}:
+  /routing/upstream-credentials/oauth/{id}:
     get:
-      tags: [CodexOAuth]
-      operationId: getCodexOAuthCredential
+      tags: [OAuth]
+      operationId: getOAuthCredential
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
       responses:
         "200":
-          description: Codex OAuth credential metadata and current quota snapshot.
+          description: OAuth credential metadata and authentication status.
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CodexCredentialView" }
+              schema: { $ref: "#/components/schemas/OAuthCredentialView" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
-      tags: [CodexOAuth]
-      operationId: updateCodexOAuthCredential
+      tags: [OAuth]
+      operationId: updateOAuthCredential
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2234,7 +2251,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CodexCredentialUpdateInput" }
+            schema: { $ref: "#/components/schemas/OAuthCredentialUpdateInput" }
       responses:
         "200":
           description: Credential routing settings updated.
@@ -2247,8 +2264,8 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
     delete:
-      tags: [CodexOAuth]
-      operationId: deleteCodexOAuthCredential
+      tags: [OAuth]
+      operationId: deleteOAuthCredential
       description: >
         Removes the credential from management and routing, clears its stored
         OAuth tokens, and retains non-secret managed-channel tombstones for
@@ -2269,10 +2286,12 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /routing/upstream-credentials/codex/{id}/refresh:
+  /routing/upstream-credentials/{provider}/{id}/refresh:
+    parameters:
+      - $ref: "#/components/parameters/Provider"
     post:
-      tags: [CodexOAuth]
-      operationId: refreshCodexOAuthCredential
+      tags: [OAuth]
+      operationId: refreshOAuthCredential
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2285,10 +2304,28 @@ paths:
         "502": { $ref: "#/components/responses/BadGateway" }
         "504": { $ref: "#/components/responses/GatewayTimeout" }
 
-  /routing/upstream-credentials/codex/{id}/quota/refresh:
+  /routing/upstream-credentials/{id}/quota:
+    get:
+      tags: [Quota]
+      operationId: getCredentialQuota
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: Last observation, including stale data, or null if none is available. Check fresh_until before use. Does not contact the provider.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CredentialQuota" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /routing/upstream-credentials/{id}/quota/refresh:
     post:
-      tags: [CodexOAuth]
-      operationId: refreshCodexOAuthQuota
+      tags: [Quota]
+      operationId: refreshCredentialQuota
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2301,38 +2338,44 @@ paths:
         "502": { $ref: "#/components/responses/BadGateway" }
         "504": { $ref: "#/components/responses/GatewayTimeout" }
 
-  /routing/upstream-credentials/codex/{id}/quota/windows:
+  /routing/upstream-credentials/{id}/quota/history:
     get:
-      tags: [CodexOAuth]
-      operationId: getCodexOAuthQuotaWindowHistory
-      description: |
-        Returns the most recent primary and secondary quota periods for one
-        managed credential. `limit` is applied independently to each window.
-        Completed periods identify natural rollover, a reset credit consumed
-        through this Console, or an early provider-side OpenAI reset.
+      tags: [Quota]
+      operationId: getQuotaHistory
+      description: Most recent observed periods for this credential, newest first.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
-        - $ref: "#/components/parameters/CodexQuotaHistoryLimit"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
       responses:
         "200":
           description: Quota window period history.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CodexQuotaWindowHistory" }
+              schema: { $ref: "#/components/schemas/QuotaWindowHistory" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /routing/upstream-credentials/codex/{id}/quota/reset:
+  /routing/upstream-credentials/{id}/quota/reset:
     post:
-      tags: [CodexOAuth]
-      operationId: resetCodexOAuthQuota
-      description: |
-        Consumes one available OpenAI Codex rate-limit reset credit. The
-        operation is audited, then the gateway refreshes quota and attributes
-        any resulting primary or secondary window rollover to a manual reset.
+      tags: [Quota]
+      operationId: resetCredentialQuota
+      description: Redeem a reset benefit after explicit confirmation and refresh the snapshot. Do not retry automatically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm, benefit_id]
+              properties:
+                benefit_id: { type: string, minLength: 1 }
+                confirm: { type: boolean, enum: [true] }
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2341,10 +2384,11 @@ paths:
           description: Reset-credit outcome and follow-up refresh state.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CodexQuotaResetResponse" }
+              schema: { $ref: "#/components/schemas/QuotaResetResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
         "502": { $ref: "#/components/responses/BadGateway" }
         "504": { $ref: "#/components/responses/GatewayTimeout" }
@@ -2410,6 +2454,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
         "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/SettingsReadError" }
         "502": { $ref: "#/components/responses/BadGateway" }
         "504": { $ref: "#/components/responses/GatewayTimeout" }
 
@@ -2558,6 +2603,7 @@ paths:
       tags: [System, RequestLogs]
       operationId: listAllRequestLogs
       description: |
+        Logs may be incomplete if storage fails. Settlement records determine charges.
         Administrator-only global request logs, including current user and
         channel display names.
       security: [{ bearerAuth: [] }]
@@ -2609,8 +2655,8 @@ paths:
       tags: [System, RequestLogs]
       operationId: getRequestLogDiagnostics
       description: |
-        Administrator-only zero-redaction raw upstream response and anomaly
-        diagnostics record for a request log entry. Returns 404 when no
+        Administrator-only lifecycle summary and optional unredacted capture.
+        The lifecycle trigger contains no raw headers, bodies or frames. Returns 404 when no
         diagnostic record was captured or diagnostic persistence is disabled.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -2624,6 +2670,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: Diagnostic storage is busy or the request was canceled.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorBody" }
 
   /statistics/channel-group-status:
     get:
@@ -2714,7 +2765,7 @@ paths:
       operationId: getSpendLeaderboard
       description: |
         Available to every authenticated Console user. Reads a periodically
-        refreshed snapshot instead of aggregating request logs at request time.
+        refreshed snapshot of settled spending.
         Rankings use Asia/Shanghai boundaries: a day is 00:00 inclusive through
         the following 00:00 exclusive; a week is Monday through Sunday; and a
         month is the 1st through its final day. Client requests participate;
@@ -2790,46 +2841,30 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /system/connectors:
+  /system/providers:
     get:
       tags: [System]
-      operationId: listConnectorPlugins
+      operationId: listProviders
       description: |
-        Administrator-only. Lists the built-in general connector and the native
-        plugins available for new requests. Native lifecycle management uses
-        the separate /plugins endpoints.
+        Administrator-only. Lists registered providers. Missing providers are unavailable,
+        not aliases for another provider. Credential kinds and anonymous access are
+        unions; use operation_specs for the constraints of a particular operation.
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Available connector implementations and operation ceilings.
+          description: Available provider implementations and operation ceilings.
           content:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/ConnectorPluginView" }
+                items: { $ref: "#/components/schemas/ProviderView" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
-  /plugins:
-    get:
-      tags: [System]
-      operationId: listPlugins
-      description: Administrator-only installed plugin inventory, including read-only general.
-      security: [{ bearerAuth: [] }]
-      responses:
-        "200":
-          description: Installed plugins and their effective runtime state.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/PluginView" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-  /plugins/reauth:
+  /providers/reauth:
     post:
       tags: [System]
-      operationId: authorizePluginManagement
+      operationId: authorizeProviderManagement
       description: |
         Re-verifies the active administrator password. The resulting token is
         bound to the user and Console session, is single-use, expires after five minutes,
@@ -2847,83 +2882,47 @@ paths:
                 password: { type: string, format: password, writeOnly: true }
       responses:
         "200":
-          description: Short-lived native plugin management authorization.
+          description: Short-lived provider settings authorization.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PluginAuthorization" }
+              schema: { $ref: "#/components/schemas/ProviderAuthorization" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "429": { $ref: "#/components/responses/RateLimited" }
-  /plugins/{id}:
-    get:
-      tags: [System]
-      operationId: getPlugin
-      description: Administrator-only plugin detail. ETag binds the revision and selected artifact.
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: "#/components/parameters/PluginId"
-      responses:
-        "200":
-          description: Plugin detail.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/PluginView" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-  /plugins/{id}/workspace:
-    get:
-      tags: [System]
-      operationId: getPluginWorkspace
-      description: Administrator-only plugin workspace aggregate (plugin, settings, and ETags).
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: "#/components/parameters/PluginId"
-      responses:
-        "200":
-          description: Plugin workspace aggregate.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/PluginWorkspaceView" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-  /plugins/{id}/settings:
-    get:
-      tags: [System]
-      operationId: getPluginSettings
-      description: Administrator-only descriptor and non-secret scalar settings. No provider-specific fields are defined by the host.
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: "#/components/parameters/PluginId"
-      responses:
-        "200":
-          description: Settings and descriptor. ETag binds revision, selected artifact and settings schema.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/PluginSettingsView" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
+        "415": { description: Expected application/json. }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /providers/{provider}/settings:
+    parameters:
+      - $ref: "#/components/parameters/Provider"
+    get:
+      tags: [System]
+      operationId: getProviderSettings
+      description: Administrator-only provider settings and field descriptor.
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Settings and descriptor. ETag binds revision and settings schema.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderSettingsView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { description: Provider settings unavailable. }
     put:
       tags: [System]
-      operationId: updatePluginSettings
-      description: Administrator-only complete settings replacement, validated by the selected plugin before atomic publication.
+      operationId: updateProviderSettings
+      description: Administrator-only complete settings replacement, validated by the selected provider before saving and reloading.
       security: [{ bearerAuth: [] }]
       parameters:
-        - $ref: "#/components/parameters/PluginId"
         - $ref: "#/components/parameters/IfMatch"
-        - $ref: "#/components/parameters/PluginAuthorization"
+        - $ref: "#/components/parameters/ProviderAuthorization"
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/PluginSettingsInput" }
+            schema: { $ref: "#/components/schemas/ProviderSettingsInput" }
       responses:
         "200":
           description: Settings saved and applied.
@@ -2932,9 +2931,11 @@ paths:
               schema: { $ref: "#/components/schemas/MutationResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { description: Expected application/json. }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "503":
+          description: Settings unavailable, or settings_committed_reload_failed if saved but not applied. Read the current revision before retrying.
   /system/load:
     get:
       tags: [System]
@@ -2943,13 +2944,12 @@ paths:
         Administrator-only.
         Returns a current-instance operational snapshot for the gateway
         process and its host. Linux resource values are sampled from procfs;
-        unsupported values and temporarily unavailable backlog queries are
-        null. CPU percentages are deltas between samples, so the first sample
-        after process start may be null. Queue depth, durable request-log
-        backlog, runtime in-flight state, Responses WebSocket sessions and
-        pool counters, Images edit temporary-body spool capacity/counters, and
-        database pool pressure are process-local except for PostgreSQL-backed
-        backlog counts.
+        unsupported values are null. CPU percentages are deltas between samples,
+        so the first sample after process start may be null. Active intents
+        and reconciliation counts are null if their database queries fail.
+        Request-log queue and write counters are independent of accounting.
+        Capacity and pressure counters cover this process only. Totals reset
+        on restart. Older gateways may omit the resource protection fields.
       security: [{ bearerAuth: [] }]
       responses:
         "200":
@@ -3027,7 +3027,7 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200":
-          description: Current database-backed system settings, including request limits, diagnostics and model sync.
+          description: Validated stored settings and their version. This read never fills missing fields or writes defaults. A pending publication may prevent the stored version from taking effect.
           headers:
             ETag: { $ref: "#/components/headers/ETag" }
           content:
@@ -3035,12 +3035,20 @@ paths:
               schema: { $ref: "#/components/schemas/SystemSettings" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "500":
+          description: Stored settings are missing, invalid or unreadable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorBody" }
 
   /system/settings/{section}:
     patch:
       tags: [System]
       operationId: patchSystemSettingsSection
-      description: Updates one section of system settings while preserving all other sections. Requires `If-Match` from the preceding GET.
+      description: |
+        Replaces the entire named section without merging fields or changing other sections.
+        Send the section object directly, including all required fields, even when false, zero or empty.
+        Missing, extra or mistyped fields return `422`. Requires `If-Match` from the preceding GET.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/SystemSettingsSection"
@@ -3061,12 +3069,18 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/SettingsWriteError" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
 
   /system/settings/{section}/reset:
     post:
       tags: [System]
       operationId: resetSystemSettingsSection
-      description: Restores server defaults for one section and preserves all other settings. Requires `If-Match` from the preceding GET.
+      description: |
+        Send no body. Replaces only the named section with server defaults and validates the entire
+        result against policy and instance limits. Requires `If-Match` from the preceding GET.
+        Resetting testing stops scheduled tests and disables automatic recovery. Resetting diagnostics
+        disables both anomaly capture and raw upstream response capture.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/SystemSettingsSection"
@@ -3082,6 +3096,8 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+        "500": { $ref: "#/components/responses/SettingsWriteError" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
 
   /system/reload:
     post:
@@ -3105,6 +3121,11 @@ components:
       bearerFormat: JWT
 
   parameters:
+    Provider:
+      name: provider
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/ProviderKind" }
     SystemSettingsSection:
       name: section
       in: path
@@ -3112,17 +3133,12 @@ components:
       schema:
         type: string
         enum: [general, upstream, websocket, request-limits, reliability, testing, affinity, diagnostics, models-sync]
-    PluginId:
-      name: id
-      in: path
-      required: true
-      schema: { $ref: "#/components/schemas/ConnectorKind" }
-    PluginAuthorization:
-      name: X-Plugin-Authorization
+    ProviderAuthorization:
+      name: X-Provider-Authorization
       in: header
       required: true
       schema: { type: string }
-      description: Single-use session-bound token issued by /plugins/reauth; expires in five minutes and must never persist in browser storage.
+      description: Single-use session-bound token issued by /providers/reauth; expires in five minutes and must never persist in browser storage.
     PathId:
       name: id
       in: path
@@ -3275,11 +3291,11 @@ components:
       required: false
       description: Administrator-only logical channel identifier, not a capability identifier.
       schema: { type: string, format: uuid }
-    CodexQuotaHistoryLimit:
+    QuotaHistoryLimit:
       name: limit
       in: query
       required: false
-      description: Maximum periods returned independently for each window.
+      description: Maximum number of periods returned.
       schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
     SessionAffinityRuleName:
       name: rule_name
@@ -3290,10 +3306,31 @@ components:
 
   headers:
     ETag:
-      description: Optimistic-concurrency version tag for `PUT` `If-Match`.
+      description: Optimistic-concurrency version tag for `If-Match`.
       schema: { type: string }
 
   responses:
+    SettingsReadError:
+      description: The stored forwarding policy could not be read or validated.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
+    SettingsWriteError:
+      description: Cannot read or commit the settings. An unknown commit outcome requires verification before retrying.
+      headers:
+        X-Configuration-Outcome:
+          schema: { type: string, enum: [not_committed, unknown] }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
+    SettingsPublicationUnavailable:
+      description: Publication unavailable. A pending change was committed but not applied.
+      headers:
+        X-Configuration-Outcome:
+          schema: { type: string, enum: [not_committed, pending, unknown] }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
     InvalidQuery:
       description: Malformed or unrecognized query parameter.
       content:
@@ -3341,59 +3378,32 @@ components:
           schema: { $ref: "#/components/schemas/ErrorBody" }
 
   schemas:
-    PluginDigest:
-      type: string
-      pattern: '^[a-f0-9]{64}$'
-    PluginArtifact:
-      type: object
-      required: [digest, version]
-      properties:
-        digest: { $ref: "#/components/schemas/PluginDigest" }
-        version: { type: string }
-    PluginView:
-      type: object
-      required: [id, built_in, supports_host_oauth, enabled, revision, artifact_digest, version, status, artifacts, error_code]
-      properties:
-        id: { $ref: "#/components/schemas/ConnectorKind" }
-        built_in: { type: boolean }
-        supports_host_oauth:
-          type: boolean
-          description: At least one operation of the active plugin uses host-managed OAuth.
-        enabled: { type: boolean }
-        revision: { type: integer, format: int64, minimum: 0 }
-        artifact_digest: { type: [string, "null"] }
-        version: { type: [string, "null"] }
-        status: { type: string, enum: [active, disabled, unavailable, not_installed] }
-        artifacts:
-          type: array
-          items: { $ref: "#/components/schemas/PluginArtifact" }
-        error_code: { type: [string, "null"] }
-    PluginAuthorization:
+    ProviderAuthorization:
       type: object
       required: [token, expires_at]
       properties:
         token: { type: string }
         expires_at: { $ref: "#/components/schemas/DateTime" }
-    PluginLocalizedText:
+    ProviderLocalizedText:
       type: object
       additionalProperties: { type: string }
-    PluginSettingScalar:
+    ProviderSettingScalar:
       oneOf:
         - { type: string }
         - { type: integer, minimum: -9007199254740991, maximum: 9007199254740991 }
         - { type: boolean }
-    PluginSettingsValues:
+    ProviderSettingsValues:
       type: object
       maxProperties: 64
-      additionalProperties: { $ref: "#/components/schemas/PluginSettingScalar" }
-    PluginSettingField:
+      additionalProperties: { $ref: "#/components/schemas/ProviderSettingScalar" }
+    ProviderSettingField:
       allOf:
         - type: object
           required: [key, label, required]
           properties:
             key: { type: string }
-            label: { $ref: "#/components/schemas/PluginLocalizedText" }
-            description: { $ref: "#/components/schemas/PluginLocalizedText" }
+            label: { $ref: "#/components/schemas/ProviderLocalizedText" }
+            description: { $ref: "#/components/schemas/ProviderLocalizedText" }
             required: { type: boolean }
         - oneOf:
             - type: object
@@ -3422,48 +3432,35 @@ components:
                     required: [value, label]
                     properties:
                       value: { type: string }
-                      label: { $ref: "#/components/schemas/PluginLocalizedText" }
-    PluginSettingsDescriptor:
+                      label: { $ref: "#/components/schemas/ProviderLocalizedText" }
+    ProviderSettingsDescriptor:
       type: object
       required: [schema_version, title, fields, defaults]
       properties:
         schema_version: { type: integer, minimum: 1 }
-        title: { $ref: "#/components/schemas/PluginLocalizedText" }
+        title: { $ref: "#/components/schemas/ProviderLocalizedText" }
         fields:
           type: array
           maxItems: 64
-          items: { $ref: "#/components/schemas/PluginSettingField" }
-        defaults: { $ref: "#/components/schemas/PluginSettingsValues" }
-    PluginSettingsInput:
+          items: { $ref: "#/components/schemas/ProviderSettingField" }
+        defaults: { $ref: "#/components/schemas/ProviderSettingsValues" }
+    ProviderSettingsInput:
       type: object
       additionalProperties: false
       required: [schema_version, values]
       properties:
         schema_version: { type: integer, minimum: 1 }
-        values: { $ref: "#/components/schemas/PluginSettingsValues" }
-    PluginSettingsView:
+        values: { $ref: "#/components/schemas/ProviderSettingsValues" }
+    ProviderSettingsView:
       type: object
-      required: [plugin_id, artifact_digest, schema_version, revision, descriptor, values]
+      required: [provider, schema_version, revision, descriptor, values]
       properties:
-        plugin_id: { $ref: "#/components/schemas/ConnectorKind" }
-        artifact_digest: { $ref: "#/components/schemas/PluginDigest" }
+        provider: { $ref: "#/components/schemas/ProviderKind" }
+        reload_failed: { type: boolean, description: The saved settings failed to reload on this instance. }
         schema_version: { type: integer, minimum: 1 }
         revision: { type: integer, format: int64, minimum: 0 }
-        descriptor: { $ref: "#/components/schemas/PluginSettingsDescriptor" }
-        values: { $ref: "#/components/schemas/PluginSettingsValues" }
-    PluginWorkspaceView:
-      type: object
-      required: [plugin, plugin_etag]
-      properties:
-        plugin: { $ref: "#/components/schemas/PluginView" }
-        plugin_etag: { type: string }
-        settings:
-          allOf:
-            - $ref: "#/components/schemas/PluginSettingsView"
-          nullable: true
-        settings_etag:
-          type: string
-          nullable: true
+        descriptor: { $ref: "#/components/schemas/ProviderSettingsDescriptor" }
+        values: { $ref: "#/components/schemas/ProviderSettingsValues" }
     ModelWorkspaceView:
       type: object
       required: [model, model_etag, operation_rules]
@@ -3508,20 +3505,45 @@ components:
     SelectionStrategy:
       type: string
       enum: [weighted_random, weighted_round_robin]
-    ConnectorKind:
+    ProviderKind:
       type: string
-      minLength: 1
-      maxLength: 64
       pattern: '^[a-z][a-z0-9_-]{0,63}$'
-      description: Registered connector ID. general is built in; other IDs require a configured native plugin.
-    ConnectorPluginView:
+    TransportKind:
+      type: string
+      enum: [go, rust]
+    CredentialKinds:
+      type: array
+      items: { type: string, enum: [bearer, header, oauth] }
+    ProviderOperationSpec:
+      type: object
+      required: [credential_kinds, allow_anonymous, stream]
+      properties:
+        credential_kinds: { $ref: "#/components/schemas/CredentialKinds" }
+        allow_anonymous: { type: boolean }
+        stream: { type: string, enum: [optional, required, forbidden] }
+    ProviderView:
       type: object
       additionalProperties: false
-      required: [id, version, abi_version, built_in, operations]
+      required: [id, display_name, built_in, operations, credential_kinds, allow_anonymous, operation_specs, capabilities, default_base]
       properties:
-        id: { $ref: "#/components/schemas/ConnectorKind" }
-        version: { type: string }
-        abi_version: { type: integer, minimum: 1 }
+        display_name: { type: string }
+        default_base: { type: string }
+        credential_kinds: { $ref: "#/components/schemas/CredentialKinds" }
+        allow_anonymous: { type: boolean }
+        operation_specs:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/ProviderOperationSpec" }
+        capabilities:
+          type: object
+          required: [oauth, quota_read, quota_reset, model_discovery, credential_import, settings]
+          properties:
+            oauth: { type: boolean }
+            quota_read: { type: boolean }
+            quota_reset: { type: boolean }
+            model_discovery: { type: boolean }
+            credential_import: { type: boolean }
+            settings: { type: boolean }
+        id: { $ref: "#/components/schemas/ProviderKind" }
         built_in: { type: boolean }
         operations:
           type: array
@@ -3730,8 +3752,9 @@ components:
         [connect_timeout_seconds, response_header_timeout_seconds,
          images_response_header_timeout_seconds,
          standalone_web_search_response_header_timeout_seconds,
-         stream_idle_timeout_seconds]
+         stream_idle_timeout_seconds, maintenance_transport]
       properties:
+        maintenance_transport: { $ref: "#/components/schemas/TransportKind" }
         connect_timeout_seconds: { type: integer, format: int64, minimum: 1 }
         response_header_timeout_seconds: { type: integer, format: int64, minimum: 1 }
         images_response_header_timeout_seconds:
@@ -3772,7 +3795,7 @@ components:
           description: |
             Explicit upstream HTTP statuses that may fail over to another
             untried channel/model candidate. Empty by default. Images,
-            Responses WebSocket messages, and connectors that forbid replay
+            Responses WebSocket messages, and providers that forbid replay
             remain non-retryable.
 
     SystemPassiveHealthSettings:
@@ -3794,7 +3817,10 @@ components:
         error_status_codes:
           type: array
           items: { type: integer, minimum: 100, maximum: 599 }
-          description: Upstream HTTP statuses that trigger temporary disablement.
+          description: |
+            Only scheduled tests report 3xx. Forwarded requests and scheduled tests can
+            report 4xx and 5xx. Older settings may include 1xx, 2xx, 401 or 429. These
+            codes never trigger automatic disablement. Remove them before saving reliability settings.
         error_message_keywords:
           type: array
           items: { type: string, minLength: 1, maxLength: 200 }
@@ -3802,7 +3828,8 @@ components:
 
     ScheduledTestingMode:
       type: string
-      enum: [global, failure_only]
+      enum: ["off", global, failure_only]
+      default: "off"
 
     SystemScheduledTestingSettings:
       type: object
@@ -3811,9 +3838,12 @@ components:
       properties:
         mode:
           allOf: [{ $ref: "#/components/schemas/ScheduledTestingMode" }]
-          description: Global tests all enabled channels; failure_only tests only temporarily disabled channels.
+          description: |
+            `off` schedules no tests. `global` tests all eligible capabilities. `failure_only` tests
+            only automatically disabled capabilities. Both enabled modes can incur upstream charges.
         auto_recover:
           type: boolean
+          default: false
           description: Clears a temporary automatic disable after a successful scheduled test.
         interval_minutes: { type: integer, format: int64, minimum: 1, default: 5 }
         prompt:
@@ -3934,10 +3964,9 @@ components:
         max_connection_age_seconds:
           type: integer
           format: int64
-          minimum: 60
+          minimum: 1
           maximum: 3600
           default: 3300
-          description: Must be greater than idle_timeout_seconds.
 
     SystemRequestLimitsSettings:
       type: object
@@ -3955,11 +3984,7 @@ components:
           maximum: 1073741824
           description: Maximum message and frame size for new WebSocket connections.
         image_edit_body_bytes: { type: integer, minimum: 1, maximum: 1073741824 }
-        image_edit_file_bytes:
-          type: integer
-          minimum: 1
-          maximum: 1073741824
-          description: Must not exceed image_edit_body_bytes.
+        image_edit_file_bytes: { type: integer, minimum: 1, maximum: 1073741824 }
 
     SystemModelsSyncSettings:
       type: object
@@ -3983,8 +4008,14 @@ components:
         [capture_anomalies, capture_upstream_response, skip_image_operations,
          max_response_body_bytes, stream_tail_bytes, retention_days]
       properties:
-        capture_anomalies: { type: boolean, default: true }
-        capture_upstream_response: { type: boolean, default: false }
+        capture_anomalies:
+          type: boolean
+          default: false
+          description: May save unredacted request and response headers and bodies on anomalies even when capture_upstream_response is false. Excludes the inbound Authorization header.
+        capture_upstream_response:
+          type: boolean
+          default: false
+          description: May save unredacted client headers except Authorization, JSON request bodies, and upstream response headers and bodies for completed requests.
         skip_image_operations: { type: boolean, default: true }
         max_response_body_bytes:
           type: integer
@@ -4008,6 +4039,87 @@ components:
         - stream_terminal_error
         - plugin_or_policy_error
         - oversized_sse_frame
+        - lifecycle
+
+    RequestAttemptSummary:
+      type: object
+      required: [number, channel_id, provider, upstream_model, transport, started_at, duration_ms, dispatch_state]
+      properties:
+        number: { type: integer }
+        channel_id: { type: string }
+        provider: { type: string }
+        upstream_model: { type: string }
+        transport: { type: string }
+        started_at: { $ref: "#/components/schemas/DateTime" }
+        duration_ms: { type: integer, minimum: 0 }
+        dispatch_state: { type: string }
+        status_code: { type: integer, description: Upstream status code. }
+        error_code: { type: string }
+        retry_reason: { type: string }
+        priority: { type: integer }
+        pick: { type: string }
+        half_open: { type: string, description: "Path, execution or both at selection." }
+        failure_kind: { type: string }
+        failure_scope: { type: string }
+        cooldown_until: { $ref: "#/components/schemas/DateTime" }
+        retry: { type: string }
+        stop_reason: { type: string }
+
+    RequestLifecycle:
+      type: object
+      required: [attempts, attempts_truncated]
+      description: |
+        Times through delivery_end_ms are offsets from request start. TTFE marks the first
+        protocol event and TTFT the first generated output. Remaining times are durations.
+        TTFB runs from dispatch to the first upstream byte. Omitted timings are unknown.
+      properties:
+        client_kind:
+          type: string
+          enum: [codex, claude_code, opencode, pi, grok_build, zcode, omp, dsh, other, conflict]
+        session_source:
+          type: string
+          description: Fixed source label, none if absent, or ws_resume for an exact WebSocket continuation. Never the session ID.
+        binding_decision:
+          type: string
+          enum: [no_session, unconfirmed, bound, retained, migrated, locked, session_id_required, session_channel_unavailable, session_route_busy, session_routing_unavailable]
+        upstream_session_mode:
+          type: string
+          description: Session header mode on the final attempt.
+          enum: [not_prepared, none, real, format]
+        attempts:
+          type: array
+          maxItems: 16
+          description: When truncated, includes the first 15 attempts and the last attempt.
+          items: { $ref: "#/components/schemas/RequestAttemptSummary" }
+        attempts_truncated: { type: boolean }
+        excluded:
+          type: object
+          description: Counts of rejected entries across routing passes, by reason.
+          additionalProperties: { type: integer, minimum: 1 }
+        earliest_retry_at: { $ref: "#/components/schemas/DateTime" }
+        routing_stop: { type: string, description: Reason no initial attempt was selected. }
+        drain_reason: { type: string }
+        usage_source: { type: string }
+        admitted_ms: { type: integer, minimum: 0 }
+        routed_ms: { type: integer, minimum: 0 }
+        dispatched_ms: { type: integer, minimum: 0 }
+        upstream_headers_ms: { type: integer, minimum: 0 }
+        ttfe_ms: { type: integer, minimum: 0 }
+        ttft_ms: { type: integer, minimum: 0 }
+        first_write_ms: { type: integer, minimum: 0 }
+        upstream_terminal_ms: { type: integer, minimum: 0 }
+        delivery_end_ms: { type: integer, minimum: 0 }
+        prepare_ms: { type: integer, minimum: 0 }
+        ttfb_ms: { type: integer, minimum: 0 }
+        generation_ms: { type: integer, minimum: 0 }
+        delivery_ms: { type: integer, minimum: 0 }
+        drain_ms: { type: integer, minimum: 0 }
+
+    DiagnosticHeaderPair:
+      type: array
+      minItems: 2
+      maxItems: 2
+      items: { type: string }
 
     RequestLogDiagnostics:
       type: object
@@ -4018,20 +4130,22 @@ components:
       properties:
         request_id: { type: string, format: uuid }
         captured_at: { $ref: "#/components/schemas/DateTime" }
+        lifecycle: { $ref: "#/components/schemas/RequestLifecycle" }
         trigger_kind: { $ref: "#/components/schemas/DiagnosticTriggerKind" }
         client_model: { type: string }
         upstream_model: { type: string, nullable: true }
         api_operation: { type: string }
         request_protocol: { type: string }
         outcome: { type: string }
+        request_headers:
+          description: Inbound client headers, one pair per value with a lowercase name. Only Authorization is omitted. Older captures and lifecycle summaries lack this field.
+          type: array
+          items: { $ref: "#/components/schemas/DiagnosticHeaderPair" }
         upstream_status: { type: integer, nullable: true }
         upstream_headers:
+          description: Upstream response headers, one pair per value.
           type: array
-          items:
-            type: array
-            minItems: 2
-            maxItems: 2
-            items: { type: string }
+          items: { $ref: "#/components/schemas/DiagnosticHeaderPair" }
         upstream_body: { type: string, nullable: true }
         upstream_body_encoding:
           type: string
@@ -4120,7 +4234,7 @@ components:
       type: object
       required:
         [sampled_at, started_at, uptime_seconds, host, process, runtime,
-         queues, request_log, websocket, database]
+         queues, configuration, accounting, request_log, websocket, database]
       properties:
         sampled_at: { $ref: "#/components/schemas/DateTime" }
         started_at: { $ref: "#/components/schemas/DateTime" }
@@ -4129,7 +4243,22 @@ components:
         process: { $ref: "#/components/schemas/SystemProcessLoad" }
         runtime: { $ref: "#/components/schemas/SystemRuntimeLoad" }
         queues: { $ref: "#/components/schemas/SystemQueuesLoad" }
+        configuration:
+          type: object
+          required: [price_pending, available, generation, last_success, last_error, changing, revision, applied, unknown]
+          properties:
+            price_pending: { type: boolean }
+            available: { type: boolean }
+            generation: { type: integer, format: int64 }
+            last_success: { $ref: "#/components/schemas/DateTime" }
+            last_error: { type: string }
+            changing: { type: integer }
+            revision: { type: integer, format: int64 }
+            applied: { type: integer, format: int64 }
+            unknown: { type: boolean }
+        accounting: { $ref: "#/components/schemas/SystemAccountingLoad" }
         request_log: { $ref: "#/components/schemas/SystemRequestLogLoad" }
+        http_pool: { $ref: "#/components/schemas/SystemHTTPPoolLoad" }
         websocket: { $ref: "#/components/schemas/SystemWebSocketLoad" }
         image_body_spool:
           description: Present on binaries with multipart Images edit support.
@@ -4187,33 +4316,90 @@ components:
 
     SystemRuntimeLoad:
       type: object
+      description: |
+        In-flight counts admitted HTTP requests and WebSocket creates once,
+        including retries and cancellation drains. Image calls are a subset.
+        Decoded input is reserved logical HTTP JSON and downstream WebSocket
+        bytes, not resident memory. Rejections count instance limits, not Key limits.
       required:
         [tracked_api_keys, requests_in_current_windows, in_flight_requests,
          routing_in_flight_requests, tracked_channels, cooling_down_channels,
          half_open_channels, session_affinity_entries]
       properties:
-        tracked_api_keys: { type: integer, format: int64, minimum: 0 }
-        requests_in_current_windows: { type: integer, format: int64, minimum: 0 }
-        in_flight_requests: { type: integer, format: int64, minimum: 0 }
-        routing_in_flight_requests: { type: integer, format: int64, minimum: 0 }
-        tracked_channels: { type: integer, format: int64, minimum: 0 }
-        cooling_down_channels: { type: integer, format: int64, minimum: 0 }
+        tracked_api_keys: { type: integer, format: int64, minimum: 0, nullable: true }
+        requests_in_current_windows: { type: integer, format: int64, minimum: 0, nullable: true }
+        in_flight_requests: { type: integer, format: int64, minimum: 0, nullable: true }
+        max_in_flight_requests: { type: integer, format: int64, minimum: 0, nullable: true }
+        in_flight_image_requests: { type: integer, format: int64, minimum: 0, nullable: true }
+        max_image_requests: { type: integer, format: int64, minimum: 0, nullable: true }
+        decoded_input_bytes: { type: integer, format: int64, minimum: 0, nullable: true }
+        max_decoded_input_bytes: { type: integer, format: int64, minimum: 0, nullable: true }
+        rejected_in_flight_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        rejected_images_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        rejected_input_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        skipped_probe_rounds_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        upload_idle_timeout_seconds: { type: integer, format: int64, minimum: 0, nullable: true }
+        upload_timeouts_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        draining_requests: { type: integer, format: int64, minimum: 0, nullable: true }
+        drain_stops_total:
+          type: object
+          nullable: true
+          description: Cancellation drain stops since startup. Missing reasons count as zero; null means unavailable.
+          additionalProperties: false
+          properties:
+            completed: { type: integer, format: int64, minimum: 0 }
+            failed: { type: integer, format: int64, minimum: 0 }
+            incomplete: { type: integer, format: int64, minimum: 0 }
+            interrupted: { type: integer, format: int64, minimum: 0 }
+            usage: { type: integer, format: int64, minimum: 0 }
+            malformed: { type: integer, format: int64, minimum: 0 }
+            events: { type: integer, format: int64, minimum: 0 }
+            bytes: { type: integer, format: int64, minimum: 0 }
+            upstream_closed: { type: integer, format: int64, minimum: 0 }
+            shutdown: { type: integer, format: int64, minimum: 0 }
+            request_deadline: { type: integer, format: int64, minimum: 0 }
+            timeout: { type: integer, format: int64, minimum: 0 }
+            idle: { type: integer, format: int64, minimum: 0 }
+            interrupt_write_failed: { type: integer, format: int64, minimum: 0 }
+            invalid_interrupt_event: { type: integer, format: int64, minimum: 0 }
+        routing_in_flight_requests: { type: integer, format: int64, minimum: 0, nullable: true }
+        tracked_channels: { type: integer, format: int64, minimum: 0, nullable: true }
+        cooling_down_channels: { type: integer, format: int64, minimum: 0, nullable: true }
         half_open_channels: { type: integer, format: int64, minimum: 0, nullable: true }
-        session_affinity_entries: { type: integer, format: int64, minimum: 0 }
+        session_affinity_entries: { type: integer, format: int64, minimum: 0, nullable: true }
+
+    SystemHTTPPoolLoad:
+      type: object
+      description: |
+        Business traffic only. Older gateways omit this object. Null means unavailable,
+        including remote Rust pool counts. Current Go counts exclude retired pools,
+        pending dials and connections upgraded to WebSocket.
+      required: [active_resources, retired_resources_total, go_transports, go_idle_connections, go_leases, rust_idle_connections, rust_leases]
+      properties:
+        active_resources:
+          description: Distinct published HTTP resources for Go and Rust, including those used for WebSocket handshakes and those not yet used.
+          type: integer
+          minimum: 0
+          nullable: true
+        retired_resources_total:
+          description: Resource removals since process start, not closed connections.
+          type: integer
+          minimum: 0
+          nullable: true
+        go_transports:
+          description: Go transport instances created on demand for current resources.
+          type: integer
+          minimum: 0
+          nullable: true
+        go_idle_connections: { type: integer, minimum: 0, nullable: true, description: Idle physical connections in current Go pools. }
+        go_leases: { type: integer, minimum: 0, nullable: true, description: Active Go leases. Each HTTP/2 stream counts separately. }
+        rust_idle_connections: { type: integer, minimum: 0, nullable: true }
+        rust_leases: { type: integer, minimum: 0, nullable: true }
 
     SystemQueuesLoad:
       type: object
-      required: [request_log_notifications, request_log_projection, automatic_disable]
+      required: [automatic_disable]
       properties:
-        request_log_notifications: { $ref: "#/components/schemas/SystemQueueLoad" }
-        request_log_projection:
-          type: object
-          description: All values are null when projection has no independent queue.
-          required: [depth, capacity, utilization_percent]
-          properties:
-            depth: { type: integer, format: int64, minimum: 0, nullable: true }
-            capacity: { type: integer, format: int64, minimum: 0, nullable: true }
-            utilization_percent: { type: number, format: double, minimum: 0, maximum: 100, nullable: true }
         automatic_disable: { $ref: "#/components/schemas/SystemQueueLoad" }
 
     SystemQueueLoad:
@@ -4229,49 +4415,40 @@ components:
           maximum: 100
           nullable: true
 
-    SystemRequestLogLoad:
+    SystemAccountingLoad:
       type: object
       required:
-        [spool_pending_bytes, ingress_backlog_rows_estimate,
-         ingress_oldest_age_seconds, settlement_backlog_rows,
-         settlement_oldest_age_seconds, recorded_total, spooled_total,
-         projected_rows_total, projection_deferred_total, settled_rows_total,
-         spool_append_failures_total, ingress_failures_total,
-         projection_failures_total, settlement_failures_total]
+        [active_intents, pending_financial_retries, reconciliation_required,
+         settled_total, settlement_failures_total, accounting_available]
       properties:
-        spool_pending_bytes: { type: integer, format: int64, minimum: 0 }
-        ingress_backlog_rows_estimate:
+        active_intents:
+          description: Current requests and in-memory financial retries only.
           type: integer
           format: int64
           minimum: 0
           nullable: true
-        ingress_oldest_age_seconds:
-          type: integer
-          format: int64
-          minimum: 0
-          nullable: true
-        settlement_backlog_rows:
-          type: integer
-          format: int64
-          minimum: 0
-          nullable: true
-        settlement_oldest_age_seconds:
-          type: integer
-          format: int64
-          minimum: 0
-          nullable: true
-        recorded_total: { type: integer, format: int64, minimum: 0 }
-        spooled_total: { type: integer, format: int64, minimum: 0 }
-        projected_rows_total: { type: integer, format: int64, minimum: 0, nullable: true }
-        projection_deferred_total: { type: integer, format: int64, minimum: 0, nullable: true }
-        settled_rows_total: { type: integer, format: int64, minimum: 0, nullable: true }
-        spool_append_failures_total: { type: integer, format: int64, minimum: 0 }
-        ingress_failures_total: { type: integer, format: int64, minimum: 0, nullable: true }
-        projection_failures_total: { type: integer, format: int64, minimum: 0, nullable: true }
-        settlement_failures_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        pending_financial_retries: { type: integer, format: int64, minimum: 0 }
+        reconciliation_required: { description: Includes orphaned intents from previous processes and failed settlements with terminal evidence., type: integer, format: int64, minimum: 0, nullable: true }
+        settled_total: { type: integer, format: int64, minimum: 0 }
+        settlement_failures_total: { type: integer, format: int64, minimum: 0 }
+        accounting_available: { type: boolean }
+
+    SystemRequestLogLoad:
+      type: object
+      required: [queue_depth, queue_capacity, written_total, dropped_total, write_failures_total]
+      properties:
+        queue_depth: { type: integer, format: int64, minimum: 0 }
+        queue_capacity: { type: integer, format: int64, minimum: 0 }
+        written_total: { type: integer, format: int64, minimum: 0 }
+        dropped_total: { type: integer, format: int64, minimum: 0 }
+        write_failures_total: { type: integer, format: int64, minimum: 0 }
 
     SystemWebSocketLoad:
       type: object
+      description: |
+        Downstream sessions include admitted handshakes and open clients.
+        Downstream idle time applies only between turns or before the first.
+        Pool capacity, idle_timeout_seconds and maximum age are upstream only.
       required:
         [active_downstream_sessions, idle_upstream_connections,
          leased_upstream_connections, pool_capacity,
@@ -4279,30 +4456,44 @@ components:
          pool_discarded_total, idle_timeout_seconds,
          max_connection_age_seconds]
       properties:
-        active_downstream_sessions: { type: integer, format: int64, minimum: 0 }
-        idle_upstream_connections: { type: integer, format: int64, minimum: 0 }
-        leased_upstream_connections: { type: integer, format: int64, minimum: 0 }
-        pool_capacity: { type: integer, format: int64, minimum: 0 }
+        active_downstream_sessions: { type: integer, format: int64, minimum: 0, nullable: true }
+        max_downstream_sessions: { type: integer, format: int64, minimum: 0, nullable: true }
+        rejected_downstream_sessions_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        downstream_idle_timeout_seconds: { type: integer, format: int64, minimum: 0, nullable: true }
+        downstream_idle_timeouts_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        idle_upstream_connections: { type: integer, format: int64, minimum: 0, nullable: true }
+        leased_upstream_connections: { type: integer, format: int64, minimum: 0, nullable: true }
+        pool_capacity: { type: integer, format: int64, minimum: 0, nullable: true }
         idle_pool_utilization_percent:
           type: number
           format: double
           minimum: 0
           maximum: 100
           nullable: true
-        pool_hits_total: { type: integer, format: int64, minimum: 0 }
-        pool_misses_total: { type: integer, format: int64, minimum: 0 }
-        pool_discarded_total: { type: integer, format: int64, minimum: 0 }
-        idle_timeout_seconds: { type: integer, format: int64, minimum: 0 }
-        max_connection_age_seconds: { type: integer, format: int64, minimum: 0 }
+        pool_hits_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        pool_misses_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        pool_discarded_total: { type: integer, format: int64, minimum: 0, nullable: true }
+        idle_timeout_seconds: { type: integer, format: int64, minimum: 0, nullable: true }
+        max_connection_age_seconds: { type: integer, format: int64, minimum: 0, nullable: true }
 
     SystemImageBodySpoolLoad:
       type: object
+      nullable: true
+      description: |
+        Original uploads and converted outputs share one process budget.
+        Active bytes are written; reserved bytes are pending writes. Their sum
+        is bounded by capacity_bytes. Available bytes are filesystem space
+        before the min_free_bytes guard, or null when unavailable. Storage
+        failures include capacity and free space refusals as well as I/O errors.
       required:
         [active_files, active_bytes, available_bytes, spooled_total,
          spooled_bytes_total, storage_failures_total]
       properties:
         active_files: { type: integer, format: int64, minimum: 0 }
         active_bytes: { type: integer, format: int64, minimum: 0 }
+        reserved_bytes: { type: integer, format: int64, minimum: 0 }
+        capacity_bytes: { type: integer, format: int64, minimum: 1 }
+        min_free_bytes: { type: integer, format: int64, minimum: 0 }
         available_bytes:
           type: integer
           format: int64
@@ -4426,9 +4617,9 @@ components:
 
     ApiKeyView:
       type: object
-      description: Access is the union of current members of the selected groups and independently granted logical channels. Group membership changes take effect when the updated snapshot is published; the key need not be edited.
+      description: Valid keys can list visible models and request authorized models. Access is the union of current members of the selected groups and independently granted logical channels. Group membership changes take effect when the updated snapshot is published; the key need not be edited.
       required:
-        [id, name, secret, status, expires_at, permissions,
+        [id, name, secret, status, expires_at,
          allowed_group_ids, allowed_channel_ids, requests_per_minute, max_concurrent_requests,
          quota_limit_amount, quota_used_amount, created_at, updated_at]
       properties:
@@ -4439,9 +4630,6 @@ components:
           description: Full API key value. Console clients must mask it by default.
         status: { type: string }
         expires_at: { $ref: "#/components/schemas/DateTimeNullable" }
-        permissions:
-          type: array
-          items: { type: string }
         allowed_group_ids:
           type: array
           items: { type: string, format: uuid }
@@ -4588,9 +4776,9 @@ components:
         visible_codex_quota_group_ids:
           type: array
           description: |
-            Canonical routing groups with Codex pools whose credential
+            Canonical routing groups whose credential
             quota windows are visible to members through the read-only
-            `/me/codex-quotas` endpoints.
+            `/me/quotas` endpoints.
           items: { type: string, format: uuid }
         system_role:
           type: string
@@ -4632,11 +4820,12 @@ components:
 
     UpstreamAccessView:
       type: object
-      required: [id, name, connector_kind, base_url, proxy_id, connect_timeout_ms, response_header_timeout_ms, stream_idle_timeout_ms, enabled, revision, created_at, updated_at, deleted_at]
+      required: [id, name, provider_kind, transport_kind, base_url, proxy_id, connect_timeout_ms, response_header_timeout_ms, stream_idle_timeout_ms, enabled, revision, created_at, updated_at, deleted_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        connector_kind: { $ref: "#/components/schemas/ConnectorKind" }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        transport_kind: { $ref: "#/components/schemas/TransportKind" }
         base_url: { type: string }
         proxy_id: { type: string, format: uuid, nullable: true }
         connect_timeout_ms: { type: integer, minimum: 1, nullable: true }
@@ -4649,12 +4838,14 @@ components:
         deleted_at: { type: string, format: date-time, nullable: true }
 
     UpstreamAccessInput:
+      description: Omitting transport_kind selects go on creation and preserves the current transport on update. Null and unsupported values are rejected.
       type: object
       additionalProperties: false
-      required: [name, connector_kind, base_url, enabled]
+      required: [name, provider_kind, base_url, enabled]
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
-        connector_kind: { $ref: "#/components/schemas/ConnectorKind" }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        transport_kind: { $ref: "#/components/schemas/TransportKind" }
         base_url: { type: string, minLength: 1 }
         proxy_id: { type: string, format: uuid, nullable: true }
         connect_timeout_ms: { type: integer, minimum: 1, nullable: true }
@@ -4681,10 +4872,61 @@ components:
         name: { type: string, minLength: 1, maxLength: 100 }
         enabled: { type: boolean }
 
+    ChannelRouteDecision:
+      type: object
+      description: Current routing for a new session, before client grants. Only available permits a new session. The provider determines actual charges.
+      required: [operation, model, state, funding_kind, reason, retry_at]
+      properties:
+        operation: { type: string }
+        model: { type: string }
+        state: { type: string, enum: [available, draining, exhausted, unknown, cooling, expired] }
+        funding_kind: { type: string, enum: [subscription, extra_credits, ""] }
+        reason: { type: string }
+        retry_at: { $ref: "#/components/schemas/DateTimeNullable" }
+
+    AllowedClients:
+      type: array
+      uniqueItems: true
+      default: []
+      description: Empty allows all clients. An explicit list excludes conflicting signals and future kinds even when all current kinds are selected. Other means unrecognized clients only. Responses follow the enum order.
+      items:
+        type: string
+        enum: [codex, claude_code, opencode, pi, grok_build, zcode, omp, dsh, other]
+
+    LockSession:
+      type: boolean
+      default: false
+      description: Reject business requests without a stable session ID and lock sessions when dispatch to this channel is committed. Disabling does not release existing locks.
+
+    UpstreamSessionHeader:
+      type: string
+      nullable: true
+      default: null
+      pattern: "^[!#$%&'*+.^_`|~A-Za-z0-9-]+$"
+      description: HTTP field name only. Null disables injection. Reserved names and conflicts with authentication, provider headers or transforms are rejected. Without a real session ID the generated value is shared per key, channel and fixed seven-day window.
+
+    FilterClientMetadata:
+      type: boolean
+      default: false
+      description: Filter outbound client metadata for this channel only. General removes client session and tracking tags. Codex keeps protocol fields and adapts session identity regardless of this setting. Does not change gateway session bindings.
+
+    UpstreamUserAgent:
+      type: string
+      default: ""
+      pattern: '^[ \t]*([!-~][ -~]{0,1023}[ \t]*)?$'
+      description: Trim leading and trailing spaces and horizontal tabs. Accept up to 1024 printable ASCII characters after trimming. Empty keeps existing behavior. General overrides the final User-Agent even with metadata filtering or header transforms. A nonempty value conflicts with a User-Agent authentication header (422). Codex always uses its required provider setting or built-in default, never this value.
+
     LogicalChannelView:
       type: object
-      required: [id, group_id, access_id, credential_id, name, enabled, binding_revision, created_at, updated_at, deleted_at]
+      required: [allow_extra_credits, allowed_clients, lock_session, upstream_session_header, filter_client_metadata, upstream_user_agent, route_decisions, id, group_id, access_id, credential_id, name, enabled, binding_revision, created_at, updated_at, deleted_at]
       properties:
+        allow_extra_credits: { type: boolean }
+        allowed_clients: { $ref: "#/components/schemas/AllowedClients" }
+        lock_session: { $ref: "#/components/schemas/LockSession" }
+        upstream_session_header: { $ref: "#/components/schemas/UpstreamSessionHeader" }
+        filter_client_metadata: { $ref: "#/components/schemas/FilterClientMetadata" }
+        upstream_user_agent: { $ref: "#/components/schemas/UpstreamUserAgent" }
+        route_decisions: { type: array, items: { $ref: "#/components/schemas/ChannelRouteDecision" } }
         id: { type: string, format: uuid }
         group_id: { type: string, format: uuid }
         access_id: { type: string, format: uuid }
@@ -4705,6 +4947,12 @@ components:
       additionalProperties: false
       required: [group_id, access_id, credential_id, name, enabled]
       properties:
+        allow_extra_credits: { type: boolean, default: false, description: Permit routing on extra credits after subscription exhaustion. Does not control upstream billing. }
+        allowed_clients: { $ref: "#/components/schemas/AllowedClients" }
+        lock_session: { $ref: "#/components/schemas/LockSession" }
+        upstream_session_header: { $ref: "#/components/schemas/UpstreamSessionHeader" }
+        filter_client_metadata: { $ref: "#/components/schemas/FilterClientMetadata" }
+        upstream_user_agent: { $ref: "#/components/schemas/UpstreamUserAgent" }
         group_id: { type: string, format: uuid }
         access_id: { type: string, format: uuid }
         credential_id:
@@ -4714,6 +4962,10 @@ components:
           description: Required and nullable. Omitting the field is rejected so an update can never silently detach authentication.
         name: { type: string, minLength: 1, maxLength: 100 }
         enabled: { type: boolean }
+
+    LogicalChannelUpdateInput:
+      allOf: [{ $ref: "#/components/schemas/LogicalChannelInput" }]
+      required: [allowed_clients, lock_session, upstream_session_header, filter_client_metadata, upstream_user_agent]
 
     CapabilitySettings:
       type: object
@@ -4826,12 +5078,13 @@ components:
 
     UpstreamCredentialView:
       type: object
-      required: [id, name, connector_kind, kind, header_name, allowed_base_urls, enabled, provider_managed, channel_ids, created_at, updated_at]
+      required: [quota_threshold_percent, id, name, provider_kind, kind, header_name, allowed_base_urls, enabled, provider_managed, channel_ids, created_at, updated_at]
       properties:
+        quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         id: { type: string, format: uuid }
         name: { type: string }
-        connector_kind: { $ref: "#/components/schemas/ConnectorKind" }
-        kind: { type: string, enum: [bearer, header, codex_oauth, host_oauth] }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        kind: { type: string, enum: [bearer, header, oauth] }
         header_name: { type: string, nullable: true }
         allowed_base_urls: { type: array, items: { type: string } }
         enabled: { type: boolean }
@@ -4853,13 +5106,14 @@ components:
       additionalProperties: false
       required: [name, kind, allowed_base_urls, enabled]
       properties:
+        quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         name: { type: string, minLength: 1, maxLength: 100 }
         kind: { type: string, enum: [bearer, header] }
-        connector_kind:
+        provider_kind:
           allOf:
-            - $ref: "#/components/schemas/ConnectorKind"
+            - $ref: "#/components/schemas/ProviderKind"
           default: general
-          description: Immutable connector identity, independent of authentication material. codex requires its dedicated OAuth workflow.
+          description: Immutable provider identity, independent of authentication material. OAuth credentials use the managed workflow.
         header_name: { type: string, nullable: true }
         secret:
           type: string
@@ -4881,23 +5135,151 @@ components:
           properties:
             secret: { type: string, minLength: 1 }
 
-    CodexCredentialStatus:
-      type: string
-      enum: [active, draining, unavailable, disabled]
+    CredentialQuota:
+      type: object
+      required: [credential_id, provider_kind, snapshot, fresh_until, last_error_code]
+      properties:
+        credential_id: { type: string, format: uuid }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        snapshot:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/QuotaSnapshot" }]
+        fresh_until: { $ref: "#/components/schemas/DateTimeNullable" }
+        last_error_code: { type: string, nullable: true }
 
-    CodexCredentialView:
+    QuotaSnapshot:
+      type: object
+      required: [observed_at]
+      description: Provider observation, not a billing ledger. Omitted resource lists are empty. Omitted quantities are unknown.
+      properties:
+        observed_at: { $ref: "#/components/schemas/DateTime" }
+        limits: { type: array, items: { $ref: "#/components/schemas/QuotaLimit" } }
+        balances: { type: array, items: { $ref: "#/components/schemas/QuotaBalance" } }
+        benefits: { type: array, items: { $ref: "#/components/schemas/QuotaBenefit" } }
+        funding: { type: array, items: { $ref: "#/components/schemas/FundingSource" } }
+
+    QuotaScope:
+      type: object
+      description: Empty filters match all upstream models and operations. Unmapped metered groups do not match by default.
+      properties:
+        kind: { type: string, enum: [account, workspace] }
+        models: { type: array, items: { type: string } }
+        operations: { type: array, items: { type: string } }
+        metered_limit_name: { type: string }
+
+    QuotaUnit:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [ratio, credit, currency, request, token, unknown] }
+        currency: { type: string, description: Required for currency. }
+        credit_id: { type: string, description: Provider unit identifier required for credits. }
+
+    QuotaPeriod:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [rolling, calendar, billing_cycle, fixed, unknown] }
+        duration_seconds: { type: integer, format: int64 }
+        start: { $ref: "#/components/schemas/DateTime" }
+        reset_at: { $ref: "#/components/schemas/DateTime" }
+
+    QuotaState:
+      type: string
+      enum: [available, draining, exhausted, unknown]
+
+    QuotaLimit:
+      type: object
+      required: [id, scope, period, unit, state]
+      properties:
+        id: { type: string }
+        scope: { $ref: "#/components/schemas/QuotaScope" }
+        label: { type: string }
+        period: { $ref: "#/components/schemas/QuotaPeriod" }
+        used: { $ref: "#/components/schemas/Decimal" }
+        capacity: { $ref: "#/components/schemas/Decimal" }
+        remaining: { $ref: "#/components/schemas/Decimal" }
+        remaining_percent: { type: string }
+        unlimited: { type: boolean }
+        used_ratio: { type: string, description: Decimal fraction between 0 and 1. }
+        unit: { $ref: "#/components/schemas/QuotaUnit" }
+        state: { $ref: "#/components/schemas/QuotaState" }
+
+    QuotaBalance:
+      type: object
+      required: [id, scope, kind, unit]
+      properties:
+        id: { type: string }
+        scope: { $ref: "#/components/schemas/QuotaScope" }
+        kind: { type: string, enum: [included, purchased, promotional, workspace, unknown] }
+        label: { type: string }
+        unit: { $ref: "#/components/schemas/QuotaUnit" }
+        remaining: { $ref: "#/components/schemas/Decimal" }
+        unlimited: { type: boolean }
+        has_credits: { type: boolean }
+        allows_debt: { type: boolean }
+        expires_at: { $ref: "#/components/schemas/DateTime" }
+
+    QuotaBenefit:
+      type: object
+      required: [id, scope, kind, status]
+      properties:
+        status: { type: string, enum: [available, redeeming, redeemed, expired, unknown] }
+        id: { type: string }
+        scope: { $ref: "#/components/schemas/QuotaScope" }
+        kind:
+          type: string
+          minLength: 1
+          description: Provider benefit kind. The known value `quota_reset` identifies a quota reset benefit.
+        available_count: { type: integer, format: int64, minimum: 0 }
+        expires_at: { $ref: "#/components/schemas/DateTime" }
+
+    FundingSource:
+      type: object
+      required: [id, kind, scope, availability]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [subscription, extra_credits] }
+        scope: { $ref: "#/components/schemas/QuotaScope" }
+        limit_ids: { type: array, items: { type: string } }
+        balance_ids: { type: array, items: { type: string } }
+        availability: { $ref: "#/components/schemas/QuotaState" }
+
+    QuotaWindowHistory:
+      type: object
+      required: [periods]
+      properties:
+        periods: { type: array, items: { $ref: "#/components/schemas/QuotaWindowPeriod" } }
+
+    QuotaWindowPeriod:
+      type: object
+      required: [provider_kind, credential_id, resource_id, unit, observed_at]
+      properties:
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        credential_id: { type: string, format: uuid }
+        resource_id: { type: string }
+        period_start: { $ref: "#/components/schemas/DateTime" }
+        period_end: { $ref: "#/components/schemas/DateTime" }
+        used: { $ref: "#/components/schemas/Decimal" }
+        capacity: { $ref: "#/components/schemas/Decimal" }
+        used_ratio: { $ref: "#/components/schemas/Decimal" }
+        unit: { $ref: "#/components/schemas/QuotaUnit" }
+        observed_at: { $ref: "#/components/schemas/DateTime" }
+
+    OAuthCredentialStatus:
+      type: string
+      enum: [valid, reauth_required, uncertain, expired]
+
+    OAuthCredentialView:
       type: object
       required:
-        [id, channel_ids, label, email, account_id, user_id, plan_type, is_fedramp,
+        [provider_kind, id, channel_ids, label, email, account_id, user_id, plan_type, is_fedramp,
          access_token_expires_at, last_refreshed_at, quota_threshold_percent,
-         runtime_status, quota_allowed, quota_limit_reached, primary_used_percent,
-         primary_window_seconds, primary_reset_at, primary_window_cost_amount,
-         secondary_used_percent, secondary_window_seconds, secondary_reset_at,
-         secondary_window_cost_amount,
-         quota_reset_credits_available, quota_checked_at, last_error_code,
+         auth_status, last_error_code,
          last_error_summary, proxy_id, enabled, available_models,
          created_at, updated_at]
       properties:
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
         id: { type: string, format: uuid }
         channel_ids:
           type: array
@@ -4918,36 +5300,7 @@ components:
         access_token_expires_at: { $ref: "#/components/schemas/DateTimeNullable" }
         last_refreshed_at: { $ref: "#/components/schemas/DateTime" }
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
-        runtime_status: { $ref: "#/components/schemas/CodexCredentialStatus" }
-        quota_allowed: { type: boolean, nullable: true }
-        quota_limit_reached: { type: boolean, nullable: true }
-        primary_used_percent: { type: integer, minimum: 0, maximum: 100, nullable: true }
-        primary_window_seconds: { type: integer, minimum: 1, nullable: true }
-        primary_reset_at: { $ref: "#/components/schemas/DateTimeNullable" }
-        primary_window_cost_amount:
-          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
-          description: |
-            Gateway-calculated USD cost of all priced requests routed through
-            this logical credential during its current stored primary period,
-            across all logical channels and operations. Null when no current
-            primary period has been stored.
-        secondary_used_percent: { type: integer, minimum: 0, maximum: 100, nullable: true }
-        secondary_window_seconds: { type: integer, minimum: 1, nullable: true }
-        secondary_reset_at: { $ref: "#/components/schemas/DateTimeNullable" }
-        secondary_window_cost_amount:
-          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
-          description: |
-            Gateway-calculated USD cost of all priced requests routed through
-            this logical credential during its current stored secondary period,
-            across all logical channels and operations. Null when no current
-            secondary period has been stored.
-        quota_reset_credits_available:
-          type: integer
-          format: int64
-          minimum: 0
-          nullable: true
-          description: Available OpenAI rate-limit reset credits reported by the usage endpoint.
-        quota_checked_at: { $ref: "#/components/schemas/DateTimeNullable" }
+        auth_status: { $ref: "#/components/schemas/OAuthCredentialStatus" }
         last_error_code: { type: string, nullable: true }
         last_error_summary: { type: string, nullable: true }
         proxy_id: { type: string, format: uuid, nullable: true }
@@ -4959,160 +5312,46 @@ components:
         created_at: { $ref: "#/components/schemas/DateTime" }
         updated_at: { $ref: "#/components/schemas/DateTime" }
 
-    CodexQuotaWindowKind:
-      type: string
-      enum: [primary, secondary]
-
-    CodexQuotaResetReason:
-      type: string
-      enum: [natural, manual, openai_official]
-      description: |
-        `natural` means the next observed period began at or after the prior
-        scheduled reset. `manual` means a reset credit consumed through this
-        Console was matched to the rollover. `openai_official` means the
-        provider began a new period before the scheduled reset without a
-        matching Console reset-credit event.
-
-    CodexQuotaWindowPeriod:
+    SelfQuotaCredentialView:
       type: object
-      required:
-        [id, credential_id, window_kind, window_seconds, started_at,
-         scheduled_reset_at, ended_at, reset_reason, initial_used_percent,
-         last_used_percent, first_observed_at, last_observed_at, cost_amount]
+      required: [id, name, channel_ids, plan_type, fresh_until, observed_at, limits]
       properties:
         id: { type: string, format: uuid }
-        credential_id: { type: string, format: uuid }
-        window_kind: { $ref: "#/components/schemas/CodexQuotaWindowKind" }
-        window_seconds: { type: integer, minimum: 1 }
-        started_at: { $ref: "#/components/schemas/DateTime" }
-        scheduled_reset_at: { $ref: "#/components/schemas/DateTime" }
-        ended_at: { $ref: "#/components/schemas/DateTimeNullable" }
-        reset_reason:
-          allOf: [{ $ref: "#/components/schemas/CodexQuotaResetReason" }]
-          nullable: true
-          description: Null only for the current observed period.
-        initial_used_percent: { type: integer, minimum: 0, maximum: 100 }
-        last_used_percent: { type: integer, minimum: 0, maximum: 100 }
-        first_observed_at: { $ref: "#/components/schemas/DateTime" }
-        last_observed_at: { $ref: "#/components/schemas/DateTime" }
-        cost_amount:
-          allOf: [{ $ref: "#/components/schemas/Decimal" }]
-          description: |
-            Gateway-calculated USD cost of all priced requests routed through
-            the logical credential during this period, across both Responses
-            and Images projections.
+        name: { type: string }
+        channel_ids: { type: array, items: { type: string, format: uuid } }
+        plan_type: { type: string, nullable: true }
+        fresh_until: { $ref: "#/components/schemas/DateTimeNullable" }
+        observed_at: { $ref: "#/components/schemas/DateTimeNullable" }
+        limits: { type: array, items: { $ref: "#/components/schemas/QuotaLimit" } }
 
-    CodexQuotaWindowHistory:
-      type: object
-      required: [credential_id, periods]
-      properties:
-        credential_id: { type: string, format: uuid }
-        periods:
-          type: array
-          items: { $ref: "#/components/schemas/CodexQuotaWindowPeriod" }
-
-    SelfCodexQuotaCredentialView:
-      type: object
-      description: |
-        Sanitized, read-only Codex quota snapshot. The stored credential
-        label and account identity are deliberately omitted.
-      required:
-        [id, name, channel_ids, plan_type, primary_used_percent,
-         primary_window_seconds, primary_reset_at, primary_window_cost_amount,
-         secondary_used_percent, secondary_window_seconds, secondary_reset_at,
-         secondary_window_cost_amount, quota_checked_at]
-      properties:
-        id: { type: string, format: uuid }
-        name:
-          type: string
-          description: Credential UUID rendered as a name; never the administrator label.
-        channel_ids:
-          type: array
-          items: { type: string, format: uuid }
-          description: Referencing logical channels visible through the user's quota visibility groups.
-        plan_type:
-          type: string
-          nullable: true
-          description: Provider-reported subscription tier.
-        primary_used_percent: { type: integer, minimum: 0, maximum: 100, nullable: true }
-        primary_window_seconds: { type: integer, minimum: 1, nullable: true }
-        primary_reset_at: { $ref: "#/components/schemas/DateTimeNullable" }
-        primary_window_cost_amount:
-          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
-          description: |
-            Credential-wide Gateway-calculated USD cost for the current stored
-            primary period. This includes every requesting user and logical
-            channel; null means no stored period.
-        secondary_used_percent: { type: integer, minimum: 0, maximum: 100, nullable: true }
-        secondary_window_seconds: { type: integer, minimum: 1, nullable: true }
-        secondary_reset_at: { $ref: "#/components/schemas/DateTimeNullable" }
-        secondary_window_cost_amount:
-          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
-          description: |
-            Credential-wide Gateway-calculated USD cost for the current stored
-            secondary period. This includes every requesting user and logical
-            channel; null means no stored period.
-        quota_checked_at: { $ref: "#/components/schemas/DateTimeNullable" }
-
-    SelfCodexQuotaWindowPeriod:
-      type: object
-      description: Sanitized quota-window period without internal row identifiers.
-      required:
-        [window_kind, window_seconds, started_at, scheduled_reset_at, ended_at,
-         reset_reason, initial_used_percent, last_used_percent,
-         first_observed_at, last_observed_at, cost_amount]
-      properties:
-        window_kind: { $ref: "#/components/schemas/CodexQuotaWindowKind" }
-        window_seconds: { type: integer, minimum: 1 }
-        started_at: { $ref: "#/components/schemas/DateTime" }
-        scheduled_reset_at: { $ref: "#/components/schemas/DateTime" }
-        ended_at: { $ref: "#/components/schemas/DateTimeNullable" }
-        reset_reason:
-          allOf: [{ $ref: "#/components/schemas/CodexQuotaResetReason" }]
-          nullable: true
-        initial_used_percent: { type: integer, minimum: 0, maximum: 100 }
-        last_used_percent: { type: integer, minimum: 0, maximum: 100 }
-        first_observed_at: { $ref: "#/components/schemas/DateTime" }
-        last_observed_at: { $ref: "#/components/schemas/DateTime" }
-        cost_amount:
-          allOf: [{ $ref: "#/components/schemas/Decimal" }]
-          description: |
-            Credential-wide Gateway-calculated USD cost for this period,
-            including every requesting user and logical channel.
-
-    SelfCodexQuotaWindowHistory:
+    SelfQuotaHistory:
       type: object
       required: [credential_id, name, channel_ids, plan_type, periods]
       properties:
         credential_id: { type: string, format: uuid }
-        name:
-          type: string
-          description: Credential UUID rendered as a name; never the administrator label.
+        name: { type: string }
         channel_ids: { type: array, items: { type: string, format: uuid } }
         plan_type: { type: string, nullable: true }
-        periods:
-          type: array
-          items: { $ref: "#/components/schemas/SelfCodexQuotaWindowPeriod" }
+        periods: { type: array, items: { $ref: "#/components/schemas/QuotaWindowPeriod" } }
 
-    CodexQuotaResetOutcome:
+    QuotaResetOutcome:
       type: string
-      enum: [reset, nothing_to_reset, no_credit, already_redeemed]
+      enum: [reset, nothing_to_reset, no_credit, already_redeemed, unknown]
 
-    CodexQuotaResetResponse:
+    QuotaResetResponse:
       type: object
       required: [outcome, windows_reset, quota_refreshed, correlation_id]
       properties:
-        outcome: { $ref: "#/components/schemas/CodexQuotaResetOutcome" }
+        outcome: { $ref: "#/components/schemas/QuotaResetOutcome" }
         windows_reset:
           type: integer
           minimum: 0
-          maximum: 2
         quota_refreshed:
           type: boolean
           description: Whether the immediate follow-up usage refresh succeeded.
         correlation_id: { type: string, format: uuid }
 
-    CodexCredentialSettings:
+    OAuthCredentialSettings:
       type: object
       required: [label]
       properties:
@@ -5124,11 +5363,11 @@ components:
           maximum: 100
           default: 95
 
-    CodexOauthStartInput:
+    OAuthStartInput:
       allOf:
-        - $ref: "#/components/schemas/CodexCredentialSettings"
+        - $ref: "#/components/schemas/OAuthCredentialSettings"
 
-    CodexOauthStartResponse:
+    OAuthStartResponse:
       type: object
       required: [flow_id, authorization_url, expires_at]
       properties:
@@ -5136,7 +5375,7 @@ components:
         authorization_url: { type: string, format: uri }
         expires_at: { $ref: "#/components/schemas/DateTime" }
 
-    CodexOauthCompleteInput:
+    OAuthCompleteInput:
       type: object
       required: [callback_url]
       properties:
@@ -5145,12 +5384,22 @@ components:
           format: uri
           description: Full `http://localhost:1455/auth/callback?...` URL copied after browser authorization.
 
-    CodexCredentialImportInput:
+    OAuthCredentialImportInput:
       allOf:
-        - $ref: "#/components/schemas/CodexCredentialSettings"
+        - $ref: "#/components/schemas/OAuthCredentialImportFields"
+        - type: object
+          required: [provider_kind]
+          properties:
+            provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+
+    OAuthCredentialImportFields:
+      allOf:
+        - $ref: "#/components/schemas/OAuthCredentialSettings"
         - type: object
           required: [access_token, refresh_token]
           properties:
+            provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+            provider_data: { type: object, additionalProperties: true }
             enabled:
               type: boolean
               default: true
@@ -5172,21 +5421,43 @@ components:
               nullable: true
               description: Optional user fallback. Accountless credentials require a token or override user ID; mismatches are rejected.
 
-    CodexCredentialExportInput:
+    OAuthCredentialExportInput:
       type: object
       properties:
+        version: { type: integer, enum: [3, 4], default: 4, description: Version 3 exports Codex credentials only. }
+        provider_kind:
+          allOf: [{ $ref: "#/components/schemas/ProviderKind" }]
+          description: Restricts the export to this provider, even if no longer registered. Selected IDs outside this scope return 404.
         credential_ids:
           type: array
           maxItems: 1000
           uniqueItems: true
           default: []
-          description: Empty exports every credential in the connector group.
+          description: Empty or omitted exports all credentials for provider_kind, or all providers when provider_kind is omitted.
           items: { type: string, format: uuid }
         include_proxies:
           type: boolean
           default: true
 
-    CodexCredentialExportBundle:
+    OAuthCredentialExportBundle:
+      type: object
+      required:
+        [type, version, exported_at, proxies, credentials]
+      properties:
+        type:
+          type: string
+          enum: [ai-gateway-oauth-credentials]
+        version: { type: integer, enum: [4] }
+        exported_at: { $ref: "#/components/schemas/DateTime" }
+        proxies:
+          type: array
+          items: { $ref: "#/components/schemas/OAuthCredentialExportProxy" }
+        credentials:
+          type: array
+          items: { $ref: "#/components/schemas/OAuthCredentialExportItem" }
+
+    LegacyCodexExportBundle:
+      deprecated: true
       type: object
       required:
         [type, version, exported_at, proxies, credentials]
@@ -5198,12 +5469,12 @@ components:
         exported_at: { $ref: "#/components/schemas/DateTime" }
         proxies:
           type: array
-          items: { $ref: "#/components/schemas/CodexCredentialExportProxy" }
+          items: { $ref: "#/components/schemas/OAuthCredentialExportProxy" }
         credentials:
           type: array
-          items: { $ref: "#/components/schemas/CodexCredentialExportItem" }
+          items: { $ref: "#/components/schemas/OAuthCredentialExportItem" }
 
-    CodexCredentialExportProxy:
+    OAuthCredentialExportProxy:
       type: object
       required:
         [proxy_key, name, proxy_url, username, password, no_proxy_hosts, enabled]
@@ -5218,13 +5489,15 @@ components:
           items: { type: string }
         enabled: { type: boolean }
 
-    CodexCredentialExportItem:
+    OAuthCredentialExportItem:
       type: object
       required:
-        [label, email, account_id, user_id, plan_type, is_fedramp, id_token,
+        [provider_kind, provider_data, label, email, account_id, user_id, plan_type, is_fedramp, id_token,
          access_token, refresh_token, proxy_key,
          quota_threshold_percent, enabled]
       properties:
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        provider_data: { type: object, additionalProperties: true }
         label: { type: string }
         email: { type: string, nullable: true }
         account_id:
@@ -5240,7 +5513,7 @@ components:
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         enabled: { type: boolean }
 
-    CodexCredentialUpdateInput:
+    OAuthCredentialUpdateInput:
       type: object
       required: [label, enabled, proxy_id, quota_threshold_percent]
       properties:
@@ -5249,11 +5522,11 @@ components:
         proxy_id: { type: string, format: uuid, nullable: true }
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
 
-    CodexCredentialBatchOperation:
+    OAuthCredentialBatchOperation:
       type: string
       enum: [enable, disable, delete]
 
-    CodexCredentialBatchTarget:
+    OAuthCredentialBatchTarget:
       type: object
       required: [id, updated_at]
       properties:
@@ -5262,7 +5535,7 @@ components:
           allOf: [{ $ref: "#/components/schemas/DateTime" }]
           description: Version copied from the credential list response.
 
-    CodexCredentialBatchInput:
+    OAuthCredentialBatchInput:
       type: object
       required: [items, operation]
       properties:
@@ -5271,10 +5544,10 @@ components:
           minItems: 1
           maxItems: 100
           uniqueItems: true
-          items: { $ref: "#/components/schemas/CodexCredentialBatchTarget" }
-        operation: { $ref: "#/components/schemas/CodexCredentialBatchOperation" }
+          items: { $ref: "#/components/schemas/OAuthCredentialBatchTarget" }
+        operation: { $ref: "#/components/schemas/OAuthCredentialBatchOperation" }
 
-    CodexCredentialBatchResponse:
+    OAuthCredentialBatchResponse:
       type: object
       required: [updated_ids, correlation_id]
       properties:
@@ -5359,14 +5632,25 @@ components:
 
     RequestLogView:
       type: object
+      description: |
+        Only administrator endpoints return upstream_outcome, delivery_outcome,
+        usage_state, upstream_status_code and calculated_amount.
+        Scheduled tests return null for client_kind, session_source and session_id.
       required:
         [id, started_at, completed_at, user_id, user_name, api_key_id, api_format,
-         api_operation, request_source, request_protocol, client_model, upstream_model, response_model, model_rule_id, channel_group_id,
-         channel_group_name, channel_id, channel_name, outcome, response_status_code, ttft_ms,
+         api_operation, request_source, request_protocol, client_kind, session_source, session_id,
+         client_model, upstream_model, response_model, model_rule_id, outcome, response_status_code, ttft_ms,
          total_duration_ms, output_tokens_per_second, reasoning_effort, requested_service_tier, service_tier,
-         input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_amount,
+         input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_amount, charged_amount,
          peak_pricing, error_code, error_summary, billed_at]
       properties:
+        upstream_credential_id: { type: string, format: uuid, nullable: true, description: Administrator only. }
+        provider_kind: { type: string, nullable: true, description: Administrator only. }
+        allow_extra_credits: { type: boolean, nullable: true, description: Administrator only. }
+        expected_funding_source: { type: string, nullable: true, description: Administrator only. Routing basis rather than actual billing. }
+        actual_funding_source: { type: string, nullable: true, description: Administrator only. Explicit provider observation. }
+        credits_cost: { type: string, nullable: true, description: Administrator only. Provider-reported decimal independent of customer charges. }
+        credits_unit: { type: string, nullable: true, description: Administrator only. }
         id: { type: string, format: uuid }
         started_at: { $ref: "#/components/schemas/DateTime" }
         completed_at: { $ref: "#/components/schemas/DateTime" }
@@ -5380,12 +5664,25 @@ components:
         api_format: { $ref: "#/components/schemas/ApiFormat" }
         api_operation: { $ref: "#/components/schemas/ApiOperation" }
         request_protocol: { $ref: "#/components/schemas/RequestProtocol" }
+        client_kind:
+          type: string
+          nullable: true
+          description: Detected inbound client kind, conflict for contradictory signals, or null if not recorded.
+        session_source:
+          type: string
+          nullable: true
+          description: Inbound session source label, such as session-id. A request without a session uses none. A digest-only WebSocket continuation uses ws_resume. Both have a null session_id.
+        session_id:
+          type: string
+          nullable: true
+          maxLength: 512
+          description: Client-supplied session identifier (up to 512 bytes, standard UUIDs lowercased). Null when unavailable, including digest-only WebSocket continuations. Never a generated upstream ID or Console login session.
         client_model: { type: string }
         reasoning_effort:
           type: string
           maxLength: 32
           nullable: true
-          description: Normalized explicit reasoning effort extracted from the final outbound request body after transforms (or client request body for rejected or unrouted requests).
+          description: Normalized explicit reasoning effort extracted from channel JSON after transforms and metadata filtering (or client request body for rejected or unrouted requests).
         requested_service_tier:
           type: string
           maxLength: 32
@@ -5403,27 +5700,40 @@ components:
           nullable: true
           description: Model reported by the final upstream response, or null if not recorded.
         model_rule_id: { type: string, format: uuid, nullable: true }
-        channel_group_id: { type: string, format: uuid, nullable: true }
+        channel_group_id: { type: string, format: uuid, nullable: true, description: Administrator only. }
         channel_group_name:
           type: string
           nullable: true
-          description: Current display name of the selected channel group.
+          description: Administrator only. Display name of the selected channel group.
         channel_id:
           type: string
           format: uuid
           nullable: true
-          description: Historical dispatch identity (may identify a capability). Administrator-only; all self-service responses return null.
+          description: Administrator only. Historical dispatch identity (may identify a capability).
         channel_name:
           type: string
           nullable: true
-          description: Historical channel label for that dispatch identity. Administrator-only; all self-service responses return null.
+          description: Administrator only. Historical channel label for that dispatch identity.
         outcome: { type: string }
-        response_status_code: { type: integer, nullable: true }
-        ttft_ms: { type: integer, nullable: true }
+        upstream_outcome: { type: string, nullable: true, enum: [not_started, completed, interrupted, failed, incomplete, unknown, null] }
+        delivery_outcome: { type: string, nullable: true, enum: [not_committed, delivered, disconnected, write_failed, transform_failed, null] }
+        usage_state: { type: string, nullable: true, enum: [final, partial, missing, invalid, null] }
+        upstream_status_code: { type: integer, nullable: true }
+        calculated_amount:
+          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
+          description: Estimate in USD at Gateway model prices, not an upstream charge. Null if unknown.
+        charged_amount:
+          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
+          description: Settled customer charge in USD from the receipt. Null without a receipt; zero for a confirmed zero charge.
+        response_status_code: { type: integer, nullable: true, description: Client response status. }
+        ttft_ms:
+          type: integer
+          nullable: true
+          description: Older records may measure the first response bytes or frame rather than the first generated output.
         total_duration_ms: { type: integer, nullable: true }
         output_tokens_per_second:
           allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
-          description: Output tokens divided by generation time in seconds (total duration minus TTFT).
+          description: Output tokens divided by elapsed seconds after the recorded TTFT (total duration minus TTFT).
         input_tokens: { type: integer, nullable: true }
         cached_input_tokens: { type: integer, nullable: true }
         cache_write_tokens: { type: integer, nullable: true }
@@ -5434,7 +5744,7 @@ components:
           description: Subset of output_tokens spent on model reasoning, or null when usage is unavailable.
         cost_amount:
           allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
-          description: Final request cost in USD. Failed and cancelled requests are zero; other unpriced requests are null.
+          description: Frozen amount due in USD before settlement. Null if unknown. See charged_amount for the actual debit.
         peak_pricing:
           type: boolean
           description: True when a weekly UTC time window selected a multiplier greater than one at request start.
@@ -6122,7 +6432,7 @@ components:
         visible_codex_quota_group_ids:
           type: array
           description: |
-            Canonical `codex_oauth` Responses channel groups whose shared
+            Canonical `oauth` Responses channel groups whose shared
             credential quota windows may be read by group members.
           items: { type: string, format: uuid }
 
@@ -6143,14 +6453,11 @@ components:
       type: object
       additionalProperties: false
       required:
-        [user_id, name, permissions, allowed_group_ids,
+        [user_id, name, allowed_group_ids,
          allowed_channel_ids]
       properties:
         user_id: { type: string, format: uuid }
         name: { type: string }
-        permissions:
-          type: array
-          items: { type: string }
         allowed_group_ids:
           type: array
           items: { type: string, format: uuid }
@@ -6166,14 +6473,11 @@ components:
       type: object
       additionalProperties: false
       required:
-        [name, status, permissions, allowed_group_ids,
+        [name, status, allowed_group_ids,
          allowed_channel_ids]
       properties:
         name: { type: string }
         status: { type: string }
-        permissions:
-          type: array
-          items: { type: string }
         allowed_group_ids:
           type: array
           items: { type: string, format: uuid }
@@ -6218,7 +6522,7 @@ components:
           items: { $ref: "#/components/schemas/LongContextTier" }
         request_multipliers:
           type: array
-          description: Exact JSON Pointer matches evaluated against the final outbound JSON request body after request transforms. `/service_tier` is rejected; configure `service_tiers` instead.
+          description: Exact JSON Pointer matches evaluated against channel JSON after request transforms and metadata filtering, before provider-specific rewrites. `/service_tier` is rejected; configure `service_tiers` instead.
           items: { $ref: "#/components/schemas/RequestBillingMultiplier" }
         time_multipliers:
           type: array
@@ -6228,7 +6532,7 @@ components:
         service_tiers:
           type: array
           maxItems: 32
-          description: Optional per-model `service_tier` validation and actual-tier billing configuration. When non-empty, only enabled tiers (plus `"default"` unless explicitly disabled) are accepted on client ingress. Billing uses the upstream executed tier when reported (treating upstream `"auto"` as unspecified and falling back to the post-transform outbound tier).
+          description: Requests with `auto` or no tier use `default` for admission and fallback pricing. `default` is enabled at 1× unless configured otherwise. An explicit upstream tier overrides the admitted tier for billing. An upstream `auto` does not.
           items: { $ref: "#/components/schemas/ServiceTierConfig" }
         client_capabilities:
           allOf: [{ $ref: "#/components/schemas/ModelClientCapabilities" }]
@@ -6243,7 +6547,7 @@ components:
         id:
           type: string
           pattern: '^[a-z][a-z0-9_-]{0,31}$'
-          description: Canonical lowercase service tier identifier (e.g. `default`, `priority`, `flex`, `ultrafast`), unique per model.
+          description: Lowercase tier identifier, unique per model. Writes reject `auto` because it is a request value only. Stored `auto` entries are ignored.
         enabled:
           type: boolean
           default: true
@@ -6296,6 +6600,7 @@ components:
         default_service_tier:
           type: string
           pattern: '^[a-z][a-z0-9_-]{0,31}$'
+          description: Client request hint, not a pricing rule. Model discovery omits a `default` or `auto` hint if `default` is disabled.
         prefer_websockets:
           type: boolean
         context_window:
@@ -6428,6 +6733,7 @@ components:
       additionalProperties: false
       required: [api_format, base_url, credential_id]
       properties:
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
         api_format: { $ref: "#/components/schemas/ApiFormat" }
         base_url:
           type: string
@@ -6700,17 +7006,33 @@ components:
       type: object
       required:
         - id
+        - allow_extra_credits
+        - allowed_clients
+        - lock_session
+        - upstream_session_header
+        - filter_client_metadata
+        - upstream_user_agent
+        - route_decisions
         - name
         - enabled
         - group_id
         - group_name
         - access_id
         - access_name
+        - provider_kind
+        - transport_kind
         - credential_id
         - credential_name
         - capability_count
         - enabled_capability_count
       properties:
+        allow_extra_credits: { type: boolean }
+        allowed_clients: { $ref: "#/components/schemas/AllowedClients" }
+        lock_session: { $ref: "#/components/schemas/LockSession" }
+        upstream_session_header: { $ref: "#/components/schemas/UpstreamSessionHeader" }
+        filter_client_metadata: { $ref: "#/components/schemas/FilterClientMetadata" }
+        upstream_user_agent: { $ref: "#/components/schemas/UpstreamUserAgent" }
+        route_decisions: { type: array, items: { $ref: "#/components/schemas/ChannelRouteDecision" } }
         id: { type: string, format: uuid }
         name: { type: string }
         enabled: { type: boolean }
@@ -6718,7 +7040,8 @@ components:
         group_name: { type: string }
         access_id: { type: string, format: uuid }
         access_name: { type: string }
-        connector_kind: { $ref: "#/components/schemas/ConnectorKind" }
+        provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        transport_kind: { $ref: "#/components/schemas/TransportKind" }
         credential_id: { type: string, format: uuid, nullable: true }
         credential_name: { type: string, nullable: true }
         capability_count: { type: integer, minimum: 0 }
@@ -6785,6 +7108,11 @@ components:
           items: { $ref: "#/components/schemas/ConsoleSearchItem" }
 
     SystemSettingsSectionPatch:
+      description: |
+        The path selects the body schema. `general` takes only `api_hosts`; `reliability` takes
+        `request_retry`, `passive_health` and `automatic_disable` together. For `testing` send the
+        contents of `scheduled_testing`, for `affinity` send `session_affinity`, and for the other
+        sections send the corresponding object without a wrapper.
       oneOf:
         - type: object
           additionalProperties: false
@@ -6792,7 +7120,8 @@ components:
           properties:
             api_hosts:
               type: array
-              items: { type: string }
+              maxItems: 32
+              items: { type: string, format: uri, maxLength: 2048 }
         - $ref: "#/components/schemas/SystemUpstreamSettings"
         - $ref: "#/components/schemas/SystemWebSocketSettings"
         - type: object
@@ -6801,7 +7130,14 @@ components:
           properties:
             request_retry: { $ref: "#/components/schemas/SystemRequestRetrySettings" }
             passive_health: { $ref: "#/components/schemas/SystemPassiveHealthSettings" }
-            automatic_disable: { $ref: "#/components/schemas/SystemAutomaticDisableSettings" }
+            automatic_disable:
+              allOf:
+                - $ref: "#/components/schemas/SystemAutomaticDisableSettings"
+                - type: object
+                  properties:
+                    error_status_codes:
+                      type: array
+                      items: { type: integer, minimum: 300, maximum: 599, not: { enum: [401, 429] } }
         - $ref: "#/components/schemas/SystemScheduledTestingSettings"
         - $ref: "#/components/schemas/SystemSessionAffinitySettings"
         - $ref: "#/components/schemas/SystemDiagnosticsSettings"

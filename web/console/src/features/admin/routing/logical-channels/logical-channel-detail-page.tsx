@@ -1,15 +1,22 @@
+import { allowsCredential, useProviders } from "@/features/admin/providers/api";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Copy } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { toast } from "sonner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -33,38 +40,40 @@ import {
   useUpdateLogicalChannel,
   useUpstreamAccesses,
   useUpstreamCredentials,
+  useChannelCapabilities,
 } from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
-import type { LogicalChannelInput } from "@/api/types";
-import { useReturnPath, withReturnTo } from "@/lib/page-navigation";
+import { NavigationLink } from "@/components/shared/navigation-link";
+import { adminPath, validResourceId } from "@/features/admin/model-setup/model-setup-navigation";
+import { ChannelPolicyFields } from "./channel-policy";
+import {
+  NONE,
+  channelSchema,
+  defaults,
+  channelInput,
+  channelValues,
+  type FormValues,
+} from "./channel-form";
+import { usePageOrigin, useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 
-const NONE = "__none__";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type ChannelDetailProps = { id?: string; embedded?: boolean; onDone?: () => void };
 
-const schema = z.object({
-  group_id: z.string().regex(UUID, "invalid"),
-  access_id: z.string().regex(UUID, "invalid"),
-  credential_id: z.string().refine((value) => value === NONE || UUID.test(value), "invalid"),
-  name: z.string().trim().min(1).max(100),
-  enabled: z.boolean(),
-});
-type FormValues = z.infer<typeof schema>;
-const defaults: FormValues = {
-  group_id: "",
-  access_id: "",
-  credential_id: NONE,
-  name: "",
-  enabled: true,
-};
+export function LogicalChannelDetailPage(props: ChannelDetailProps = {}) {
+  const { id: routeId } = useParams();
+  const [params] = useSearchParams();
+  const id = props.id ?? routeId ?? "";
+  const copyFrom = id === "new" && !props.embedded ? validResourceId(params.get("copyFrom")) : null;
+  return <ChannelEditor key={`${id}:${copyFrom ?? ""}`} {...props} id={id} copyFrom={copyFrom} />;
+}
 
-export function LogicalChannelDetailPage({
-  id: propId,
+function ChannelEditor({
+  id,
   embedded = false,
   onDone,
-}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
-  const routeParams = useParams();
-  const id = propId ?? routeParams.id ?? "";
+  copyFrom,
+}: ChannelDetailProps & { id: string; copyFrom: string | null }) {
+  const origin = usePageOrigin();
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/routing/channels");
   const [params, setParams] = useSearchParams();
@@ -84,61 +93,84 @@ export function LogicalChannelDetailPage({
   const editingCapability = view === "capabilities" && Boolean(capabilityId);
   const { t } = useI18n();
   const workspace = useLogicalChannelWorkspace(embedded ? id : undefined);
-  const query = useLogicalChannel(embedded ? "" : id);
+  const query = useLogicalChannel(embedded ? "" : (copyFrom ?? id));
   const groups = useRoutingGroups();
   const accesses = useUpstreamAccesses();
+  const providers = useProviders();
+  const capabilities = useChannelCapabilities(!embedded && !isNew);
   const credentials = useUpstreamCredentials();
   const create = useCreateLogicalChannel();
   const update = useUpdateLogicalChannel(id);
   const remove = useDeleteLogicalChannel(id);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [reloadReason, setReloadReason] = useState<"conflict" | "refresh" | null>(null);
   const [reloading, setReloading] = useState(false);
-  const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
-  const [groupId, accessId, credentialId, enabled] = useWatch({
+  const form = useForm<FormValues>({
+    resolver: zodResolver(channelSchema(credentials.data)),
+    defaultValues: defaults,
+  });
+  const [groupId, accessId, credentialId, enabled, allowExtraCredits] = useWatch({
     control: form.control,
-    name: ["group_id", "access_id", "credential_id", "enabled"],
+    name: ["group_id", "access_id", "credential_id", "enabled", "allow_extra_credits"],
   });
   const channel = embedded ? workspace.data?.channel : query.data?.data;
   const currentEtag = embedded ? (workspace.data?.channel_etag ?? "") : query.etag;
-  const busy = create.isPending || update.isPending || remove.isPending;
-  const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
+  const updating = !isNew && (form.formState.isSubmitting || reloading);
+  const busy = create.isPending || updating || remove.isPending;
+  const locked = create.isPending || updating || reloadReason === "refresh";
+  const { navigate, navigationGuard, markSaved, dirty } = useConfigurationDraft(
     busy,
     form.formState.isDirty,
   );
-  const baselineRef = useRef<unknown>(undefined);
+  const loadedEtag = useRef("");
   const access = accesses.data?.find((item) => item.id === accessId);
+  const provider = providers.data?.find((item) => item.id === access?.provider_kind);
+  const existing = embedded ? workspace.data?.capabilities : capabilities.data;
+  const compatible = (kind: NonNullable<typeof credentials.data>[number]["kind"] | null) =>
+    allowsCredential(provider, kind) &&
+    (isNew ||
+      existing?.every(
+        (cap) =>
+          cap.channel_id !== id ||
+          cap.deleted_at ||
+          allowsCredential(provider, kind, cap.settings.operation),
+      ));
+  const anonymous = compatible(null);
   const compatibleCredentials = credentials.data?.filter(
     (credential) =>
-      credential.id === credentialId ||
-      (credential.connector_kind === access?.connector_kind &&
-        credential.allowed_base_urls.some(
-          (url) => url.replace(/\/+$/, "") === access?.base_url.replace(/\/+$/, ""),
-        )),
+      credential.provider_kind === provider?.id &&
+      compatible(credential.kind) &&
+      credential.allowed_base_urls.some(
+        (url) => url.replace(/\/+$/, "") === access?.base_url.replace(/\/+$/, ""),
+      ),
   );
+  const validBinding =
+    credentialId === NONE
+      ? anonymous
+      : compatibleCredentials?.some((item) => item.id === credentialId);
 
   useEffect(() => {
-    baselineRef.current = undefined;
-    form.reset(defaults);
-  }, [id, form]);
+    if (!channel || dirty || busy || reloadReason || loadedEtag.current === currentEtag) return;
+    const values = channelValues(channel);
+    form.reset(copyFrom ? { ...values, name: "" } : values);
+    loadedEtag.current = currentEtag;
+  }, [channel, copyFrom, currentEtag, dirty, busy, reloadReason, form]);
 
+  const headerError = form.formState.errors.upstream_session_header;
   useEffect(() => {
-    if (!channel) return;
-    if (baselineRef.current !== channel) {
-      baselineRef.current = channel;
-      form.reset({
-        group_id: channel.group_id,
-        access_id: channel.access_id,
-        credential_id: channel.credential_id ?? NONE,
-        name: channel.name,
-        enabled: channel.enabled,
-      });
+    if (!locked && headerError?.type === "server") headerError.ref?.focus?.();
+  }, [locked, headerError]);
+
+  const changeCredential = (value: string | null) => {
+    form.setValue("credential_id", value ?? NONE, { shouldDirty: true });
+    if (form.formState.errors.upstream_user_agent) {
+      void form.trigger("upstream_user_agent");
     }
-  }, [channel, form]);
+  };
 
   const switchTab = (nextView: "settings" | "capabilities") => {
-    if (nextView === view) return;
-    if (view === "settings" && form.formState.isDirty) {
+    if (nextView === view || updating) return;
+    if (view === "settings" && dirty) {
       setPendingTab(nextView);
       return;
     }
@@ -159,50 +191,28 @@ export function LogicalChannelDetailPage({
   const reloadLatest = async () => {
     setReloading(true);
     try {
-      if (embedded) {
-        const result = await workspace.refetch();
-        if (result.data) {
-          const loaded = result.data.channel;
-          baselineRef.current = loaded;
-          form.reset({
-            group_id: loaded.group_id,
-            access_id: loaded.access_id,
-            credential_id: loaded.credential_id ?? NONE,
-            name: loaded.name,
-            enabled: loaded.enabled,
-          });
-          setConflict(false);
-          markSaved();
-        }
-      } else {
-        const result = await query.refetch();
-        if (result.data) {
-          const loaded = result.data.data;
-          baselineRef.current = loaded;
-          form.reset({
-            group_id: loaded.group_id,
-            access_id: loaded.access_id,
-            credential_id: loaded.credential_id ?? NONE,
-            name: loaded.name,
-            enabled: loaded.enabled,
-          });
-          setConflict(false);
-          markSaved();
-        }
+      const result = embedded ? await workspace.refetch() : await query.refetch();
+      const latest = result.isSuccess ? result.data : null;
+      const etag = latest && ("channel_etag" in latest ? latest.channel_etag : latest.etag);
+      if (!latest || !etag) {
+        if (reloadReason)
+          toast.error(t("Could not reload the channel. Your edits are still here."));
+        else setReloadReason("refresh");
+        return false;
       }
+      form.reset(channelValues("channel" in latest ? latest.channel : latest.data));
+      loadedEtag.current = etag;
+      setReloadReason(null);
+      markSaved();
+      return true;
     } finally {
       setReloading(false);
     }
   };
 
-  const submit = form.handleSubmit(async (values) => {
-    const input: LogicalChannelInput = {
-      group_id: values.group_id,
-      access_id: values.access_id,
-      credential_id: values.credential_id === NONE ? null : values.credential_id,
-      name: values.name,
-      enabled: values.enabled,
-    };
+  const submit = async (values: FormValues) => {
+    if (!validBinding || busy || reloadReason) return;
+    const input = channelInput(values);
     try {
       if (isNew) {
         const result = await create.mutateAsync(input);
@@ -212,26 +222,35 @@ export function LogicalChannelDetailPage({
           navigate(withReturnTo(`/admin/routing/logical-channels/${result.id}`, returnTo), {
             replace: true,
           });
+        form.reset(values);
       } else {
-        await update.mutateAsync({ input, ifMatch: currentEtag });
-        setConflict(false);
-        if (embedded) void workspace.refetch();
+        await update.mutateAsync({ input, ifMatch: loadedEtag.current });
+        if (!(await reloadLatest())) return;
       }
-      form.reset(values);
-      markSaved();
       toast.success(t("Channel saved"));
     } catch (error) {
-      if (error instanceof ApiError && error.isConflict) {
-        setConflict(true);
+      if (!isNew && error instanceof ApiError && error.isConflict) {
+        setReloadReason("conflict");
+      } else if (
+        error instanceof ApiError &&
+        error.isValidation &&
+        error.code === "invalid routing configuration" &&
+        input.upstream_session_header
+      ) {
+        form.setError("upstream_session_header", {
+          type: "server",
+          message:
+            "Invalid routing configuration. Check for a reserved header or a conflict with the credential, provider or transforms.",
+        });
       } else {
         toast.error(t(controlPlaneMutationErrorMessage(error, "Could not save logical channel.")));
       }
     }
-  });
+  };
 
   const confirmDelete = async () => {
     try {
-      await remove.mutateAsync({ ifMatch: currentEtag });
+      await remove.mutateAsync({ ifMatch: loadedEtag.current });
       toast.success(t("Channel deleted"));
       markSaved();
       if (embedded) onDone?.();
@@ -239,7 +258,7 @@ export function LogicalChannelDetailPage({
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
         setConfirmingDelete(false);
-        setConflict(true);
+        setReloadReason("conflict");
       } else {
         toast.error(
           t(controlPlaneMutationErrorMessage(error, "Could not delete logical channel.")),
@@ -253,17 +272,54 @@ export function LogicalChannelDetailPage({
       <AdminDetailShell
         embedded={embedded}
         inDrawer={embedded}
-        title={isNew ? t("New channel") : (channel?.name ?? t("Logical channel"))}
+        title={
+          copyFrom
+            ? t("Copy channel")
+            : isNew
+              ? t("New channel")
+              : (channel?.name ?? t("Logical channel"))
+        }
+        headerActions={
+          !isNew && channel && view === "settings" ? (
+            <NavigationLink
+              to={adminPath("/admin/routing/logical-channels/new", {
+                copyFrom: channel.id,
+                returnTo: origin,
+              })}
+            >
+              <Copy data-icon="inline-start" /> {t("Copy channel")}
+            </NavigationLink>
+          ) : null
+        }
+        description={
+          copyFrom
+            ? t(
+                "Enter a new name. Only the saved channel settings are copied, not capabilities or session bindings.",
+              )
+            : undefined
+        }
         backPath={
           editingCapability
             ? `/admin/routing/logical-channels/${id}?${capabilityListParams}`
             : returnTo
         }
         backLabel={editingCapability ? t("Back to capabilities") : undefined}
-        isLoading={!isNew && (embedded ? workspace.isLoading : query.isLoading)}
-        error={embedded ? workspace.error : query.error}
-        hasData={isNew || Boolean(channel)}
-        conflict={conflict ? { onReload: () => void reloadLatest(), reloading } : null}
+        isLoading={embedded ? workspace.isLoading : query.isLoading}
+        error={reloadReason && channel ? null : embedded ? workspace.error : query.error}
+        hasData={(isNew && !copyFrom) || Boolean(channel)}
+        conflict={
+          reloadReason
+            ? {
+                title: reloadReason === "refresh" ? t("Channel saved") : undefined,
+                description:
+                  reloadReason === "refresh"
+                    ? t("Could not reload the channel. Your edits are still here.")
+                    : undefined,
+                onReload: () => void reloadLatest(),
+                reloading,
+              }
+            : null
+        }
         navigationGuard={navigationGuard}
         editCard={
           <Tabs
@@ -293,8 +349,16 @@ export function LogicalChannelDetailPage({
                   )}
                 </CardHeader>
                 <CardContent>
-                  <form onSubmit={submit} className="flex flex-col gap-5">
-                    <FieldGroup>
+                  <form
+                    onSubmit={(event) => void form.handleSubmit(submit)(event)}
+                    className="flex flex-col gap-5"
+                  >
+                    <FieldSet
+                      disabled={locked}
+                      inert={locked}
+                      className="min-w-0 gap-5 @container/field-group"
+                    >
+                      <FieldLegend className="sr-only">{t("Channel settings")}</FieldLegend>
                       <Field data-invalid={Boolean(form.formState.errors.name)}>
                         <FieldLabel htmlFor="channel-name">{t("Name")}</FieldLabel>
                         <Input
@@ -342,7 +406,7 @@ export function LogicalChannelDetailPage({
                             form.setValue("access_id", value === NONE ? "" : value, {
                               shouldDirty: true,
                             });
-                            form.setValue("credential_id", NONE, { shouldDirty: true });
+                            changeCredential(NONE);
                           }}
                         >
                           <SelectTrigger
@@ -355,11 +419,19 @@ export function LogicalChannelDetailPage({
                             <SelectGroup>
                               <SelectItem value={NONE}>{t("Choose an access")}</SelectItem>
                               {accesses.data?.map((access) => (
-                                <SelectItem key={access.id} value={access.id}>
+                                <SelectItem
+                                  key={access.id}
+                                  value={access.id}
+                                  disabled={
+                                    !providers.data?.some(
+                                      (item) => item.id === access.provider_kind,
+                                    )
+                                  }
+                                >
                                   {access.name} (
-                                  {access.connector_kind === "general"
-                                    ? t("General")
-                                    : access.connector_kind}
+                                  {providers.data?.find((item) => item.id === access.provider_kind)
+                                    ?.display_name ??
+                                    `${access.provider_kind} · ${t("Unavailable")}`}
                                   ){!access.enabled ? ` · ${t("Disabled")}` : ""}
                                 </SelectItem>
                               ))}
@@ -370,12 +442,7 @@ export function LogicalChannelDetailPage({
                       </Field>
                       <Field data-invalid={Boolean(form.formState.errors.credential_id)}>
                         <FieldLabel htmlFor="channel-credential">{t("Credential")}</FieldLabel>
-                        <Select
-                          value={credentialId}
-                          onValueChange={(value) =>
-                            form.setValue("credential_id", value, { shouldDirty: true })
-                          }
-                        >
+                        <Select value={credentialId} onValueChange={changeCredential}>
                           <SelectTrigger
                             id="channel-credential"
                             aria-invalid={Boolean(form.formState.errors.credential_id)}
@@ -385,9 +452,7 @@ export function LogicalChannelDetailPage({
                           <SelectContent>
                             <SelectGroup>
                               <SelectItem value={NONE}>
-                                {access?.connector_kind === "codex"
-                                  ? t("Choose a credential")
-                                  : t("No authentication")}
+                                {!anonymous ? t("Choose a credential") : t("No authentication")}
                               </SelectItem>
                               {compatibleCredentials?.map((credential) => (
                                 <SelectItem key={credential.id} value={credential.id}>
@@ -400,6 +465,29 @@ export function LogicalChannelDetailPage({
                         </Select>
                         <FieldError errors={[form.formState.errors.credential_id]} />
                       </Field>
+                      <ChannelPolicyFields form={form} codex={access?.provider_kind === "codex"} />
+                      <Field>
+                        <div className="flex items-center justify-between gap-3">
+                          <FieldLabel htmlFor="channel-credits">
+                            {t("Allow extra Credits")}
+                          </FieldLabel>
+                          <Switch
+                            id="channel-credits"
+                            aria-describedby="channel-credits-description"
+                            checked={allowExtraCredits}
+                            onCheckedChange={(value) =>
+                              form.setValue("allow_extra_credits", value, { shouldDirty: true })
+                            }
+                          />
+                        </div>
+                        <FieldDescription id="channel-credits-description">
+                          {t(
+                            provider?.capabilities.quota_read === false
+                              ? "This switch cannot check Credits availability in advance. The provider determines actual charges."
+                              : "When enabled with Credits available, new sessions still route based on the subscription at the local threshold. Routing can switch to Credits if the subscription runs out or is cooling down. The provider determines actual charges.",
+                          )}
+                        </FieldDescription>
+                      </Field>
                       <Field orientation="horizontal">
                         <FieldLabel htmlFor="channel-enabled">{t("Enabled")}</FieldLabel>
                         <Switch
@@ -410,8 +498,8 @@ export function LogicalChannelDetailPage({
                           }
                         />
                       </Field>
-                    </FieldGroup>
-                    <Button type="submit" disabled={busy}>
+                    </FieldSet>
+                    <Button type="submit" disabled={busy || !!reloadReason || !validBinding}>
                       {t("Save channel")}
                     </Button>
                   </form>
@@ -474,7 +562,7 @@ export function LogicalChannelDetailPage({
                 type="button"
                 variant="destructive"
                 className="self-start"
-                disabled={busy}
+                disabled={busy || !!reloadReason}
                 onClick={() => setConfirmingDelete(true)}
               >
                 {t("Delete channel")}
@@ -506,13 +594,8 @@ export function LogicalChannelDetailPage({
           setPendingTab(null);
           markSaved();
           if (channel) {
-            form.reset({
-              group_id: channel.group_id,
-              access_id: channel.access_id,
-              credential_id: channel.credential_id ?? NONE,
-              name: channel.name,
-              enabled: channel.enabled,
-            });
+            form.reset(channelValues(channel));
+            loadedEtag.current = currentEtag;
           }
           if (nextView) {
             if (embedded) {

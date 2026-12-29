@@ -3,7 +3,7 @@
 # Defaults target a 4-8 GiB host with 4-8 CPU cores and durable local storage.
 # Size- and workload-sensitive PostgreSQL settings can be overridden with the
 # environment variables shown below. See docs/user/production-configuration.md
-# before using a smaller machine, multiple Gateway instances, or CoW storage.
+# before using a smaller machine or CoW storage.
 #
 # Before first startup:
 #   mkdir -p ./config
@@ -31,8 +31,7 @@ services:
       - postgres_password
     command:
       - postgres
-      # 50 server sessions support three default Gateway instances
-      # (3 * (10 control + 4 logging)) with administrative headroom.
+      # Leave room for the runtime lock and administration outside the pool.
       - -c
       - "max_connections=${AI_GATEWAY_POSTGRES_MAX_CONNECTIONS:-50}"
       # 1 GiB is a conservative baseline when PostgreSQL shares a 4-8 GiB
@@ -49,9 +48,6 @@ services:
       - "maintenance_work_mem=${AI_GATEWAY_POSTGRES_MAINTENANCE_WORK_MEM:-256MB}"
       - -c
       - "autovacuum_work_mem=${AI_GATEWAY_POSTGRES_AUTOVACUUM_WORK_MEM:-128MB}"
-      # Bulk COPY and the indexed request-log table generate sustained WAL.
-      # Larger WAL buffers and checkpoint spacing reduce forced WAL flushes
-      # and requested checkpoints without weakening commit durability.
       - -c
       - "wal_buffers=${AI_GATEWAY_POSTGRES_WAL_BUFFERS:-16MB}"
       - -c
@@ -64,23 +60,19 @@ services:
       - "checkpoint_completion_target=0.9"
       - -c
       - "wal_compression=${AI_GATEWAY_POSTGRES_WAL_COMPRESSION:-lz4}"
-      # These settings are part of the request-log durability boundary.
       - -c
       - "fsync=on"
       - -c
       - "synchronous_commit=on"
       - -c
       - "full_page_writes=on"
-      # Request-log tables also carry table-specific policies in migration
-      # 0013; these cluster defaults provide enough workers to service them.
       - -c
       - "autovacuum=on"
       - -c
       - "autovacuum_max_workers=${AI_GATEWAY_POSTGRES_AUTOVACUUM_MAX_WORKERS:-4}"
       - -c
       - "autovacuum_naptime=${AI_GATEWAY_POSTGRES_AUTOVACUUM_NAPTIME:-30s}"
-      # Short OLTP and batched logging queries do not benefit from JIT startup
-      # cost. PostgreSQL 18's worker-based async I/O remains the safe default.
+      # Avoid JIT startup costs for short OLTP queries.
       - -c
       - "jit=off"
       - -c

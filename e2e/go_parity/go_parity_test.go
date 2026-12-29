@@ -119,7 +119,8 @@ func TestGatewayLocalParity(t *testing.T) {
 	bin := parityBinary(t)
 	dir := t.TempDir()
 	dsn, query := temporaryPostgres(t)
-	runParity(t, bin, dir, dsn, "seed.sql", query)
+	const policy = `UPDATE system_settings SET value=jsonb_set(value,'{upstream,connect_timeout_seconds}','3') WHERE setting_key='forwarding_policy'`
+	runParity(t, bin, dir, dsn, "seed.sql", policy, query)
 }
 
 func TestGatewaySQLiteParity(t *testing.T) {
@@ -135,19 +136,26 @@ func TestGatewaySQLiteParity(t *testing.T) {
 	if err := os.Mkdir(data, 0700); err != nil {
 		t.Fatal(err)
 	}
-	dsn := "sqlite://" + filepath.Join(data, "gateway.sqlite")
-	runParity(t, bin, dir, dsn, "seed_sqlite.sql", func(query, mock string) string {
-		db, err := store.Open(t.Context(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer db.Close()
+	path := filepath.Join(data, "gateway.sqlite")
+	dsn := "sqlite://" + path
+	const policy = `UPDATE gateway.system_settings SET value=json_set(value,'$.upstream.connect_timeout_seconds',3),updated_at=ag_now() WHERE setting_key='forwarding_policy'`
+	runParity(t, bin, dir, dsn, "seed_sqlite.sql", policy, func(query, mock string) string {
 		if mock != "" {
+			// Use the store's SQL functions without migrating the database under test.
+			db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(data, "fixture.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
 			tx, err := db.Begin()
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer tx.Rollback()
+			query = strings.ReplaceAll(query, "INSERT INTO ", "INSERT INTO gateway.")
+			if _, err := tx.Exec("ATTACH DATABASE ? AS gateway", path); err != nil {
+				t.Fatal(err)
+			}
 			for _, statement := range strings.Split(query, ";") {
 				if strings.TrimSpace(statement) == "" {
 					continue
@@ -165,6 +173,11 @@ func TestGatewaySQLiteParity(t *testing.T) {
 			}
 			return ""
 		}
+		db, err := sql.Open("sqlite3", "file:"+path+"?mode=ro")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
 		var result []string
 		for _, statement := range strings.Split(query, ";") {
 			if strings.TrimSpace(statement) == "" {
@@ -198,7 +211,7 @@ func TestGatewaySQLiteParity(t *testing.T) {
 	})
 }
 
-func runParity(t *testing.T, bin, dir, dsn, seedFile string, query func(string, string) string) {
+func runParity(t *testing.T, bin, dir, dsn, seedFile, policyUpdate string, query func(string, string) string) {
 	var calls atomic.Int32
 	firstEvent := make(chan struct{})
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -252,43 +265,26 @@ max_connections=10
 connect_timeout_seconds=5
 [runtime_config]
 reload_interval_seconds=3600
-[request_logging]
-spool_directory=%q
-`, port, dsn, filepath.Join(dir, "spool"))
+`, port, dsn)
 	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(client.CloseIdleConnections)
-	firstBin := bin
-	firstConfig := conf
 	filter := "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
 	verbose := strings.HasPrefix(dsn, "sqlite:")
 	if verbose {
 		filter = "ai_gateway::application::proxy=debug,ai_gateway=error,ai_gateway::request_log_metrics=info"
 	}
 	conf += fmt.Sprintf("[observability]\nfilter=%q\n", filter)
-	if old := os.Getenv("GATEWAY_HANDOFF_FROM"); old != "" {
-		if !filepath.IsAbs(old) {
-			t.Fatal("old gateway executable must be absolute")
-		}
-		firstBin = old
-		plugins := filepath.Join(dir, "plugins")
-		if err = os.Mkdir(plugins, 0700); err != nil {
-			t.Fatal(err)
-		}
-		firstConfig += fmt.Sprintf("[plugins]\ndirectory=%q\n[observability]\nfilter=\"error\"\n", plugins)
-	} else {
-		firstConfig = conf
-	}
-	if err = os.WriteFile(filepath.Join(dir, "gateway.toml"), []byte(firstConfig), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, "gateway.toml"), []byte(conf), 0600); err != nil {
 		t.Fatal(err)
 	}
-	stop := startGateway(t, client, firstBin, dir, url)
+	stop := startGateway(t, client, bin, dir, url)
 	stop()
 	seed, err := os.ReadFile(seedFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	query(string(seed), mock.URL)
-	stop = startGateway(t, client, firstBin, dir, url)
+	query(string(seed)+"\n"+policyUpdate, mock.URL)
+	stop = startGateway(t, client, bin, dir, url)
 	for _, tc := range []struct {
 		path, body, token, contains string
 		status                      int
@@ -298,14 +294,6 @@ spool_directory=%q
 		{"chat/completions", `{"model":"parity-model","messages":[],"unrecognized":true}`, "local-parity-only", "actual-chat", 200},
 		{"responses", `{"model":"parity-model","input":"hello","stream":true}`, "local-parity-only", "response.completed", 200},
 	} {
-		if firstBin != bin && tc.path == "responses" {
-			stop()
-			conf = strings.Replace(conf, filepath.Join(dir, "spool"), filepath.Join(dir, "go-spool"), 1)
-			if err := os.WriteFile(filepath.Join(dir, "gateway.toml"), []byte(conf), 0600); err != nil {
-				t.Fatal(err)
-			}
-			stop = startGateway(t, client, bin, dir, url)
-		}
 		req, err := http.NewRequest("POST", url+"/v1/"+tc.path, strings.NewReader(tc.body))
 		if err != nil {
 			t.Fatal(err)
@@ -333,7 +321,7 @@ spool_directory=%q
 	}
 	logs := stop()
 	for event, want := range map[string]bool{
-		"gateway ready": !verbose, "request log recovery complete": true,
+		"gateway ready": !verbose, "billing database ready": true,
 		"proxy_request_admitted": verbose, "proxy_request_completed": verbose,
 		"local-parity-only": false, "local-mock-only": false, "hello": false,
 	} {
@@ -346,6 +334,12 @@ spool_directory=%q
 	}
 	stop = startGateway(t, client, bin, dir, url)
 	stop()
+	if got := query(`SELECT value->'upstream'->>'connect_timeout_seconds' FROM system_settings WHERE setting_key='forwarding_policy'`, ""); got != "3" {
+		t.Errorf("forwarding policy connect timeout after restart: %q, want 3", got)
+	}
+	if got := query(`SELECT provider_kind,transport_kind FROM upstream_accesses WHERE name='parity'`, ""); got != "general|go" {
+		t.Errorf("provider and transport after restart: %q", got)
+	}
 	got := query(`SELECT l.api_operation,l.request_protocol,l.response_model,f.input_tokens,f.cached_input_tokens,f.output_tokens,s.cost_amount
  FROM request_logs l JOIN request_metering_facts f ON l.id=f.id JOIN request_settlements s ON f.id=s.request_id ORDER BY l.api_operation;
  SELECT u.balance_amount,k.quota_used_amount FROM users u JOIN api_keys k ON k.user_id=u.id WHERE u.email='parity@example.test';`, "")

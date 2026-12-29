@@ -2,6 +2,7 @@
 package diagnostics
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,13 +11,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
 	"github.com/oai404iao/ai_gateway/internal/upstream"
 )
@@ -24,8 +27,10 @@ import (
 const maxRecord = 1 << 30
 const maxPending = 192 << 20
 const maxEntries = 65536
+const tempPrefix = ".new-"
 
 var ErrCapacity = errors.New("diagnostics capacity too small for record")
+var errBusy = errors.New("diagnostics busy")
 
 type entry struct {
 	id   string
@@ -43,13 +48,22 @@ type Store struct {
 	mu          sync.Mutex
 	dir         string
 	limit, used int64
-	retention   time.Duration
+	retention   atomic.Int64
 	queue       []entry
 	seen        map[string]bool
 }
 
-func validID(id string) bool { u, err := uuid.Parse(id); return err == nil && u.String() == id }
+func tempName(name string) bool {
+	suffix, ok := strings.CutPrefix(name, tempPrefix)
+	if !ok {
+		return false
+	}
+	// Go's os.CreateTemp appends a uint32 in canonical decimal form.
+	n, err := strconv.ParseUint(suffix, 10, 32)
+	return err == nil && strconv.FormatUint(n, 10) == suffix
+}
 
+// New requires exclusive gateway ownership before reclaiming abandoned writes.
 func New(dir string, maxBytes int64, days int) (*Store, error) {
 	if dir == "" || maxBytes <= 0 {
 		return nil, os.ErrInvalid
@@ -73,12 +87,22 @@ func New(dir string, maxBytes int64, days int) (*Store, error) {
 	}
 	for _, file := range files {
 		id, ok := strings.CutSuffix(file.Name(), ".json")
-		if !ok || !validID(id) {
+		temp := tempName(file.Name())
+		if !temp && (!ok || !consolehttp.ValidID(id)) {
 			continue
 		}
 		info, err := file.Info()
 		if err != nil {
 			return nil, err
+		}
+		if temp {
+			if !safeFile(info) || info.Mode()&^0600 != 0 {
+				continue
+			}
+			if err := os.Remove(filepath.Join(path, file.Name())); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		if !safeFile(info) {
 			return nil, os.ErrPermission
@@ -87,6 +111,9 @@ func New(dir string, maxBytes int64, days int) (*Store, error) {
 	}
 	slices.SortFunc(s.queue, func(a, b entry) int { return a.at.Compare(b.at) })
 	if err = s.SetRetention(days); err != nil {
+		return nil, err
+	}
+	if err = s.trim(time.Now(), 0); err != nil {
 		return nil, err
 	}
 	s.pending = make(map[string]chan struct{})
@@ -102,16 +129,16 @@ func safeFile(info os.FileInfo) bool {
 }
 
 func (s *Store) SetRetention(days int) error {
-	if days == 0 {
-		days = 7
-	}
 	if days < 1 || days > 3650 {
 		return os.ErrInvalid
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.retention = time.Duration(days) * 24 * time.Hour
-	return s.trim(time.Now(), 0)
+	s.retention.Store(int64(time.Duration(days) * 24 * time.Hour))
+	s.pendingMu.Lock()
+	defer s.pendingMu.Unlock()
+	if s.jobs != nil && len(s.jobs) == 0 {
+		s.jobs <- record{}
+	}
+	return nil
 }
 
 func (s *Store) path(id string) string { return filepath.Join(s.dir, id+".json") }
@@ -119,7 +146,7 @@ func (s *Store) track(e entry)         { s.queue = append(s.queue, e); s.used +=
 func (s *Store) trim(now time.Time, need int64) error {
 	for len(s.queue) > 0 {
 		e := s.queue[0]
-		if s.used <= s.limit-need && now.Sub(e.at) < s.retention && len(s.queue) <= maxEntries && !(need > 0 && len(s.queue) == maxEntries) {
+		if s.used <= s.limit-need && now.Sub(e.at) < time.Duration(s.retention.Load()) && len(s.queue) <= maxEntries && !(need > 0 && len(s.queue) == maxEntries) {
 			break
 		}
 		if err := os.Remove(s.path(e.id)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -134,24 +161,34 @@ func (s *Store) trim(now time.Time, need int64) error {
 }
 
 func (v record) size() int {
-	n := len(v.Request) + len(v.Body) + len(v.Frame) + len(v.Tail)
+	n := len(v.Request) + len(v.Body) + len(v.Frame) + len(v.Tail) + len(v.Lifecycle)
 	if v.Usage != nil {
 		n += len(v.Usage.Raw)
 	}
-	for _, pair := range v.Headers {
-		n += len(pair[0]) + len(pair[1])
+	for _, headers := range [][][2]string{v.RequestHeaders, v.Headers} {
+		for _, pair := range headers {
+			n += len(pair[0]) + len(pair[1])
+		}
 	}
 	return n
 }
 
-func (s *Store) Record(e ledger.Event, c *Capture, request []byte, facts upstream.Facts) error {
-	if s == nil || c == nil {
+func (s *Store) RecordLifecycle(e ledger.Event, c *Capture, request []byte, facts upstream.Facts, life Lifecycle) error {
+	if s == nil {
 		return nil
 	}
-	if !validID(e.ID) {
+	snapshot, err := life.snapshot()
+	if err != nil {
+		return err
+	}
+	return s.record(e, c, request, facts, snapshot)
+}
+
+func (s *Store) record(e ledger.Event, c *Capture, request []byte, facts upstream.Facts, life json.RawMessage) error {
+	if !consolehttp.ValidID(e.ID) {
 		return os.ErrInvalid
 	}
-	value, ok := c.project(e, request, facts)
+	value, ok := c.project(e, request, facts, life)
 	if !ok {
 		return nil
 	}
@@ -176,25 +213,64 @@ func (s *Store) Record(e ledger.Event, c *Capture, request []byte, facts upstrea
 func (s *Store) run(jobs <-chan record) {
 	defer close(s.stopped)
 	for v := range jobs {
+		if v.ID == "" {
+			s.mu.Lock()
+			err := s.trim(time.Now(), 0)
+			s.mu.Unlock()
+			if err != nil {
+				slog.Warn("diagnostic retention update failed")
+			}
+			continue
+		}
 		if err := s.write(v); err != nil {
 			slog.Warn("diagnostic write failed", "id", v.ID)
 		}
 		s.pendingMu.Lock()
-		close(s.pending[v.ID])
-		delete(s.pending, v.ID)
-		s.pendingBytes -= v.size()
+		s.release(v)
 		s.pendingMu.Unlock()
 	}
 }
 
+func (s *Store) release(v record) {
+	close(s.pending[v.ID])
+	delete(s.pending, v.ID)
+	s.pendingBytes -= v.size()
+}
+
 func (s *Store) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	s.close(ctx, false)
+}
+
+func (s *Store) Shutdown(ctx context.Context) {
+	s.close(ctx, true)
+}
+
+func (s *Store) close(ctx context.Context, discard bool) {
+	dropped := 0
 	s.pendingMu.Lock()
 	if s.jobs != nil {
 		close(s.jobs)
+		if discard {
+			for v := range s.jobs {
+				if v.ID != "" {
+					s.release(v)
+					dropped++
+				}
+			}
+		}
 		s.jobs = nil
 	}
 	s.pendingMu.Unlock()
-	<-s.stopped
+	if dropped != 0 {
+		slog.Warn("diagnostics discarded", "dropped", dropped)
+	}
+	select {
+	case <-s.stopped:
+	case <-ctx.Done():
+		slog.Warn("diagnostics shutdown timed out")
+	}
 }
 
 func (s *Store) write(value record) error {
@@ -215,7 +291,7 @@ func (s *Store) write(value record) error {
 	if err = s.trim(now, size); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.dir, ".new-")
+	f, err := os.CreateTemp(s.dir, tempPrefix)
 	if err != nil {
 		return err
 	}
@@ -235,18 +311,46 @@ func (s *Store) write(value record) error {
 	return nil
 }
 
-func (s *Store) read(id string) (record, error) {
-	if s == nil || !validID(id) {
+func (s *Store) read(ctx context.Context, id string) (record, error) {
+	if s == nil || !consolehttp.ValidID(id) {
 		return record{}, os.ErrNotExist
 	}
 	s.pendingMu.Lock()
 	done := s.pending[id]
 	s.pendingMu.Unlock()
 	if done != nil {
-		<-done
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return record{}, errBusy
+		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	return s.withReadLock(ctx, func() (record, error) { return s.readFile(id) })
+}
+
+func (s *Store) withReadLock(ctx context.Context, read func() (record, error)) (record, error) {
+	if ctx.Err() != nil || !s.mu.TryLock() {
+		return record{}, errBusy
+	}
+	type result struct {
+		value record
+		err   error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := read()
+		s.mu.Unlock()
+		done <- result{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+		return record{}, errBusy
+	}
+}
+
+func (s *Store) readFile(id string) (record, error) {
 	if err := s.trim(time.Now(), 0); err != nil {
 		return record{}, err
 	}
@@ -278,26 +382,18 @@ func (s *Store) read(id string) (record, error) {
 
 func (s *Store) Register(m *http.ServeMux, svc *auth.Service) {
 	m.HandleFunc("GET /console/v1/request-logs/{id}/diagnostics", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
 		fail := func(code int) {
-			w.WriteHeader(code)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": http.StatusText(code)})
+			consolehttp.Error(w, code, http.StatusText(code))
 		}
-		actor, err := svc.Authenticate(r)
-		if errors.Is(err, auth.ErrPasswordChangeRequired) {
-			fail(403)
+		if _, ok := auth.RequireAdmin(w, r, svc.Authenticate); !ok {
 			return
 		}
-		if err != nil {
-			fail(401)
+
+		value, err := s.read(r.Context(), r.PathValue("id"))
+		if errors.Is(err, errBusy) {
+			fail(http.StatusServiceUnavailable)
 			return
 		}
-		if actor.Role != "admin" {
-			fail(403)
-			return
-		}
-		value, err := s.read(r.PathValue("id"))
 		if errors.Is(err, os.ErrNotExist) {
 			fail(404)
 			return
@@ -306,6 +402,6 @@ func (s *Store) Register(m *http.ServeMux, svc *auth.Service) {
 			fail(500)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(value)
+		consolehttp.Write(w, 200, value)
 	})
 }

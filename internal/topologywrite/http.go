@@ -1,25 +1,26 @@
 package topologywrite
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/ncruces/go-sqlite3"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/store"
 )
 
 var invalid = errors.New("invalid routing configuration")
+
 var conflict = errors.New("conflict")
 
 type resource struct{ table, kind string }
@@ -46,86 +47,80 @@ type mutation struct {
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error) {
 	register := func(path, method, suffix, action string) {
 		m.HandleFunc(method+" /console/v1/routing/"+path+suffix, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Type", "application/json")
 			fail := func(status int, msg string) {
-				w.WriteHeader(status)
-				json.NewEncoder(w).Encode(map[string]string{"error": msg})
+				consolehttp.Error(w, status, msg)
 			}
-			user, err := svc.Authenticate(r)
-			if err != nil {
-				fail(401, "unauthorized")
+			user, admitted := auth.RequireAdmin(w, r, svc.Authenticate)
+			if !admitted {
 				return
 			}
-			if user.Role != "admin" {
-				fail(403, "forbidden")
-				return
-			}
+			var err error
 			id := r.PathValue("id")
 			var expected time.Time
 			if action == "create" || action == "batch" {
 				id = uuid.NewString()
 			} else {
-				tag := r.Header.Get("If-Match")
-				if !validID(id) || len(r.Header.Values("If-Match")) != 1 || len(tag) < 3 || tag[0] != '"' || !strings.HasSuffix(tag, `Z"`) {
-					fail(422, "invalid version")
-					return
-				}
-				expected, err = time.Parse(time.RFC3339Nano, tag[1:len(tag)-1])
-				if err != nil {
+				var matched bool
+				expected, matched = consolehttp.IfMatch(r)
+				if !matched || !consolehttp.ValidID(id) {
 					fail(422, "invalid version")
 					return
 				}
 			}
 			var b []byte
 			if action == "create" || action == "update" || action == "batch" {
-				typ, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
-				if e != nil || typ != "application/json" {
-					fail(415, "expected JSON")
-					return
-				}
-				b, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 262144))
-				if err != nil {
-					fail(413, "body too large")
+				b, err = consolehttp.Body(r, consolehttp.BodyLimit)
+				if consolehttp.RequestError(w, err) {
 					return
 				}
 			}
 			ctx := r.Context()
-			tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+			routing.Writing(ctx)
+			write, err := routing.BeginWrite(ctx, db, &sql.TxOptions{Isolation: sql.LevelSerializable})
 			if err != nil {
 				fail(503, "database unavailable")
 				return
 			}
-			defer tx.Rollback()
+			defer write.Rollback()
+			ctx, tx := write.SQL, write.Tx
 			x := mutation{ctx: ctx, tx: tx, sqlite: sqlite, now: "now()", resource: resources[path], id: id, action: action}
 			correlation := uuid.NewString()
 			if err = x.apply(b, user, expected, correlation); err != nil {
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
 					fail(404, "not found")
-				case errors.Is(err, conflict) || strings.Contains(err.Error(), "23505") || strings.Contains(err.Error(), "UNIQUE constraint"):
+				case errors.Is(err, conflict) || store.IsConflict(err):
 					fail(409, "conflict")
-				default:
+				case errors.Is(err, auth.ErrForbidden):
+					fail(403, "forbidden")
+				case errors.Is(err, invalid), errors.Is(err, routing.ErrInvalidConfig):
 					fail(422, "invalid routing configuration")
+				default:
+					fail(500, "operation failed")
 				}
 				return
 			}
-			if tx.Commit() != nil {
+			if routing.Commit(ctx, write) != nil {
 				fail(503, "commit failed")
 				return
 			}
-			if reload != nil && reload(context.WithoutCancel(ctx)) != nil {
-				fail(503, "committed; reload failed")
-				return
+			if reload != nil {
+				publish, cancel := routing.CompletionContext(ctx, 15*time.Second)
+				defer cancel()
+				if reload(publish) != nil {
+					fail(503, "committed; reload failed")
+					return
+				}
 			}
+			status := 200
 			if action == "create" {
-				w.WriteHeader(201)
+				status = 201
 			}
 			if action == "batch" {
-				json.NewEncoder(w).Encode(map[string]any{"updated_ids": x.updated, "correlation_id": correlation})
+				consolehttp.Write(w, 200, map[string]any{"updated_ids": x.updated, "correlation_id": correlation})
 				return
 			}
-			json.NewEncoder(w).Encode(map[string]string{"id": id, "correlation_id": correlation})
+			consolehttp.Write(w, status, map[string]string{"id": id, "correlation_id": correlation})
 		})
 	}
 	for path := range resources {
@@ -141,22 +136,25 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 	register("capabilities", "POST", "/batch", "batch")
 }
 
-func validID(s string) bool { v, err := uuid.Parse(s); return err == nil && v.String() == s }
-
-func parse(b []byte, dst any) bool {
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	return utf8.Valid(b) && json.Valid(b) && d.Decode(dst) == nil
-}
-
 func (x *mutation) run(q string, args ...any) error {
 	_, err := x.tx.ExecContext(x.ctx, q, args...)
+	var pg *pgconn.PgError
+	if errors.Is(err, sqlite3.CONSTRAINT_CHECK) || errors.Is(err, sqlite3.CONSTRAINT_FOREIGNKEY) || errors.As(err, &pg) && (pg.Code == "23514" || pg.Code == "23503" || pg.Code == "22001" || pg.Code == "22003") {
+		return invalid
+	}
 	return err
 }
 
-func (x *mutation) exists(q string, args ...any) bool {
-	var ok bool
-	return x.tx.QueryRowContext(x.ctx, "SELECT EXISTS("+q+")", args...).Scan(&ok) == nil && ok
+func reference(err error) error {
+	if err == sql.ErrNoRows {
+		return invalid
+	}
+	return err
+}
+
+func (x *mutation) require(q string, args ...any) error {
+	var n int
+	return reference(x.tx.QueryRowContext(x.ctx, q, args...).Scan(&n))
 }
 
 func (x *mutation) apply(b []byte, user auth.Principal, expected time.Time, correlation string) error {
@@ -166,8 +164,8 @@ func (x *mutation) apply(b []byte, user auth.Principal, expected time.Time, corr
 			return err
 		}
 	}
-	if !x.exists(`SELECT 1 FROM users u JOIN user_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND u.auth_version=$3 AND u.role='admin' AND u.status='active' AND u.deleted_at IS NULL AND s.revoked_at IS NULL AND s.expires_at>`+x.now, user.UserID, user.SessionID, user.AuthVersion) {
-		return invalid
+	if err := auth.CheckAdmin(x.ctx, x.tx, x.sqlite, user, auth.ShareAdmin); err != nil {
+		return err
 	}
 	if x.action == "batch" {
 		if err := x.batch(b, user, correlation); err != nil {
@@ -214,7 +212,12 @@ func (x *mutation) apply(b []byte, user auth.Principal, expected time.Time, corr
 }
 
 func (x *mutation) audit(user auth.Principal, correlation string) error {
-	return x.run(`INSERT INTO audit_logs(id,actor_type,actor_user_id,actor_role,action,object_type,object_id,correlation_id,before_redacted,after_redacted) VALUES($1,'user',$2,'admin',$3,$4,$5,$6,$7,$8)`, uuid.NewString(), user.UserID, x.action, x.kind, x.id, correlation, `{}`, fmt.Sprintf(`{"id":"%s","action":"%s"}`, x.id, x.action))
+	return audit.Insert(x.ctx, x.tx, audit.Entry{
+		Actor:  audit.User(user.UserID, user.Role),
+		Action: x.action, ObjectType: x.kind, ObjectID: x.id,
+		CorrelationID: correlation,
+		Before:        `{}`, After: fmt.Sprintf(`{"id":"%s","action":"%s"}`, x.id, x.action),
+	})
 }
 
 // Columns and table names come only from the fixed resource definitions below.

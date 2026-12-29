@@ -175,6 +175,7 @@ describe("ApiKeysPage", () => {
     expect(screen.getByRole("columnheader", { name: "Channel groups" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Logical channels" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Formats" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Permissions" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /new api key/i }));
     const nameField = await within(
@@ -337,6 +338,8 @@ describe("ApiKeysPage", () => {
 
     const label = await screen.findByText(/^Channel groups$/i);
     expect(screen.queryByText("Formats")).not.toBeInTheDocument();
+    expect(screen.queryByText("Permissions")).not.toBeInTheDocument();
+    expect(screen.getByText(/list visible models and request authorized models/i)).toBeVisible();
     const value = label.nextElementSibling;
 
     expect(value).toHaveTextContent(CHANNEL_GROUP.name);

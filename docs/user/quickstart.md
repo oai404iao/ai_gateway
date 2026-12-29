@@ -1,31 +1,45 @@
 # 快速开始
 
-> 状态：当前。适用于本地 Go 候选版。
+> 状态：当前。
 
-本例从源码启动网关，在终端把客户端模型 `gateway-demo` 接到你自己的 Chat Completions 上游。
+本例在本机启动网关，把客户端模型 `gateway-demo` 接到你自己的 Chat Completions 上游。
 全程用 curl 调用 Console API，无需构建浏览器界面。
 
-准备 Linux、Bash、[go.mod 指定的 Go 工具链](../../go.mod)、Docker Compose、OpenSSL、curl、jq，以及上游的 Base URL、模型 ID 和 API Key。以下命令均从仓库根目录执行。本地构建容器镜像请看 [Compose 部署](production-deployment.md)，使用 Linux 文件数据库请看 [SQLite 部署](sqlite.md)。
+准备 Linux、Bash、Docker Compose、OpenSSL、curl、jq，以及上游的 Base URL、模型 ID 和 API Key。要用容器运行网关，请看 [Compose 部署](production-deployment.md)。使用本地文件数据库请看 [SQLite 部署](sqlite.md)。
+
+- Linux 归档：在解压目录执行 `./bin/ai-gateway --version`，跳过构建。程序已嵌入 Console。
+- 源码：在仓库根目录用 [go.mod 指定的 Go 工具链](../../go.mod)执行 `CGO_ENABLED=0 go build -o ./bin/ai-gateway ./cmd/gateway`。
+
+以下命令均在对应根目录执行。`docker-compose.yml` 只启动 PostgreSQL。
 
 ## 1. 准备数据库与 Console 密钥
 
-以下命令只用于**新部署**：使用新的 PostgreSQL 卷和独立的空 `data/go-request-log/`。命令会写入 `config/` 下的配置、数据库密码和 JWT 密钥。若已有旧实例或同名卷，先按[存储基线切换指南](upgrades.md)分开两套环境；替换密码文件不会修改已有数据库的密码。
+以下命令只用于**新部署**，请使用新的 PostgreSQL 卷和独立的部署目录。不同 Compose 项目名不会隔离宿主机的 `config/`。若已有实例或同名卷，请先核对[数据库升级与恢复步骤](upgrades.md)。整段执行，任一目标文件已存在时会在写入前停止。
 
 ```bash
-umask 077
-mkdir -p ./config ./data/go-request-log
-cp config.example.toml ./config/config.toml
-openssl rand -hex 32 > ./config/postgres-password
-openssl genpkey -algorithm Ed25519 -out ./config/console-jwt-private.pem
-openssl pkey -in ./config/console-jwt-private.pem -pubout \
-  -out ./config/console-jwt-public.pem
-docker compose up -d
-docker compose ps
+(
+  set -e
+  umask 077
+  for file in ./config/{config.toml,postgres-password,console-jwt-private.pem,console-jwt-public.pem}; do
+    if [[ -e "$file" || -L "$file" ]]; then
+      printf '已存在，停止初始化：%s\n' "$file" >&2
+      exit 1
+    fi
+  done
+  mkdir -p ./config
+  cp config.example.toml ./config/config.toml
+  openssl rand -hex 32 > ./config/postgres-password
+  openssl genpkey -algorithm Ed25519 -out ./config/console-jwt-private.pem
+  openssl pkey -in ./config/console-jwt-private.pem -pubout \
+    -out ./config/console-jwt-public.pem
+  docker compose up -d
+  docker compose ps
+)
 ```
 
 编辑刚复制的 `config/config.toml`，保留 `[database]` 的示例值：
 
-1. 将 `[request_logging].spool_directory` 设为 `"./data/go-request-log"`，确认目录权限为 `0700`。本例用内置 `general`，无需 `[plugins]`。不要复用旧版 Rust 网关的 spool。
+1. 确认目标数据库为空且可写。
 2. 在 `[console]` 中改为 `enabled = true`，设置 `host = "127.0.0.1"`、`port = 3001` 和 `ui_enabled = false`。本例只从本机访问。
 3. 启用 `[auth]` 及该段各配置项。示例中的两个 PEM 文件路径指向上一步生成的密钥。
 
@@ -33,10 +47,9 @@ docker compose ps
 
 ## 2. 创建首个管理员
 
-构建后，用标准输入设置密码；输入时终端不会回显。
+用标准输入设置密码，输入时终端不会回显。
 
 ```bash
-CGO_ENABLED=0 go build -o ./bin/ai-gateway ./cmd/gateway
 set +x
 IFS= read -r -s -p '管理员密码（至少 12 字节）: ' admin_password
 printf '\n'
@@ -55,7 +68,7 @@ unset admin_password
 ./bin/ai-gateway serve --config ./config/config.toml
 ```
 
-也可以从仓库根目录执行 `go run ./cmd/gateway serve --config ./config/config.toml`。只启动一个实例。
+只启动一个实例。
 
 在第二个 Bash 终端检查公共端口，再登录独立的 Console 端口。后续命令都在这个终端执行：
 
@@ -87,7 +100,7 @@ post_console() {
 
 ## 4. 配置一条完整路由
 
-**接入上游。** 填写服务商的 Base URL（保留 `/v1` 等路径前缀，不含 `/chat/completions`）。下面的命令将凭证限定在该地址，创建逻辑渠道，并登记它能处理的操作和模型。
+**接入上游。** Base URL 保留服务商自定义的路径前缀，不包含网关自动追加的 `/v1/chat/completions`。例如，上游接口为 `https://example.com/tenant/v1/chat/completions`，则填写 `https://example.com/tenant`。下面的命令将凭证限定在该地址，创建逻辑渠道，并登记它能处理的操作和模型。
 
 ```bash
 read -r -p '上游 Base URL: ' upstream_base
@@ -100,7 +113,7 @@ credential_id=$(printf '%s' "$upstream_secret" | jq -Rs --arg base "$upstream_ba
   post_console routing/upstream-credentials | jq -er '.id')
 unset upstream_secret
 access_id=$(jq -n --arg base "$upstream_base" \
-  '{name:"quickstart",connector_kind:"general",base_url:$base,enabled:true}' | \
+  '{name:"quickstart",provider_kind:"general",transport_kind:"go",base_url:$base,enabled:true}' | \
   post_console routing/accesses | jq -er '.id')
 group_id=$(printf '%s' '{"name":"quickstart","enabled":true}' | \
   post_console routing/groups | jq -er '.id')
@@ -133,11 +146,11 @@ jq -n --arg profile "$profile_id" --arg capability "$capability_id" \
   post_console routing/operation-rules
 ```
 
-**授权调用。** 为当前管理员创建一个网关 API Key，授权它查看模型并通过这个渠道转发请求。客户端用这个 Key，而不是服务商的密钥或管理员登录令牌。
+**授权调用。** 为当前管理员创建一个网关 API Key，只授予它这个渠道的访问权。客户端用这个 Key，而不是服务商的密钥或管理员登录令牌。
 
 ```bash
 gateway_api_key=$(jq -n --arg user "$user_id" --arg channel "$channel_id" \
-  '{user_id:$user,name:"quickstart",permissions:["proxy","models.read"],
+  '{user_id:$user,name:"quickstart",
     allowed_group_ids:[],allowed_channel_ids:[$channel]}' | \
   post_console api-keys | jq -er '.secret')
 ```
@@ -175,11 +188,10 @@ unset -f post_console
 
 | 现象 | 先检查 |
 | --- | --- |
-| 启动报 journal 权限或格式错误 | 检查目录属主、`0700` 权限及是否混入旧版文件，不要删除未结算记录 |
 | 数据库认证失败 | 确认密码文件对应当前数据卷；保留已有数据卷 |
 | 登录后调用 Console 返回 `401` | 重新执行登录部分获取新令牌，再从未完成的步骤继续 |
 | `model_not_found` | 客户端模型名、同操作规则、Key 是否授权候选渠道或其当前组 |
 | `no_healthy_channel` | 接入、凭证、组、渠道和能力是否启用，目录和候选是否匹配 |
-| `request_log_unavailable` | 按[日志与监控](observability.md)检查本地 spool 容量和写入错误，保留未结算记录 |
+| `accounting_unavailable` | 按[日志与监控](observability.md)检查数据库连接、容量和写入错误，保留未结算记录 |
 
-需要浏览器管理界面时，先执行 `pnpm --dir web/console install --frozen-lockfile` 和 `make build`，设置 `[console].ui_enabled = true`，将 `allowed_origins` 设为实际的 HTTPS 来源列表，并为 Console 配置 HTTPS 反向代理。要接入更多模型或操作，见[路由指南](routing.md)。
+需要浏览器管理界面时，源码用户先执行 `pnpm --dir web/console install --frozen-lockfile` 和 `make build`。归档用户无需构建。设置 `[console].ui_enabled = true`，将 `allowed_origins` 设为实际的 HTTPS 来源列表，为 Console 配置 HTTPS 反向代理并重启网关。要接入更多模型或操作，见[路由指南](routing.md)。

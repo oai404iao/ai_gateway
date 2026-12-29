@@ -1,3 +1,4 @@
+import { useProviders } from "@/features/admin/providers/api";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import {
@@ -279,10 +280,9 @@ function ManagementNavigation({
   const [openPathname, setOpenPathname] = useState<string | null>(null);
   const open = openPathname === pathname;
   const setOpen = (next: boolean) => setOpenPathname(next ? pathname : null);
-  const current = navPages(managementGroups).find(({ item }) => pageMatches(item, pathname));
-  const sections = (
-    <ManagementSections groups={managementGroups} pathname={pathname} collapsed={collapsed} />
-  );
+  const groups = managementGroups(useProviders().data);
+  const current = navPages(groups).find(({ item }) => pageMatches(item, pathname));
+  const sections = <ManagementSections groups={groups} pathname={pathname} collapsed={collapsed} />;
 
   return (
     <nav className={styles.local} aria-label={t("Management navigation")}>

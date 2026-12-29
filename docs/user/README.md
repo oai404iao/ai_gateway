@@ -8,9 +8,10 @@
 
 - [调用公共数据面](data-plane.md)：可用接口、请求策略、图片、独立搜索和重试边界。
 - [配置模型与路由](routing.md)：建立接入、渠道、能力、候选及 Key 授权，配置健康测试和 Session 粘性。
+- [配置客户端范围和会话路由](session-routing.md)：限制客户端、锁定逻辑渠道、补充上游会话头、过滤客户端元数据和处理会话错误。
 - [使用 Console](console.md)：登录、邀请、注册、账户恢复、用户与管理员 API。
 - [管理上游凭证](upstream-credentials.md)：目标范围、复用、轮换、停用和删除。
-- [接入 Codex](codex.md)：OAuth、导入导出、Token/quota、Responses、搜索与图片；先[配置连接器](connector-plugins.md)。
+- [接入 Codex](codex.md)：OAuth、导入导出、Token/quota、Responses、搜索与图片；[选择传输方式](connector-plugins.md)。
 - [使用 Responses WebSocket](websocket.md)：启用条件、顺序调用与丢失上下文后的恢复。
 - [配置计费与额度](billing.md)：USD 价格、倍率、时间窗口和软额度边界。
 
@@ -20,7 +21,7 @@
 - [配置与容量调优](production-configuration.md)：TOML 与运行时设置、超时、请求体、PostgreSQL 和磁盘预算。
 - [SQLite 单实例部署与恢复](sqlite.md)：Linux 文件后端、进程所有权和离线成对备份。
 - [查看日志、负载与用量](observability.md)：当前实例监控、查询日志、统计延迟和日志故障处理。
-- [存储基线切换与回滚](upgrades.md)：区分已有 v1 数据库接管和早期基线切换。
+- [数据库升级与恢复](upgrades.md)：新建空库、增量升级、停机备份和回退条件。
 - [安全运行与账户恢复](security.md)：网络入口、秘密、原生代码和恢复证据。
 
 ## 查协议与契约

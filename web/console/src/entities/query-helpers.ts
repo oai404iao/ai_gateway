@@ -11,11 +11,12 @@ import type { MutationResponse } from "@/api/types";
 export function makeListQueryOptions<T, const TKey extends readonly unknown[]>(
   basePath: string,
   queryKey: TKey,
+  parse?: (text: string) => unknown,
 ) {
   return (enabled = true) =>
     queryOptions({
       queryKey,
-      queryFn: () => apiGet<T[]>(basePath),
+      queryFn: () => apiGet<T[]>(basePath, undefined, parse),
       placeholderData: keepPreviousData,
       enabled,
     });
@@ -32,11 +33,12 @@ export function makeList<T, const TKey extends readonly unknown[]>(
 export function makeDetailQueryOptions<T, const TKey extends readonly unknown[]>(
   basePath: string,
   detailKey: (id: string) => TKey,
+  parse?: (text: string) => unknown,
 ) {
   return (id: string) =>
     queryOptions({
       queryKey: detailKey(id),
-      queryFn: ({ signal }) => apiGetDetail<T>(`${basePath}/${id}`, signal),
+      queryFn: ({ signal }) => apiGetDetail<T>(`${basePath}/${id}`, signal, parse),
       enabled: Boolean(id) && id !== "new",
       staleTime: 0,
       refetchOnWindowFocus: true,

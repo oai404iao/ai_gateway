@@ -1,24 +1,13 @@
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import type { RoutingGroupInput } from "@/api/types";
 import { CHANNEL_CAPABILITY, LOGICAL_CHANNEL, ROUTING_GROUP } from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
+import { renderConsoleApp } from "@/test/render";
 
-function renderAppAt(path: string) {
-  seedAuthenticatedSession();
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
+beforeEach(seedAuthenticatedSession);
 
 describe("Channel configuration", () => {
   it("filters the resource directory and follows the inspected record without losing the search", async () => {
@@ -32,9 +21,8 @@ describe("Channel configuration", () => {
         HttpResponse.json([LOGICAL_CHANNEL, next]),
       ),
     );
-    seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderAppAt("/admin/routing/channels");
+    renderConsoleApp("/admin/routing/channels");
     await user.type(await screen.findByRole("searchbox", { name: "Search records" }), "Archived");
     expect(screen.queryByText(LOGICAL_CHANNEL.name)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Edit Archived east" }));
@@ -78,7 +66,7 @@ describe("Channel configuration", () => {
       ),
     );
     const user = userEvent.setup();
-    renderAppAt("/admin/routing/channels");
+    renderConsoleApp("/admin/routing/channels");
     expect(
       await screen.findByRole("heading", { name: "Channel configuration" }),
     ).toBeInTheDocument();
@@ -106,10 +94,27 @@ describe("Channel configuration", () => {
   });
 
   it("opens the capabilities tab directly at the channel detail URL", async () => {
-    renderAppAt(`/admin/routing/logical-channels/${LOGICAL_CHANNEL.id}?view=capabilities`);
+    renderConsoleApp(`/admin/routing/logical-channels/${LOGICAL_CHANNEL.id}?view=capabilities`);
     expect(
       await screen.findByRole("heading", { name: "Channel capabilities" }),
     ).toBeInTheDocument();
     expect(window.location.pathname).toBe(`/admin/routing/logical-channels/${LOGICAL_CHANNEL.id}`);
+  });
+});
+
+describe("routing groups", () => {
+  it("creates an enabled group", async () => {
+    let created: RoutingGroupInput | undefined;
+    server.use(
+      http.post("/console/v1/routing/groups", async ({ request }) => {
+        created = (await request.json()) as RoutingGroupInput;
+        return HttpResponse.json({ id: ROUTING_GROUP.id }, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderConsoleApp("/admin/routing/groups/new");
+    await user.type(await screen.findByLabelText("Name"), "Fresh group");
+    await user.click(screen.getByRole("button", { name: "Save group" }));
+    await waitFor(() => expect(created).toEqual({ name: "Fresh group", enabled: true }));
   });
 });

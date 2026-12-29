@@ -34,6 +34,11 @@ if [[ ! -s "$license_materials/THIRD_PARTY_NOTICES.md" ]] \
     echo "invalid release license materials: $license_materials" >&2
     exit 1
 fi
+if ! cmp -s LICENSES/shadcn-ui-MIT.txt "$license_materials/LICENSES/shadcn-ui-MIT.txt" \
+    || ! grep -q 'shadcn/ui.*LICENSES/shadcn-ui-MIT\.txt' "$license_materials/THIRD_PARTY_NOTICES.md"; then
+    echo "missing or invalid shadcn/ui license or index entry: $license_materials" >&2
+    exit 1
+fi
 
 target="${RELEASE_TARGET:-$(go env GOOS)-$(go env GOARCH)}"
 if [[ ! "$target" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -44,30 +49,53 @@ archive_base="ai-gateway-v${version}-${target}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
-install -d "$stage/$archive_base"
-install -m 0755 "$binary" "$stage/$archive_base/ai-gateway"
-install -m 0644 config.example.toml "$stage/$archive_base/config.example.toml"
-install -m 0644 deploy/compose/config.example.toml \
-    "$stage/$archive_base/config.container.example.toml"
-install -m 0644 deploy/compose/env.example \
-    "$stage/$archive_base/compose.env.example"
-install -m 0644 docker-compose.prd.yaml \
-    "$stage/$archive_base/docker-compose.prd.yaml"
-install -m 0644 docker-compose.sqlite.yaml \
-    "$stage/$archive_base/docker-compose.sqlite.yaml"
-install -m 0644 docker-compose.connector.yaml "$stage/$archive_base/"
-cp -a deploy/systemd "$stage/$archive_base/systemd"
-install -m 0644 \
-    README.md \
-    README.zh-CN.md \
-    CHANGELOG.md \
-    LICENSE \
-    "$stage/$archive_base/"
-install -m 0644 \
-    "$license_materials/THIRD_PARTY_NOTICES.md" \
-    "$stage/$archive_base/"
-cp -a "$license_materials/LICENSES" "$stage/$archive_base/LICENSES"
-cp -a docs "$stage/$archive_base/docs"
+package="$stage/$archive_base"
+install -d "$package/bin"
+install -m 0755 "$binary" "$package/ai-gateway"
+ln -s ../ai-gateway "$package/bin/ai-gateway"
+install -m 0644 "$license_materials/THIRD_PARTY_NOTICES.md" "$package/"
+cp -a "$license_materials/LICENSES" "$package/"
+for file in README.md README.zh-CN.md CHANGELOG.md LICENSE LICENSES/OFL-1.1.txt \
+    assets/logo.svg web/console/NOTICES.md config.example.toml \
+    docker-compose.yml docker-compose.transport.yaml \
+    deploy/compose/{config.example.toml,env.example} deploy/postgres/init/001-observability.sql \
+    deploy/systemd/{ai-gateway.service,config.example.toml} \
+    docs/README.md docs/user/*.md docs/reference/*.md docs/reference/request-allowlists.json \
+    docs/openapi/console-v1.yaml; do
+    install -Dm0644 "$file" "$package/$file"
+done
+
+python3 - "$package" "$(git rev-parse HEAD)" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+package = Path(sys.argv[1]).resolve()
+revision = sys.argv[2]
+for name in ("docker-compose.prd.yaml", "docker-compose.sqlite.yaml"):
+    source = Path(name).read_text(encoding="utf-8")
+    # Keep interpolation and relative mounts intact for the operator's host.
+    runtime, count = re.subn(r"^    build:\n(?:      .*\n)+", "", source, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit(f"{name}: expected one source build section")
+    header = "# Linux archive: use a matching prebuilt Go image. See docs/user/README.md.\n"
+    (package / name).write_text(header + runtime, encoding="utf-8")
+
+
+def source_link(match):
+    target, separator, fragment = match[1].partition("#")
+    path = (page.parent / target).resolve()
+    if path.exists():
+        return match[0]
+    relative = path.relative_to(package)
+    kind = "tree" if relative.is_dir() else "blob"
+    return f"](https://github.com/oai404iao/ai_gateway/{kind}/{revision}/{relative}{separator}{fragment})"
+
+
+for page in [*package.glob("README*.md"), *(package / "docs").rglob("*.md")]:
+    text = page.read_text(encoding="utf-8")
+    page.write_text(re.sub(r"\]\(([^:)\s]+)\)", source_link, text), encoding="utf-8")
+PY
 
 mkdir -p "$output_dir"
 archive="$output_dir/${archive_base}.tar.gz"

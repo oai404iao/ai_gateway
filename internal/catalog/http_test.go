@@ -4,21 +4,18 @@ package catalog
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/billing"
+	"github.com/oai404iao/ai_gateway/internal/forwarding"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func check(t *testing.T, err error) {
@@ -29,28 +26,17 @@ func check(t *testing.T, err error) {
 }
 
 func TestSQLiteCatalog(t *testing.T) {
-	dir := t.TempDir()
-	check(t, os.Chmod(dir, 0700))
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(dir, "test.sqlite"))
-	check(t, err)
-	defer db.Close()
-	testCatalog(t, db, true)
+	testCatalog(t, testutil.SQLite(t), true)
+}
+
+func TestPostgresCatalog(t *testing.T) {
+	testCatalog(t, testutil.Postgres(t), false)
 }
 
 func testCatalog(t *testing.T, db *sql.DB, sqlite bool) {
-	dir := t.TempDir()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	check(t, err)
-	private, err := x509.MarshalPKCS8PrivateKey(priv)
-	check(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	check(t, err)
-	cfg := auth.Config{Issuer: "gateway", Audience: "console", KeyID: "test", SigningKeyPath: filepath.Join(dir, "private.pem"), VerificationKeyPath: filepath.Join(dir, "public.pem"), AccessTokenTTLSeconds: 900, RefreshTokenTTLSeconds: 3600}
-	check(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600))
-	check(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
+	cfg := testutil.AuthConfig(t)
 	check(t, auth.BootstrapAdmin(t.Context(), db, sqlite, "owner@example.test", "Owner", "correct horse battery"))
-	svc, err := auth.New(db, sqlite, cfg)
-	check(t, err)
+	svc := testutil.Auth(t, db, sqlite, cfg)
 	mux := http.NewServeMux()
 	svc.Register(mux)
 	reloads := 0
@@ -89,6 +75,7 @@ func testCatalog(t *testing.T, db *sql.DB, sqlite bool) {
 		strings.Replace(create, "1.25", "0.0000000000001", 1),
 		strings.Replace(create, "1.25", "900000000000", 1),
 		strings.Replace(create, "priority", "Bad Tier", 1),
+		strings.Replace(create, "priority", "auto", 1),
 		strings.Replace(create, `"service_tiers":`, `"client_capabilities":{"context_window":0},"service_tiers":`, 1),
 		strings.Replace(create, `"service_tiers":`, `"long_context_tiers":null,"service_tiers":`, 1),
 		strings.Replace(create, `{"source":"opaque-value"}`, `[]`, 1),
@@ -96,16 +83,19 @@ func testCatalog(t *testing.T, db *sql.DB, sqlite bool) {
 	} {
 		call("POST", "models", invalid, "", 422)
 	}
-	_, err = db.Exec(`INSERT INTO system_settings(setting_key,value) VALUES('forwarding_policy','{"request_retry":{"max_retries":101}}')`)
+	now := map[bool]string{true: "ag_now()", false: "now()"}[sqlite]
+	update := `UPDATE system_settings SET value=$1,updated_at=` + now + ` WHERE setting_key='forwarding_policy'`
+	_, err := db.Exec(update, strings.Replace(forwarding.Defaults(), `"max_retries": 1`, `"max_retries": 101`, 1))
 	check(t, err)
 	call("POST", "models", create, "", 422)
-	_, err = db.Exec(`DELETE FROM system_settings WHERE setting_key='forwarding_policy'`)
+	_, err = db.Exec(update, forwarding.Defaults())
 	check(t, err)
 	if w := call("GET", "models", "", "", 200); strings.TrimSpace(w.Body.String()) != "[]" || reloads != 0 {
 		t.Fatal("invalid pricing was saved")
 	}
 	var created mutation
-	check(t, json.Unmarshal(call("POST", "models", create, "", 201).Body.Bytes(), &created))
+	aboveDefaultLimit := create + strings.Repeat(" ", (256<<10)+1-len(create))
+	check(t, json.Unmarshal(call("POST", "models", aboveDefaultLimit, "", 201).Body.Bytes(), &created))
 	if uuid.Validate(created.ID) != nil || uuid.Validate(created.Correlation) != nil {
 		t.Fatal(created)
 	}
@@ -171,5 +161,18 @@ func testCatalog(t *testing.T, db *sql.DB, sqlite bool) {
 	check(t, db.QueryRow(`SELECT count(*) FROM audit_logs WHERE object_type='model'`).Scan(&count))
 	if count != 3 || reloads != 3 {
 		t.Fatal(count, reloads)
+	}
+}
+func TestTierAliasChangesAuthorization(t *testing.T) {
+	for _, pair := range [][2]string{{"priority", "fast"}, {"fast", "priority"}} {
+		policy := func(multiplier, extra string) billing.Advanced {
+			a, err := billing.ParseAdvanced([]byte(`{"service_tiers":[{"id":"` + pair[0] + `","multiplier":` + multiplier + `}` + extra + `]}`))
+			check(t, err)
+			return a
+		}
+		old := policy("2", "")
+		if !old.SameTierAccess(policy("3", "")) || old.SameTierAccess(policy("2", `,{"id":"`+pair[1]+`","enabled":false,"multiplier":2}`)) {
+			t.Fatal(pair)
+		}
 	}
 }

@@ -6,7 +6,7 @@ Console 是 React + TypeScript SPA。Vite 在开发时代理 Console API；生�
 
 ## 路由与交付
 
-`cmd/gateway/main.go` 只在 Console listener 上合并 API 与 UI。`/console/v1/*` 始终优先，未知 API 返回 JSON 404；非 API 的 `GET` / `HEAD` 导航才可能得到 SPA fallback。公共数据面既不提供 Console API，也不提供 UI。
+`cmd/gateway/startup.go` 只在 Console listener 上合并 API 与 UI。`/console/v1/*` 始终优先，未知 API 返回 JSON 404；非 API 的 `GET` / `HEAD` 导航才可能得到 SPA fallback。公共数据面既不提供 Console API，也不提供 UI。
 
 | 静态响应 | 缓存 |
 | --- | --- |

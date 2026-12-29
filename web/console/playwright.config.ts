@@ -1,13 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
-/**
- * Playwright end-to-end config for the Console SPA.
- *
- * The SPA is served by the Vite dev server. Console API calls (`/console/v1/*`)
- * are fulfilled at the network layer inside each spec (see `e2e/mock-api.ts`),
- * so these tests exercise the real browser SPA without requiring the Gateway
- * binary or PostgreSQL. Run with: pnpm --dir web/console e2e.
- */
+const viteConfig = "--config vite.e2e.config.ts";
+
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
@@ -28,7 +22,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "pnpm exec vite --config vite.e2e.config.ts",
+    command: process.env.CI
+      ? `pnpm exec vite build ${viteConfig} --mode development && pnpm exec vite preview ${viteConfig}`
+      : `pnpm exec vite ${viteConfig}`,
+    env: { NODE_ENV: "development" },
     url: "http://127.0.0.1:5174",
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type Config struct {
@@ -46,8 +47,8 @@ type window struct {
 	count int
 }
 
-func New(db *sql.DB, sqlite bool, cfg Config) (*Service, error) {
-	if db == nil || strings.TrimSpace(cfg.Issuer) == "" || strings.TrimSpace(cfg.Audience) == "" || strings.TrimSpace(cfg.KeyID) == "" || cfg.AccessTokenTTLSeconds <= 0 || cfg.RefreshTokenTTLSeconds <= cfg.AccessTokenTTLSeconds || cfg.RefreshTokenTTLSeconds > int64((1<<63-1)/time.Second) || cfg.AuthBodyBytes < 0 {
+func Prepare(cfg Config) (func(*sql.DB, bool) *Service, error) {
+	if strings.TrimSpace(cfg.Issuer) == "" || strings.TrimSpace(cfg.Audience) == "" || strings.TrimSpace(cfg.KeyID) == "" || cfg.AccessTokenTTLSeconds <= 0 || cfg.RefreshTokenTTLSeconds <= cfg.AccessTokenTTLSeconds || cfg.RefreshTokenTTLSeconds > int64((1<<63-1)/time.Second) || cfg.AuthBodyBytes < 0 {
 		return nil, errors.New("invalid console auth configuration")
 	}
 	if cfg.AuthBodyBytes == 0 {
@@ -57,7 +58,9 @@ func New(db *sql.DB, sqlite bool, cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{cfg: cfg, db: db, sqlite: sqlite, key: key, hashes: make(chan struct{}, 2), attempts: make(map[string]window)}, nil
+	return func(db *sql.DB, sqlite bool) *Service {
+		return &Service{cfg: cfg, db: db, sqlite: sqlite, key: key, hashes: make(chan struct{}, 2), attempts: make(map[string]window)}
+	}, nil
 }
 
 var errUnauthorized = errors.New("unauthorized")
@@ -83,7 +86,7 @@ func (u user) purpose() string {
 
 func (s *Service) stamp(t time.Time) any {
 	if s.sqlite {
-		return t.UTC().Format("2006-01-02T15:04:05.000000Z")
+		return t.UTC().Format(consolehttp.Micros)
 	}
 	return t.UTC()
 }

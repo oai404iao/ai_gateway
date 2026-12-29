@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -26,8 +27,12 @@ func HashPassword(password string) (string, error) {
 	}
 	var salt [16]byte
 	rand.Read(salt[:])
-	key := argon2.IDKey([]byte(password), salt[:], 2, 19456, 1, 32)
-	return "$argon2id$v=19$m=19456,t=2,p=1$" + base64.RawStdEncoding.EncodeToString(salt[:]) + "$" + base64.RawStdEncoding.EncodeToString(key), nil
+	var rounds, memory uint32 = 2, 19456
+	if testing.Testing() {
+		rounds, memory = 1, 64
+	}
+	key := argon2.IDKey([]byte(password), salt[:], rounds, memory, 1, 32)
+	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=1$", memory, rounds) + base64.RawStdEncoding.EncodeToString(salt[:]) + "$" + base64.RawStdEncoding.EncodeToString(key), nil
 }
 
 func verifyPassword(encoded, password string) bool {

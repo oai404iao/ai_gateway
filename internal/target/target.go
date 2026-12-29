@@ -42,7 +42,9 @@ func NormalizeBase(raw string) (string, error) {
 var token = regexp.MustCompile("^[!#$%&'*+.^_`|~A-Za-z0-9-]+$")
 var contract struct {
 	Headers struct {
-		Ignore []string `json:"ignore"`
+		Allow    []string `json:"allow"`
+		Prefixes []string `json:"allow_prefixes"`
+		Ignore   []string `json:"ignore"`
 	} `json:"client_headers"`
 }
 
@@ -58,7 +60,8 @@ func ValidHeader(name string) bool {
 	}
 	name = strings.ToLower(name)
 	switch name {
-	case "authorization", "host", "content-length", "content-encoding", "connection", "transfer-encoding", "accept-encoding", "proxy-authorization", "proxy-authenticate", "keep-alive", "te", "trailer", "upgrade", "proxy-connection", "content-type":
+	case "authorization", "host", "content-length", "content-encoding", "connection", "transfer-encoding", "accept-encoding", "proxy-authorization", "proxy-authenticate", "keep-alive", "te", "trailer", "upgrade", "proxy-connection", "content-type",
+		"openai-service-tier", "x-codex-routing-hint", "x-original-url", "x-rewrite-url":
 		return false
 	}
 	return !strings.HasPrefix(name, "sec-websocket-") && !slices.Contains(contract.Headers.Ignore, name)

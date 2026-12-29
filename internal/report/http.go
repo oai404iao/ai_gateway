@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type object = map[string]any
@@ -37,44 +38,38 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) 
 
 func register(m *http.ServeMux, authenticate func(*http.Request) (auth.Principal, error), s service) {
 	add := func(path string, admin bool, allowed string, handler func(query) (any, error)) {
+		require := auth.RequireSession
+		if admin {
+			require = auth.RequireAdmin
+		}
 		m.HandleFunc("GET /console/v1/"+path, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Cache-Control", "no-store")
-			fail := func(code int, msg string) { w.WriteHeader(code); _ = json.NewEncoder(w).Encode(object{"error": msg}) }
-			p, err := authenticate(r)
-			if errors.Is(err, auth.ErrPasswordChangeRequired) {
-				fail(403, err.Error())
+			fail := func(code int, msg string) { consolehttp.Error(w, code, msg) }
+			p, admitted := require(w, r, authenticate)
+			if !admitted {
 				return
 			}
-			if err != nil || p.UserID == "" {
-				fail(401, "unauthorized")
-				return
-			}
-			if admin && p.Role != "admin" {
-				fail(403, "forbidden")
-				return
-			}
+
 			params, err := url.ParseQuery(r.URL.RawQuery)
 			if err != nil {
-				fail(400, "invalid query")
+				fail(422, "invalid query")
 				return
 			}
 			for k, v := range params {
 				if len(v) != 1 || !slices.Contains(strings.Fields(allowed), k) {
-					fail(400, "invalid query")
+					fail(422, "invalid query")
 					return
 				}
 				if strings.HasSuffix(k, "_id") && uuid.Validate(v[0]) != nil {
-					fail(400, "invalid query")
+					fail(422, "invalid query")
 					return
 				}
 			}
 			result, err := handler(query{r, params, p.UserID, admin})
 			switch err {
 			case nil:
-				_ = json.NewEncoder(w).Encode(result)
+				consolehttp.Write(w, 200, result)
 			case invalid:
-				fail(400, err.Error())
+				fail(422, err.Error())
 			case validation:
 				fail(422, err.Error())
 			case sql.ErrNoRows:
@@ -96,7 +91,7 @@ func register(m *http.ServeMux, authenticate func(*http.Request) (auth.Principal
 	add("system/statistics/costs", true, rangeParams+" granularity api_key_id user_id channel_id", s.cost)
 }
 
-func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000Z") }
+func stamp(t time.Time) string { return t.UTC().Format(consolehttp.Micros) }
 func (q query) limit() (int, error) {
 	if !q.Has("limit") {
 		return 50, nil
@@ -158,7 +153,7 @@ func read(rows *sql.Rows) ([]object, error) {
 			case []byte:
 				val = string(x)
 			case int64:
-				if k == "peak_pricing" {
+				if k == "peak_pricing" || k == "allow_extra_credits" {
 					val = x != 0
 				}
 			}

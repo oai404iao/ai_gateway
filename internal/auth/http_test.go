@@ -3,21 +3,18 @@ package auth_test
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/oai404iao/ai_gateway/internal/auth"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 const loginBody = `{"email":"Owner@example.test","password":"correct horse battery"}`
@@ -38,30 +35,20 @@ type fixture struct {
 
 func setup(t *testing.T) fixture {
 	t.Helper()
-	data := t.TempDir()
-	check(t, os.Chmod(data, 0700))
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(data, "gateway.sqlite"))
-	check(t, err)
-	t.Cleanup(func() { db.Close() })
+	db := testutil.SQLite(t)
 	hash, err := auth.HashPassword("correct horse battery")
 	check(t, err)
 	_, err = db.Exec(`INSERT INTO users(id,email,display_name,password_hash,status,role,auth_version,password_change_required,balance_amount,created_at,updated_at) VALUES($1,'owner@example.test','Owner',$2,'active','admin',1,FALSE,'1.234','2025-01-01T00:00:00.000000Z','2025-01-01T00:00:00.000000Z')`, userID, hash)
 	check(t, err)
-	pub, priv, err := ed25519.GenerateKey(nil)
+	cfg := testutil.AuthConfig(t)
+	data, err := os.ReadFile(cfg.VerificationKeyPath)
 	check(t, err)
-	dir := t.TempDir()
-	private, err := x509.MarshalPKCS8PrivateKey(priv)
+	pub, err := jwt.ParseEdPublicKeyFromPEM(data)
 	check(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	check(t, err)
-	cfg := auth.Config{Issuer: "gateway", Audience: "console", KeyID: "test", SigningKeyPath: filepath.Join(dir, "secret.pem"), VerificationKeyPath: filepath.Join(dir, "public.pem"), AccessTokenTTLSeconds: 900, RefreshTokenTTLSeconds: 3600}
-	check(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600))
-	check(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
-	service, err := auth.New(db, true, cfg)
-	check(t, err)
+	service := testutil.Auth(t, db, true, cfg)
 	mux := http.NewServeMux()
 	service.Register(mux)
-	return fixture{db, mux, pub}
+	return fixture{db, mux, pub.(ed25519.PublicKey)}
 }
 
 type session struct {

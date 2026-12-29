@@ -1,19 +1,27 @@
-# 网关与连接器的转发边界
+# 网关与供应商的转发边界
 
-> 状态：当前。旧版同进程方案见[历史决策](../adr/connector-host-boundary.md)。
+> 状态：当前。
 
-客户端操作决定请求校验、权限和选路。接入决定上游地址、代理和连接器。普通 OpenAI 兼容上游使用 `general`。字段差异优先使用[受限变换](transform-dsl.md)。Codex 的身份、隐私和供应商协议由[外部连接器](connector-plugins.md)实现，不在 Go 中复制一套规则。
-
-## 逻辑请求
-
-[HTTP 入口](../../internal/relay/forward.go) 与 [WS 入口](../../internal/relay/websocket.go) 使用同一个[路由快照](../../internal/routing/snapshot.go)。网关先验证 Key、权限和限额，再筛选请求字段。按模型校验 `service_tier` 后才能写入意图和确定价格。未能持久预留终态空间时，网关拒绝请求，不派发给上游。
+客户端操作决定请求校验和选路。接入决定上游地址、代理、供应商和传输方式。普通字段差异用[受限变换](transform-dsl.md)处理。认证、隐私和协议解析由[内置供应商](connector-plugins.md)实现。
 
 ## 候选与派发
 
-每次尝试都从过滤后的原始请求开始。网关写入候选的上游模型，应用模板和能力覆盖。`general` 由 Go 直接发出请求。Codex 使用私有连接传输请求、授权目标和凭证，由 Rust 完成最终适配并连接上游。配置代理时不能因代理连接失败而改用直连。
+[逻辑请求](architecture.md#从请求到上游)通过财务准入后，各次尝试共用请求 UUID。每次都从过滤后的原始请求开始，写入候选的上游模型，依次应用模板和能力覆盖。供应商准备请求，网关[复核目标和请求头](../../internal/relay/dispatch.go)，取得本次派发许可后才交给传输。配置代理时不能因连接失败改用直连。
 
-普通 HTTP 只有在向客户端提交响应前才能按策略改选候选。所有尝试共用逻辑请求 UUID。图片请求和 Codex 请求不自动重发。WS 每条 `response.create` 重新验证权限。续接必须命中原来的上游连接、授权身份与请求上下文，不能只按模型复用。详见[连接池](../../internal/ws/pool.go)。
+[重试策略](../../internal/relay/retry.go)区分准备失败、确认未发送、发送结果未知和收到响应。准备阶段只有明确判定候选不可用（`provider.ErrUnavailable`）时，才可另选候选，不消耗发送预算。普通 HTTP 确认未发送或收到配置允许重试的错误状态码时，还要检查供应商策略、请求体能否回放、会话绑定和剩余预算。按状态码重试可能导致上游重复收费。
 
-## 响应和计费
+发送结果未知、已向客户端提交响应或进入断连收尾后，不再换路。图片和 Codex 请求派发后不自动重发。WS 续接必须命中原上游连接、授权身份与请求上下文，见[连接池](../../internal/ws/pool.go)。
 
-[观测器](usage-normalization.md) 读取显示变换前的内容。[响应处理](connector-response-adapters.md) 不能改变计量事实。SSE 的成功终态通过变换并写给客户端后即可记录，不必等待 EOF。上游稍后断开不会覆盖已记录的成功终态。计量、结算与日志查询的提交边界见[日志耐久化](request-log-durability.md)。
+## 响应处理顺序
+
+1. [HTTP 转发器](../../internal/relay/delivery.go)在提交下游响应头前移除不应转发的头并执行响应头规则。正文按上游的内容编码解码，供应商的[观测器](usage-normalization.md)先读取未经显示变换的字节。
+2. [展示层](../../internal/upstream/presentation.go)按完整 SSE 事件执行规则，在支持的 Responses 输出中移除 `usage.attribution`。[WebSocket](../../internal/ws/relay.go) 先观察上游消息，再执行事件变换。变换必须保留事件类型和响应身份。网关不把展示结果送回观测器。
+3. SSE 成功终态通过变换并写给客户端后，无需等待上游 EOF。流中断时不能合成完成事件。展示变换失败会影响交付结果，但不会改写已观察到的用量。用量缺失也不能把合法响应改成协议错误。见[计量与结算](independent-metering.md)。
+
+## 验证
+
+```sh
+go test ./internal/transform ./internal/upstream ./internal/ws ./internal/relay
+```
+
+可选 Rust 传输的测试见[传输验收](connector-plugins.md#验收边界)。

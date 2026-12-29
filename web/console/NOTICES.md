@@ -34,12 +34,11 @@ artifact. See <https://www.mozilla.org/en-US/MPL/2.0/>.
 ## UI component and icon provenance
 
 The source files in `src/components/ui/` were initially added through the
-shadcn/ui CLI and are maintained as project source. Their upstream MIT
-attribution is preserved in the generated third-party materials.
+shadcn/ui CLI and are maintained as project source. Copyright (c) 2023 shadcn.
+The [upstream MIT license](https://github.com/shadcn-ui/ui/blob/main/LICENSE.md)
+is included as [LICENSES/shadcn-ui-MIT.txt](../../LICENSES/shadcn-ui-MIT.txt)
+and listed in the generated `THIRD_PARTY_NOTICES.md`.
 
 `src/components/ui/frame.tsx` is adapted from the [coss ui Frame](https://coss.com/ui/docs/components/frame), © 2025 coss.com and Origin UI. Its MIT notice is included in `public/coss-ui-LICENSE.txt` and copied into `dist/`.
 
-`public/favicon.svg` and the custom symbols in `public/icons.svg` are
-project-owned artwork. Brand names and marks depicted by social-media symbols
-remain the property of their respective owners; use is nominative and does not
-grant trademark rights.
+`public/favicon.svg` is project-owned artwork.

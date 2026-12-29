@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"reflect"
 	"slices"
@@ -12,6 +13,11 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/maintenance"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 type queryer interface {
@@ -34,34 +40,19 @@ func loadProxy(ctx context.Context, db queryer, sqlite bool, id string) (proxy, 
 
 type importData struct {
 	settings
-	ID       string  `json:"id_token"`
-	Access   string  `json:"access_token"`
-	Refresh  string  `json:"refresh_token"`
-	Account  *string `json:"account_id"`
-	User     *string `json:"user_id"`
-	identity struct {
-		Email   *string `json:"email"`
-		Account *string `json:"account_id"`
-		User    *string `json:"user_id"`
-		Plan    *string `json:"plan_type"`
-		Fedramp bool    `json:"is_fedramp"`
-	}
-	expiry  *time.Time
-	models  []string
-	base    string
-	start   time.Time
-	network proxy
-}
-
-func resolve(claim, provided *string) (*string, error) {
-	if provided == nil {
-		return claim, nil
-	}
-	s := strings.TrimSpace(*provided)
-	if s == "" || len(s) > 300 || strings.IndexFunc(s, unicode.IsControl) >= 0 || claim != nil && s != *claim {
-		return nil, invalid
-	}
-	return &s, nil
+	Provider string          `json:"provider_kind"`
+	Data     json.RawMessage `json:"provider_data"`
+	ID       string          `json:"id_token"`
+	Access   string          `json:"access_token"`
+	Refresh  string          `json:"refresh_token"`
+	Account  *string         `json:"account_id"`
+	User     *string         `json:"user_id"`
+	tokens   provider.Tokens
+	adapter  provider.Provider
+	models   []string
+	base     string
+	start    time.Time
+	network  proxy
 }
 
 func (h handler) prepare(ctx context.Context, raw []byte) (*importData, error) {
@@ -76,44 +67,39 @@ func (h handler) prepare(ctx context.Context, raw []byte) (*importData, error) {
 	if !c.valid() || c.Access == "" || c.Refresh == "" || strings.IndexFunc(c.Access+c.Refresh+c.ID, unicode.IsControl) >= 0 {
 		return nil, invalid
 	}
-	if h.child == nil {
+	p, ok := builtin.From(ctx).Lookup(c.Provider)
+	if !ok {
+		return nil, invalid
+	}
+	importer, ok := p.Provider().(provider.CredentialImporter)
+	if !ok {
+		return nil, invalid
+	}
+	c.base = p.Descriptor().DefaultBase
+	target := p.Target(provider.Import)
+	u, err := url.Parse(target)
+	if err != nil || u.Hostname() == "" || c.base == "" {
 		return nil, unavailable
 	}
-	if c.ID == "" {
-		c.ID = c.Access
+	declared := provider.Identity{Account: c.Account, User: c.User}
+	tokens := provider.Tokens{Access: &c.Access, Refresh: &c.Refresh, Identity: declared}
+	if c.ID != "" {
+		tokens.ID = &c.ID
 	}
-	var ep struct {
-		Base string `json:"responses_base_url"`
+	if c.Data == nil && (c.Account != nil || c.User != nil) {
+		c.Data, _ = json.Marshal(map[string]*string{"account_id": c.Account, "user_id": c.User})
 	}
-	call := h.child.Control
-	if call(ctx, "oauth.endpoints/v1", struct{}{}, &ep) != nil {
-		return nil, upstream
-	}
-	u, err := url.Parse(ep.Base)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, upstream
-	}
-	c.base = ep.Base
-	if call(ctx, "parse_identity", map[string]string{"token": c.ID}, &c.identity) != nil || call(ctx, "parse_expiration", map[string]string{"token": c.Access}, &c.expiry) != nil {
-		return nil, invalid
-	}
-	if c.Account, err = resolve(c.identity.Account, c.Account); err != nil {
-		return nil, err
-	}
-	if c.User, err = resolve(c.identity.User, c.User); err != nil {
-		return nil, err
-	}
-	if c.Account == nil && c.User == nil {
-		return nil, invalid
-	}
-	var network any
+	var network *routing.Proxy
 	if c.Proxy != nil {
 		p, err := loadProxy(ctx, h.db, h.sqlite, *c.Proxy)
-		if err != nil || !p.Enabled {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if !p.Enabled {
 			return nil, invalid
 		}
 		c.network = p
-		network = map[string]any{"url": p.URL, "username": p.Username, "password": p.Password}
+		network = &routing.Proxy{URL: p.URL, Username: p.Username, Password: p.Password}
 		host := strings.ToLower(u.Hostname())
 		for _, rule := range p.Hosts {
 			rule = strings.ToLower(strings.TrimSuffix(rule, "."))
@@ -123,72 +109,136 @@ func (h handler) prepare(ctx context.Context, raw []byte) (*importData, error) {
 			}
 		}
 	}
-	meta := map[string]any{"access_token": c.Access, "account_id": c.Account, "is_fedramp": c.identity.Fedramp}
-	if err = h.child.ControlProxy(ctx, "models", meta, network, &c.models); err != nil || len(c.models) == 0 {
+	settings, err := maintenance.Settings(ctx, h.db, c.Provider)
+	if err != nil {
+		if errors.Is(err, provider.ErrInvalid) || errors.Is(err, routing.ErrInvalidConfig) {
+			return nil, unavailable
+		}
+		return nil, err
+	}
+	sender, err := h.network.Open(ctx, h.db, network, target)
+	if err != nil {
+		if errors.Is(err, provider.ErrInvalid) || errors.Is(err, routing.ErrInvalidConfig) {
+			return nil, unavailable
+		}
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	result, err := importer.Import(ctx, sender, provider.ImportInput{Tokens: tokens, ProviderData: c.Data, Settings: settings})
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if errors.Is(err, provider.ErrInvalid) {
+			return nil, invalid
+		}
 		return nil, upstream
+	}
+	t := result.Tokens
+	if t.Access == nil || t.Refresh == nil || *t.Access == "" || *t.Refresh == "" {
+		return nil, invalid
+	}
+	if !t.Identity.MatchesDeclared(declared) {
+		return nil, invalid
+	}
+	if t.ProviderData == nil {
+		t.ProviderData = json.RawMessage(`{}`)
+	}
+	c.tokens, c.adapter = t, p.Provider()
+	_, err = provider.ParseCredentialData(c.adapter, t.ProviderData)
+	if err != nil {
+		return nil, invalid
+	}
+	c.models = result.Models
+	if c.models == nil {
+		c.models = []string{}
 	}
 	return c, nil
 }
 
 func (x mutation) stamp(t time.Time) any {
 	if x.sqlite {
-		return t.UTC().Format("2006-01-02T15:04:05.000000Z")
+		return t.UTC().Format(consolehttp.Micros)
 	}
 	return t.UTC()
 }
 
-func (x mutation) save(c *importData) (string, bool, error) {
-	if c.Proxy != nil {
-		p, err := loadProxy(x.ctx, x.tx, x.sqlite, *c.Proxy)
-		if err != nil || !p.Enabled || !reflect.DeepEqual(p, c.network) {
-			return "", false, conflict
-		}
+type storedImport struct {
+	id, scope  string
+	generation int64
+	settings
+}
+
+func (x mutation) lookup(c *importData) (storedImport, error) {
+	identity := c.tokens.Identity
+	if identity.Account == nil && identity.User == nil {
+		return storedImport{}, nil
 	}
 	lock := " FOR UPDATE OF c,u"
 	if x.sqlite {
 		lock = ""
 	}
-	rows, err := x.tx.QueryContext(x.ctx, `SELECT c.channel_id,c.refresh_generation,c.enabled,c.user_id,u.allowed_base_urls,c.email,c.label,c.proxy_id,c.quota_threshold_percent`+liveRows+` AND c.account_id IS NOT DISTINCT FROM $1`+lock, c.Account)
+	rows, err := x.tx.QueryContext(x.ctx, `SELECT c.credential_id,c.refresh_generation,u.enabled,c.user_id,u.allowed_base_urls,c.email,c.label,c.proxy_id,u.quota_threshold_percent`+liveRows+` AND c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2`+lock, identity.Account, c.Provider)
+	if err != nil {
+		return storedImport{}, err
+	}
+	defer rows.Close()
+	var records []storedImport
+	var candidates []maintenance.IdentityCandidate
+	for rows.Next() {
+		var v storedImport
+		var candidate maintenance.IdentityCandidate
+		if err := rows.Scan(&v.id, &v.generation, &v.Enabled, &candidate.User, &v.scope, &candidate.Email, &v.Label, &v.Proxy, &v.Threshold); err != nil {
+			return storedImport{}, err
+		}
+		records = append(records, v)
+		candidates = append(candidates, candidate)
+	}
+	if err := rows.Err(); err != nil {
+		return storedImport{}, err
+	}
+	i, err := maintenance.IdentityMatch(identity.User, identity.Email, candidates)
+	if err != nil {
+		return storedImport{}, conflict
+	}
+	if i < 0 {
+		return storedImport{}, nil
+	}
+	row := records[i]
+	var allowed []string
+	if json.Unmarshal([]byte(row.scope), &allowed) != nil || !slices.Contains(allowed, c.base) {
+		return storedImport{}, conflict
+	}
+	previous := provider.Identity{Account: identity.Account, User: candidates[i].User}
+	c.tokens, err = provider.MergeIdentity(c.adapter, previous, c.tokens)
+	if err != nil {
+		return storedImport{}, conflict
+	}
+	return row, nil
+}
+
+func (x mutation) save(c *importData) (string, bool, error) {
+	if c.Proxy != nil {
+		p, err := loadProxy(x.ctx, x.tx, x.sqlite, *c.Proxy)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", false, err
+		}
+		if !p.Enabled || !reflect.DeepEqual(p, c.network) {
+			return "", false, conflict
+		}
+	}
+	old, err := x.lookup(c)
 	if err != nil {
 		return "", false, err
 	}
-	defer rows.Close()
-	var id string
-	var generation int64
-	var old settings
-	for rows.Next() {
-		var candidate, scope string
-		var gen int64
-		var user, email *string
-		var s settings
-		if err = rows.Scan(&candidate, &gen, &s.Enabled, &user, &scope, &email, &s.Label, &s.Proxy, &s.Threshold); err != nil {
-			return "", false, err
-		}
-		if c.User != nil && user != nil && *user != *c.User {
-			continue
-		}
-		if user == nil || c.User == nil {
-			if email == nil || c.identity.Email == nil || !strings.EqualFold(*email, *c.identity.Email) {
-				return "", false, conflict
-			}
-		}
-		var allowed []string
-		if id != "" || json.Unmarshal([]byte(scope), &allowed) != nil || !slices.Contains(allowed, c.base) {
-			return "", false, conflict
-		}
-		id, generation, old = candidate, gen, s
-	}
-	if err = rows.Err(); err != nil {
-		return "", false, err
-	}
+	t := c.tokens
+	id := old.id
 	models, _ := json.Marshal(c.models)
 	scope, _ := json.Marshal([]string{c.base})
 	var expiry any
-	if c.expiry != nil {
-		expiry = x.stamp(*c.expiry)
+	if t.Expiry != nil {
+		expiry = x.stamp(*t.Expiry)
 	}
 	created := id == ""
 	if created {
@@ -196,20 +246,20 @@ func (x mutation) save(c *importData) (string, bool, error) {
 	} else {
 		c.Enabled = old.Enabled
 	}
-	args := []any{c.Label, c.Enabled, c.Threshold, c.Proxy, c.identity.Email, c.identity.Plan, c.identity.Fedramp, c.ID, c.Access, c.Refresh, expiry, string(models), c.User, id}
+	args := []any{c.Label, c.Proxy, t.Identity.Email, t.Identity.Plan, t.ID, t.Access, t.Refresh, expiry, string(models), t.Identity.User, string(t.ProviderData), id}
 	action := "create"
 	var before any = struct{}{}
 	if created {
-		err = x.one(`INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,enabled,connector_kind) VALUES($1,$2,'codex_oauth',$3,$4,'codex')`, id, c.Label, string(scope), c.Enabled)
+		err = x.one(`INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,enabled,provider_kind,quota_threshold_percent) VALUES($1,$2,'oauth',$3,$4,$5,$6)`, id, c.Label, string(scope), c.Enabled, c.Provider, c.Threshold)
 		if err == nil {
-			err = x.one(`INSERT INTO codex_oauth_credentials(label,enabled,quota_threshold_percent,proxy_id,email,plan_type,is_fedramp,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,channel_id,account_id,last_refreshed_at,runtime_status,plugin_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,`+x.now+`,CASE WHEN $2 THEN 'active' ELSE 'disabled' END,'codex')`, append(args, c.Account)...)
+			err = x.one(`INSERT INTO oauth_credentials(label,proxy_id,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,account_id,last_refreshed_at,provider_kind) VALUES($1,$2,$3,$4,coalesce($5,''),$6,$7,$8,$9,$10,$11,$12,$13,`+x.now+`,$14)`, append(args, t.Identity.Account, c.Provider)...)
 		}
 	} else {
-		before = old
+		before = old.settings
 		action = "update"
-		err = x.one(`UPDATE upstream_credentials SET name=$1,revision=$2,updated_at=`+x.now+` WHERE id=$3 AND deleted_at IS NULL`, c.Label, uuid.NewString(), id)
+		err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,updated_at=`+x.now+` WHERE id=$3 AND deleted_at IS NULL`, c.Label, c.Threshold, id)
 		if err == nil {
-			err = x.one(`UPDATE codex_oauth_credentials SET label=$1,enabled=$2,quota_threshold_percent=$3,proxy_id=$4,email=$5,plan_type=$6,is_fedramp=$7,id_token=$8,access_token=$9,refresh_token=$10,access_token_expires_at=$11,available_models=$12,user_id=COALESCE($13,user_id),refresh_generation=refresh_generation+1,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,updated_at=`+x.now+`,last_refreshed_at=`+x.now+`,runtime_status=`+statusPrefix+statusQuota+` WHERE channel_id=$14 AND refresh_generation=$15 AND last_refreshed_at <= $16 AND deleted_at IS NULL`, append(args, generation, x.stamp(c.start))...)
+			err = x.one(`UPDATE oauth_credentials SET label=$1,proxy_id=$2,email=$3,plan_type=$4,id_token=coalesce($5,''),access_token=$6,refresh_token=$7,access_token_expires_at=$8,available_models=$9,user_id=$10,provider_data=$11,refresh_generation=refresh_generation+1,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,updated_at=`+x.now+`,last_refreshed_at=`+x.now+`,refresh_state='idle' WHERE credential_id=$12 AND refresh_generation=$13 AND last_refreshed_at <= $14 AND deleted_at IS NULL`, append(args, old.generation, x.stamp(c.start))...)
 		}
 	}
 	if err != nil {

@@ -8,11 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,65 +19,52 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/maintenance"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
-type mockChild struct {
-	digest    string
-	exchanges atomic.Int32
-	fail      bool
+func jwt(claims string) string {
+	return "fixture." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".test"
 }
-
-func (m *mockChild) Digest() string { return m.digest }
-func (m *mockChild) ControlProxy(ctx context.Context, command string, metadata, proxy, out any) error {
-	var result any
-	switch command {
-	case "oauth.endpoints/v1":
-		result = map[string]string{"issuer": "https://issuer.example.test/", "responses_base_url": "https://api.example.test/allowed"}
-	case "oauth.authorize_url/v1":
-		args := metadata.(map[string]string)
-		result = "https://issuer.example.test/authorize?code_challenge_method=S256&state=" + args["state"] + "&code_challenge=" + args["challenge"]
-	case "oauth.parse_callback/v1":
-		u, _ := url.Parse(metadata.(map[string]string)["url"])
-		result = map[string]string{"state": u.Query().Get("state"), "code": u.Query().Get("code")}
-	case "oauth.exchange/v1":
-		n := m.exchanges.Add(1)
-		if m.fail {
-			return errors.New("secret response")
-		}
-		result = map[string]string{"access_token": fmt.Sprintf("secret-access-%d", n), "refresh_token": "secret-refresh", "id_token": "secret-id"}
-	case "parse_identity":
-		result = map[string]string{"user_id": "test-user", "account_id": "workspace"}
-	case "parse_expiration":
-		result = time.Now().UTC().Add(time.Hour)
-	case "models":
-		result = []string{"mock-model"}
-	default:
-		return errors.New("unexpected command")
-	}
-	b, _ := json.Marshal(result)
-	return json.Unmarshal(b, out)
+func response(data any) (*http.Response, error) {
+	b, err := json.Marshal(data)
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(b)))}, err
 }
-
 func TestFlowSQLite(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(dir, "gateway.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	testFlow(t, db, true)
+	testFlow(t, testutil.SQLite(t), true)
 }
 func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	t.Helper()
 	admin := auth.Principal{UserID: uuid.NewString(), SessionID: uuid.NewString(), Role: "admin", AuthVersion: 1}
-	child := &mockChild{digest: "generation1"}
+	var exchanges atomic.Int32
+	var fail bool
+	claims := `{"sub":"test-user","email":"user@example.test","https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
+	network := maintenance.Network{Send: func(o transport.Options, r *http.Request) (*http.Response, error) {
+		if o.Kind != "go" || o.Proxy != nil {
+			t.Error("expected independent Go maintenance")
+		}
+		switch r.URL.Path {
+		case "/oauth/token":
+			n := exchanges.Add(1)
+			if r.Method != "POST" || r.FormValue("grant_type") != "authorization_code" || r.FormValue("code") != "code" || r.FormValue("code_verifier") == "" {
+				t.Error("invalid exchange")
+			}
+			if fail {
+				return nil, errors.New("secret response")
+			}
+			return response(map[string]string{"access_token": jwt(fmt.Sprintf(`{"n":%d}`, n)), "refresh_token": "secret-refresh", "id_token": jwt(claims)})
+		case "/backend-api/codex/models":
+			if r.Header.Get("ChatGPT-Account-ID") != "workspace" || r.URL.Query().Get("client_version") == "" {
+				t.Error("invalid discovery")
+			}
+			return response(map[string]any{"models": []map[string]string{{"slug": "mock-model"}}})
+		}
+		return nil, errors.New("unexpected route")
+	}}
 	principal := admin
 	var reloaded atomic.Int32
-	h := handler{db: db, sqlite: sqlite, authenticate: func(*http.Request) (auth.Principal, error) { return principal, nil }, child: child, reload: func(context.Context) error { reloaded.Add(1); return nil }}
+	h := handler{db: db, sqlite: sqlite, authenticate: func(*http.Request) (auth.Principal, error) { return principal, nil }, network: network, reload: func(context.Context) error { reloaded.Add(1); return nil }}
 	mux := http.NewServeMux()
 	h.register(mux)
 	if _, err := db.Exec(`INSERT INTO users(id,display_name,status,role,user_group_id) VALUES($1,'Owner','active','admin','00000000-0000-0000-0000-000000000102')`, admin.UserID); err != nil {
@@ -106,6 +92,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 		}
 		return result
 	}
+	const route = "/console/v1/routing/upstream-credentials/codex/oauth/flows"
 	const label = `{"label":"test"}`
 	start := func() (string, string) {
 		t.Helper()
@@ -114,7 +101,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 		u, _ := url.Parse(r["authorization_url"])
 		var verifier string
 		var hash []byte
-		if err := db.QueryRow(`SELECT code_verifier,state_hash FROM codex_oauth_flows WHERE id=$1`, id).Scan(&verifier, &hash); err != nil {
+		if err := db.QueryRow(`SELECT code_verifier,state_hash FROM oauth_flows WHERE id=$1`, id).Scan(&verifier, &hash); err != nil {
 			t.Fatal(err)
 		}
 		digest := sha256.Sum256([]byte(verifier))
@@ -133,11 +120,10 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	principal.UserID = uuid.NewString()
 	expect(path, body, 410)
 	principal = admin
+	expect(strings.Replace(path, "/codex/", "/general/", 1), body, 410)
 	expect(path, strings.Replace(body, "state=", "state=wrong", 1), 422)
-	child.digest = "changed"
-	expect(path, body, 422)
-	child.digest = "generation1"
-	if child.exchanges.Load() != 0 {
+	expect(path, strings.Replace(body, "localhost", "example.test", 1), 422)
+	if exchanges.Load() != 0 {
 		t.Fatal("exchanged before verification")
 	}
 	created := expect(path, body, 201)
@@ -149,6 +135,10 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	if err := db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, created["id"]).Scan(&old); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`UPDATE upstream_credentials SET enabled=false,updated_at=`+h.now()+` WHERE id=$1`, created["id"]); err != nil {
+		t.Fatal(err)
+	}
+	claims = `{"email":"user@example.test","https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
 	stale, staleBody := start()
 	path, body = start()
 	updated := expect(path, body, 200)
@@ -157,29 +147,43 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 	expect(stale, staleBody, 409)
 	var generation int
-	var revision, access string
-	if err := db.QueryRow(`SELECT c.refresh_generation,u.revision,c.access_token FROM upstream_credentials u JOIN codex_oauth_credentials c ON c.channel_id=u.id WHERE u.id=$1`, created["id"]).Scan(&generation, &revision, &access); err != nil {
+	var revision, access, user string
+	var enabled bool
+	var raw []byte
+	if err := db.QueryRow(`SELECT c.refresh_generation,u.revision,c.access_token,c.user_id,c.provider_data,u.enabled FROM upstream_credentials u JOIN oauth_credentials c ON c.credential_id=u.id WHERE u.id=$1`, created["id"]).Scan(&generation, &revision, &access, &user, &raw, &enabled); err != nil {
 		t.Fatal(err)
 	}
-	if generation != 1 || revision == old || access != "secret-access-2" || reloaded.Load() != 2 {
+	var private struct {
+		User string `json:"user_id"`
+	}
+	if json.Unmarshal(raw, &private) != nil || private.User != "test-user" || user != private.User {
+		t.Fatal("partial reauthorization lost identity")
+	}
+	if enabled {
+		t.Fatal("reauthorization re-enabled a disabled credential")
+	}
+	if generation != 1 || revision == old || access != jwt(`{"n":2}`) || reloaded.Load() != 2 {
 		t.Fatal("stale credential or reload")
 	}
 	path, body = start()
-	child.fail = true
+	fail = true
 	expect(path, body, 502)
 	expect(path, body, 410)
-	child.fail = false
+	fail = false
 	path, body = start()
 	statuses := make(chan int, 2)
 	for range 2 {
 		go func() { status, _ := call(path, body); statuses <- status }()
 	}
 	a, b := <-statuses, <-statuses
-	if min(a, b) != 200 || max(a, b) != 410 || child.exchanges.Load() != 5 {
-		t.Fatalf("replay: %d %d %d", a, b, child.exchanges.Load())
+	if min(a, b) != 200 || max(a, b) != 410 || exchanges.Load() != 5 {
+		t.Fatalf("replay: %d %d %d", a, b, exchanges.Load())
 	}
+	claims = `{"https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
+	path, body = start()
+	expect(path, body, 409)
 	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_user_id=$1 AND object_type='codex_oauth_credential' AND CAST(after_redacted AS TEXT) NOT LIKE '%secret%'`, admin.UserID).Scan(&count); err != nil || count != 3 {
+	if err := db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_user_id=$1 AND object_type='oauth_credential' AND CAST(after_redacted AS TEXT) NOT LIKE '%secret%'`, admin.UserID).Scan(&count); err != nil || count != 3 {
 		t.Fatalf("audit: %d %v", count, err)
 	}
 }

@@ -350,9 +350,7 @@ function ApiKeyDetail({
               <header>
                 <h2 className="text-lg font-semibold tracking-tight">{t("Details")}</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {t(
-                    "Channel authorization covers all capabilities. Permissions are fixed at creation.",
-                  )}
+                  {t("Valid keys can list visible models and request authorized models.")}
                 </p>
               </header>
               <dl className="grid min-w-0 grid-cols-2 gap-4">
@@ -363,7 +361,6 @@ function ApiKeyDetail({
                 />
                 <DetailField label={t("Status")} value={<StatusBadge value={key.status} />} />
                 <DetailField label={t("Expires")} value={formatExpiry(key.expires_at)} />
-                <DetailField label={t("Permissions")} value={formatList(key.permissions)} />
                 <DetailField label={t("Channel groups")} value={formatList(allowedGroupNames)} />
                 <DetailField
                   label={t("Logical channels")}

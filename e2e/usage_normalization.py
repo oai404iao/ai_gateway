@@ -46,7 +46,7 @@ def verify_usage_settlement(data, key_id, baseline, capability_id):
               and log["channel_id"] == capability_id and log["api_operation"] == "responses",
               "usage normalization route log mismatch")
         check(all(log[field] == value for field, value in CANONICAL.items()),
-              "connector/interface canonical usage mismatch")
+              "provider/interface canonical usage mismatch")
         check(Decimal(log["cost_amount"]) == Decimal("0.000006"), "usage normalization cost mismatch")
     cost = Decimal("0.000012")
     me = request(data["console"], "/console/v1/me", token=data["token"])[0]
@@ -65,7 +65,7 @@ def exercise_usage_normalization(resources, data):
     with UsageUpstream() as upstream:
         group, _ = api("/routing/groups", "POST", {"name": "usage-parser", "enabled": True})
         access, _ = api("/routing/accesses", "POST", {
-            "name": "usage-parser", "connector_kind": "general",
+            "name": "usage-parser", "provider_kind": "general", "transport_kind": data["transport"],
             "base_url": upstream.url, "enabled": True})
         channel, _ = api("/routing/logical-channels", "POST", {
             "group_id": group["id"], "access_id": access["id"], "name": "usage-parser",
@@ -87,7 +87,7 @@ def exercise_usage_normalization(resources, data):
                               "candidates": [{"capability_id": capability["id"],
                                               "upstream_model": "usage-wire", "weight": 1}]}]})
         key, _ = api("/api-keys", "POST", {
-            "user_id": data["user_id"], "name": "usage-normalization", "permissions": ["proxy"],
+            "user_id": data["user_id"], "name": "usage-normalization",
             "allowed_group_ids": [group["id"]], "allowed_channel_ids": []})
         resources.secret_values.append(key["secret"])
         scenarios = []

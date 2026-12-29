@@ -3,14 +3,18 @@ package relay_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/oai404iao/ai_gateway/internal/relay"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
@@ -21,9 +25,10 @@ func errorServer(t *testing.T, configure func(*routing.Snapshot, *routing.Key)) 
 		w.WriteHeader(500)
 	}))
 	t.Cleanup(mock.Close)
-	svc, endpoint := relayFixture(t, t.Context(), "", mock.URL, func(s *routing.Snapshot) {
+	svc, endpoint := relayFixture(t, t.Context(), mock.URL, func(s *routing.Snapshot) {
 		for _, route := range s.Routes {
-			route.Candidates[0].Connector = "general"
+			route.Candidates[0].Provider = "general"
+			route.Candidates[0].Auth = "bearer"
 		}
 		configure(s, s.Authenticate("local-parity-only"))
 	})
@@ -32,6 +37,7 @@ func errorServer(t *testing.T, configure func(*routing.Snapshot, *routing.Key)) 
 }
 
 func TestPublicErrorContract(t *testing.T) {
+	t.Parallel()
 	base := errorServer(t, func(s *routing.Snapshot, k *routing.Key) {
 		s.Settings.Limits.File = 4
 		s.Routes[[2]string{"responses", "client-model"}].Candidates[0].TokenExpiry = time.Now().Add(-time.Hour)
@@ -96,21 +102,19 @@ func TestPublicErrorContract(t *testing.T) {
 }
 
 func TestPublicAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name       string
 		status     int
 		code, kind string
 	}{
 		{"auth", 401, "invalid_api_key", "authentication_error"},
-		{"forbidden", 403, "permission_denied", "permission_error"},
 		{"quota", 429, "insufficient_quota", "insufficient_quota"},
 		{"rpm", 429, "rate_limit_exceeded", "rate_limit_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := errorServer(t, func(_ *routing.Snapshot, k *routing.Key) {
 				switch tc.name {
-				case "forbidden":
-					k.Permissions = nil
 				case "rpm":
 					k.RPM = 1
 				case "quota":
@@ -180,6 +184,7 @@ func TestPublicAdmission(t *testing.T) {
 }
 
 func TestPublicUpgradeUnavailable(t *testing.T) {
+	t.Parallel()
 	base := errorServer(t, func(s *routing.Snapshot, k *routing.Key) { delete(s.Routes, [2]string{"responses-ws", "client-model"}) })
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -200,18 +205,44 @@ func TestPublicUpgradeUnavailable(t *testing.T) {
 }
 
 func TestPublicResponseHeaderTimeout(t *testing.T) {
-	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	t.Parallel()
+	var calls atomic.Int32
+	var svc *relay.Service
+	mock := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n, err := io.Copy(io.Discard, r.Body); err != nil || n == 0 {
+			t.Error("request not received")
+		}
+		calls.Add(1)
+		if l := svc.Load(); l.Routing.InFlight != 1 || l.Routing.Requests != 1 || l.Routed != 1 {
+			t.Error(l)
+		}
 		select {
 		case <-r.Context().Done():
 		case <-time.After(2 * time.Second):
 		}
 	}))
-	defer mock.Close()
-	_, endpoint := relayFixture(t, t.Context(), "", mock.URL, func(s *routing.Snapshot) {
+	socket := os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")
+	svc, endpoint := relayFixture(t, t.Context(), "http://"+mock.Listener.Addr().String(), func(s *routing.Snapshot) {
 		c := s.Routes[[2]string{"responses", "client-model"}].Candidates[0]
-		c.Connector = "general"
+		if socket != "" {
+			c.Transport = "rust"
+		}
+		c.Provider = "general"
+		c.Auth = "bearer"
+		s.Settings.Diagnostics.Capture = false
 		c.Head = 200 * time.Millisecond
+		s.Settings.Retry.Enabled, s.Settings.Retry.Max, s.Settings.Retry.Status = true, 1, []int{502, 504}
+		s.Settings.Health.Threshold = 1
+		other := *c
+		other.Model, other.Priority = "backup", 1
+		route := s.Routes[[2]string{"responses", "client-model"}]
+		route.Candidates = append(route.Candidates, &other)
 	})
+	svc.TransportSocket = socket
+	svc.State.SetAdmissionLimits(1, 1)
+	mock.Start()
+	defer mock.Close()
+	read := lifecycleReader(t, svc)
 	req, err := http.NewRequestWithContext(t.Context(), "POST", endpoint, strings.NewReader(`{"model":"client-model","input":"x"}`))
 	check(t, err)
 	req.Header.Set("Authorization", "Bearer local-parity-only")
@@ -221,7 +252,51 @@ func TestPublicResponseHeaderTimeout(t *testing.T) {
 	defer res.Body.Close()
 	var data struct{ Error map[string]any }
 	check(t, json.NewDecoder(res.Body).Decode(&data))
+	a := read()["attempts"].([]any)[0].(map[string]any)
+	if a["dispatch_state"] != "uncertain" || a["failure_kind"] != "execution_failure" || a["stop_reason"] != "unknown_dispatch" || a["cooldown_until"] == nil || a["status_code"] != nil {
+		t.Fatal(a)
+	}
+	if l := svc.Load(); calls.Load() != 1 || l.Routing.Cooling != 1 || l.Routing.InFlight != 0 || l.Routing.Requests != 1 || l.Routed != 0 {
+		t.Fatal(calls.Load(), svc.Load().Routing)
+	}
 	if res.StatusCode != 504 || data.Error["code"] != "response_header_timeout" || data.Error["type"] != "api_error" {
 		t.Fatal(res.StatusCode, data.Error)
+	}
+}
+
+func TestPublicUpstreamUploadTimeout(t *testing.T) {
+	var calls atomic.Int32
+	release := make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusEarlyHints)
+		<-release
+	}))
+	defer up.Close()
+	defer close(release)
+	socket := os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")
+	s := fixtureService(t, t.Context(), up.URL, "codex", `{"account_id":"mock-account"}`, true, func(s *routing.Snapshot) {
+		generalHTTP(s)
+		route := s.Routes[[2]string{"responses", "client-model"}]
+		c := route.Candidates[0]
+		if socket != "" {
+			c.Transport = "rust"
+		}
+		c.Head = 100 * time.Millisecond
+		s.Settings.Retry.Enabled, s.Settings.Retry.Max, s.Settings.Retry.Status = true, 1, []int{504}
+		backup := *c
+		backup.Model, backup.Priority = "backup", 1
+		route.Candidates = append(route.Candidates, &backup)
+	})
+	s.TransportSocket = socket
+	s.UploadIdleTimeout = 250 * time.Millisecond
+	defer s.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	r := inputRequest(strings.NewReader(`{"model":"client-model","input":"` + strings.Repeat("x", 8<<20) + `"}`))
+	w := inputPost(s.Handler(), r.WithContext(ctx))
+	check(t, s.Drain(t.Context()))
+	if ctx.Err() != nil || w.Code != 504 || !strings.Contains(w.Body.String(), `"code":"upstream_upload_timeout"`) || calls.Load() != 1 || s.Load().Routing.InFlight != 0 || s.Load().UploadTimeouts != 0 {
+		t.Fatal(ctx.Err(), w.Code, w.Body.String(), calls.Load(), s.Load().Routing)
 	}
 }

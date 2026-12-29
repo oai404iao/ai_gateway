@@ -1,5 +1,4 @@
 import "@testing-library/jest-dom/vitest";
-import "@/test/msw";
 
 // jsdom does not implement matchMedia (used by the theme provider and the
 // responsive navigation hook), IntersectionObserver, or ResizeObserver. Stub

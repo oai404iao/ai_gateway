@@ -1,7 +1,10 @@
 package ledger
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"math/big"
 	"regexp"
 	"strings"
@@ -23,7 +26,20 @@ type Event struct {
 	Usage                                                                 *Usage
 	Price                                                                 *Price
 	PeakPricing                                                           bool
-	CostAmount                                                            string
+	BillableAmount                                                        string
+	UpstreamOutcome                                                       string `json:",omitempty"`
+	DeliveryOutcome                                                       string `json:",omitempty"`
+	UsageState                                                            string `json:",omitempty"`
+	UpstreamStatusCode                                                    int    `json:",omitempty"`
+	CalculatedAmount                                                      string `json:",omitempty"`
+	BillingVersion                                                        int
+	frozen                                                                [32]byte
+	ProviderKind                                                          string `json:",omitempty"`
+	AllowExtraCredits                                                     *bool  `json:",omitempty"`
+	ExpectedFundingSource                                                 string `json:",omitempty"`
+	ActualFundingSource                                                   string `json:",omitempty"`
+	CreditsCost                                                           string `json:",omitempty"`
+	CreditsUnit                                                           string `json:",omitempty"`
 }
 
 type Usage struct {
@@ -101,17 +117,8 @@ func (e *Event) normalize() error {
 			e.Format = "open_ai_images"
 		}
 	}
-	if e.Outcome == "failed" || e.Outcome == "cancelled" {
-		e.CostAmount = "0"
-	} else if e.CostAmount != "" {
-		if e.Price == nil || e.ModelID == "" || e.Usage == nil {
-			return errors.New("ledger: charge without model, price or usage")
-		}
-		amount, err := decimal(e.CostAmount, 8)
-		if err != nil {
-			return err
-		}
-		e.CostAmount = amount
+	if e.BillingVersion != billingVersion {
+		return errors.New("unsupported billing version")
 	}
 	if e.Price != nil {
 		p := *e.Price
@@ -130,13 +137,79 @@ func (e *Event) normalize() error {
 	return nil
 }
 
-func (e Event) rate() any {
-	if e.Usage == nil || e.Usage.OutputTokens <= 0 || e.TTFTMS == nil {
-		return nil
+// Meter uses the request's frozen Gateway price, not the provider's reported cost.
+func (e *Event) Meter() error {
+	if err := e.measure(); err != nil {
+		return err
 	}
-	rate, err := billing.OutputRate(e.Usage.OutputTokens, int64(e.TotalDurationMS), int64(*e.TTFTMS))
+	if err := e.normalize(); err != nil {
+		return err
+	}
+	if e.Outcome == "succeeded" && e.BillableAmount == "" {
+		slog.Error("accounting_amount_unknown", "id", e.ID, "usage_state", e.UsageState, "priced_model", e.Price != nil)
+	}
+	payload, err := json.Marshal(e)
 	if err != nil {
+		return err
+	}
+	e.frozen = sha256.Sum256(payload)
+	return nil
+}
+func (e *Event) measure() error {
+	e.BillingVersion = billingVersion
+	e.CalculatedAmount, e.BillableAmount = "", ""
+	switch e.Outcome {
+	case "failed", "cancelled":
+		e.BillableAmount = "0"
+	case "succeeded":
+		if e.DeliveryOutcome != "delivered" || (e.UpstreamOutcome != "completed" && e.UpstreamOutcome != "interrupted") {
+			return errors.New("ledger: inconsistent success")
+		}
+	case "rejected":
+	default:
+		return errors.New("ledger: invalid outcome")
+	}
+	switch e.UsageState {
+	case "missing", "invalid":
+		e.Usage = nil
+		return nil
+	case "final", "partial":
+	default:
+		return errors.New("ledger: invalid usage state")
+	}
+	u := e.Usage
+	if u == nil {
+		return errors.New("ledger: missing usage counters")
+	}
+	usage := billing.Usage{Input: u.InputTokens, Cached: u.CachedInputTokens, CacheWrite: u.CacheWriteTokens, Output: u.OutputTokens, Reasoning: u.ReasoningTokens}
+	if usage.Validate() != nil {
+		e.Usage = nil
+		e.UsageState = "invalid"
 		return nil
 	}
-	return strings.TrimRight(strings.TrimRight(rate, "0"), ".")
+	p := e.Price
+	if e.UsageState != "final" || p == nil || e.ModelID == "" || e.Outcome == "rejected" {
+		return nil
+	}
+	price := billing.Price{
+		Input: p.InputUnitPrice, Cached: p.CachedInputUnitPrice, CacheWrite: p.CacheWriteUnitPrice,
+		Output: p.OutputUnitPrice, Unit: p.UnitTokens,
+	}
+	amount, err := billing.Calculate(price, usage)
+	// A valid counter can exceed the monetary precision. Keep the facts for reconciliation.
+	if errors.Is(err, billing.ErrOverflow) {
+		slog.Error("request_amount_overflow", "id", e.ID)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	e.CalculatedAmount, err = decimal(amount, 8)
+	if err != nil {
+		return err
+	}
+	if e.Outcome == "succeeded" {
+		e.BillableAmount = e.CalculatedAmount
+	}
+	return nil
 }

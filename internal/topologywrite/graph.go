@@ -1,6 +1,9 @@
 package topologywrite
 
-import "github.com/google/uuid"
+import (
+	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+)
 
 type rule struct {
 	Profile   string `json:"model_routing_profile_id"`
@@ -19,12 +22,12 @@ type rule struct {
 
 func (x *mutation) rule(b []byte) error {
 	var r rule
-	if !parse(b, &r) || r.Enabled == nil || r.Tiers == nil || *r.Enabled && len(r.Tiers) == 0 {
+	if !consolehttp.Decode(b, &r) || !consolehttp.ValidID(r.Profile) || r.Enabled == nil || r.Tiers == nil || *r.Enabled && len(r.Tiers) == 0 {
 		return invalid
 	}
 	if x.action == "update" {
-		if !x.exists(`SELECT 1 FROM model_operation_rules WHERE id=$1 AND model_routing_profile_id=$2 AND operation=$3`, x.id, r.Profile, r.Operation) {
-			return invalid
+		if err := x.require(`SELECT 1 FROM model_operation_rules WHERE id=$1 AND model_routing_profile_id=$2 AND operation=$3`, x.id, r.Profile, r.Operation); err != nil {
+			return err
 		}
 		if err := x.run(`DELETE FROM model_capability_tiers WHERE rule_id=$1`, x.id); err != nil {
 			return err
@@ -47,8 +50,18 @@ func (x *mutation) rule(b []byte) error {
 		}
 		for _, c := range tier.Candidates {
 			var raw []byte
-			if x.tx.QueryRowContext(x.ctx, `SELECT `+catalog+` FROM channel_capabilities WHERE id=$1 AND operation=$2 AND deleted_at IS NULL`, c.ID, r.Operation).Scan(&raw) != nil || !contains(raw, c.Model) {
+			if !consolehttp.ValidID(c.ID) {
 				return invalid
+			}
+			var channel string
+			if err := x.tx.QueryRowContext(x.ctx, `SELECT channel_id,`+catalog+` FROM channel_capabilities WHERE id=$1 AND operation=$2 AND deleted_at IS NULL`, c.ID, r.Operation).Scan(&channel, &raw); err != nil {
+				return reference(err)
+			}
+			if !contains(raw, c.Model) {
+				return invalid
+			}
+			if err := x.allow(channel, r.Operation); err != nil {
+				return err
 			}
 			if err := x.run(`INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) VALUES($1,$2,$3,$4,$5)`, id, r.Operation, c.ID, c.Model, c.Weight); err != nil {
 				return err
@@ -61,13 +74,13 @@ func (x *mutation) rule(b []byte) error {
 func (x *mutation) remove() error {
 	switch x.table {
 	case "routing_groups":
-		if !x.exists(`SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM upstream_channels WHERE group_id=$1 AND deleted_at IS NULL)`, x.id) {
-			return invalid
+		if err := x.unused(`SELECT EXISTS(SELECT 1 FROM upstream_channels WHERE group_id=$1 AND deleted_at IS NULL)`); err != nil {
+			return err
 		}
 		return x.run(`UPDATE routing_groups SET enabled=false,deleted_at=`+x.now+`,updated_at=`+x.now+` WHERE id=$1`, x.id)
 	case "upstream_channels":
-		if !x.exists(`SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM channel_capabilities WHERE channel_id=$1 AND deleted_at IS NULL)`, x.id) {
-			return invalid
+		if err := x.unused(`SELECT EXISTS(SELECT 1 FROM channel_capabilities WHERE channel_id=$1 AND deleted_at IS NULL)`); err != nil {
+			return err
 		}
 		return x.run(`UPDATE upstream_channels SET enabled=false,deleted_at=`+x.now+`,updated_at=`+x.now+`,binding_revision=$1 WHERE id=$2`, uuid.NewString(), x.id)
 	case "channel_capabilities":
@@ -101,4 +114,15 @@ func (x *mutation) remove() error {
 		return x.run(`UPDATE channel_capabilities SET enabled=false,auto_disabled=false,auto_disable_reason=NULL,auto_disable_at=NULL,deleted_at=`+x.now+`,updated_at=`+x.now+`,revision=$1 WHERE id=$2`, uuid.NewString(), x.id)
 	}
 	return invalid
+}
+
+func (x *mutation) unused(q string) error {
+	var used bool
+	if err := x.tx.QueryRowContext(x.ctx, q, x.id).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return conflict
+	}
+	return nil
 }

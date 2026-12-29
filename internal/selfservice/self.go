@@ -3,10 +3,7 @@ package selfservice
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"sync"
@@ -14,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 type service struct {
@@ -52,26 +51,27 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
 			code := status
-			p, err := svc.Authenticate(r)
-			var result any
-			if errors.Is(err, auth.ErrPasswordChangeRequired) {
-				err = problem{403, "password_change_required"}
-			} else if err != nil {
-				err = unauthorized
+			p, admitted := auth.RequireSession(w, r, svc.Authenticate)
+			if !admitted {
+				return
 			}
-			if id := r.PathValue("id"); err == nil && id != "" {
+			var result any
+			var err error
+			if id := r.PathValue("id"); id != "" {
 				v, e := uuid.Parse(id)
 				if e != nil {
-					err = problem{400, "invalid id"}
+					err = problem{422, "invalid id"}
 				} else {
 					r.SetPathValue("id", v.String())
 				}
 			}
 			if err == nil {
-				r.Body = http.MaxBytesReader(w, r.Body, 262144)
 				result, err = handler(r, p)
 			}
 			if err != nil {
+				if consolehttp.RequestError(w, err) {
+					return
+				}
 				e := problem{500, "Console operation failed"}
 				if errors.Is(err, sql.ErrNoRows) {
 					e = problem{404, "not found"}
@@ -83,10 +83,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 			} else if method == "DELETE" && r.PathValue("id") == p.SessionID {
 				http.SetCookie(w, &http.Cookie{Name: "__Host-ai_gateway_refresh", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 			}
-			w.WriteHeader(code)
-			if code != 204 {
-				_ = json.NewEncoder(w).Encode(result)
-			}
+			consolehttp.Write(w, code, result)
 		})
 	}
 	bind("POST", "/password", 204, s.password)
@@ -99,19 +96,6 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 	bind("PUT", "/api-keys/{id}", 200, s.keys)
 	bind("POST", "/api-keys/{id}/revoke", 200, s.keys)
 	bind("DELETE", "/api-keys/{id}", 200, s.keys)
-}
-
-func decode(r *http.Request, v any) error {
-	typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if typ != "application/json" {
-		return problem{415, "request rejected"}
-	}
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
-		return invalid
-	}
-	return nil
 }
 
 func (s *service) sessions(r *http.Request, p auth.Principal) (any, error) {
@@ -130,7 +114,7 @@ func (s *service) profile(r *http.Request, p auth.Principal) (any, error) {
 	var input struct {
 		Name string `json:"display_name"`
 	}
-	if err := decode(r, &input); err != nil {
+	if err := consolehttp.Bind(r, consolehttp.BodyLimit, &input); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(input.Name) == "" || len(input.Name) > 200 {
@@ -165,7 +149,7 @@ func (s *service) password(r *http.Request, p auth.Principal) (any, error) {
 		Current string `json:"current_password"`
 		Next    string `json:"new_password"`
 	}
-	if err := decode(r, &in); err != nil {
+	if err := consolehttp.Bind(r, consolehttp.BodyLimit, &in); err != nil {
 		return nil, err
 	}
 	if len(in.Current) < 12 || len(in.Next) < 12 || len(in.Current) > 1024 || len(in.Next) > 1024 {
@@ -197,6 +181,9 @@ func (s *service) password(r *http.Request, p auth.Principal) (any, error) {
 	}
 	var old string
 	err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM users WHERE id=$1 AND auth_version=$2 AND status='active' AND NOT password_change_required AND deleted_at IS NULL`, p.UserID, p.AuthVersion).Scan(&old)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
 	if err != nil || !auth.VerifyPassword(old, in.Current) {
 		return nil, unauthorized
 	}
@@ -227,19 +214,10 @@ func (s *service) password(r *http.Request, p auth.Principal) (any, error) {
 }
 
 func (s *service) hosts(r *http.Request, _ auth.Principal) (any, error) {
-	var raw []byte
-	err := s.db.QueryRowContext(r.Context(), `SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&raw)
-	var v struct {
-		Hosts []string `json:"api_hosts"`
-	}
-	if err == nil {
-		err = json.Unmarshal(raw, &v)
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	cfg, err := routing.LoadPolicy(r.Context(), s.db)
+	if err != nil {
 		return nil, err
 	}
-	if v.Hosts == nil {
-		v.Hosts = []string{}
-	}
+	v := map[string][]string{"api_hosts": cfg.Hosts}
 	return v, nil
 }

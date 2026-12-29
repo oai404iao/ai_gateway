@@ -16,7 +16,7 @@ async function mockPricing(page: Page, baseURL: string, extraWindows = 0) {
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === localOrigin ? route.continue() : route.abort(),
   );
-  await mockConsoleApi(page);
+  await mockConsoleApi(page, "admin");
   let model: ControlPlaneModel = {
     ...E2E_MODEL,
     advanced_billing: {
@@ -39,6 +39,7 @@ async function mockPricing(page: Page, baseURL: string, extraWindows = 0) {
   let etag = originalEtag;
   const writes: { input: ModelInput; ifMatch: string | null }[] = [];
   await page.route(`**${modelApiPath}`, async (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer e2e-mock-access-token");
     const method = route.request().method();
     if (method === "GET") return route.fulfill({ json: model, headers: { ETag: etag } });
     if (method !== "PUT") throw new Error(`Unexpected pricing request: ${method}`);
@@ -53,14 +54,6 @@ async function mockPricing(page: Page, baseURL: string, extraWindows = 0) {
     return route.fulfill({ json: { id: model.id, correlation_id: model.id } });
   });
   return writes;
-}
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.locator('input[type="email"]').fill("admin@example.com");
-  await page.locator('input[type="password"]').fill("synthetic-password");
-  await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL("/");
 }
 
 async function expectUnobscured(control: Locator) {
@@ -87,7 +80,6 @@ test("mobile can save base pricing from the first screen without opening the cal
     localStorage.setItem("console-theme", "light");
   });
   const writes = await mockPricing(page, baseURL!);
-  await signIn(page);
   await page.goto(`${pricingPath}?returnTo=${encodeURIComponent(workspace)}`);
 
   const save = page.getByRole("button", { name: "保存模型价格" });
@@ -127,7 +119,6 @@ test("calculator scratch is local until explicitly filled and pricing discard an
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const writes = await mockPricing(page, baseURL!);
-  await signIn(page);
   await page.goto(`${pricingPath}?returnTo=${encodeURIComponent(workspace)}`);
 
   const disclosure = page.getByRole("button", { name: "Multiplier calculator" });
@@ -174,7 +165,6 @@ test("short viewport exposes the first validation error, final UTC window and th
   await page.setViewportSize({ width: 844, height: 390 });
   await page.emulateMedia({ colorScheme: "dark" });
   const writes = await mockPricing(page, baseURL!, 3);
-  await signIn(page);
   await page.goto(pricingPath);
   await expect(page.locator("html")).toHaveClass(/dark/);
 
@@ -215,7 +205,6 @@ test("short viewport exposes the first validation error, final UTC window and th
 test("desktop keeps pricing and the calculator in two columns", async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockPricing(page, baseURL!);
-  await signIn(page);
   await page.goto(pricingPath);
 
   const price = basePrice(page);

@@ -2,15 +2,10 @@ package selfservice_test
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/x509"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/selfservice"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func check(t *testing.T, err error) {
@@ -36,24 +31,11 @@ type fixture struct {
 }
 
 func setup(t *testing.T) *fixture {
-	dir := t.TempDir()
-	check(t, os.Chmod(dir, 0700))
 	ctx := t.Context()
-	db, err := store.Open(ctx, "sqlite://"+filepath.Join(dir, "test.db"))
-	check(t, err)
-	t.Cleanup(func() { db.Close() })
+	db := testutil.SQLite(t)
 	check(t, auth.BootstrapAdmin(ctx, db, true, "test@example.test", "owner", "correct horse battery"))
-	pub, key, err := ed25519.GenerateKey(nil)
-	check(t, err)
-	private, err := x509.MarshalPKCS8PrivateKey(key)
-	check(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	check(t, err)
-	cfg := auth.Config{Issuer: "issuer", Audience: "console", KeyID: "key", SigningKeyPath: filepath.Join(dir, "private.pem"), VerificationKeyPath: filepath.Join(dir, "public.pem"), AccessTokenTTLSeconds: 900, RefreshTokenTTLSeconds: 3600}
-	check(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0600))
-	check(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
-	svc, err := auth.New(db, true, cfg)
-	check(t, err)
+	cfg := testutil.AuthConfig(t)
+	svc := testutil.Auth(t, db, true, cfg)
 	f := &fixture{db: db, mux: http.NewServeMux()}
 	svc.Register(f.mux)
 	selfservice.Register(f.mux, db, true, svc, func(context.Context) error { f.reload++; return nil })
@@ -97,6 +79,7 @@ func TestKeyLifecycle(t *testing.T) {
 		t.Fatal("missing selected group")
 	}
 	f.call(t, "POST", "me/api-keys", strings.Replace(body, group, uuid.NewString(), 1), "", 422)
+	f.call(t, "POST", "me/api-keys", strings.Replace(body, `"name":`, `"permissions":["proxy"],"name":`, 1), "", 422)
 	result := f.call(t, "POST", "me/api-keys", body, "", 201)
 	id := result["id"].(string)
 	path := "me/api-keys/" + id
@@ -108,6 +91,7 @@ func TestKeyLifecycle(t *testing.T) {
 	f.exec(t, `UPDATE api_key_policies SET enabled=FALSE,updated_at=ag_now() WHERE id=$1`, policy)
 	update := strings.Replace(body, `"name":`, `"status":"disabled","name":`, 1)
 	prev := tag()
+	f.call(t, "PUT", path, strings.Replace(update, `"status":`, `"permissions":["proxy"],"status":`, 1), prev, 422)
 	f.call(t, "PUT", path, update, prev, 200)
 	f.call(t, "PUT", path, update, prev, 409)
 	f.call(t, "PUT", path, strings.Replace(update, group, uuid.NewString(), 1), tag(), 422)
@@ -136,7 +120,7 @@ func TestDirectGrantDoesNotExpandToGroup(t *testing.T) {
 	f := setup(t)
 	g, c, a, p := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	f.exec(t, `INSERT INTO routing_groups(id,name) VALUES($1,'private')`, g)
-	f.exec(t, `INSERT INTO upstream_accesses(id,name,connector_kind,base_url) VALUES($1,'test','general','https://example.test')`, a)
+	f.exec(t, `INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES($1,'test','general','https://example.test')`, a)
 	f.exec(t, `INSERT INTO upstream_channels(id,group_id,access_id,name) VALUES($1,$2,$3,'direct')`, c, g, a)
 	f.exec(t, `INSERT INTO api_key_policies(id,name) VALUES($1,'direct policy')`, p)
 	f.exec(t, `INSERT INTO api_key_policy_channel_grants(policy_id,channel_id) VALUES($1,$2)`, p, c)

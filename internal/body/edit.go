@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/oai404iao/ai_gateway/internal/policy"
-	"golang.org/x/sys/unix"
 )
 
 var (
@@ -52,13 +51,15 @@ type Multipart struct {
 	filtered              bool
 	mu                    sync.Mutex
 	data                  io.ReaderAt
-	file                  *os.File
+	file                  *spoolFile
+	dir                   string
 	spool                 *Spool
 }
 
 type piece struct {
 	start, end  int64
 	modelHeader string
+	user        bool
 }
 
 func (s *Spool) Edit(r *http.Request, dir string, memory, total, file int64) (*Multipart, error) {
@@ -84,22 +85,9 @@ func (s *Spool) Edit(r *http.Request, dir string, memory, total, file int64) (*M
 	if r.ContentLength > total {
 		return nil, ErrTooLarge
 	}
-	m := &Multipart{contentType: contentType, boundary: boundary}
-	if err = m.capture(r.Body, dir, min(memory, total), total); err == nil {
-		if m.file != nil {
-			m.spool = s
-			s.mu.Lock()
-			s.counters.Active++
-			s.counters.Bytes += m.size
-			s.counters.Total++
-			s.counters.Written += uint64(m.size)
-			s.mu.Unlock()
-		}
+	m := &Multipart{contentType: contentType, boundary: boundary, spool: s, dir: dir}
+	if err = m.capture(r.Body, min(memory, total), total); err == nil {
 		err = m.inspect(file)
-	} else if errors.Is(err, ErrStorage) {
-		s.mu.Lock()
-		s.counters.Failures++
-		s.mu.Unlock()
 	}
 	if err != nil {
 		m.Close()
@@ -108,7 +96,7 @@ func (s *Spool) Edit(r *http.Request, dir string, memory, total, file int64) (*M
 	return m, nil
 }
 
-func (m *Multipart) capture(src io.Reader, dir string, memory, total int64) error {
+func (m *Multipart) capture(src io.Reader, memory, total int64) error {
 	var b bytes.Buffer
 	var dst io.Writer = &b
 	buf := make([]byte, 32<<10)
@@ -119,14 +107,19 @@ func (m *Multipart) capture(src io.Reader, dir string, memory, total int64) erro
 		}
 		m.size += int64(n)
 		if m.file == nil && m.size > memory {
-			if err := m.spill(dir, &b); err != nil {
-				return errors.Join(ErrStorage, err)
+			f, e := m.spool.create(m.dir)
+			if e != nil {
+				return e
+			}
+			m.file = f
+			if _, e = b.WriteTo(f); e != nil {
+				return e
 			}
 			b = bytes.Buffer{}
 			dst = m.file
 		}
 		if _, e := dst.Write(buf[:n]); e != nil {
-			return errors.Join(ErrStorage, e)
+			return e
 		}
 		if err == io.EOF {
 			break
@@ -143,29 +136,26 @@ func (m *Multipart) capture(src io.Reader, dir string, memory, total int64) erro
 	return nil
 }
 
-func (m *Multipart) spill(dir string, b *bytes.Buffer) error {
-	if dir == "" {
-		return os.ErrInvalid
+func (m *Multipart) NewOutput() (EditFile, error) {
+	return m.spool.create(m.dir)
+}
+
+// Buffered multipart parsers can consume a partial read and discard its error.
+type EditReader struct {
+	io.Reader
+	StorageErr error
+}
+
+func (r *EditReader) Read(p []byte) (int, error) {
+	if r.StorageErr != nil {
+		return 0, r.StorageErr
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
+	n, err := r.Reader.Read(p)
+	if errors.Is(err, ErrStorage) {
+		r.StorageErr = err
+		return 0, err
 	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return err
-	}
-	if !info.IsDir() || info.Mode().Perm()&0022 != 0 {
-		return os.ErrPermission
-	}
-	m.file, err = os.CreateTemp(dir, "edit-*")
-	if err != nil {
-		return err
-	}
-	if err = os.Remove(m.file.Name()); err != nil {
-		return err
-	}
-	_, err = b.WriteTo(m.file)
-	return err
+	return n, err
 }
 
 type scanner struct {
@@ -239,7 +229,16 @@ func validModel(v string) bool {
 }
 
 func (m *Multipart) inspect(fileLimit int64) error {
-	s := scanner{r: bufio.NewReaderSize(io.NewSectionReader(m.data, 0, m.size), maxHeader), marker: []byte("--" + m.boundary)}
+	src := &EditReader{Reader: io.NewSectionReader(m.data, 0, m.size)}
+	err := m.inspectParts(src, fileLimit)
+	if src.StorageErr != nil {
+		return src.StorageErr
+	}
+	return err
+}
+
+func (m *Multipart) inspectParts(src io.Reader, fileLimit int64) error {
+	s := scanner{r: bufio.NewReaderSize(src, maxHeader), marker: []byte("--" + m.boundary)}
 	start, last, err := s.delimiter(true)
 	if err != nil {
 		return err
@@ -272,16 +271,22 @@ func (m *Multipart) inspect(fileLimit int64) error {
 		}
 		offset := s.pos
 		end, final, err := s.delimiter(false)
-		if err != nil || end-offset < 2 {
+		if err != nil {
+			return err
+		}
+		if end-offset < 2 {
 			return ErrInvalid
 		}
 		var tail [2]byte
-		if _, err = m.data.ReadAt(tail[:], end-2); err != nil || string(tail[:]) != "\r\n" {
+		if _, err = m.data.ReadAt(tail[:], end-2); err != nil {
+			return err
+		}
+		if string(tail[:]) != "\r\n" {
 			return ErrInvalid
 		}
 		n := end - offset - 2
 		keep := policy.Allowed("images_edit", name)
-		part := piece{start: start, end: end}
+		part := piece{start: start, end: end, user: name == "user"}
 		switch {
 		case name == "image" || name == "image[]" || name == "mask" || filename:
 			if n > fileLimit {
@@ -378,6 +383,10 @@ type replay struct {
 }
 
 func (m *Multipart) Open(model string) (io.ReadCloser, string, error) {
+	return m.OpenForChannel(model, false)
+}
+
+func (m *Multipart) OpenForChannel(model string, filterClientMetadata bool) (io.ReadCloser, string, error) {
 	if !validModel(model) {
 		return nil, "", ErrInvalid
 	}
@@ -389,18 +398,20 @@ func (m *Multipart) Open(model string) (io.ReadCloser, string, error) {
 	data := m.data
 	var closer io.Closer
 	if m.file != nil {
-		fd, err := unix.FcntlInt(m.file.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		f, err := m.file.duplicate()
 		if err != nil {
 			return nil, "", err
 		}
-		f := os.NewFile(uintptr(fd), "edit-replay")
 		data = f
 		closer = f
 	}
 	var src io.Reader = io.NewSectionReader(data, 0, m.size)
-	if m.filtered || model != m.Model {
+	if m.filtered || model != m.Model || filterClientMetadata {
 		parts := make([]io.Reader, 0, len(m.pieces)+1)
 		for _, p := range m.pieces {
+			if filterClientMetadata && p.user {
+				continue
+			}
 			if p.modelHeader != "" {
 				parts = append(parts, strings.NewReader(p.modelHeader+model+"\r\n"))
 			} else {
@@ -422,12 +433,6 @@ func (m *Multipart) Close() error {
 	m.data = nil
 	if m.file == nil {
 		return nil
-	}
-	if s := m.spool; s != nil {
-		s.mu.Lock()
-		s.counters.Active--
-		s.counters.Bytes -= m.size
-		s.mu.Unlock()
 	}
 	err := m.file.Close()
 	m.file = nil

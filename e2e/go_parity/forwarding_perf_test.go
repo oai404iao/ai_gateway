@@ -59,15 +59,13 @@ func TestForwardingPerf(t *testing.T) {
 	url := "http://" + listener.Addr().String()
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
-	spool := filepath.Join(dir, "spool")
+
 	conf := fmt.Sprintf(`[server]
 host="127.0.0.1"
 port=%d
 [database]
 url=%q
-[request_logging]
-spool_directory=%q
-`, port, dsn, spool)
+`, port, dsn)
 	if err := os.WriteFile(filepath.Join(dir, "gateway.toml"), []byte(conf), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -121,17 +119,6 @@ spool_directory=%q
 				stop := startGateway(t, client, bin, dir, url)
 				n := c.load(t, client, url, concurrency, duration, 0)
 				drain := time.Now()
-				// startGateway allows ten seconds for process exit. Let larger queues shrink first.
-				for time.Since(drain) < time.Minute {
-					entries, err := os.ReadDir(spool)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if len(entries) <= 512 {
-						break
-					}
-					time.Sleep(100 * time.Millisecond)
-				}
 				stop()
 				drainTime := time.Since(drain)
 				if got := calls.Swap(0); got != int64(n) {
@@ -140,28 +127,17 @@ spool_directory=%q
 				total += n
 				spent += n * c.milliUSD
 				byType += n
-				got := query(fmt.Sprintf(`SELECT (SELECT count(*) FROM request_logs),
- (SELECT count(*) FROM request_metering_facts), (SELECT count(*) FROM request_settlements),
- (SELECT count(*) FROM request_log_ingest), (SELECT count(*) FROM request_settlement_pending),
- (SELECT count(*) FROM request_logs l JOIN request_metering_facts f USING(id) JOIN request_settlements s ON s.request_id=f.id
- WHERE l.api_operation='%s' AND l.request_protocol='%s' AND l.outcome='succeeded' AND l.response_status_code=200
- AND f.api_operation=l.api_operation AND f.request_protocol=l.request_protocol AND f.outcome=l.outcome
- AND f.cost_amount=l.cost_amount AND s.cost_amount=f.cost_amount AND s.cost_amount*1000=%d AND s.currency='USD'),
+				got := query(fmt.Sprintf(`SELECT (SELECT count(*) FROM request_metering_facts), (SELECT count(*) FROM request_settlements),
+ (SELECT count(*) FROM request_intents),
+ (SELECT count(*) FROM request_metering_facts f JOIN request_settlements s ON s.request_id=f.id
+ WHERE f.api_operation='%s' AND f.request_protocol='%s' AND f.outcome='succeeded'
+ AND s.cost_amount=f.cost_amount AND s.cost_amount*1000=%d AND s.currency='USD'),
  (SELECT sum(cost_amount)*1000=%d FROM request_settlements),
  (SELECT u.balance_amount*1000=10000-%d AND k.quota_used_amount*1000=%d FROM users u JOIN api_keys k ON k.user_id=u.id WHERE u.email='parity@example.test')`, c.op, c.protocol, c.milliUSD, spent, spent, spent), "")
-				if want := fmt.Sprintf("%d|%d|%d|0|0|%d|t|t", total, total, total, byType); got != want {
-					t.Fatalf("logs|facts|receipts|ingest|pending|matched|amount_ok|balance_quota_ok: got %s want %s", got, want)
+				if want := fmt.Sprintf("%d|%d|0|%d|t|t", total, total, byType); got != want {
+					t.Fatalf("facts|receipts|intents|matched|amount_ok|balance_quota_ok: got %s want %s", got, want)
 				}
-				entries, err := os.ReadDir(spool)
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, entry := range entries {
-					if strings.HasSuffix(entry.Name(), ".slot") {
-						t.Fatalf("slot left after shutdown: %s", entry.Name())
-					}
-				}
-				t.Logf("calls=%d drain=%s cumulative logs=facts=receipts=%d cost=%d.%03d USD", n, drainTime, total, spent/1000, spent%1000)
+				t.Logf("calls=%d drain=%s cumulative facts=receipts=%d cost=%d.%03d USD", n, drainTime, total, spent/1000, spent%1000)
 				c.load(t, client, mock.URL, concurrency, 0, n)
 				if got := calls.Swap(0); got != int64(n) {
 					t.Fatalf("direct requests=%d upstream calls=%d", n, got)

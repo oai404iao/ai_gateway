@@ -18,7 +18,7 @@
 | 图片 SSE / WebSocket | — | 不支持 |
 
 两种操作都属于 `open_ai_images`，但 `images_generation`、`images_edit` 能力和模型操作路由
-分别配置。模型名来自管理员设置，不在普通 `general` 连接器中硬编码。
+分别配置。模型名来自管理员设置，不在普通 `general` 供应商中硬编码。
 
 ## 最小请求
 
@@ -62,18 +62,18 @@ OpenAI 的请求参数取决于模型。核对时 GPT Image 返回 base64，默�
 
 普通渠道在无需改模型或删 part 时回放原始 multipart，否则流式重建。edit 支持 Header 变换；配置请求 JSON 变换则返回 `image_edit_json_transform_unsupported`。图片值不写入日志、错误或审计。上传限额的设置见[配置指南](../user/production-configuration.md#监听器与请求体限制)。
 
-## Codex 插件
+## Codex 供应商
 
-固定版本的原生 image tool 使用 `gpt-image-2`；上游操作及字段由安装的插件适配。
+固定版本的原生 image tool 使用 `gpt-image-2`；上游操作及字段由内置供应商适配。
 
 | 方面 | 核对的 Codex 适配边界 |
 | --- | --- |
-| generation | 改为 Codex `/images/generations`，按插件 wire type 过滤字段 |
+| generation | 改为 Codex `/images/generations`，按供应商 wire type 过滤字段 |
 | edit | 回放流转为 JSON `images[].image_url` data URL，最多五张，不接受 mask |
-| 动画 | 支持 GIF 的插件保留 `output_format=gif`；同层可选 `frame_count`（2–16）、`frame_duration_ms`（20–2000）为整数，edit 表单用十进制文本；未提供的值不补全 |
+| 动画 | 支持 GIF 的供应商保留 `output_format=gif`；同层可选 `frame_count`（2–16）、`frame_duration_ms`（20–2000）为整数，edit 表单用十进制文本；未提供的值不补全 |
 | 结果 | 上游返回的 `data[].generation_id` 随响应透传；网关不会合成 ID |
-| 默认值 | `output_format=png` 可在插件层删除；edit `moderation=auto` 在公共入口已删除 |
-| Header | 插件注入 OAuth/可选 account/FedRAMP、身份和 image-turn Header |
-| 隐私 | 保留合法 session/thread 等关联，补缺失值，installation/workspaces 按插件策略归一化 |
+| 默认值 | `output_format=png` 可在供应商层删除；edit `moderation=auto` 在公共入口已删除 |
+| Header | 供应商注入 OAuth/可选 account/FedRAMP、身份和 image-turn Header |
+| 隐私 | 保留合法 session/thread 等关联，补缺失值，installation/workspaces 按供应商策略归一化 |
 
 使用[公共请求白名单](request-allowlists.md)判断字段能否进入网关；使用 [Codex 接入参考](codex-oauth-connect.md)区分公共请求与订阅后端协议。

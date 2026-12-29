@@ -21,6 +21,38 @@ function renderAppAt(path: string) {
 }
 
 describe("ModelDetailPage", () => {
+  it("preserves numeric condition text from the model and pasted rules on save", async () => {
+    seedAuthenticatedSession();
+    const path = `/console/v1/models/${MODEL.id}`;
+    const rule = '{"json_pointer":"/temperature","value":1.0,"multiplier":"0.5"}';
+    const policy = `{"long_context_tiers":[],"request_multipliers":[${rule}]}`;
+    let body = "";
+    server.use(
+      http.get(path, () =>
+        HttpResponse.text(
+          JSON.stringify(MODEL).replace(JSON.stringify(MODEL.advanced_billing), policy),
+          {
+            headers: { ETag: `"${MODEL.updated_at}"`, "Content-Type": "application/json" },
+          },
+        ),
+      ),
+      http.put(path, async ({ request }) => {
+        body = await request.text();
+        return HttpResponse.json({ id: MODEL.id, correlation_id: MODEL.id });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAppAt(`/admin/models/${MODEL.id}`);
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>("Advanced billing");
+    expect(editor.value).toMatch(/"value":\s*1\.0,/);
+    const nested =
+      '{"json_pointer":"/input","value":[1e0,{"n":9007199254740993},"1.0"],"multiplier":"2"}';
+    fireEvent.change(editor, { target: { value: policy.replace(rule, `${rule},${nested}`) } });
+    await user.click(screen.getByRole("button", { name: "Save client model" }));
+    await waitFor(() => expect(body).toContain(`${rule},${nested}`));
+  });
+
   it("initializes copy mode when navigating from the existing detail route", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
@@ -131,6 +163,12 @@ describe("ModelDetailPage", () => {
     fireEvent.change(advanced, { target: { value: "[]" } });
     await user.click(screen.getByRole("button", { name: "Save client model" }));
     expect(await screen.findByText("Advanced billing must be a JSON object.")).toBeInTheDocument();
+
+    fireEvent.change(advanced, {
+      target: { value: '{"service_tiers":[{"id":"auto","multiplier":"7"}]}' },
+    });
+    await user.click(screen.getByRole("button", { name: "Save client model" }));
+    expect(await screen.findByText(/remove auto from service_tiers/i)).toBeInTheDocument();
   });
 
   it("keeps a stale draft through cancel and failed reload, then saves against the confirmed revision", async () => {

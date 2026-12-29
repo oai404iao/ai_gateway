@@ -22,10 +22,10 @@ BEGIN
     INSERT INTO group_identity_registry(id,label,created_at,canonical_group_id) VALUES(grp,'parity',now(),grp);
     INSERT INTO upstream_credentials(id,name,kind,secret,allowed_base_urls)
         VALUES(ch,'parity','bearer','local-mock-only',jsonb_build_array(base));
-    INSERT INTO upstream_accesses(id,name,connector_kind,base_url,enabled) VALUES(ch,'parity','general',base,true);
+    INSERT INTO upstream_accesses(id,name,provider_kind,base_url,enabled) VALUES(ch,'parity','general',base,true);
     INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name,enabled) VALUES(ch,grp,ch,ch,'parity',true);
-    INSERT INTO api_keys(id,user_id,name,secret_value,status,permissions,allowed_group_ids)
-        VALUES(gen_random_uuid(),uid,'parity','local-parity-only','active',ARRAY['proxy','models.read'],ARRAY[grp]);
+    INSERT INTO api_keys(id,user_id,name,secret_value,status,allowed_group_ids)
+        VALUES(gen_random_uuid(),uid,'parity','local-parity-only','active',ARRAY[grp]);
     INSERT INTO model_routing_profiles(id,model_id) VALUES(profile,model);
     FOREACH op IN ARRAY ARRAY['chat_completion','responses'] LOOP
         capability := gen_random_uuid();

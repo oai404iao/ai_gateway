@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestRustCostVectors(t *testing.T) {
+func TestCostVectors(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		p    Price
@@ -30,7 +30,7 @@ func TestRustCostVectors(t *testing.T) {
 	}
 }
 
-func TestRustMidpoints(t *testing.T) {
+func TestMidpoints(t *testing.T) {
 	for _, tc := range []struct{ base, want string }{{"0.000000000005", "0.000000000002"}, {"0.000000000015", "0.000000000008"}, {"0.000000000025", "0.000000000012"}, {"0.000000000035", "0.000000000018"}} {
 		got, err := EffectivePrice(Price{tc.base, "0", "0", "0", 1}, "0.5")
 		if err != nil || got.Input != tc.want {
@@ -45,31 +45,9 @@ func TestRustMidpoints(t *testing.T) {
 	}
 }
 
-func TestChargeUnknownAndZero(t *testing.T) {
-	p := Price{"1", "0", "0", "0", 1}
-	for _, outcome := range []string{"succeeded", "rejected"} {
-		if got, err := Charge(p, nil, outcome); err != nil || got != nil {
-			t.Errorf("%s: %v %v", outcome, got, err)
-		}
-	}
-	for _, outcome := range []string{"failed", "cancelled"} {
-		for _, u := range []*Usage{nil, {Input: 100}} {
-			if got, err := Charge(p, u, outcome); err != nil || got == nil || *got != "0.00000000" {
-				t.Errorf("%s: %v %v", outcome, got, err)
-			}
-		}
-	}
-	if got, err := Charge(p, &Usage{Input: 1}, "succeeded"); err != nil || got == nil || *got != "1.00000000" {
-		t.Fatal(got, err)
-	}
-	if _, err := Charge(p, nil, "unknown"); err == nil {
-		t.Fatal("accepted unknown outcome")
-	}
-}
-
 func TestInvalidBilling(t *testing.T) {
 	p := Price{"1", "0", "0", "0", 1}
-	for _, s := range []string{"", ".5", "5.", "1e2", "1/2", "NaN", "-1", " 1", "+1", "0.00000000000000000000000000001", "79228162514264337593543950336"} {
+	for _, s := range []string{"", ".5", "5.", "1e2", "1/2", "NaN", "-1", " 1", "+1", "79228162514264337593543950336"} {
 		if _, err := EffectivePrice(p, s); err == nil {
 			t.Errorf("accepted %q", s)
 		}
@@ -82,8 +60,8 @@ func TestInvalidBilling(t *testing.T) {
 	if _, err := EffectivePrice(p, "1000000000000"); err == nil {
 		t.Fatal("price overflow")
 	}
-	if _, err := EffectivePrice(p, "79228162514264337593543950335", "2", "0"); err == nil {
-		t.Fatal("intermediate overflow")
+	if got, err := EffectivePrice(p, "79228162514264337593543950335", "2", "0"); err != nil || got.Input != "0.000000000000" {
+		t.Fatal(got, err)
 	}
 	p.Unit = 0
 	if _, err := Calculate(p, Usage{}); err == nil {
@@ -161,6 +139,27 @@ func TestTierValidation(t *testing.T) {
 	}
 }
 
+func TestStoredAutoTier(t *testing.T) {
+	a, err := ParseAdvanced([]byte(`{"service_tiers":[{"id":"auto","multiplier":7}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Price{"0", "0", "0", "200000000000", 1}
+	if err := a.ValidatePrice(p, "1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"", "auto", "default"} {
+		id, err := a.ValidateTier(raw)
+		if err != nil || id != "default" {
+			t.Fatalf("%q: %s %v", raw, id, err)
+		}
+	}
+	got, _, err := a.Effective(p, 0, time.Time{}, nil, "auto", "1")
+	if err != nil || got.Output != "200000000000.000000000000" {
+		t.Fatalf("output %s: %v", got.Output, err)
+	}
+}
+
 func TestJSONPointer(t *testing.T) {
 	a, err := ParseAdvanced([]byte(`{"request_multipliers":[{"json_pointer":"/a~1b/~0/0","value":null,"multiplier":2},{"json_pointer":"/x","value":9007199254740993,"multiplier":3}]}`))
 	if err != nil {
@@ -171,6 +170,56 @@ func TestJSONPointer(t *testing.T) {
 		if err != nil || got.Input != want {
 			t.Errorf("%s: %+v %v", body, got, err)
 		}
+	}
+}
+
+func TestRequestMultiplierNumbers(t *testing.T) {
+	a, err := ParseAdvanced([]byte(`{"request_multipliers":[
+		{"json_pointer":"/temperature","value":0.0000001,"multiplier":"0.5"},
+		{"json_pointer":"/options","value":{"x":[1,-0,9007199254740993],"y":null},"multiplier":3},
+		{"json_pointer":"/other","value":1e-7,"multiplier":5},
+		{"json_pointer":"/large","value":1e99999999999999999999,"multiplier":4}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ body, want string }{
+		{`{"temperature":1e-7}`, "0.500000000000"},
+		{`{"temperature":-1E-7}`, "1.000000000000"},
+		{`{"temperature":"0.0000001"}`, "1.000000000000"},
+		{`{"options":{"y":null,"x":[1.0,0e9,9007199254740993]}}`, "3.000000000000"},
+		{`{"options":{"x":[1,-0,9007199254740992],"y":null}}`, "1.000000000000"},
+		{`{"options":{"x":[1,-0,9007199254740993],"z":null}}`, "1.000000000000"},
+		{`{"temperature":1e-7,"other":0.00000010}`, "2.500000000000"},
+		{`{"large":10e99999999999999999998}`, "4.000000000000"},
+	} {
+		got, _, err := a.Effective(Price{"1", "0", "0", "0", 1}, 0, time.Time{}, []byte(tc.body), "", "1")
+		if err != nil || got.Input != tc.want {
+			t.Errorf("%s: input price %s, %v; want %s", tc.body, got.Input, err, tc.want)
+		}
+	}
+}
+
+func TestRejectEquivalentRequestMultipliers(t *testing.T) {
+	_, err := ParseAdvancedInput([]byte(`{"request_multipliers":[
+		{"json_pointer":"/options","value":[{"x":1}],"multiplier":2},
+		{"json_pointer":"/options","value":[{"x":1e0}],"multiplier":3}
+	]}`))
+	if err == nil {
+		t.Fatal("accepted two factors for the same pointer and numeric value")
+	}
+}
+
+func TestEquivalentNumbersOnDifferentPointers(t *testing.T) {
+	a, err := ParseAdvanced([]byte(`{"request_multipliers":[
+		{"json_pointer":"/x","value":1.0,"multiplier":2},
+		{"json_pointer":"/y","value":1E+0,"multiplier":5}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ValidatePrice(Price{"100000000000", "0", "0", "0", 1}, "1"); err != ErrOverflow {
+		t.Fatalf("expected both pointers to count toward the price limit, got %v", err)
 	}
 }
 
@@ -198,5 +247,48 @@ func TestPolicyPriceBounds(t *testing.T) {
 		if _, err := ParseAdvanced([]byte(raw)); err == nil {
 			t.Fatal(raw)
 		}
+	}
+}
+
+func TestRequestPriceBounds(t *testing.T) {
+	a, err := ParseAdvanced([]byte(`{"request_multipliers":[
+		{"json_pointer":"/model","value":"a","multiplier":10},
+		{"json_pointer":"/model","value":"b","multiplier":20},
+		{"json_pointer":"/model","value":"c","multiplier":5},
+		{"json_pointer":"/stream","value":true,"multiplier":2},
+		{"json_pointer":"/extra","value":null,"multiplier":0.5}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Price{"0", "0", "0", "24999999999", 1}
+	if err := a.ValidatePrice(p, "1"); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := a.Effective(p, 0, time.Time{}, []byte(`{"model":"b","stream":true}`), "", "1")
+	if err != nil || got.Output != "999999999960.000000000000" {
+		t.Fatalf("output %s: %v", got.Output, err)
+	}
+	p.Output = "25000000000"
+	if err := a.ValidatePrice(p, "1"); err != ErrOverflow {
+		t.Fatalf("combined price at 10^12: %v", err)
+	}
+}
+
+func TestExactBoundaries(t *testing.T) {
+	const unit = 1_000_000_000_000_000_000
+	p := Price{"0.000000005", "0", "0", "0.000000000001", unit}
+	got, err := Calculate(p, Usage{Input: unit, Output: 1})
+	if err != nil || got != "0.00000001" {
+		t.Errorf("above half: %q %v", got, err)
+	}
+	p = Price{"999999999999.999999999999", "0", "0", "0", unit}
+	got, err = Calculate(p, Usage{Input: unit})
+	if err != nil || got != "1000000000000.00000000" {
+		t.Errorf("large intermediate: %q %v", got, err)
+	}
+	scaled, err := EffectivePrice(Price{"1", "0", "0", "0", 1}, "0.00000000000050000000000000001", "1")
+	if err != nil || scaled.Input != "0.000000000001" {
+		t.Errorf("unit price above half: %+v %v", scaled, err)
 	}
 }

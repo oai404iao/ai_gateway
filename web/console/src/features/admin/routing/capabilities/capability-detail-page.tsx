@@ -37,6 +37,7 @@ import {
   useRecoverCapability,
   useUpdateChannelCapability,
   useUpstreamAccesses,
+  useUpstreamCredentials,
 } from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
 import { API_OPERATIONS, REQUEST_COMPRESSIONS, apiOperationLabel } from "@/lib/permissions";
@@ -48,8 +49,8 @@ import type {
 } from "@/api/types";
 import { usePageOrigin, useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
-import { useConnectorPlugins } from "@/features/admin/connectors/api";
-import { modelDiscoveryInput, supportsModelDiscovery } from "./model-discovery-input";
+import { useProviders, allowsCredential } from "@/features/admin/providers/api";
+import { modelDiscoveryInput } from "./model-discovery-input";
 import { modelLabel } from "@/features/admin/models/model-label";
 import { resourceLabels } from "@/lib/resource-labels";
 
@@ -124,8 +125,9 @@ export function CapabilityDetailPage({
   const { t } = useI18n();
   const query = useChannelCapability(id);
   const channels = useLogicalChannels();
+  const credentials = useUpstreamCredentials();
   const accesses = useUpstreamAccesses();
-  const connectors = useConnectorPlugins();
+  const providers = useProviders();
   const discover = useDiscoverChannelModels();
   const [pickingModels, setPickingModels] = useState(false);
   const templates = useConfigTemplates();
@@ -174,8 +176,13 @@ export function CapabilityDetailPage({
   const capability = query.data?.data;
   const selectedChannel = channels.data?.find((channel) => channel.id === watchedChannelId);
   const selectedAccess = accesses.data?.find((access) => access.id === selectedChannel?.access_id);
-  const connector = connectors.data?.find((item) => item.id === selectedAccess?.connector_kind);
-  const operationSupported = connector?.operations.includes(watchedOperation) ?? false;
+  const provider = providers.data?.find((item) => item.id === selectedAccess?.provider_kind);
+  const kind = selectedChannel?.credential_id
+    ? credentials.data?.find(
+        (item) => item.id === selectedChannel.credential_id && item.provider_kind === provider?.id,
+      )?.kind
+    : null;
+  const operationSupported = allowsCredential(provider, kind, watchedOperation);
   const busy = create.isPending || update.isPending || remove.isPending || recover.isPending;
   const [transformError, setTransformError] = useState<string | null>(null);
   const draft = useConfigurationDraft(busy, form.formState.isDirty || Boolean(transformError));
@@ -243,6 +250,7 @@ export function CapabilityDetailPage({
   }, [query.data, form, form.formState.isDirty]);
 
   const submit = form.handleSubmit(async (values) => {
+    if (!allowsCredential(provider, kind, values.operation)) return;
     if (transformError) return;
     const settings: CapabilitySettings = {
       operation: values.operation,
@@ -376,7 +384,18 @@ export function CapabilityDetailPage({
                 <Alert className="mb-4">
                   <AlertTitle>{t("Automatically disabled")}</AlertTitle>
                   <AlertDescription>
-                    <p>{capability.auto_disable_reason}</p>
+                    {capability.auto_disable_reason && <p>{capability.auto_disable_reason}</p>}
+                    {(!capability.settings.enabled ||
+                      !capability.settings.test_model ||
+                      !["responses", "chat_completion"].includes(
+                        capability.settings.operation,
+                      )) && (
+                      <p>
+                        {t(
+                          "Scheduled tests cannot run with these settings. Recover this capability manually.",
+                        )}
+                      </p>
+                    )}
                     <Button
                       variant="outline"
                       disabled={busy}
@@ -437,7 +456,7 @@ export function CapabilityDetailPage({
                       <SelectContent>
                         <SelectGroup>
                           {API_OPERATIONS.filter((operation) =>
-                            connector?.operations.includes(operation),
+                            allowsCredential(provider, kind, operation),
                           ).map((operation) => (
                             <SelectItem key={operation} value={operation}>
                               {apiOperationLabel(operation)}
@@ -448,7 +467,7 @@ export function CapabilityDetailPage({
                     </Select>
                     {!operationSupported && (
                       <FieldDescription>
-                        {t("The connector does not support this operation.")}
+                        {t("The provider does not support this operation.")}
                       </FieldDescription>
                     )}
                   </Field>
@@ -509,16 +528,18 @@ export function CapabilityDetailPage({
                       form.setValue("available_models", value, { shouldDirty: true })
                     }
                   />
-                  {selectedAccess && supportsModelDiscovery(selectedAccess) && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={discover.isPending || Boolean(transformError)}
-                      onClick={() => void discoverModels()}
-                    >
-                      {t("Fetch models")}
-                    </Button>
-                  )}
+                  {selectedAccess &&
+                    provider?.capabilities.model_discovery &&
+                    operationSupported && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={discover.isPending || Boolean(transformError)}
+                        onClick={() => void discoverModels()}
+                      >
+                        {t("Fetch models")}
+                      </Button>
+                    )}
                   <ChannelModelPickerDialog
                     open={pickingModels}
                     onOpenChange={setPickingModels}
@@ -648,7 +669,9 @@ export function CapabilityDetailPage({
                     </Select>
                     {pricingModels.error && <ErrorAlert error={pricingModels.error} />}
                     <FieldDescription>
-                      {t("Both probe fields are set or cleared together.")}
+                      {t(
+                        "Set or clear both probe fields together. Only Responses HTTP and Chat Completions support scheduled tests.",
+                      )}
                     </FieldDescription>
                     <FieldError errors={[form.formState.errors.test_pricing_model_id]} />
                   </Field>
@@ -682,7 +705,7 @@ export function CapabilityDetailPage({
         onOpenChange={setConfirmingRecovery}
         title={t("Recover capability")}
         description={t(
-          "Clear automatic-disable state without changing the explicit enabled setting or API key grants.",
+          "Clear only the automatic disable. Manual settings, API key grants and active cooldowns remain unchanged.",
         )}
         confirmLabel={t("Recover")}
         onConfirm={confirmRecovery}

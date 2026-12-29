@@ -20,7 +20,7 @@ const catalog: ModelSyncPreviewModel[] = Array.from({ length: 60 }, (_, index) =
 });
 
 async function openPriceSync(page: Page) {
-  await mockConsoleApi(page);
+  await mockConsoleApi(page, "admin");
   const previews: string[][] = [];
   const applied: ModelSyncSelection[][] = [];
   await page.route("**/console/v1/catalog/models/sync/preview", (route) => {
@@ -49,11 +49,6 @@ async function openPriceSync(page: Page) {
       },
     });
   });
-  await page.goto("/login");
-  await page.locator('input[type="email"]').fill("admin@example.com");
-  await page.locator('input[type="password"]').fill("synthetic-password");
-  await page.locator('button[type="submit"]').click();
-  await expect(page).toHaveURL("/");
   await page.goto("/admin/models?view=prices");
   return { previews, applied };
 }

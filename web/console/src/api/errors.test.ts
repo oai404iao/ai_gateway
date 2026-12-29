@@ -53,3 +53,14 @@ describe("readApiError", () => {
     expect(err.details).toBeUndefined();
   });
 });
+it.each([
+  ["unknown", "Commit outcome unknown"],
+  ["pending", "Committed but not applied"],
+  ["not_committed", "Not committed"],
+])("explains configuration outcome %s", async (outcome, text) => {
+  const response = Response.json(
+    { error: "operation failed" },
+    { status: 503, headers: { "X-Configuration-Outcome": outcome } },
+  );
+  expect((await readApiError(response)).message).toContain(text);
+});

@@ -32,7 +32,6 @@ import {
   type SettingsSection,
 } from "./settings-sections";
 import {
-  defaultValues,
   parseStatusCodes,
   sectionSettingsSchema,
   settingsToFormValues,
@@ -97,19 +96,20 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   const [discardOpen, setDiscardOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [reloadingLatest, setReloadingLatest] = useState(false);
-  const activeBaselineRef = useRef<SystemSettingsVersion | undefined>(undefined);
+  const activeBaselineRef = useRef(settings.data);
+  const [initialValues] = useState(() => settings.data && settingsToFormValues(settings.data.data));
   const form = useForm<SystemSettingsValues>({
     resolver: (values, context, options) =>
       zodResolver(
         sectionSettingsSchema(section) as z.ZodType<SystemSettingsValues, SystemSettingsValues>,
       )(values, context, options),
-    defaultValues,
+    defaultValues: initialValues,
   });
   const {
     reset,
-    formState: { isDirty, isSubmitting },
+    formState: { defaultValues, isDirty, isSubmitting },
   } = form;
-  const hasSettings = Boolean(settings.data);
+  const hasSettings = Boolean(settings.data && defaultValues && Object.keys(defaultValues).length);
   const reloadRequired = conflict || Boolean(hasSettings && settings.error);
   const fieldsLocked = isSubmitting || reloadingLatest || resetSection.isPending;
   const writeBlocked =
@@ -420,9 +420,9 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
         description={
           section === "general"
             ? t(
-                "This immediately saves and applies the server code defaults for this section, and clears all configured API hosts.",
+                "This restores only this section to server defaults and clears all configured API hosts.",
               )
-            : t("This immediately saves and applies the server code defaults for this section.")
+            : t("This restores only this section to server defaults.")
         }
         confirmLabel={t("Restore defaults")}
         destructive

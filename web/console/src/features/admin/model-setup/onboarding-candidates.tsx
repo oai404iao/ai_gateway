@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useId, useMemo, useState } from "react";
 import type {
   ApiOperation,
   ChannelCapabilityView,
-  ConnectorPluginView,
+  ProviderView,
   LogicalChannelView,
   OnboardingOperationInput,
   OperationRuleView,
@@ -48,7 +48,7 @@ import {
   useUpstreamCredentials,
 } from "@/features/admin/api";
 import { API_OPERATIONS, apiOperationLabel, selectionStrategyLabel } from "@/lib/permissions";
-import { useConnectorPlugins } from "@/features/admin/connectors/api";
+import { allowsCredential, useProviders } from "@/features/admin/providers/api";
 
 interface Props {
   modelName: string;
@@ -64,7 +64,7 @@ interface Topology {
   accesses: UpstreamAccessView[];
   groups: RoutingGroupView[];
   credentials: UpstreamCredentialView[];
-  connectors: ConnectorPluginView[];
+  providers: ProviderView[];
 }
 
 interface Row {
@@ -105,7 +105,7 @@ function initialSections({
   accesses,
   groups,
   credentials,
-  connectors,
+  providers,
 }: Props & Topology): Section[] {
   const byId = <T extends { id: string }>(items: T[]) =>
     new Map(items.map((item) => [item.id, item]));
@@ -113,7 +113,7 @@ function initialSections({
     accessById = byId(accesses),
     groupById = byId(groups),
     credentialById = byId(credentials);
-  const connectorById = byId(connectors);
+  const providerById = byId(providers);
   return API_OPERATIONS.flatMap((operation) => {
     const rule = rules.find((item) => item.operation === operation);
     const tiers = [...(rule?.routing_tiers ?? [])].sort((a, b) => a.priority - b.priority);
@@ -130,8 +130,14 @@ function initialSections({
               ? "Channel group unavailable"
               : !access?.enabled || access.deleted_at
                 ? "Upstream access unavailable"
-                : !connectorById.get(access.connector_kind)?.operations.includes(operation)
-                  ? "Connector operation unavailable"
+                : !allowsCredential(
+                      providerById.get(access.provider_kind),
+                      channel.credential_id
+                        ? credentialById.get(channel.credential_id)?.kind
+                        : null,
+                      operation,
+                    )
+                  ? "Provider operation unavailable"
                   : channel.credential_id && !credentialById.get(channel.credential_id)?.enabled
                     ? "Credential unavailable"
                     : !capability.settings.enabled
@@ -195,16 +201,16 @@ function TopologyLoader(props: Props) {
     accesses = useUpstreamAccesses();
   const groups = useRoutingGroups(),
     credentials = useUpstreamCredentials(),
-    connectors = useConnectorPlugins();
+    providers = useProviders();
   if (
     !capabilities.data ||
     !channels.data ||
     !accesses.data ||
     !groups.data ||
     !credentials.data ||
-    !connectors.data
+    !providers.data
   ) {
-    const queries = [capabilities, channels, accesses, groups, credentials, connectors];
+    const queries = [capabilities, channels, accesses, groups, credentials, providers];
     return (
       <AsyncResource
         isLoading={queries.some((q) => q.isLoading)}
@@ -222,7 +228,7 @@ function TopologyLoader(props: Props) {
       accesses={accesses.data}
       groups={groups.data}
       credentials={credentials.data}
-      connectors={connectors.data}
+      providers={providers.data}
     />
   );
 }

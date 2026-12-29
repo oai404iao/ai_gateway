@@ -85,7 +85,6 @@ func registerFunctions(c *sqlite.Conn, clock *time.Time) error {
 		"ag_array_valid":    2,
 		"ag_array_contains": 2,
 		"ag_array_position": 2,
-		"ag_array_subset":   2,
 		"ag_json_valid":     1,
 		"ag_regex":          2,
 		"ag_lower":          1,
@@ -170,20 +169,6 @@ func registerFunctions(c *sqlite.Conn, clock *time.Time) error {
 					}
 				}
 				ctx.ResultBool(ok)
-			case "ag_array_subset":
-				a, ok := array(s)
-				b, ok2 := array(args[1].Text())
-				if !ok || !ok2 {
-					ctx.ResultError(invalid)
-					return
-				}
-				for _, v := range a {
-					if v == nil || !slices.Contains(b, v) {
-						ctx.ResultBool(false)
-						return
-					}
-				}
-				ctx.ResultBool(true)
 			case "ag_array_position", "ag_array_contains":
 				a, ok := array(s)
 				if !ok {

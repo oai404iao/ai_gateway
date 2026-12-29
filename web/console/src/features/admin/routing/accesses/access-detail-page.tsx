@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { TransportField } from "@/features/admin/providers/transport-field";
+import { useCallback, useEffect, useRef } from "react";
 import { useParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -28,7 +29,7 @@ import {
 import { useI18n } from "@/app/i18n";
 import { useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
-import { useConnectorPlugins } from "@/features/admin/connectors/api";
+import { useProviders } from "@/features/admin/providers/api";
 
 const timeout = z
   .string()
@@ -36,7 +37,8 @@ const timeout = z
   .refine((value) => value === "" || Number(value) <= 2147483647);
 const schema = z.object({
   name: z.string().trim().min(1).max(100),
-  connector_kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  provider_kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
+  transport_kind: z.enum(["go", "rust"]),
   base_url: z.string().trim().url(),
   proxy_id: z.string(),
   connect_timeout_ms: timeout,
@@ -47,7 +49,8 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 const defaults: FormValues = {
   name: "",
-  connector_kind: "general",
+  provider_kind: "",
+  transport_kind: "go",
   base_url: "",
   proxy_id: "__none__",
   connect_timeout_ms: "",
@@ -74,17 +77,17 @@ export function AccessDetailPage({
   const { t } = useI18n();
   const query = useUpstreamAccess(id);
   const proxies = useProxies();
-  const connectors = useConnectorPlugins();
+  const providers = useProviders();
   const create = useCreateUpstreamAccess();
   const update = useUpdateUpstreamAccess(id);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
-  const [connectorKind, proxyId, enabled] = useWatch({
+  const [providerKind, transportKind, proxyId, enabled] = useWatch({
     control: form.control,
-    name: ["connector_kind", "proxy_id", "enabled"],
+    name: ["provider_kind", "transport_kind", "proxy_id", "enabled"],
   });
   const access = query.data?.data;
-  const connector = connectors.data?.find((item) => item.id === connectorKind);
-  const busy = create.isPending || update.isPending;
+  const provider = providers.data?.find((item) => item.id === providerKind);
+  const busy = form.formState.isSubmitting || create.isPending || update.isPending;
   const { navigate, navigationGuard, markSaved } = useConfigurationDraft(
     busy,
     form.formState.isDirty,
@@ -94,13 +97,14 @@ export function AccessDetailPage({
     baselineRef.current = undefined;
     form.reset(defaults);
   }, [id, form]);
-  useEffect(() => {
-    if (query.data && query.data !== baselineRef.current && !form.formState.isDirty) {
-      baselineRef.current = query.data;
-      const loaded = query.data.data;
+  const loadDraft = useCallback(
+    (detail: NonNullable<typeof query.data>) => {
+      baselineRef.current = detail;
+      const loaded = detail.data;
       form.reset({
         name: loaded.name,
-        connector_kind: loaded.connector_kind,
+        provider_kind: loaded.provider_kind,
+        transport_kind: loaded.transport_kind,
         base_url: loaded.base_url,
         proxy_id: loaded.proxy_id ?? "__none__",
         enabled: loaded.enabled,
@@ -108,12 +112,27 @@ export function AccessDetailPage({
         response_header_timeout_ms: loaded.response_header_timeout_ms?.toString() ?? "",
         stream_idle_timeout_ms: loaded.stream_idle_timeout_ms?.toString() ?? "",
       });
+    },
+    [form],
+  );
+  useEffect(() => {
+    if (query.data && query.data !== baselineRef.current && !form.formState.isDirty) {
+      loadDraft(query.data);
     }
-  }, [query.data, form, form.formState.isDirty]);
-  const submit = form.handleSubmit(async (values) => {
+  }, [query.data, loadDraft, form.formState.isDirty]);
+  useEffect(() => {
+    const first = providers.data?.[0];
+    if (isNew && first && !providerKind) {
+      form.setValue("provider_kind", first.id);
+      if (!form.getValues("base_url")) form.setValue("base_url", first.default_base);
+    }
+  }, [form, isNew, providerKind, providers.data]);
+  const submit = async (values: FormValues) => {
+    if (!provider || values.provider_kind !== provider.id) return;
     const input = {
       name: values.name,
-      connector_kind: values.connector_kind,
+      provider_kind: values.provider_kind,
+      transport_kind: values.transport_kind,
       base_url: values.base_url,
       proxy_id: values.proxy_id === "__none__" ? null : values.proxy_id,
       connect_timeout_ms: optionalTimeout(values.connect_timeout_ms),
@@ -131,7 +150,9 @@ export function AccessDetailPage({
             replace: true,
           });
       } else {
-        await update.mutateAsync({ input, ifMatch: query.etag });
+        const baseline = baselineRef.current;
+        if (!baseline || baseline.data.id !== id) return;
+        await update.mutateAsync({ input, ifMatch: baseline.etag });
       }
       form.reset(values);
       markSaved();
@@ -139,12 +160,13 @@ export function AccessDetailPage({
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
         toast.error(t("This access was changed elsewhere. Reloading."));
-        await query.refetch();
+        const latest = await query.refetch();
+        if (latest.isSuccess && baselineRef.current?.data.id === id) loadDraft(latest.data);
       } else {
         toast.error(t(controlPlaneMutationErrorMessage(error, "Could not save upstream access.")));
       }
     }
-  });
+  };
   return (
     <AdminDetailShell
       embedded={embedded}
@@ -168,7 +190,10 @@ export function AccessDetailPage({
             <CardTitle>{t("Access settings")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={submit} className="flex flex-col gap-5">
+            <form
+              onSubmit={(event) => void form.handleSubmit(submit)(event)}
+              className="flex flex-col gap-5"
+            >
               <FieldGroup>
                 <Field data-invalid={Boolean(form.formState.errors.name)}>
                   <FieldLabel htmlFor="access-name">{t("Name")}</FieldLabel>
@@ -180,39 +205,49 @@ export function AccessDetailPage({
                   <FieldError errors={[form.formState.errors.name]} />
                 </Field>
                 <Field data-disabled={!isNew}>
-                  <FieldLabel htmlFor="access-connector">{t("Connector")}</FieldLabel>
+                  <FieldLabel htmlFor="access-provider">{t("Provider")}</FieldLabel>
                   <Select
-                    value={connectorKind}
+                    value={providerKind}
                     disabled={!isNew}
-                    onValueChange={(value) =>
-                      form.setValue("connector_kind", value as FormValues["connector_kind"], {
-                        shouldDirty: true,
-                      })
-                    }
+                    onValueChange={(value) => {
+                      const next = providers.data?.find((item) => item.id === value);
+                      if (!next) return;
+                      form.setValue("provider_kind", next.id, { shouldDirty: true });
+                      if (
+                        !form.getValues("base_url") ||
+                        form.getValues("base_url") === provider?.default_base
+                      )
+                        form.setValue("base_url", next.default_base, { shouldDirty: true });
+                    }}
                   >
-                    <SelectTrigger id="access-connector">
+                    <SelectTrigger id="access-provider">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
-                        {connectors.data?.map((item) => (
+                        {providers.data?.map((item) => (
                           <SelectItem key={item.id} value={item.id}>
-                            {item.id === "general"
-                              ? t("General")
-                              : item.id === "codex"
-                                ? "Codex"
-                                : item.id}
+                            {t(item.display_name)}
                           </SelectItem>
                         ))}
                       </SelectGroup>
                     </SelectContent>
                   </Select>
                   <FieldDescription>
-                    {connector
-                      ? `${connector.id} · ${connector.version} · ${connector.built_in ? t("Built in") : t("Native plugin")}`
-                      : t("Connector registry unavailable.")}
+                    {provider
+                      ? t("Built in")
+                      : providers.data && providerKind
+                        ? `${providerKind} · ${t("Unavailable")}`
+                        : t("Provider registry unavailable.")}
                   </FieldDescription>
                 </Field>
+                <TransportField
+                  label={t("Transport")}
+                  value={transportKind}
+                  onChange={(value) =>
+                    form.setValue("transport_kind", value, { shouldDirty: true })
+                  }
+                />
                 <Field data-invalid={Boolean(form.formState.errors.base_url)}>
                   <FieldLabel htmlFor="access-url">Base URL</FieldLabel>
                   <Input
@@ -274,7 +309,7 @@ export function AccessDetailPage({
                   />
                 </Field>
               </FieldGroup>
-              <Button type="submit" disabled={busy || !connector}>
+              <Button type="submit" disabled={busy || !provider}>
                 {t("Save access")}
               </Button>
             </form>

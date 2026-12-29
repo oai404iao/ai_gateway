@@ -6,47 +6,40 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
-	"github.com/oai404iao/ai_gateway/internal/connector"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/maintenance"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/store"
 )
 
-const base = "/console/v1/routing/upstream-credentials/codex"
+const base = "/console/v1/routing/upstream-credentials/oauth"
 
 var (
-	invalid     = errors.New("invalid credential request")
-	conflict    = errors.New("conflict")
-	forbidden   = errors.New("forbidden")
-	unavailable = errors.New("connector_plugin_unavailable")
-	upstream    = errors.New("codex_validation_failed")
+	invalid  = errors.New("invalid credential request")
+	conflict = errors.New("conflict")
+
+	unavailable = errors.New("provider_unavailable")
+	upstream    = errors.New("credential_validation_failed")
 )
 
-type control interface {
-	Control(context.Context, string, any, any) error
-	ControlProxy(context.Context, string, any, any, any) error
-}
-
 type handler struct {
-	db     *sql.DB
-	sqlite bool
-	svc    *auth.Service
-	reload func(context.Context) error
-	child  control
+	db      *sql.DB
+	sqlite  bool
+	svc     *auth.Service
+	reload  func(context.Context) error
+	network maintenance.Network
 }
 
-func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error, client *connector.Client) {
+func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error, socket string) {
 	h := handler{db: db, sqlite: sqlite, svc: svc, reload: reload}
-	if client != nil {
-		h.child = client
-	}
+	h.network.Socket = socket
 	h.register(m)
 }
 
@@ -59,32 +52,16 @@ func (h handler) register(m *http.ServeMux) {
 		"DELETE " + base + "/{id}": "delete",
 	} {
 		m.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-			p, err := h.svc.Authenticate(r)
-			if errors.Is(err, auth.ErrPasswordChangeRequired) {
-				reject(w, 403, "password_change_required")
+			p, admitted := auth.RequireAdmin(w, r, h.svc.Authenticate)
+			if !admitted {
 				return
 			}
-			if err != nil {
-				reject(w, 401, "unauthorized")
-				return
-			}
-			if p.Role != "admin" {
-				reject(w, 403, "forbidden")
-				return
-			}
+			var err error
 			var raw []byte
 			if op != "delete" {
-				typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-				if typ != "application/json" {
-					reject(w, 415, "expected JSON")
-					return
-				}
-				raw, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
-				if err != nil {
-					reject(w, 413, "body too large")
+				raw, err = consolehttp.Body(r, consolehttp.BodyLimit)
+				if consolehttp.RequestError(w, err) {
 					return
 				}
 			}
@@ -92,70 +69,52 @@ func (h handler) register(m *http.ServeMux) {
 			if err != nil {
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
-					reject(w, 404, "not found")
-				case errors.Is(err, conflict) || strings.Contains(err.Error(), "codex_operation_pending") || strings.Contains(err.Error(), "SQLSTATE 40001"):
-					reject(w, 409, "conflict")
-				case errors.Is(err, invalid):
-					reject(w, 422, invalid.Error())
-				case errors.Is(err, forbidden):
-					reject(w, 403, forbidden.Error())
+					consolehttp.Error(w, 404, "not found")
+				case errors.Is(err, conflict) || strings.Contains(err.Error(), "codex_operation_pending") || store.IsConflict(err):
+					consolehttp.Error(w, 409, "conflict")
+				case errors.Is(err, invalid), errors.Is(err, routing.ErrInvalidConfig):
+					consolehttp.Error(w, 422, invalid.Error())
+				case errors.Is(err, auth.ErrForbidden):
+					consolehttp.Error(w, 403, auth.ErrForbidden.Error())
 				case errors.Is(err, unavailable):
-					reject(w, 503, unavailable.Error())
+					consolehttp.Error(w, 503, unavailable.Error())
 				case errors.Is(err, upstream):
-					reject(w, 502, upstream.Error())
+					consolehttp.Error(w, 502, upstream.Error())
 				case errors.Is(err, context.DeadlineExceeded):
-					reject(w, 504, "timeout")
+					consolehttp.Error(w, 504, "timeout")
 				default:
-					reject(w, 500, "codex_persistence_failed")
+					consolehttp.Error(w, 500, "credential_persistence_failed")
 				}
 				return
 			}
-			if op != "export" && h.reload != nil && h.reload(context.WithoutCancel(r.Context())) != nil {
-				reject(w, 503, "committed; reload failed")
-				return
+			if op != "export" && h.reload != nil {
+				publish, cancel := routing.CompletionContext(r.Context(), 15*time.Second)
+				defer cancel()
+				if h.reload(publish) != nil {
+					consolehttp.Error(w, 503, "committed; reload failed")
+					return
+				}
 			}
-			w.WriteHeader(status)
-			json.NewEncoder(w).Encode(result)
+			consolehttp.Write(w, status, result)
 		})
 	}
 }
 
-func reject(w http.ResponseWriter, status int, msg string) {
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": msg})
-}
-
 func parse(raw []byte, v any) bool {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || raw[0] != '{' || !utf8.Valid(raw) || !json.Valid(raw) {
+	if !consolehttp.Decode(raw, v) {
 		return false
 	}
-	keys := json.NewDecoder(bytes.NewReader(raw))
-	if _, err := keys.Token(); err != nil {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
 		return false
 	}
-	seen := map[string]bool{}
-	for keys.More() {
-		token, err := keys.Token()
-		key, ok := token.(string)
-		if err != nil || !ok || key != strings.ToLower(key) || seen[key] {
-			return false
-		}
-		seen[key] = true
-		var value json.RawMessage
-		if keys.Decode(&value) != nil {
-			return false
-		}
+	for key, value := range fields {
 		if bytes.Equal(value, []byte("null")) && key != "proxy_id" && key != "account_id" && key != "user_id" && key != "id_token" {
 			return false
 		}
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	return dec.Decode(v) == nil
+	return true
 }
-
-func validID(s string) bool { id, e := uuid.Parse(s); return e == nil && id.String() == s }
 
 type mutation struct {
 	ctx                     context.Context
@@ -179,16 +138,20 @@ func (h handler) execute(r *http.Request, p auth.Principal, op string, raw []byt
 		// Read the identity snapshot after acquiring the shared OAuth advisory lock.
 		level = sql.LevelReadCommitted
 	}
-	tx, err := h.db.BeginTx(ctx, &sql.TxOptions{Isolation: level})
+	if op != "export" {
+		routing.Writing(ctx)
+	}
+	write, err := routing.BeginConditionalWrite(ctx, h.db, &sql.TxOptions{Isolation: level}, op != "export")
 	if err != nil {
 		return 0, nil, err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	x := mutation{ctx: ctx, tx: tx, actor: p.UserID, correlation: uuid.NewString(), now: "now()", sqlite: h.sqlite}
-	lock := " FOR SHARE OF u,s"
+
 	if h.sqlite {
 		x.now = "ag_now()"
-		lock = ""
+
 		if _, err = tx.ExecContext(ctx, `SELECT ag_set_time($1)`, time.Now().UnixMicro()); err != nil {
 			return 0, nil, err
 		}
@@ -197,12 +160,7 @@ func (h handler) execute(r *http.Request, p auth.Principal, op string, raw []byt
 			return 0, nil, err
 		}
 	}
-	var live int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM users u JOIN user_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND u.auth_version=$3 AND u.role='admin' AND u.status='active' AND u.deleted_at IS NULL AND NOT u.password_change_required AND s.purpose='normal' AND s.revoked_at IS NULL AND s.expires_at>`+x.now+lock, p.UserID, p.SessionID, p.AuthVersion).Scan(&live)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil, forbidden
-	}
-	if err != nil {
+	if err := auth.CheckAdmin(ctx, tx, h.sqlite, p, auth.ShareAdmin); err != nil {
 		return 0, nil, err
 	}
 	if op == "export" {
@@ -230,7 +188,7 @@ func (h handler) execute(r *http.Request, p auth.Principal, op string, raw []byt
 		}
 	}
 	if err = routing.Validate(ctx, tx, h.sqlite); err != nil {
-		return 0, nil, invalid
+		return 0, nil, err
 	}
 	result := map[string]any{"correlation_id": x.correlation}
 	if op == "batch" {
@@ -238,14 +196,18 @@ func (h handler) execute(r *http.Request, p auth.Principal, op string, raw []byt
 	} else {
 		result["id"] = ids[0]
 	}
-	return status, result, tx.Commit()
+	return status, result, routing.Commit(ctx, write)
 }
 
 func (x mutation) audit(id, action string, before, after any) error {
 	b, _ := json.Marshal(before)
 	a, _ := json.Marshal(after)
-	_, err := x.tx.ExecContext(x.ctx, `INSERT INTO audit_logs(id,actor_user_id,actor_type,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id) VALUES($1,$2,'user','admin',$3,'codex_oauth_credential',$4,$5,$6,$7)`, uuid.NewString(), x.actor, action, id, string(b), string(a), x.correlation)
-	return err
+	return audit.Insert(x.ctx, x.tx, audit.Entry{
+		Actor:  audit.User(x.actor, "admin"),
+		Action: action, ObjectType: "oauth_credential", ObjectID: id,
+		CorrelationID: x.correlation,
+		Before:        string(b), After: string(a),
+	})
 }
 
 func (x mutation) one(query string, args ...any) error {

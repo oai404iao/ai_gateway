@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/oai404iao/ai_gateway/docs/reference"
+	"github.com/oai404iao/ai_gateway/internal/clientinfo"
 )
 
 var contract struct {
@@ -72,6 +73,7 @@ var (
 
 type Request struct {
 	Model, Tier, ReasoningEffort, Previous string
+	TierFromHeader                         string
 	Stream                                 bool
 	Body                                   []byte
 }
@@ -80,6 +82,10 @@ func Allowed(op, field string) bool {
 	return slices.Contains(contract.Interfaces[names[op]].Body.Allow, field)
 }
 func Parse(op string, b []byte, h http.Header) (Request, error) {
+	return ParseInbound(op, b, h, nil)
+}
+
+func ParseInbound(op string, b []byte, h http.Header, client *clientinfo.Info) (Request, error) {
 	var r Request
 	if !utf8.Valid(b) {
 		return r, ErrBody
@@ -143,6 +149,8 @@ func Parse(op string, b []byte, h http.Header) (Request, error) {
 	}
 	if op == "responses-ws" {
 		r.Model = strings.TrimSpace(r.Model)
+	}
+	if op == "responses" || op == "responses-ws" {
 		if v := fields["previous_response_id"]; v != nil && json.Unmarshal(v, &r.Previous) != nil {
 			return r, ErrBody
 		}
@@ -164,11 +172,15 @@ func Parse(op string, b []byte, h http.Header) (Request, error) {
 			if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
 				return r, ErrTier
 			}
-			r.Tier = values[0]
+			r.TierFromHeader = strings.TrimSpace(values[0])
+			r.Tier = r.TierFromHeader
 		}
 		r.Tier = strings.TrimSpace(r.Tier)
 	}
 	r.ReasoningEffort = reasoningEffort(op, fields)
+	if client != nil {
+		*client = client.WithMetadata(fields["client_metadata"])
+	}
 	r.Body = b
 	if changed {
 		r.Body, e = json.Marshal(fields)

@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/billing"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
@@ -24,18 +26,18 @@ type mutation struct {
 }
 
 func (c catalog) mutate(ctx context.Context, user auth.Principal, id string, version time.Time, in modelInput, method string) (mutation, error) {
-	tx, err := c.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	routing.Writing(ctx)
+	write, err := routing.BeginWrite(ctx, c.db, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return mutation{}, err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	lock := " FOR UPDATE"
 	if c.sqlite {
 		lock = ""
 	}
-	var live int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM users u JOIN user_sessions s ON s.user_id=u.id WHERE u.id=$1 AND s.id=$2 AND u.auth_version=$3 AND u.role='admin' AND u.deleted_at IS NULL AND u.status='active' AND NOT u.password_change_required AND s.revoked_at IS NULL`+lock, user.UserID, user.SessionID, user.AuthVersion).Scan(&live)
-	if err != nil {
+	if err := auth.CheckAdmin(ctx, tx, c.sqlite, user, auth.UpdateAdmin); err != nil {
 		return mutation{}, err
 	}
 	before := []byte("{}")
@@ -74,7 +76,7 @@ func (c catalog) mutate(ctx context.Context, user auth.Principal, id string, ver
 		return mutation{}, err
 	}
 	if err = routing.Validate(ctx, tx, c.sqlite); err != nil {
-		return mutation{}, errInvalid
+		return mutation{}, err
 	}
 	next, err := scan(tx.QueryRowContext(ctx, selectModel+` WHERE id=$1`, id))
 	if err != nil {
@@ -85,12 +87,23 @@ func (c catalog) mutate(ctx context.Context, user auth.Principal, id string, ver
 		return mutation{}, err
 	}
 	result := mutation{id, uuid.NewString()}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_type,actor_user_id,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id,reason)
- VALUES($1,'user',$2,'admin',$3,'model',$4,$5,$6,$7,$8)`, uuid.NewString(), user.UserID, action, id, string(before), string(after), result.Correlation, reason)
+	err = audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.User(user.UserID, user.Role),
+		Action: action, ObjectType: "model", ObjectID: id,
+		CorrelationID: result.Correlation,
+		Before:        string(before), After: string(after), Reason: reason,
+	})
 	if err != nil {
 		return mutation{}, err
 	}
-	return result, tx.Commit()
+	if method == http.MethodPut && old.Source == next.Source && old.Enabled == next.Enabled {
+		beforePolicy, firstErr := billing.ParseAdvanced(old.Advanced)
+		afterPolicy, lastErr := billing.ParseAdvanced(next.Advanced)
+		if firstErr == nil && lastErr == nil && beforePolicy.SameTierAccess(afterPolicy) {
+			return result, routing.CommitPrice(ctx, write)
+		}
+	}
+	return result, routing.Commit(ctx, write)
 }
 
 func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput, old model) error {
@@ -112,13 +125,15 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 			return errInvalid
 		}
 	}
+	parsePolicy := billing.ParseAdvancedInput
 	if in.Advanced == nil {
 		in.Advanced = old.Advanced
+		parsePolicy = billing.ParseAdvanced
 	}
 	if in.Advanced == nil {
 		in.Advanced = json.RawMessage(`{"long_context_tiers":[],"request_multipliers":[]}`)
 	}
-	policy, err := billing.ParseAdvanced(in.Advanced)
+	policy, err := parsePolicy(in.Advanced)
 	if err != nil {
 		return errInvalid
 	}
@@ -134,7 +149,7 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 	var effective any = in.Effective.UTC().Truncate(time.Microsecond)
 	now := "now()"
 	if c.sqlite {
-		effective = in.Effective.UTC().Format(timestamp)
+		effective = in.Effective.UTC().Format(consolehttp.Micros)
 		now = "ag_now()"
 	}
 	var payload any

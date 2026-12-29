@@ -113,8 +113,9 @@ root = Path(sys.argv[1])
 version = sys.argv[2]
 checker = "scripts/check-release-version.sh"
 compose = "docker-compose.prd.yaml"
+sqlite = "docker-compose.sqlite.yaml"
 example = "deploy/compose/env.example"
-for relative in (checker, compose, example, "scripts/gateway-version.sh", "cmd/gateway/main.go", "CHANGELOG.md",
+for relative in (checker, compose, sqlite, example, "scripts/gateway-version.sh", "cmd/gateway/main.go", "CHANGELOG.md",
                  "web/console/package.json"):
     target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -144,6 +145,7 @@ for relative, modified, diagnostic in (
     ("cmd/gateway/main.go", f'const version = "{mismatch}"\n', "cmd/gateway/main.go version"),
     (compose, compose_fixture(mismatch, version), "gateway image tag"),
     (compose, compose_fixture(version, mismatch), "gateway build VERSION"),
+    (sqlite, compose_fixture(mismatch, version), "docker-compose.sqlite.yaml gateway image tag"),
     (example, example_text + f"\nexport AI_GATEWAY_VERSION = {version}\n", "exactly once"),
     (example, example_text + f"\nAI_GATEWAY_VERSION={mismatch}\n", "exactly once"),
     (example, f"\ufeffAI_GATEWAY_VERSION={mismatch}\n{example_text}", "exactly once"),
@@ -162,17 +164,65 @@ PY
 mkdir -p "$tmp/package/licenses/LICENSES/"{go,npm} "$tmp/package/output"
 printf '#!/usr/bin/env sh\n' > "$tmp/package/ai-gateway"
 chmod +x "$tmp/package/ai-gateway"
-printf '%s\n' notices > "$tmp/package/licenses/THIRD_PARTY_NOTICES.md"
+printf '%s\n' 'shadcn/ui [MIT](LICENSES/shadcn-ui-MIT.txt)' > "$tmp/package/licenses/THIRD_PARTY_NOTICES.md"
 printf '%s\n' license > "$tmp/package/licenses/LICENSES/go/LICENSE"
 printf '%s\n' license > "$tmp/package/licenses/LICENSES/npm/LICENSE"
-RELEASE_BINARY="$tmp/package/ai-gateway" \
-RELEASE_LICENSE_MATERIALS="$tmp/package/licenses" \
-RELEASE_TARGET=linux-amd64 \
-    scripts/package-release.sh "$version" "$tmp/package/output" >/dev/null
-test -f "$tmp/package/output/ai-gateway-v${version}-linux-amd64.tar.gz"
-tar -tzf "$tmp/package/output/ai-gateway-v${version}-linux-amd64.tar.gz" \
-    | grep -Fx "ai-gateway-v${version}-linux-amd64/ai-gateway" >/dev/null
+package_fixture() {
+    RELEASE_BINARY="$tmp/package/ai-gateway" \
+    RELEASE_LICENSE_MATERIALS="$tmp/package/licenses" \
+    RELEASE_TARGET=linux-amd64 \
+        scripts/package-release.sh "$version" "$tmp/package/output" >/dev/null
+}
+if package_fixture 2>"$tmp/package/error"; then
+    echo "release accepted missing shadcn/ui license" >&2
+    exit 1
+fi
+grep -q 'shadcn/ui' "$tmp/package/error"
+cp LICENSES/shadcn-ui-MIT.txt "$tmp/package/licenses/LICENSES/"
+package_fixture
+base="ai-gateway-v${version}-linux-amd64"
+(cd "$tmp/package/output" && sha256sum -c SHA256SUMS && tar -xzf "$base.tar.gz")
+package="$tmp/package/output/$base"
+for file in assets/logo.svg web/console/NOTICES.md LICENSES/OFL-1.1.txt LICENSES/shadcn-ui-MIT.txt \
+    deploy/postgres/init/001-observability.sql deploy/compose/{config.example.toml,env.example} \
+    deploy/systemd/{ai-gateway.service,config.example.toml} config.example.toml \
+    docker-compose.yml docker-compose.transport.yaml; do
+    cmp "$file" "$package/$file"
+done
+for file in THIRD_PARTY_NOTICES.md LICENSES/{go,npm}/LICENSE; do
+    cmp "$tmp/package/licenses/$file" "$package/$file"
+done
+(
+    cd "$package"
+    test -x ai-gateway
+    test -x bin/ai-gateway
+    for file in README.md README.zh-CN.md docs/user/{quickstart,production-deployment,sqlite}.md; do
+        test -s "$file"
+    done
+    python3 - "$version" <<'PY'
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
 
-(cd "$tmp/package/output" && sha256sum -c SHA256SUMS)
+
+def services(backend, env_file):
+    config = subprocess.check_output(
+        ["docker", "compose", "--env-file", env_file, "-f", f"docker-compose.{backend}.yaml",
+         "config", "--format", "json"], env={k: os.environ[k] for k in ("PATH", "HOME")},
+    )
+    return json.loads(config)["services"]
+
+
+prd = services("prd", "deploy/compose/env.example")
+sqlite = services("sqlite", "/dev/null")
+for backend, gateway in (("prd", prd["gateway"]), ("sqlite", sqlite["gateway"])):
+    assert "build" not in gateway, backend
+    assert gateway["image"] == f"ghcr.io/oai404iao/ai_gateway:{sys.argv[1]}", gateway["image"]
+init = next(v for v in prd["postgres"]["volumes"] if v["target"] == "/docker-entrypoint-initdb.d")
+assert init["read_only"] and Path(init["source"]) == Path.cwd() / "deploy/postgres/init", init
+PY
+)
 echo "release automation tests passed"
 python3 scripts/test-third-party-notices.py

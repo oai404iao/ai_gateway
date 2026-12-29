@@ -1,8 +1,8 @@
 /bin/
-/data/go-request-log/
-/data/diagnostics/
+/data/
 # Local build and test reports
 /target/
+/transport/target/
 __pycache__/
 
 
@@ -21,8 +21,6 @@ __pycache__/
 /config.local.toml
 /console-jwt-private.pem
 /console-jwt-public.pem
-/data/request-log-spool/
-/data/image-edit-spool/
 /tmp_content/
 *.auth-state.json
 

@@ -7,6 +7,7 @@ import {
   OPERATION_RULE,
   ROUTING_PROFILE,
   UPSTREAM_ACCESS,
+  UPSTREAM_CREDENTIAL,
 } from "../src/test/fixtures";
 
 async function prepare(page: Page) {
@@ -14,6 +15,7 @@ async function prepare(page: Page) {
   for (const [path, body] of Object.entries({
     models: [MODEL],
     "routing/accesses": [UPSTREAM_ACCESS],
+    "routing/upstream-credentials": [UPSTREAM_CREDENTIAL],
     "routing/logical-channels": [LOGICAL_CHANNEL],
     "routing/capabilities": [CHANNEL_CAPABILITY],
     "routing/profiles": [ROUTING_PROFILE],
@@ -35,7 +37,9 @@ async function prepare(page: Page) {
     }
   });
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("admin@example.com");
+  const emailInput = page.getByLabel("Email", { exact: true });
+  await expect(emailInput).toBeVisible();
+  await emailInput.fill("admin@example.com");
   await page.getByLabel("Password", { exact: true }).fill("correct-horse-battery-staple");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL("/");

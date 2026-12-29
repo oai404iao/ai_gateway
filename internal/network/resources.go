@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/transform"
 )
@@ -38,14 +40,29 @@ func (x change) credential(b []byte) error {
 	var v struct {
 		common
 		Kind      string          `json:"kind"`
-		Connector *string         `json:"connector_kind"`
+		Provider  *string         `json:"provider_kind"`
 		Header    *string         `json:"header_name"`
 		Secret    json.RawMessage `json:"secret"`
+		Threshold *int            `json:"quota_threshold_percent"`
 		Allowed   []string        `json:"allowed_base_urls"`
 	}
 	kind := "general"
-	v.Connector = &kind
-	if !parse(b, &v) || !v.valid() || v.Connector == nil || *v.Connector != "general" || len(v.Allowed) == 0 {
+	v.Provider = &kind
+	if !consolehttp.Decode(b, &v) || !v.valid() || v.Provider == nil || len(v.Allowed) == 0 {
+		return invalid
+	}
+	if v.Threshold != nil && (*v.Threshold < 1 || *v.Threshold > 100) {
+		return invalid
+	}
+	p, ok := builtin.From(x.ctx).Lookup(*v.Provider)
+	if !ok {
+		return invalid
+	}
+	allowed := false
+	for _, spec := range p.Descriptor().Operations {
+		allowed = allowed || spec.Allows(v.Kind)
+	}
+	if !allowed {
 		return invalid
 	}
 	switch v.Kind {
@@ -72,11 +89,11 @@ func (x change) credential(b []byte) error {
 	}
 	var secret string
 	if x.action == "update" {
-		var kind string
-		if err := x.row(`SELECT kind,secret FROM upstream_credentials WHERE id=$1`, x.id).Scan(&kind, &secret); err != nil {
+		var kind, provider string
+		if err := x.row(`SELECT provider_kind,kind,secret FROM upstream_credentials WHERE id=$1`, x.id).Scan(&provider, &kind, &secret); err != nil {
 			return err
 		}
-		if kind != v.Kind {
+		if kind != v.Kind || provider != *v.Provider {
 			return invalid
 		}
 		rows, err := x.tx.QueryContext(x.ctx, `SELECT a.base_url FROM upstream_channels c JOIN upstream_accesses a ON c.access_id=a.id WHERE c.credential_id=$1 AND c.deleted_at IS NULL`, x.id)
@@ -110,10 +127,10 @@ func (x change) credential(b []byte) error {
 	}
 	scope, _ := json.Marshal(v.Allowed)
 	if x.action == "create" {
-		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,connector_kind)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,'general')`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString())
+		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,provider_kind,quota_threshold_percent)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10,95))`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), *v.Provider, v.Threshold)
 	}
-	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,revision=$6,updated_at=`+x.now+` WHERE id=$7`, v.Name, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), x.id)
+	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,revision=CASE WHEN header_name IS DISTINCT FROM $2 OR secret<>$3 OR allowed_base_urls<>$4 OR enabled<>$5 THEN $6 ELSE revision END,quota_threshold_percent=coalesce($7,quota_threshold_percent),updated_at=`+x.now+` WHERE id=$8`, v.Name, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), v.Threshold, x.id)
 }
 
 var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -139,7 +156,7 @@ func normalizeHost(raw string) (string, error) {
 func (x change) proxy(b []byte) error {
 	if x.action == "delete" {
 		var used bool
-		if err := x.row(`SELECT EXISTS(SELECT 1 FROM upstream_accesses WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM codex_oauth_credentials WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM codex_oauth_flows WHERE proxy_id=$1)`, x.id).Scan(&used); err != nil {
+		if err := x.row(`SELECT EXISTS(SELECT 1 FROM upstream_accesses WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM oauth_credentials WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM oauth_flows WHERE proxy_id=$1)`, x.id).Scan(&used); err != nil {
 			return err
 		}
 		if used {
@@ -155,7 +172,7 @@ func (x change) proxy(b []byte) error {
 		Hosts []string        `json:"no_proxy_hosts"`
 	}
 	v.Hosts = []string{}
-	if !parse(b, &v) || !v.valid() || v.Hosts == nil {
+	if !consolehttp.Decode(b, &v) || !v.valid() || v.Hosts == nil {
 		return invalid
 	}
 	u, err := url.Parse(v.URL)
@@ -215,7 +232,7 @@ func (x change) template(b []byte) error {
 		Description *string         `json:"description"`
 		Document    json.RawMessage `json:"document"`
 	}
-	if !parse(b, &v) || !v.valid() || v.Description != nil && strings.ContainsRune(*v.Description, 0) {
+	if !consolehttp.Decode(b, &v) || !v.valid() || v.Description != nil && strings.ContainsRune(*v.Description, 0) {
 		return invalid
 	}
 	if v.Document == nil && x.action == "update" {
@@ -251,13 +268,7 @@ func (x change) template(b []byte) error {
 		if err = rows.Scan(&op, &override); err != nil {
 			return err
 		}
-		format := "open_ai_responses"
-		if op == "chat_completion" {
-			format = "open_ai_chat_completions"
-		} else if strings.HasPrefix(op, "images_") {
-			format = "open_ai_images"
-		}
-		if _, err = transform.Compile(format, op, v.Document, override); err != nil || !*v.Enabled {
+		if _, err = transform.CompileOperation(op, v.Document, override); err != nil || !*v.Enabled {
 			return invalid
 		}
 	}

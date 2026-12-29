@@ -30,9 +30,8 @@ func (u Usage) Validate() error {
 }
 
 var errDecimal = errors.New("invalid nonnegative billing decimal")
-var errOverflow = errors.New("billing precision exceeded")
+var ErrOverflow = errors.New("billing precision exceeded")
 
-// Match rust_decimal's 96-bit coefficient and maximum scale of 28 at each arithmetic boundary.
 type decimal struct {
 	n     *big.Int
 	scale int
@@ -43,7 +42,7 @@ func parse(s string) (decimal, error) {
 		return decimal{}, errDecimal
 	}
 	whole, fraction, dot := strings.Cut(s, ".")
-	if whole == "" || dot && fraction == "" || len(fraction) > 28 {
+	if whole == "" || dot && fraction == "" {
 		return decimal{}, errDecimal
 	}
 	digits := whole + fraction
@@ -53,9 +52,6 @@ func parse(s string) (decimal, error) {
 		}
 	}
 	n, _ := new(big.Int).SetString(digits, 10)
-	if n.BitLen() > 96 {
-		return decimal{}, errOverflow
-	}
 	return decimal{n, len(fraction)}, nil
 }
 
@@ -79,38 +75,14 @@ func (x decimal) rescale(scale int) *big.Int {
 	return new(big.Int).Mul(x.n, pow10(scale-x.scale))
 }
 
-func (x decimal) fit() (decimal, error) {
-	for s := min(28, x.scale); s >= 0; s-- {
-		if n := x.rescale(s); n.BitLen() <= 96 {
-			return decimal{n, s}, nil
-		}
-	}
-	return decimal{}, errOverflow
-}
-
-func (x decimal) mul(y decimal) (decimal, error) {
-	return decimal{new(big.Int).Mul(x.n, y.n), x.scale + y.scale}.fit()
-}
-
-func (x decimal) add(y decimal) (decimal, error) {
-	s := max(x.scale, y.scale)
-	return decimal{new(big.Int).Add(x.rescale(s), y.rescale(s)), s}.fit()
-}
-
-func (x decimal) div(unit int64) (decimal, error) {
-	for s := 28; s >= 0; s-- {
-		n := halfEven(new(big.Int).Mul(x.n, pow10(s)), new(big.Int).Mul(big.NewInt(unit), pow10(x.scale)))
-		if n.BitLen() <= 96 {
-			return decimal{n, s}, nil
-		}
-	}
-	return decimal{}, errOverflow
+func (x decimal) mul(y decimal) decimal {
+	return decimal{new(big.Int).Mul(x.n, y.n), x.scale + y.scale}
 }
 
 func (x decimal) fixed(scale, precision int) (string, error) {
 	digits := x.rescale(scale).String()
 	if len(digits) > precision {
-		return "", errOverflow
+		return "", ErrOverflow
 	}
 	if len(digits) <= scale {
 		digits = strings.Repeat("0", scale+1-len(digits)) + digits
@@ -126,10 +98,7 @@ func product(multipliers []string) (decimal, error) {
 		if err != nil {
 			return decimal{}, err
 		}
-		total, err = total.mul(m)
-		if err != nil {
-			return decimal{}, err
-		}
+		total = total.mul(m)
 	}
 	return total, nil
 }
@@ -151,10 +120,7 @@ func (p Price) scaled(factor decimal) (Price, error) {
 		if err != nil {
 			return Price{}, err
 		}
-		value, err = value.mul(factor)
-		if err != nil {
-			return Price{}, err
-		}
+		value = value.mul(factor)
 		*field, err = value.fixed(12, 24)
 		if err != nil {
 			return Price{}, err
@@ -171,55 +137,23 @@ func Calculate(p Price, u Usage, multipliers ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	total := decimal{big.NewInt(0), 0}
+	total := new(big.Int)
 	for _, line := range [...]struct {
 		count int64
 		price string
 	}{{u.Input - u.Cached, p.Input}, {u.Cached, p.Cached}, {u.CacheWrite, p.CacheWrite}, {u.Output, p.Output}} {
 		price, _ := parse(line.price)
-		part, err := price.mul(decimal{big.NewInt(line.count), 0})
-		if err != nil {
-			return "", err
-		}
-		total, err = total.add(part)
-		if err != nil {
-			return "", err
-		}
+		total.Add(total, new(big.Int).Mul(price.n, big.NewInt(line.count)))
 	}
-	amount, err := total.div(p.Unit)
-	if err != nil {
-		return "", err
-	}
-	return amount.fixed(8, 24)
-}
-
-// Charge leaves successful and rejected requests without usage unpriced.
-func Charge(p Price, u *Usage, outcome string, multipliers ...string) (*string, error) {
-	switch outcome {
-	case "failed", "cancelled":
-		zero := "0.00000000"
-		return &zero, nil
-	case "succeeded", "rejected":
-		if u == nil {
-			return nil, nil
-		}
-	default:
-		return nil, errors.New("unknown request outcome")
-	}
-	amount, err := Calculate(p, *u, multipliers...)
-	if err != nil {
-		return nil, err
-	}
-	return &amount, nil
+	// Snapshot prices have 12 decimal places, amounts have 8.
+	divisor := new(big.Int).Mul(big.NewInt(p.Unit), big.NewInt(10000))
+	return decimal{halfEven(total, divisor), 8}.fixed(8, 24)
 }
 
 func OutputRate(output, totalMS, ttftMS int64) (string, error) {
 	if output <= 0 || totalMS < 0 || ttftMS < 0 {
 		return "", errors.New("invalid token rate inputs")
 	}
-	rate, err := decimal{new(big.Int).Mul(big.NewInt(output), big.NewInt(1000)), 0}.div(max(totalMS-ttftMS, 1))
-	if err != nil {
-		return "", err
-	}
-	return rate.fixed(4, 14)
+	n := new(big.Int).Mul(big.NewInt(output), big.NewInt(1000*10000))
+	return decimal{halfEven(n, big.NewInt(max(totalMS-ttftMS, 1))), 4}.fixed(4, 14)
 }

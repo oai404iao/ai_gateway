@@ -1,28 +1,21 @@
-import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp, renderConsolePage } from "@/test/render";
 import type { ModelInput } from "@/api/types";
 import { MODEL } from "@/test/fixtures";
 import { server, seedAuthenticatedSession } from "@/test/msw";
+import { ModelPricingPage } from "./model-pricing-page";
 
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+function renderPricing() {
+  renderConsolePage(`/admin/models/${MODEL.id}/pricing`, <ModelPricingPage id={MODEL.id} />);
 }
 
 describe("ModelPricingPage", () => {
+  beforeEach(seedAuthenticatedSession);
+
   it("compares draft and saved base rates using their separate token units without saving", async () => {
-    seedAuthenticatedSession();
     const user = userEvent.setup();
     const other = {
       ...MODEL,
@@ -31,7 +24,7 @@ describe("ModelPricingPage", () => {
       price_unit_tokens: 1000,
     };
     server.use(http.get("/console/v1/models", () => HttpResponse.json([MODEL, other])));
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
     await user.click(await screen.findByRole("combobox", { name: "Comparison model" }));
     await user.click(
       await screen.findByRole("option", {
@@ -49,16 +42,14 @@ describe("ModelPricingPage", () => {
   });
 
   it("abbreviates the displayed token unit without changing the editable value", async () => {
-    seedAuthenticatedSession();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
     expect(await screen.findByLabelText("Price unit tokens")).toHaveValue(1_000_000);
     expect(screen.getByText("1M", { selector: "dd" })).toBeInTheDocument();
   });
 
   it("returns to the originating model workspace tab", async () => {
-    seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderAppAt(
+    renderConsoleApp(
       `/admin/models/${MODEL.id}/pricing?returnTo=${encodeURIComponent(
         `/admin/models?view=models&model=${MODEL.id}&rule=selected-rule`,
       )}`,
@@ -74,7 +65,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("calculates exact prices, fills the DeepSeek preset, and preserves model policy", async () => {
-    seedAuthenticatedSession();
     let submitted: ModelInput | undefined;
     let ifMatch: string | null = null;
     const longContextTiers = [
@@ -117,7 +107,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     const multiplier = await screen.findByLabelText(/calculator multiplier/i);
     await user.clear(multiplier);
@@ -180,7 +170,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("rejects overlapping UTC windows before sending an update", async () => {
-    seedAuthenticatedSession();
     let updateCount = 0;
     server.use(
       http.put("/console/v1/models/:id", () => {
@@ -193,7 +182,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     await screen.findByText(/^base prices$/i, {
       selector: '[data-slot="card-title"]',
@@ -209,7 +198,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("preserves the exact effective timestamp when only pricing rules change", async () => {
-    seedAuthenticatedSession();
     const preciseTimestamp = "2026-01-01T03:12:49.958123Z";
     let submitted: ModelInput | undefined;
     server.use(
@@ -229,7 +217,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     await screen.findByText(/^base prices$/i, {
       selector: '[data-slot="card-title"]',
@@ -242,7 +230,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("refetches a conflicted model and uses the refreshed ETag", async () => {
-    seedAuthenticatedSession();
     let getCount = 0;
     const ifMatches: Array<string | null> = [];
     server.use(
@@ -270,7 +257,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     expect(await screen.findByLabelText(/^input unit price/i)).toHaveValue(MODEL.input_unit_price);
     await user.clear(screen.getByLabelText(/^input unit price/i));
@@ -285,7 +272,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("keeps a saved draft visible and disables saving when the latest ETag cannot reload", async () => {
-    seedAuthenticatedSession();
     let failReload = false;
     server.use(
       http.get("/console/v1/models/:id", () => {
@@ -307,7 +293,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     const inputPrice = await screen.findByLabelText(/^input unit price/i);
     await user.clear(inputPrice);
@@ -327,7 +313,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("allows equal clock windows on different weekdays and submits weekday selections", async () => {
-    seedAuthenticatedSession();
     let submitted: ModelInput | undefined;
     server.use(
       http.put("/console/v1/models/:id", async ({ request }) => {
@@ -340,7 +325,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     await screen.findByText(/^base prices$/i, {
       selector: '[data-slot="card-title"]',
@@ -367,7 +352,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("defaults legacy windows to every day and requires at least one weekday", async () => {
-    seedAuthenticatedSession();
     let updateCount = 0;
     server.use(
       http.get("/console/v1/models/:id", () =>
@@ -400,7 +384,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     for (const weekday of [
       "Monday",
@@ -421,8 +405,16 @@ describe("ModelPricingPage", () => {
     expect(updateCount).toBe(0);
   });
 
+  it("rejects auto as a separately priced service tier", async () => {
+    const user = userEvent.setup();
+    renderPricing();
+    await user.click(await screen.findByRole("button", { name: "Add custom tier" }));
+    await user.type(screen.getByLabelText("Service tier ID"), "auto");
+    await user.click(screen.getByRole("button", { name: /save model pricing/i }));
+    expect(await screen.findByText(/remove auto from service_tiers/i)).toBeInTheDocument();
+  });
+
   it("adds service tier presets, edits fields, and serializes service_tiers on save", async () => {
-    seedAuthenticatedSession();
     let submitted: ModelInput | undefined;
     server.use(
       http.put("/console/v1/models/:id", async ({ request }) => {
@@ -435,7 +427,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     await screen.findByText(/^service tiers$/i, { selector: '[data-slot="card-title"]' });
     await user.click(screen.getByRole("button", { name: "priority 2×" }));
@@ -462,7 +454,6 @@ describe("ModelPricingPage", () => {
   });
 
   it("serializes only explicitly set Codex client_capabilities overrides and omits unset fields", async () => {
-    seedAuthenticatedSession();
     let submitted: ModelInput | undefined;
     server.use(
       http.put("/console/v1/models/:id", async ({ request }) => {
@@ -475,7 +466,7 @@ describe("ModelPricingPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}/pricing`);
+    renderPricing();
 
     await user.click(await screen.findByRole("button", { name: /^expand$/i }));
     await user.type(screen.getByLabelText("Context window"), "400000");

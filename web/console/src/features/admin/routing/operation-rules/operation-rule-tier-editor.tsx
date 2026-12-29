@@ -47,6 +47,7 @@ type RouteCandidate = OperationTierInput["candidates"][number];
 interface OperationRuleTierEditorProps {
   value: OperationTierInput[];
   capabilities: ChannelCapabilityView[];
+  availableIds: ReadonlySet<string>;
   channelNames: Map<string, string>;
   onChange: (value: OperationTierInput[]) => void;
   errorFor: (path: Array<string | number>) => string | undefined;
@@ -70,6 +71,7 @@ function removeAt<T>(items: T[], index: number): T[] {
 export function OperationRuleTierEditor({
   value,
   capabilities,
+  availableIds,
   channelNames,
   onChange,
   errorFor,
@@ -100,8 +102,9 @@ export function OperationRuleTierEditor({
         .map((capability) => capability.id),
     [capabilities, channelNames],
   );
+  const unavailable = (id: string) => !availableIds.has(id);
   const capabilityLabel = (capability: ChannelCapabilityView) =>
-    `${channelNames.get(capability.channel_id) ?? t("Unknown channel")} · ${apiOperationLabel(capability.settings.operation)}${capability.settings.enabled ? "" : ` · ${t("Disabled")}`}`;
+    `${channelNames.get(capability.channel_id) ?? t("Unknown channel")} · ${apiOperationLabel(capability.settings.operation)}${unavailable(capability.id) ? ` · ${t("Unavailable")}` : capability.settings.enabled ? "" : ` · ${t("Disabled")}`}`;
 
   const patchTier = (tierIndex: number, partial: Partial<OperationTierInput>) => {
     onChange(updateAt(value, tierIndex, { ...value[tierIndex], ...partial }));
@@ -152,7 +155,7 @@ export function OperationRuleTierEditor({
       <FieldLegend>{t("Operation routing tiers")}</FieldLegend>
       <FieldDescription>
         {t(
-          "Lower priority tiers are tried first. Every candidate names a capability and one of its advertised upstream models.",
+          "Start with the lowest numbered tier that has eligible candidates. Within it, prefer a session match, then use the weighted policy. Strict sessions stay on their original candidate across tiers or fail if it is unavailable.",
         )}
       </FieldDescription>
       <div className="@container min-w-0 border-y">
@@ -166,7 +169,7 @@ export function OperationRuleTierEditor({
             channelName={(id) => {
               const capability = capabilityById.get(id);
               return capability
-                ? (channelNames.get(capability.channel_id) ?? t("Unknown channel"))
+                ? `${channelNames.get(capability.channel_id) ?? t("Unknown channel")}${unavailable(id) ? ` · ${t("Unavailable")}` : ""}`
                 : t(id ? "Unavailable" : "Choose a capability");
             }}
           />
@@ -377,7 +380,7 @@ export function OperationRuleTierEditor({
                                   return option ? capabilityLabel(option) : t("Unavailable");
                                 }}
                                 onValueChange={(capabilityId) => {
-                                  if (capabilityId === null) return;
+                                  if (capabilityId === null || unavailable(capabilityId)) return;
                                   const next = capabilityById.get(capabilityId);
                                   patchCandidate(tierIndex, candidateIndex, {
                                     capability_id: capabilityId,
@@ -407,9 +410,12 @@ export function OperationRuleTierEditor({
                                             <ComboboxItem
                                               key={capabilityId}
                                               value={capabilityId}
-                                              disabled={option.settings.available_models.every(
-                                                (model) => duplicate(capabilityId, model),
-                                              )}
+                                              disabled={
+                                                unavailable(capabilityId) ||
+                                                option.settings.available_models.every((model) =>
+                                                  duplicate(capabilityId, model),
+                                                )
+                                              }
                                             >
                                               <span className="truncate">
                                                 {capabilityLabel(option)}
@@ -431,7 +437,7 @@ export function OperationRuleTierEditor({
                               <Combobox
                                 items={visibleModels}
                                 value={candidate.upstream_model || null}
-                                disabled={!capability}
+                                disabled={!capability || unavailable(capability.id)}
                                 onValueChange={(model) =>
                                   patchCandidate(tierIndex, candidateIndex, {
                                     upstream_model: model ?? "",
@@ -445,7 +451,7 @@ export function OperationRuleTierEditor({
                                     rowLabel,
                                   )}
                                   aria-invalid={Boolean(modelError)}
-                                  disabled={!capability}
+                                  disabled={!capability || unavailable(capability.id)}
                                   placeholder={
                                     capability
                                       ? t("Choose an upstream model")

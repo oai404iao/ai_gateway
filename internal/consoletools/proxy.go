@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"mime"
 	"net"
 	"net/http"
 	"net/netip"
@@ -19,7 +18,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/proxy"
+	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
 const (
@@ -39,45 +41,10 @@ type draft struct {
 	Password json.RawMessage `json:"password"`
 }
 
-func parseDraft(w http.ResponseWriter, r *http.Request) (draft, bool) {
-	var v draft
-	typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || typ != "application/json" || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Encoding") != "" {
-		return v, false
-	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 262144))
-	if err != nil || !utf8.Valid(b) || !json.Valid(b) {
-		return v, false
-	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	tok, err := d.Token()
-	if err != nil || tok != json.Delim('{') {
-		return v, false
-	}
-	seen := map[string]bool{}
-	for d.More() {
-		k, err := d.Token()
-		s, ok := k.(string)
-		if err != nil || !ok || s != strings.ToLower(s) || seen[s] || d.Decode(new(json.RawMessage)) != nil {
-			return v, false
-		}
-		seen[s] = true
-	}
-	d = json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if d.Decode(&v) != nil {
-		return v, false
-	}
-	if v.ID != nil && uuid.Validate(*v.ID) != nil {
-		return v, false
-	}
-	return v, true
-}
-
 func (s *server) resolve(w http.ResponseWriter, r *http.Request, d draft) *url.URL {
 	u := proxy.Endpoint(d.URL)
 	if u == nil {
-		fail(w, 422, badConfig)
+		consolehttp.Error(w, 422, badConfig)
 		return nil
 	}
 	var user, pass *string
@@ -85,28 +52,28 @@ func (s *server) resolve(w http.ResponseWriter, r *http.Request, d draft) *url.U
 		var saved string
 		err := s.db.QueryRowContext(r.Context(), `SELECT proxy_url,username,password FROM proxies WHERE id=$1`, *d.ID).Scan(&saved, &user, &pass)
 		if errors.Is(err, sql.ErrNoRows) {
-			fail(w, 404, "not found")
+			consolehttp.Error(w, 404, "not found")
 			return nil
 		}
 		if err != nil {
-			fail(w, 500, "lookup failed")
+			consolehttp.Error(w, 500, "lookup failed")
 			return nil
 		}
 		old := proxy.Endpoint(saved)
 		if old == nil || old.Host != u.Host || old.Scheme != u.Scheme {
 			if d.Username == nil && user != nil || d.Password == nil && pass != nil {
-				fail(w, 422, "proxy_test_credentials_required")
+				consolehttp.Error(w, 422, "proxy_test_credentials_required")
 				return nil
 			}
 			user, pass = nil, nil
 		}
 	}
 	if d.Username != nil && json.Unmarshal(d.Username, &user) != nil || d.Password != nil && json.Unmarshal(d.Password, &pass) != nil {
-		fail(w, 422, badConfig)
+		consolehttp.Error(w, 422, badConfig)
 		return nil
 	}
 	if proxy.WithCredentials(u, user, pass) == nil {
-		fail(w, 422, badConfig)
+		consolehttp.Error(w, 422, badConfig)
 		return nil
 	}
 	return u
@@ -119,21 +86,15 @@ type timeouts struct {
 }
 
 func (s *server) timeouts(ctx context.Context) (timeouts, error) {
-	v := struct {
-		Upstream timeouts `json:"upstream"`
-	}{timeouts{10, 30, 90}}
-	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&raw)
-	if err == nil {
-		err = json.Unmarshal(raw, &v)
-	} else if errors.Is(err, sql.ErrNoRows) {
-		err = nil
+	cfg, err := routing.LoadPolicy(ctx, s.db)
+	if err != nil {
+		return timeouts{}, err
 	}
-	t := v.Upstream
-	if t.Connect <= 0 || t.Head <= t.Connect || t.Idle <= 0 || t.Head > 86400 || t.Idle > 86400 {
+	t := timeouts{cfg.Upstream.Connect, cfg.Upstream.Head, cfg.Upstream.Idle}
+	if t.Head > 86400 || t.Idle > 86400 {
 		return t, errors.New("invalid timeouts")
 	}
-	return t, err
+	return t, nil
 }
 
 func (s *server) cooldown(key [32]byte, record bool, ttl *uint64) bool {
@@ -165,9 +126,12 @@ func number(h http.Header, name string, bits int) *uint64 {
 }
 
 func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
-	d, ok := parseDraft(w, r)
-	if !ok {
-		fail(w, 422, badConfig)
+	var d draft
+	if !consolehttp.Read(w, r, consolehttp.BodyLimit, &d) {
+		return
+	}
+	if d.ID != nil && uuid.Validate(*d.ID) != nil {
+		consolehttp.Error(w, 422, badConfig)
 		return
 	}
 	u := s.resolve(w, r, d)
@@ -176,50 +140,47 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 	}
 	key := sha256.Sum256([]byte(u.String()))
 	if s.cooldown(key, false, nil) {
-		fail(w, 429, limited)
+		consolehttp.Error(w, 429, limited)
 		return
 	}
 	t, err := s.timeouts(r.Context())
 	if err != nil {
-		fail(w, 500, "lookup failed")
+		consolehttp.Error(w, 500, "lookup failed")
 		return
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", lookupURL+"?fields="+url.QueryEscape(fields)+"&lang=en", nil)
 	if err != nil {
-		fail(w, 500, unavailable)
+		consolehttp.Error(w, 500, unavailable)
 		return
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "ai-gateway/0.15.3")
+	req.Header.Set("User-Agent", "ai-gateway")
 	started := time.Now()
-	timer := time.AfterFunc(time.Duration(t.Head)*time.Second, cancel)
-	defer timer.Stop()
-	tr := &http.Transport{DisableKeepAlives: true, DisableCompression: true, TLSHandshakeTimeout: time.Duration(t.Connect) * time.Second}
-	proxy.Configure(tr, u, time.Duration(t.Connect)*time.Second)
+	tr := transport.New(transport.Options{Proxy: u, Connect: time.Duration(t.Connect) * time.Second, Head: time.Duration(t.Head) * time.Second})
 	defer tr.CloseIdleConnections()
-	client := http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := tr.RoundTrip(req)
 	if err != nil {
 		var ne net.Error
-		if ctx.Err() != nil || errors.As(err, &ne) && ne.Timeout() {
-			fail(w, 504, "proxy_test_timeout")
+		if ctx.Err() != nil || errors.Is(err, transport.ErrUploadTimeout) || errors.As(err, &ne) && ne.Timeout() {
+			consolehttp.Error(w, 504, "proxy_test_timeout")
 		} else {
-			fail(w, 502, unavailable)
+			consolehttp.Error(w, 502, unavailable)
 		}
 		return
 	}
 	defer resp.Body.Close()
-	timer.Reset(time.Duration(t.Idle) * time.Second)
+	timer := time.AfterFunc(time.Duration(t.Idle)*time.Second, cancel)
+	defer timer.Stop()
 	left, ttl := number(resp.Header, "X-RL", 32), number(resp.Header, "X-TTL", 64)
 	if resp.StatusCode == 429 {
 		s.cooldown(key, true, ttl)
-		fail(w, 429, limited)
+		consolehttp.Error(w, 429, limited)
 		return
 	}
 	if resp.StatusCode/100 != 2 || resp.ContentLength > maxBody {
-		fail(w, 502, unavailable)
+		consolehttp.Error(w, 502, unavailable)
 		return
 	}
 	var body bytes.Buffer
@@ -229,7 +190,7 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 		if n > 0 {
 			timer.Reset(time.Duration(t.Idle) * time.Second)
 			if body.Len()+n > maxBody {
-				fail(w, 502, unavailable)
+				consolehttp.Error(w, 502, unavailable)
 				return
 			}
 			body.Write(buf[:n])
@@ -239,9 +200,9 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 		}
 		if e != nil {
 			if ctx.Err() != nil {
-				fail(w, 504, "proxy_test_timeout")
+				consolehttp.Error(w, 504, "proxy_test_timeout")
 			} else {
-				fail(w, 502, unavailable)
+				consolehttp.Error(w, 502, unavailable)
 			}
 			return
 		}
@@ -251,13 +212,13 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 	}
 	out, ok := metadata(body.Bytes())
 	if !ok {
-		fail(w, 502, unavailable)
+		consolehttp.Error(w, 502, unavailable)
 		return
 	}
 	out["latency_ms"] = time.Since(started).Milliseconds()
 	out["rate_limit_remaining"] = left
 	out["rate_limit_reset_seconds"] = ttl
-	_ = json.NewEncoder(w).Encode(out)
+	consolehttp.Write(w, 200, out)
 }
 
 func metadata(b []byte) (map[string]any, bool) {

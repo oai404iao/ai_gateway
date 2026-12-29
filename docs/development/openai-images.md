@@ -9,7 +9,7 @@ Images 接口支持非流式 JSON generation 和 multipart edit。两者都是 `
 - [选择操作与路由](#格式与操作分离)
 - [跟踪 JSON generation](#json-generation)
 - [接收与回放 multipart edit](#multipart-edit)
-- [理解 Codex 插件差异](#codex-images)
+- [理解 Codex 供应商差异](#codex-images)
 - [处理大小、磁盘和重试失败](#错误与资源边界)
 - [修改后验证](#测试与验收)
 
@@ -29,7 +29,7 @@ JSON body within proxy_body_bytes
   -> client top-level allowlist
   -> Images operation route and model alias
   -> template defaults + capability overrides
-  -> connector preparation + final outbound guards
+  -> provider preparation + final outbound guards
   -> upstream dispatch (no automatic retry)
   -> streamed JSON usage scan + response pass-through
 ```
@@ -43,7 +43,7 @@ content coding：上游支持 gzip、RFC 1950 deflate、Brotli、Zstandard 和�
 观测器只读取解码后的 JSON 流。宿主按下游协商重编码，不为观测缓存完整 base64 图片。
 未知或过深 coding 在下游响应头前拒绝；已派发流中发现损坏则终止当前 body，不重试。
 
-普通 Images 观测器增量读取顶层 usage。Codex 子进程按实际上游接口选择观测器，
+普通 Images 观测器增量读取顶层 usage。内置 `codex` 按实际上游接口选择观测器，
 不能只从客户端 Images 格式推断。Codex 两个图片操作均使用 Responses 计数语义。
 计数规则见[usage 规范化](usage-normalization.md)。
 
@@ -69,7 +69,7 @@ Unix 目录和文件权限分别收紧为 `0700`、`0600`；只保留匿名句�
 
 ### 独立大小限制
 
-生成请求的 `proxy_body_bytes` 和编辑请求的总量、单文件上限取自各自请求的运行时快照。编辑请求从接收、检查到插件转换沿用同一组上限。TOML `[request_limits]` 指定内存阈值和落盘目录，实际缓存阈值取配置值与本次总 body 上限的较小值。
+生成请求的 `proxy_body_bytes` 和编辑请求的总量、单文件上限取自各自请求的运行时快照。编辑请求从接收、检查到供应商转换沿用同一组上限。TOML `[request_limits]` 指定内存阈值和落盘目录，实际缓存阈值取配置值与本次总 body 上限的较小值。
 
 | 边界 | 当前值或来源 |
 | --- | --- |
@@ -99,24 +99,24 @@ multipart edit 不执行请求 JSON Transform。选中能力配置该规则时�
 
 ## Codex Images
 
-`connector_kind = codex`、凭证子类型 `codex_oauth`，没有独立的 `codex_images_oauth`。
-Codex 是[管理员配置的子进程](connector-plugins.md)，provider 白名单、协议 Header、隐私投影和
-安全补全由插件维护，宿主不复制 provider 字段表。
+`provider_kind = codex`、凭证类型 `oauth`，没有独立的 `codex_images_oauth`。
+Codex 是[内置供应商](connector-plugins.md)，provider 白名单、协议 Header、隐私投影和
+安全补全由供应商维护，宿主不复制 provider 字段表。
 
 ### Generation
 
-插件把目标准备为所选接入下的 `/images/generations`，应用 generation body 策略；
+供应商把目标准备为所选接入下的 `/images/generations`，应用 generation body 策略；
 仅删除明确等价的 provider 默认字段，无法表达的非默认值拒绝。它不增加 Responses 的
 `stream` / `store`，成功响应仍按非流式 JSON 处理。
 
-认证包括 Bearer、存在时的 `ChatGPT-Account-ID`、可选 FedRAMP 和插件配置的
+认证包括 Bearer、存在时的 `ChatGPT-Account-ID`、可选 FedRAMP 和供应商配置的
 `originator`、版本、User-Agent。有效 `x-codex-image-turn-id` 保留，缺失或不可用时补全。
 session/thread/request/window/turn metadata 与 Responses 共用保留/缺失补全规则，
 installation/workspaces 仍执行凭证级标识和合成工作区隐私归一化，但不启用 Images affinity。
 
 ### Edit
 
-Rust 子进程把 multipart 转成 `/images/edits` 的 JSON：
+内置 `codex` 把 multipart 转成 `/images/edits` 的 JSON：
 
 ```text
 image parts
@@ -127,13 +127,13 @@ image parts
 
 最多五张图片；`mask`、第六张图片和无法等价忽略的字段均拒绝。公共 multipart 的 16 张上限
 与该 provider 上限相互独立。文本投影保留 `prompt`、`background`、`model`、`n`、`quality`、
-`size` 和[兼容的 GIF 控制字段](../reference/openai-images.md#codex-插件)；
-`output_format=png` 等默认值按插件策略删除，其他不支持值 fail closed。
+`size` 和[兼容的 GIF 控制字段](../reference/openai-images.md#codex-供应商)；
+`output_format=png` 等默认值按供应商策略删除，其他不支持值 fail closed。
 使用 generation 相同的认证、image-turn 与隐私规则，不把完整 data URL JSON 放进单个缓冲。
 
 原始 multipart、适配后的 JSON 和图片内容均不得进入 tracing、请求日志、audit 或错误响应。
 客户端动作来源是[公共白名单契约](../reference/request-allowlists.json)；provider 动作来源是
-独立插件，分工见[白名单维护说明](../reference/request-allowlists.md)。
+供应商模块，分工见[白名单维护说明](../reference/request-allowlists.md)。
 
 ## 错误与资源边界
 
@@ -151,7 +151,7 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 在写入/编译边界拒绝。没有重复生成或重复扣费的可靠证明时，不能借普通 pre-header retry
 重新发送 Images。
 
-监控图片临时目录所在文件系统的可用空间。该目录不是日志预留空间，不能用其容量代替请求日志准入检查。
+监控图片临时目录所在文件系统的可用空间。若与数据库共用文件系统，还要为数据库提交和恢复留出空间。
 
 ## 测试与验收
 
@@ -161,7 +161,7 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 | HTTP coding | 四种 coding、多层解码、独立下游协商、identity 回退、失效表示 Header 清理和未知 coding 拒绝 |
 | Edit | exact replay、模型别名/字段删除重建、阈值落盘、权限、重复读取、取消与关闭清理 |
 | 负向输入 | body/file/part/image/mask 限制、Content-Type/Encoding、streaming、JSON Transform |
-| Codex | 真实子进程、路径与认证、image-turn、两张图片 data URL、五张上限、mask 拒绝与脱敏 |
+| Codex | 内置协议适配、路径与认证、image-turn、两张图片 data URL、五张上限、mask 拒绝与脱敏 |
 | 财务与日志 | operation、当前格式终态的归属、独立计量事实、一次结算、Console 投影 |
 | 重试与超时 | 两个可选候选仍只派发一次、Images 专用/显式超时、派发前凭证筛除 |
 
@@ -176,7 +176,7 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 | 格式与操作 | `internal/policy/request.go` |
 | 公共路径与代理 | `internal/relay/` |
 | replayable body 与 multipart | `internal/body/edit.go` |
-| usage 与响应适配 | `internal/upstream/`、`internal/connector/` |
+| usage 与响应适配 | `internal/upstream/`、`internal/provider/` |
 | Transform 与编译 | `internal/transform/`、`internal/routing/` |
 | Console 形状 | [Console OpenAPI](../openapi/console-v1.yaml) |
 | 用户行为与外部兼容 | [运维接口](../user/data-plane.md)、[Images 参考](../reference/openai-images.md) |

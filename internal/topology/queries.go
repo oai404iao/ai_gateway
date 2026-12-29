@@ -8,6 +8,9 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/oai404iao/ai_gateway/internal/clientinfo"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type object = map[string]any
@@ -45,13 +48,20 @@ func (s snapshot) query(q string, args ...any) ([]object, error) {
 				v = string(b)
 			}
 			if stamp, ok := v.(time.Time); ok {
-				v = stamp.UTC().Format("2006-01-02T15:04:05.000000Z")
+				v = stamp.UTC().Format(consolehttp.Micros)
 			}
 			switch key {
-			case "enabled", "model_enabled", "has_routing_profile", "auto_disabled", "auto_disable_allowed", "status_statistics_enabled", "credential_configured", "provider_managed":
+			case "allow_extra_credits", "lock_session", "filter_client_metadata", "enabled", "model_enabled", "has_routing_profile", "auto_disabled", "auto_disable_allowed", "status_statistics_enabled", "credential_configured", "provider_managed":
 				if n, ok := v.(int64); ok {
 					v = n != 0
 				}
+			case "allowed_clients":
+				text, _ := v.(string)
+				clients, err := clientinfo.ParseSet([]byte(text))
+				if err != nil {
+					return nil, err
+				}
+				v = clients.List()
 			case "available_models", "override_document", "allowed_base_urls", "no_proxy_hosts", "document", "channel_ids":
 				text, ok := v.(string)
 				if !ok {
@@ -137,9 +147,9 @@ func (s snapshot) list(resource, id string) ([]object, error) {
 	case groups:
 		q = `SELECT id,name,enabled,created_at,updated_at,deleted_at FROM routing_groups WHERE deleted_at IS NULL`
 	case accesses:
-		q = `SELECT id,name,connector_kind,base_url,proxy_id,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,enabled,revision,created_at,updated_at,deleted_at FROM upstream_accesses WHERE deleted_at IS NULL`
+		q = `SELECT id,name,provider_kind,transport_kind,base_url,proxy_id,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,enabled,revision,created_at,updated_at,deleted_at FROM upstream_accesses WHERE deleted_at IS NULL`
 	case channels:
-		q = `SELECT id,group_id,access_id,credential_id,name,enabled,binding_revision,created_at,updated_at,deleted_at FROM upstream_channels WHERE deleted_at IS NULL`
+		q = `SELECT id,group_id,access_id,credential_id,name,enabled,allow_extra_credits,allowed_clients,lock_session,filter_client_metadata,upstream_session_header,upstream_user_agent,binding_revision,created_at,updated_at,deleted_at FROM upstream_channels WHERE deleted_at IS NULL`
 	case capabilities:
 		return s.capabilities(id, "")
 	case profiles:
@@ -155,7 +165,7 @@ func (s snapshot) list(resource, id string) ([]object, error) {
 		if s.sqlite {
 			ids = `(SELECT json_group_array(c.id ORDER BY c.id) FROM upstream_channels c WHERE c.deleted_at IS NULL AND c.credential_id=u.id)`
 		}
-		q = `SELECT id,name,connector_kind,kind,header_name,allowed_base_urls,enabled,kind IN ('codex_oauth','host_oauth') AS provider_managed,` + ids + ` AS channel_ids,created_at,updated_at`
+		q = `SELECT id,name,provider_kind,kind,header_name,allowed_base_urls,enabled,quota_threshold_percent,kind='oauth' AS provider_managed,` + ids + ` AS channel_ids,created_at,updated_at`
 		if id != "" {
 			q += `,NULL AS secret`
 		}

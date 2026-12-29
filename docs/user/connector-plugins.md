@@ -1,51 +1,35 @@
-# 管理连接器插件
+# 选择供应商和传输方式
 
-> 状态：当前。适用于本地 Go 候选版。
+> 状态：当前。
 
-普通 OpenAI 兼容服务使用内置的 `general`，不需要外部程序。接入 Codex 订阅时，Go 网关启动单独的 Rust 连接器进程。先核对连接器状态，再[连接账号和配置路由](codex.md)。
+在「上游接入」选择供应商。OpenAI 兼容服务用 `general`，[Codex 账号](codex.md)用 `codex`。两者都内置在 Go 网关，默认不需要额外进程。凭证的 `provider_kind` 必须与接入一致。
 
-旧版 Rust 网关使用 `.so`、`.tar.gz`、`[plugins].directory` 和 `incoming/` 扫描。候选版不从该目录安装或加载代码，也不通过 Console 上传、启用或删除二进制。旧版制品与配置请单独备份，留给旧版回滚使用。
+| 设置 | 作用范围 | 默认值 |
+| --- | --- | --- |
+| 接入的 `transport_kind` | 该接入的 HTTP、SSE 和 WebSocket 转发 | `go` |
+| 系统设置 **Upstream timeouts → Maintenance transport**（`upstream.maintenance_transport`） | OAuth 换取和刷新令牌、额度查询与重置、两种供应商的渠道模型发现，不含外部目录同步 | `go` |
 
-## 1. 准备可执行文件
+两项都可选 `go` 或 `rust`。只改接入不会改变维护请求的传输方式。代理仍单独配置。通过 API 省略 `transport_kind` 时，创建接入默认用 `go`，更新接入保留原值。显式提交 `null` 或不支持的值会返回 `422`。
 
-从与网关配套的 [ai-gateway-connectors](https://github.com/oai404iao/ai-gateway-connectors) 源码构建 `codex-connector`。在连接器仓库根目录，使用该仓库指定的 Rust 工具链：
+## Codex 设置
 
-```bash
-cargo build --locked --release -p ai-gateway-connector-codex --bin codex-connector
-sha256sum target/release/codex-connector
-```
+Codex 接入始终使用这里的 User-Agent，不使用[逻辑渠道的上游 User-Agent](session-routing.md#固定上游-user-agent)。未保存过 Codex 设置时使用内置默认值。保存 Codex 设置时，User-Agent 不能为空。
 
-也可由部署方提供已验证的 Linux 可执行文件。核对来源、目标架构、运行环境的 libc 和可信构建记录中的 SHA-256。计算摘要本身不能证明制品可信。网关构建和运行环境无需安装 Rust 工具链。
+在 Console 的 **System → Codex identity** 编辑客户端版本、`originator`、User-Agent、合成工作区路径和 Git 远端地址。保存时按提示重新验证管理员密码。若其他管理员已保存更改，请重新加载后再编辑。若收到 `settings_committed_reload_failed`，设置已保存但未在当前实例生效。先核对已保存的版本和重载错误，不要直接重复提交。
 
-连接器以网关的 UID 运行，能接触上游凭证。将文件安装到管理员管理的版本目录，建议属主为 root、权限为 `0555`。文件必须属于 root 或网关运行 UID，不能是符号链接，也不能允许组或其他用户写入。网关用户需要读取和执行权限。
+## 可选的 Rust 传输
 
-## 2. 安装并启用
+网关发行包和镜像不含传输程序。在 Linux 上安装 rustup 和 C 编译器，从与网关同版本的源码根目录运行 `make build-transport`，将 `bin/gateway-transport` 单独安装到目标主机。
 
-在网关 TOML 中配置绝对路径和 64 位小写十六进制摘要，不加 `sha256:` 前缀。以下路径适用于直接运行的网关，请替换摘要：
+1. 在网关所在主机准备专用运行目录，只允许受信任的服务账户写入。传输服务能看到上游凭证、代理认证和请求内容。限制套接字访问，不要记录原始流量。
+2. 单独运行与网关配套的 `gateway-transport /run/ai-gateway/transport.sock`。网关不启动或重启它。使用其他路径时，在网关 TOML 指定绝对路径并重启网关：
 
-```toml
-[plugins]
-executable = "/opt/ai-gateway/current/ai-gateway-connector"
-sha256 = "<替换为实际 SHA-256>"
-```
+   ```toml
+   [transport]
+   socket = "/run/gateway-transport/transport.sock"
+   ```
 
-使用 Compose 时，把 `AI_GATEWAY_CONNECTOR_FILE` 设为宿主机文件的绝对路径，在 TOML 中将 `executable` 改为容器内的 `/usr/local/bin/ai-gateway-connector`。每条 Compose 命令都要在主文件后追加 `-f docker-compose.connector.yaml`。例如，检查 PostgreSQL 部署的只读挂载配置：
+3. 使用 Compose 时，让宿主机服务监听 `$AI_GATEWAY_TRANSPORT_DIR/transport.sock`。在 Compose env 文件中设置 `AI_GATEWAY_TRANSPORT_DIR` 为专用目录的绝对路径。容器使用上面的 TOML 示例。在 `-f docker-compose.prd.yaml` 或 `-f docker-compose.sqlite.yaml` 后追加 `-f docker-compose.transport.yaml`。该覆盖文件只读挂载目录，不包含服务。确认容器内网关用户能进入目录并连接套接字。
+4. 先用隔离的模拟上游验证连接，再为需要的接入或维护请求选择 `rust`。连不上时，核对服务状态、路径和权限。断开连接不能证明请求未送达，尤其不要直接重复刷新令牌或重置额度。
 
-```bash
-docker compose --env-file ./config/compose.prd.env \
-  -f docker-compose.prd.yaml -f docker-compose.connector.yaml config --quiet
-```
-
-SQLite 使用 `-f docker-compose.sqlite.yaml -f docker-compose.connector.yaml`，不要带入 PostgreSQL 项目名或配置文件。启动时网关校验摘要，经私有 Unix socket 核对进程身份并完成协议握手。文件不匹配或握手失败会阻止网关启动。不要另行启动连接器服务。
-
-## 3. 调整插件设置
-
-在 Console 的插件管理中确认 `codex` 状态为 `active`，核对制品摘要。插件设置包括客户端版本、originator、User-Agent 和合成工作区。连接器提供默认值和校验规则，网关将设置保存在数据库。修改设置时按提示确认管理员密码。另一名管理员已修改设置时，先重新加载再保存。
-
-上游声明的客户端版本、设置 schema 版本和实际运行的连接器制品是三个不同的值。修改客户端版本不需要替换程序。出现 `invalid_settings` 时先检查已保存的设置是否兼容新制品，不要删除凭证或账本。
-
-## 4. 切换版本、停用或删除
-
-暂停新请求，等待在途请求和 WebSocket 会话结束。保留原程序、摘要、配置和配套数据库备份。将新文件安装到新路径，更新摘要和挂载，重启网关或重新创建容器。不要原地覆盖运行中的可执行文件。切换后核对插件状态、设置与路由。已有 Responses WebSocket 会话可能需要重建上下文，未完成的 OAuth 授权可能需要重新开始。
-
-停用前先移除相关路由或停用渠道，再移除 TOML 中的 `executable` 和 `sha256`，重新启动时取消连接器挂载。停用不删除数据库中的凭证、余额和日志。确认不再需要回滚后，再由管理员处理旧制品。网关与连接器需要配套回滚，见[升级与回滚](upgrades.md)。
+停用服务前，先把使用它的接入和维护设置切回 `go`，等待在途请求和 WebSocket 会话结束。

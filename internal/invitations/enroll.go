@@ -10,12 +10,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 func (s *service) enroll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	r.Body = http.MaxBytesReader(w, r.Body, 16384)
 	var email, name, password, code, token, id string
 	var keys []string
 	if r.URL.Path == "/console/v1/auth/register" {
@@ -25,7 +26,7 @@ func (s *service) enroll(w http.ResponseWriter, r *http.Request) {
 			Code     string `json:"invitation_code"`
 			Password string `json:"password"`
 		}
-		if err := decode(r, &in); err != nil {
+		if err := consolehttp.Bind(r, 16384, &in); err != nil {
 			reject(w, err)
 			return
 		}
@@ -40,7 +41,7 @@ func (s *service) enroll(w http.ResponseWriter, r *http.Request) {
 			Token    string `json:"invitation_token"`
 			Password string `json:"password"`
 		}
-		if err := decode(r, &in); err != nil {
+		if err := consolehttp.Bind(r, 16384, &in); err != nil {
 			reject(w, err)
 			return
 		}
@@ -89,11 +90,13 @@ func (s *service) enroll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) register(ctx context.Context, email, name, code, hash string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	routing.Writing(ctx)
+	write, err := routing.BeginWrite(ctx, s.db, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	var codeID, group, initial string
 	err = tx.QueryRowContext(ctx, `UPDATE registration_invitation_codes SET used_count=used_count+1,last_used_at=`+s.now+`,updated_at=`+s.now+`
  WHERE code_hash=$1 AND enabled AND (expires_at IS NULL OR expires_at>`+s.now+`) AND (max_uses IS NULL OR used_count<max_uses)
@@ -116,18 +119,20 @@ func (s *service) register(ctx context.Context, email, name, code, hash string) 
 		return err
 	}
 	after := object{"id": user, "email": email, "display_name": name, "role": "user", "status": "active", "balance_amount": initial, "user_group_id": group, "registration_invitation_code_id": codeID}
-	if err = audit(ctx, tx, auth.Principal{UserID: user, Role: "user"}, "register", "user", user, uuid.NewString(), object{}, after); err != nil {
+	if err = auditChange(ctx, tx, auth.Principal{UserID: user, Role: "user"}, "register", "user", user, uuid.NewString(), object{}, after); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return routing.Commit(ctx, write)
 }
 
 func (s *service) activate(ctx context.Context, id, token, hash string) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	routing.Writing(ctx)
+	write, err := routing.BeginWrite(ctx, s.db, nil)
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback()
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
 	lock := " FOR UPDATE"
 	if s.sqlite {
 		lock = ""
@@ -153,8 +158,8 @@ func (s *service) activate(ctx context.Context, id, token, hash string) (string,
 	if _, err = tx.ExecContext(ctx, `UPDATE user_invitations SET accepted_at=`+s.now+` WHERE id=$1`, id); err != nil {
 		return "", err
 	}
-	if err = audit(ctx, tx, auth.Principal{UserID: user, Role: role}, "activate", "user", user, uuid.NewString(), object{}, object{"status": "active", "auth_version": version}); err != nil {
+	if err = auditChange(ctx, tx, auth.Principal{UserID: user, Role: role}, "activate", "user", user, uuid.NewString(), object{}, object{"status": "active", "auth_version": version}); err != nil {
 		return "", err
 	}
-	return email, tx.Commit()
+	return email, routing.Commit(ctx, write)
 }

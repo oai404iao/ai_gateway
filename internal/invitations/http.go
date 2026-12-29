@@ -6,9 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"mime"
 	"net/http"
 	"regexp"
 	"strings"
@@ -17,7 +15,11 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/audit"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/store"
 )
 
 type service struct {
@@ -46,7 +48,7 @@ func (e failure) Error() string { return e.message }
 
 var invalid = failure{422, "request rejected"}
 var unauthorized = failure{401, "unauthorized"}
-var denied = failure{403, "forbidden"}
+
 var conflict = failure{409, "conflict"}
 var codeConflict = failure{409, "registration_invitation_code_conflict"}
 var limited = failure{429, "too many authentication attempts"}
@@ -62,35 +64,25 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 		m.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
-			p, err := svc.Authenticate(r)
-			if errors.Is(err, auth.ErrPasswordChangeRequired) {
-				reject(w, failure{403, err.Error()})
+			p, admitted := auth.RequireAdmin(w, r, svc.Authenticate)
+			if !admitted {
 				return
 			}
-			if err != nil {
-				reject(w, unauthorized)
-				return
-			}
-			if p.Role != "admin" {
-				reject(w, denied)
-				return
-			}
+
 			if id := r.PathValue("id"); id != "" {
 				u, err := uuid.Parse(id)
 				if err != nil {
-					reject(w, failure{400, "invalid id"})
+					reject(w, failure{422, "invalid id"})
 					return
 				}
 				r.SetPathValue("id", u.String())
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 262144)
 			out, err := fn(r, p)
 			if err != nil {
 				reject(w, err)
 				return
 			}
-			w.WriteHeader(status)
-			_ = json.NewEncoder(w).Encode(out)
+			consolehttp.Write(w, status, out)
 		})
 	}
 	admin("POST /console/v1/users", 201, s.invite)
@@ -103,67 +95,53 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 }
 
 func reject(w http.ResponseWriter, err error) {
+	if consolehttp.RequestError(w, err) {
+		return
+	}
 	var e failure
 	if !errors.As(err, &e) {
 		switch {
+		case errors.Is(err, auth.ErrForbidden):
+			e = failure{403, "forbidden"}
 		case errors.Is(err, sql.ErrNoRows):
 			e = failure{404, "not found"}
-		case strings.Contains(strings.ToLower(err.Error()), "unique constraint"):
+		case store.IsConflict(err):
 			e = conflict
 		default:
 			e = failure{500, "Console operation failed"}
 		}
 	}
-	w.WriteHeader(e.status)
-	_ = json.NewEncoder(w).Encode(object{"error": e.message})
-}
-
-func decode(r *http.Request, v any) error {
-	typ, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if typ != "application/json" {
-		return failure{415, "request rejected"}
-	}
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
-		return invalid
-	}
-	return nil
+	consolehttp.Error(w, e.status, e.message)
 }
 
 func (s *service) stamp(t time.Time) any {
 	if s.sqlite {
-		return t.UTC().Format("2006-01-02T15:04:05.000000Z")
+		return t.UTC().Format(consolehttp.Micros)
 	}
 	return t.UTC()
 }
 
-func (s *service) begin(ctx context.Context, p auth.Principal) (*sql.Tx, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+func (s *service) begin(ctx context.Context, p auth.Principal, config bool) (*routing.WriteTx, error) {
+	tx, err := routing.BeginConditionalWrite(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelSerializable}, config)
 	if err != nil {
 		return nil, err
 	}
-	var live bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN user_sessions s ON u.id=s.user_id WHERE u.id=$1 AND u.auth_version=$2 AND u.status='active' AND u.role='admin' AND u.deleted_at IS NULL AND NOT u.password_change_required AND s.id=$3 AND s.revoked_at IS NULL AND s.expires_at>`+s.now+` AND s.purpose='normal')`, p.UserID, p.AuthVersion, p.SessionID).Scan(&live)
-	if err != nil || !live {
+	if err := auth.CheckAdmin(tx.SQL, tx.Tx, s.sqlite, p, auth.ShareAdmin); err != nil {
 		tx.Rollback()
-		if err != nil {
-			return nil, err
-		}
-		return nil, denied
+		return nil, err
 	}
 	return tx, nil
 }
 
 func (s *service) publish(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	ctx, cancel := routing.CompletionContext(ctx, 10*time.Second)
 	defer cancel()
 	if err := s.reload(ctx); err != nil {
 		slog.Warn("invitation committed but runtime configuration reload failed")
 	}
 }
 
-func audit(ctx context.Context, tx *sql.Tx, p auth.Principal, action, kind, id, corr string, before, after object) error {
+func auditChange(ctx context.Context, tx *sql.Tx, p auth.Principal, action, kind, id, corr string, before, after object) error {
 	b, err := json.Marshal(before)
 	if err != nil {
 		return err
@@ -172,8 +150,12 @@ func audit(ctx context.Context, tx *sql.Tx, p auth.Principal, action, kind, id, 
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_user_id,actor_type,actor_role,action,object_type,object_id,before_redacted,after_redacted,correlation_id) VALUES($1,$2,'user',$3,$4,$5,$6,$7,$8,$9)`, uuid.NewString(), p.UserID, p.Role, action, kind, id, string(b), string(a), corr)
-	return err
+	return audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.User(p.UserID, p.Role),
+		Action: action, ObjectType: kind, ObjectID: id,
+		CorrelationID: corr,
+		Before:        string(b), After: string(a),
+	})
 }
 
 func digest(v string) []byte { d := sha256.Sum256([]byte(v)); return d[:] }

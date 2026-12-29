@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Route, type TestInfo } from "@playwright/test";
 import type { SpendLeaderboardEntry, SpendLeaderboardReport } from "../src/api/types";
-import { E2E_USER, mockConsoleApi } from "./mock-api";
+import { mockConsoleApi } from "./mock-api";
 
 const api = "**/console/v1/statistics/spend-leaderboard?**";
 const names = ["星桥研发", "Oak Lab", "Lin Qiao", "灰鲸工作室", "Northwind QA", "安禾", "杉林数据"];
@@ -37,7 +37,7 @@ type SnapshotHandler = (
   start: string | null,
 ) => SnapshotResponse | Promise<SnapshotResponse>;
 
-async function signIn(
+async function openLeaderboard(
   page: Page,
   handle: SnapshotHandler,
   settings: { locale?: string; theme?: string } = {},
@@ -47,7 +47,7 @@ async function signIn(
     localStorage.setItem("console-theme", theme ?? "light");
   }, settings);
   const queries: URLSearchParams[] = [];
-  await mockConsoleApi(page);
+  await mockConsoleApi(page, "user");
   await page.route(api, async (route: Route) => {
     expect(route.request().method()).toBe("GET");
     expect(route.request().headers().authorization).toBe("Bearer e2e-user-token");
@@ -58,11 +58,6 @@ async function signIn(
     await route.fulfill({ status: "error" in result ? 502 : 200, json: result });
   });
 
-  await page.goto("/login");
-  await page.locator("input[type=email]").fill(E2E_USER.email);
-  await page.locator("input[type=password]").fill("mock-password");
-  await page.locator("button[type=submit]").click();
-  await expect(page).toHaveURL("/");
   await page.goto("/leaderboard");
   return queries;
 }
@@ -125,7 +120,7 @@ for (const [layout, width, height] of [
   }, info) => {
     await page.setViewportSize({ width, height });
     await page.clock.setFixedTime(new Date("2026-07-24T12:17:00Z"));
-    const queries = await signIn(
+    const queries = await openLeaderboard(
       page,
       (period, start) => {
         expect({ period, start }).toEqual({ period: "day", start: null });
@@ -221,7 +216,7 @@ test("keyboard period controls use Shanghai dates and the server's retained hist
       previous_period_start: null,
     },
   };
-  const queries = await signIn(page, (period, start) => {
+  const queries = await openLeaderboard(page, (period, start) => {
     const report = reports[`${period}/${start ?? ""}`];
     expect(report, `unexpected snapshot ${period}/${start ?? ""}`).toBeDefined();
     return report;
@@ -311,7 +306,7 @@ test("uncached and out-of-order responses keep date, refresh time, amounts and r
   const pause = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const queries = await signIn(page, async (period, start) => {
+  const queries = await openLeaderboard(page, async (period, start) => {
     expect(start).toBeNull();
     if (period === "day") return auditReport;
     if (period === "week") {
@@ -381,7 +376,7 @@ test("pagination uses server rank and the whole period denominator, not the visi
     entry(2, "Halfway rounding", "9.95"),
     ...entries.slice(2).map((item) => ({ ...item, cost_amount: "0" })),
   ];
-  const queries = await signIn(page, (period, start) => {
+  const queries = await openLeaderboard(page, (period, start) => {
     expect(start).toBeNull();
     return period === "week"
       ? {
@@ -437,7 +432,7 @@ test("loading, missing and empty snapshots are distinct; errors can retry to one
     release = resolve;
   });
   let monthlyAttempts = 0;
-  const queries = await signIn(page, async (period, start) => {
+  const queries = await openLeaderboard(page, async (period, start) => {
     if (period === "day" && !start) {
       await pause;
       return { ...auditReport, entries: [], total_cost_amount: "0", refreshed_at: null };
@@ -517,7 +512,7 @@ test("320px Chinese dark view wraps a long name and rounded USD amount without a
     total_cost_amount: amount,
     entries: [entry(1, longName, amount)],
   };
-  await signIn(page, () => report, { locale: "zh-CN", theme: "dark" });
+  await openLeaderboard(page, () => report, { locale: "zh-CN", theme: "dark" });
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
   await expect(page.getByRole("table")).toHaveCount(0);
   const row = rankedList(page, "用户排名").getByRole("listitem");

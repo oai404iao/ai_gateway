@@ -53,7 +53,8 @@ func TestReplayAndAlias(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "spool")
 			r := request(data)
 			r.Body = io.NopCloser(iotest.HalfReader(r.Body))
-			m, err := new(Spool).Edit(r, dir, memory, int64(len(data)), int64(len(image)))
+			var spool Spool
+			m, err := spool.Edit(r, dir, memory, int64(len(data)), int64(len(image)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,7 +88,16 @@ func TestReplayAndAlias(t *testing.T) {
 			if got := read(t, raw); got != data {
 				t.Fatal("unmodified replay changed")
 			}
+			if v := spool.Stats(dir); int64(len(data)) > memory && (v.Bytes != int64(len(data)) || v.Active != 1 || v.Written != uint64(len(data))) {
+				t.Fatal("replay still owns the original", v)
+			}
+			if err := raw.Close(); err != nil {
+				t.Fatal(err)
+			}
 			rebuilt := read(t, alias)
+			if v := spool.Stats(dir); v.Bytes != 0 || v.Active != 0 {
+				t.Fatal("last replay leaked", v)
+			}
 			if strings.Contains(rebuilt, "stale") || strings.Contains(rebuilt, "Content-Length:") || !strings.Contains(rebuilt, "X-Extra: preserved") {
 				t.Fatal("stale or dropped header")
 			}
@@ -123,6 +133,30 @@ func TestPolicy(t *testing.T) {
 		if got := read(t, src); got != field("model", alias)+upload("image", "pixels")+field("stream", "false")+finish {
 			t.Fatal(got)
 		}
+	}
+}
+
+func TestFilterEditPerAttempt(t *testing.T) {
+	image := upload("image", "\x00user\xff")
+	wire := field("user", "one") + field("model", "m") + image + field("user", "two") + finish
+	m, err := new(Spool).Edit(request(wire), t.TempDir(), 0, 1024, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	filtered, _, err := m.OpenForChannel("m", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filtered); got != field("model", "m")+image+finish {
+		t.Fatal(got)
+	}
+	raw, _, err := m.OpenForChannel("m", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, raw); got != wire {
+		t.Fatal(got)
 	}
 }
 
@@ -189,9 +223,11 @@ func TestEntityLimits(t *testing.T) {
 			if test.modify != nil {
 				test.modify(r)
 			}
-			_, err := new(Spool).Edit(r, t.TempDir(), 0, test.total, test.file)
-			if !errors.Is(err, test.want) {
-				t.Fatalf("got %v, want %v", err, test.want)
+			var s Spool
+			dir := t.TempDir()
+			_, err := s.Edit(r, dir, 0, test.total, test.file)
+			if v := s.Stats(dir); !errors.Is(err, test.want) || v.Failures != 0 || v.Active != 0 {
+				t.Fatalf("got %v, want %v, stats=%+v", err, test.want, v)
 			}
 		})
 	}

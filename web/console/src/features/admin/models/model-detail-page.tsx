@@ -29,6 +29,7 @@ import {
   useUpdateModel,
 } from "@/features/admin/api";
 import { ApiError } from "@/api/errors";
+import { parseModelJson } from "@/api/model-json";
 import type { ModelInput } from "@/api/types";
 import { formatDateTime } from "@/lib/dates";
 import { useI18n } from "@/app/i18n";
@@ -38,6 +39,7 @@ import {
   validResourceId,
 } from "@/features/admin/model-setup/model-setup-navigation";
 import { ServiceTierBadges } from "./service-tier-badges";
+import { AUTO_TIER_ERROR, copyAdvancedBilling } from "./model-pricing-schema";
 
 const schema = z.object({
   source_model_id: z.string().min(1, "Client model id is required."),
@@ -201,7 +203,7 @@ function ModelEditor({
       price_effective_at: source.price_effective_at,
       advanced_billing: JSON.stringify(
         {
-          ...source.advanced_billing,
+          ...copyAdvancedBilling(source.advanced_billing),
           time_multipliers: source.advanced_billing.time_multipliers ?? [],
         },
         null,
@@ -238,7 +240,7 @@ function ModelEditor({
     }
     let advancedBilling: ModelInput["advanced_billing"] = undefined;
     try {
-      advancedBilling = JSON.parse(state.advanced_billing);
+      advancedBilling = parseModelJson(state.advanced_billing);
     } catch (error) {
       toast.error(
         t("Advanced billing is not valid JSON: {error}", {
@@ -253,6 +255,13 @@ function ModelEditor({
       Array.isArray(advancedBilling)
     ) {
       toast.error(t("Advanced billing must be a JSON object."));
+      return;
+    }
+    if (
+      Array.isArray(advancedBilling.service_tiers) &&
+      advancedBilling.service_tiers.some((tier) => tier?.id === "auto")
+    ) {
+      toast.error(t(AUTO_TIER_ERROR));
       return;
     }
     const parsed = schema.safeParse(state);
@@ -469,16 +478,11 @@ function ModelEditor({
                   <DetailField
                     label={t("Service tiers")}
                     value={
-                      data.data.advanced_billing.service_tiers?.some(
-                        (tier) => tier.enabled !== false,
-                      ) ? (
-                        <ServiceTierBadges
-                          tiers={data.data.advanced_billing.service_tiers}
-                          compact
-                        />
-                      ) : (
-                        "—"
-                      )
+                      <ServiceTierBadges
+                        tiers={data.data.advanced_billing.service_tiers}
+                        compact
+                        empty="—"
+                      />
                     }
                   />
                 </dl>
@@ -629,7 +633,7 @@ function ModelEditor({
                     />
                     <FieldDescription>
                       {t(
-                        "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on the final outbound request body after request transforms; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
+                        "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on channel JSON after transforms and metadata filtering, before provider rewrites; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
                       )}
                     </FieldDescription>
                     {fieldError("advanced_billing") ? (

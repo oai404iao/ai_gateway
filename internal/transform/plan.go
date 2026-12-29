@@ -41,6 +41,10 @@ func (p *Plan) HasEvents() bool { return len(p.events) != 0 }
 
 func (p *Plan) HasRequestJSON() bool { return len(p.request) != 0 }
 
+func (p *Plan) Empty() bool {
+	return len(p.requestHeaders) == 0 && len(p.responseHeaders) == 0 && !p.HasRequestJSON() && !p.HasEvents()
+}
+
 func decode(b []byte) (any, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
@@ -60,18 +64,25 @@ func fields(o object, allowed ...string) bool {
 	return true
 }
 
+func operationFormat(operation string) string {
+	switch operation {
+	case "chat_completion":
+		return chat
+	case "images_generation", "images_edit":
+		return images
+	case "responses", "responses-ws", "web_search":
+		return responses
+	}
+	return ""
+}
+
+func CompileOperation(operation string, template, override []byte) (*Plan, error) {
+	return Compile(operationFormat(operation), operation, template, override)
+}
+
 // Compile applies the template before the override. Empty operation denotes an unbound template.
 func Compile(format, operation string, template, override []byte) (*Plan, error) {
-	var valid bool
-	switch format {
-	case chat:
-		valid = operation == "" || operation == "chat_completion"
-	case responses:
-		valid = operation == "" || operation == "responses" || operation == "responses-ws" || operation == "web_search"
-	case images:
-		valid = operation == "" || operation == "images_generation" || operation == "images_edit"
-	}
-	if !valid {
+	if format != chat && format != responses && format != images || operation != "" && operationFormat(operation) != format {
 		return nil, errConfig
 	}
 	p := &Plan{format: format, events: make(map[string][]patch)}
@@ -268,7 +279,17 @@ func allowed(path []string, format string) bool {
 		return false
 	}
 	if format == "" {
-		return !slices.Contains(path, "model") && !slices.Contains(path, "stream")
+		if strings.EqualFold(path[0], "type") {
+			return false
+		}
+		for _, token := range path {
+			for _, field := range []string{"model", "stream", "service_tier", "previous_response_id"} {
+				if strings.EqualFold(token, field) {
+					return false
+				}
+			}
+		}
+		return true
 	}
 	if path[0] == "usage" || path[0] == "service_tier" {
 		return false

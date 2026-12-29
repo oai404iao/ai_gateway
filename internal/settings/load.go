@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/oai404iao/ai_gateway/internal/requestlog"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 var started = time.Now().UTC()
@@ -129,31 +132,64 @@ func (s *service) load(ctx context.Context) object {
 	if files, err := os.ReadDir("/proc/self/fd"); err == nil {
 		process["open_file_descriptors"] = len(files)
 	}
-	runtimeLoad := missing("tracked_api_keys requests_in_current_windows in_flight_requests routing_in_flight_requests tracked_channels cooling_down_channels half_open_channels session_affinity_entries")
-	ws := missing("active_downstream_sessions idle_upstream_connections leased_upstream_connections pool_capacity idle_pool_utilization_percent pool_hits_total pool_misses_total pool_discarded_total idle_timeout_seconds max_connection_age_seconds")
+	runtimeLoad := missing(`tracked_api_keys requests_in_current_windows in_flight_requests routing_in_flight_requests
+		tracked_channels cooling_down_channels half_open_channels session_affinity_entries
+		max_in_flight_requests in_flight_image_requests max_image_requests decoded_input_bytes max_decoded_input_bytes
+		rejected_in_flight_total rejected_images_total rejected_input_total skipped_probe_rounds_total
+		upload_idle_timeout_seconds upload_timeouts_total draining_requests drain_stops_total`)
+	httpPool := missing("active_resources retired_resources_total go_transports go_idle_connections go_leases rust_idle_connections rust_leases")
+	ws := missing(`active_downstream_sessions max_downstream_sessions rejected_downstream_sessions_total
+		downstream_idle_timeout_seconds downstream_idle_timeouts_total idle_upstream_connections leased_upstream_connections
+		pool_capacity idle_pool_utilization_percent pool_hits_total pool_misses_total pool_discarded_total idle_timeout_seconds max_connection_age_seconds`)
 	queues := object{}
-	for _, name := range []string{"request_log_notifications", "request_log_projection", "automatic_disable"} {
-		queues[name] = missing("depth capacity utilization_percent")
-	}
-	logs := missing("spool_pending_bytes ingress_backlog_rows_estimate ingress_oldest_age_seconds settlement_backlog_rows settlement_oldest_age_seconds recorded_total spooled_total projected_rows_total projection_deferred_total settled_rows_total spool_append_failures_total ingress_failures_total projection_failures_total settlement_failures_total")
+	queues["automatic_disable"] = missing("depth capacity utilization_percent")
+	accounting := object{"active_intents": nil, "reconciliation_required": nil, "pending_financial_retries": 0, "settled_total": 0, "settlement_failures_total": 0, "accounting_available": false}
+	logs := object{"queue_depth": 0, "queue_capacity": requestlog.Capacity, "written_total": 0, "dropped_total": 0, "write_failures_total": 0}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	var image any
+	var publication routing.Publication
 	if s.relay != nil {
 		if s.relay.ImageDir != "" {
 			image = s.relay.ImageSpool.Stats(s.relay.ImageDir)
 		}
+		publication = s.relay.Runtime.Status()
 		l := s.relay.Load()
 		runtimeLoad["tracked_api_keys"] = l.Routing.TrackedKeys
 		runtimeLoad["requests_in_current_windows"] = l.Routing.Requests
 		runtimeLoad["in_flight_requests"] = l.Routing.InFlight
+		runtimeLoad["max_in_flight_requests"] = l.Routing.MaxInFlight
+		runtimeLoad["in_flight_image_requests"] = l.Routing.Images
+		runtimeLoad["max_image_requests"] = l.Routing.MaxImages
+		runtimeLoad["decoded_input_bytes"] = l.Routing.InputBytes
+		runtimeLoad["max_decoded_input_bytes"] = l.Routing.MaxInputBytes
+		runtimeLoad["rejected_in_flight_total"] = l.Routing.RejectedFull
+		runtimeLoad["rejected_images_total"] = l.Routing.RejectedImages
+		runtimeLoad["rejected_input_total"] = l.Routing.RejectedInput
+		runtimeLoad["skipped_probe_rounds_total"] = l.Routing.SkippedProbeRounds
+		runtimeLoad["upload_idle_timeout_seconds"] = int64(s.relay.UploadIdleTimeout / time.Second)
+		runtimeLoad["upload_timeouts_total"] = l.UploadTimeouts
+		runtimeLoad["draining_requests"] = l.Draining
+		if l.DrainStops == nil {
+			l.DrainStops = map[string]uint64{}
+		}
+		runtimeLoad["drain_stops_total"] = l.DrainStops
 		runtimeLoad["routing_in_flight_requests"] = l.Routed
 		runtimeLoad["tracked_channels"] = l.Routing.TrackedChannels
 		runtimeLoad["cooling_down_channels"] = l.Routing.Cooling
 		runtimeLoad["half_open_channels"] = l.Routing.HalfOpen
 		runtimeLoad["session_affinity_entries"] = l.Affinity
+		httpPool["active_resources"] = l.HTTPPool.Active
+		httpPool["retired_resources_total"] = l.HTTPPool.Retired
+		httpPool["go_transports"] = l.HTTPPool.GoTransports
+		httpPool["go_idle_connections"] = l.HTTPPool.GoIdle
+		httpPool["go_leases"] = l.HTTPPool.GoLeased
 		w := l.WebSocket
 		ws["active_downstream_sessions"] = w.Sessions
+		ws["max_downstream_sessions"] = w.MaxSessions
+		ws["rejected_downstream_sessions_total"] = w.RejectedSessions
+		ws["downstream_idle_timeout_seconds"] = int64(w.DownstreamIdle / time.Second)
+		ws["downstream_idle_timeouts_total"] = w.DownstreamIdleTimeouts
 		ws["idle_upstream_connections"] = w.Idle
 		ws["leased_upstream_connections"] = w.Leased
 		ws["pool_capacity"] = w.Capacity
@@ -163,46 +199,23 @@ func (s *service) load(ctx context.Context) object {
 		ws["pool_discarded_total"] = w.Discarded
 		ws["idle_timeout_seconds"] = int64(w.IdleTimeout / time.Second)
 		ws["max_connection_age_seconds"] = int64(w.MaxAge / time.Second)
-		queues["request_log_notifications"] = queue(l.WakeDepth, l.WakeCapacity)
 		if s.relay.DisableQueue != nil {
 			queues["automatic_disable"] = queue(s.relay.DisableQueue())
 		}
-		logs["spool_pending_bytes"] = l.Journal.PendingBytes
-		logs["recorded_total"] = l.Journal.Recorded
-		logs["spooled_total"] = l.Journal.Spooled
-		logs["spool_append_failures_total"] = l.Journal.AppendFailures
-		logs["projected_rows_total"] = l.Ledger.Projected
-		logs["settled_rows_total"] = l.Ledger.Settled
-		logs["ingress_failures_total"] = l.Ledger.IngressFailures
-		logs["projection_failures_total"] = l.Ledger.ProjectionFailures
-		logs["projection_deferred_total"] = l.Ledger.Deferred
-		logs["settlement_failures_total"] = l.Ledger.SettlementFailures
+		stats := s.relay.Logs.Stats()
+		logs["queue_depth"], logs["written_total"], logs["dropped_total"], logs["write_failures_total"] = stats.Depth, stats.Written, stats.Dropped, stats.Failures
+		accounting["pending_financial_retries"], accounting["settled_total"], accounting["settlement_failures_total"], accounting["accounting_available"] = l.Ledger.Pending, l.Ledger.Settled, l.Ledger.SettlementFailures, l.Ledger.Available
 	} else if v, _, err := read(s.db.QueryRowContext(ctx, getSettings)); err == nil {
 		cfg := v["websocket"].(object)
 		ws["pool_capacity"], ws["idle_timeout_seconds"], ws["max_connection_age_seconds"] = cfg["max_idle_connections"], cfg["idle_timeout_seconds"], cfg["max_connection_age_seconds"]
 	}
-	for name, sql := range map[string]string{"ingress": `SELECT count(*),min(staged_at) FROM request_log_ingest`, "settlement": `SELECT count(*),min(completed_at) FROM request_settlement_pending`} {
-		var count int64
-		var oldest any
-		if err := s.db.QueryRowContext(ctx, sql).Scan(&count, &oldest); err != nil {
-			continue
-		}
-		if name == "ingress" {
-			logs["ingress_backlog_rows_estimate"] = count
-		} else {
-			logs["settlement_backlog_rows"] = count
-		}
-		if oldest != nil {
-			t, ok := oldest.(time.Time)
-			if !ok {
-				t, _ = time.Parse(time.RFC3339Nano, fmt.Sprint(oldest))
-			}
-			if !t.IsZero() {
-				logs[name+"_oldest_age_seconds"] = max(0, int(now.Sub(t).Seconds()))
-			}
-		}
+	var active, reconcile int64
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FILTER(WHERE failure_code IS NULL),count(*) FILTER(WHERE failure_code IS NOT NULL) FROM request_intents`).Scan(&active, &reconcile); err == nil {
+		accounting["active_intents"], accounting["reconciliation_required"] = active, reconcile
+	} else {
+		accounting["accounting_available"] = false
 	}
 	db := s.db.Stats()
 	pool := object{"size": db.OpenConnections, "idle": db.Idle, "in_use": db.InUse, "capacity": db.MaxOpenConnections, "utilization_percent": percent(int64(db.InUse), int64(db.MaxOpenConnections))}
-	return object{"image_body_spool": image, "started_at": started, "sampled_at": now, "uptime_seconds": int(now.Sub(started).Seconds()), "host": host, "process": process, "runtime": runtimeLoad, "websocket": ws, "queues": queues, "request_log": logs, "database": object{"control_plane": pool, "request_log": pool}}
+	return object{"configuration": publication, "image_body_spool": image, "started_at": started, "sampled_at": now, "uptime_seconds": int(now.Sub(started).Seconds()), "host": host, "process": process, "runtime": runtimeLoad, "http_pool": httpPool, "websocket": ws, "queues": queues, "accounting": accounting, "request_log": logs, "database": object{"control_plane": pool, "request_log": pool}}
 }

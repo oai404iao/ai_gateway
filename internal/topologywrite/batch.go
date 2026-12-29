@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 func (x *mutation) batch(b []byte, user auth.Principal, correlation string) error {
@@ -24,7 +25,7 @@ func (x *mutation) batch(b []byte, user auth.Principal, correlation string) erro
 			Multiplier *string `json:"billing_multiplier"`
 		} `json:"changes"`
 	}
-	if !parse(b, &input) || len(input.Items) < 1 || len(input.Items) > 100 {
+	if !consolehttp.Decode(b, &input) || len(input.Items) < 1 || len(input.Items) > 100 {
 		return invalid
 	}
 	change := input.Changes
@@ -37,7 +38,7 @@ func (x *mutation) batch(b []byte, user auth.Principal, correlation string) erro
 	if _, err := multiplier(change.Multiplier); err != nil {
 		return err
 	}
-	q := `SELECT updated_at,enabled,auto_disable_allowed,CAST(billing_multiplier AS TEXT),to_json(available_models) FROM channel_capabilities WHERE id=$1 AND deleted_at IS NULL`
+	q := `SELECT channel_id,operation,updated_at,enabled,auto_disable_allowed,CAST(billing_multiplier AS TEXT),to_json(available_models) FROM channel_capabilities WHERE id=$1 AND deleted_at IS NULL`
 	if x.sqlite {
 		q = strings.Replace(q, "to_json(available_models)", "available_models", 1)
 	} else {
@@ -47,16 +48,16 @@ func (x *mutation) batch(b []byte, user auth.Principal, correlation string) erro
 	x.updated = []string{}
 	x.action = "update"
 	for _, item := range input.Items {
-		if !validID(item.ID) || seen[item.ID] || item.Updated.IsZero() {
+		if !consolehttp.ValidID(item.ID) || seen[item.ID] || item.Updated.IsZero() {
 			return invalid
 		}
 		seen[item.ID] = true
 		var stamp any
 		var enabled, auto bool
-		var rate string
+		var channel, operation, rate string
 		var models []string
 		var raw []byte
-		if err := x.tx.QueryRowContext(x.ctx, q, item.ID).Scan(&stamp, &enabled, &auto, &rate, &raw); err != nil {
+		if err := x.tx.QueryRowContext(x.ctx, q, item.ID).Scan(&channel, &operation, &stamp, &enabled, &auto, &rate, &raw); err != nil {
 			return err
 		}
 		ts, _ := stamp.(time.Time)
@@ -66,8 +67,11 @@ func (x *mutation) batch(b []byte, user auth.Principal, correlation string) erro
 		if !ts.Equal(item.Updated) {
 			return conflict
 		}
-		if json.Unmarshal(raw, &models) != nil {
-			return invalid
+		if err := x.allow(channel, operation); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &models); err != nil {
+			return err
 		}
 		if change.Append != nil && !slices.Contains(models, *change.Append) {
 			models = append(models, *change.Append)

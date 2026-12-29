@@ -1,23 +1,20 @@
 package diagnostics
 
 import (
-	"crypto/ed25519"
-	"crypto/x509"
+	"context"
 	"database/sql"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
-	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 	"github.com/oai404iao/ai_gateway/internal/upstream"
 )
 
@@ -29,35 +26,24 @@ func must(t *testing.T, err error) {
 }
 
 func TestAdminDiagnostics(t *testing.T) {
-	dir := t.TempDir()
-	must(t, os.Chmod(dir, 0700))
-	db, err := store.Open(t.Context(), "sqlite://"+filepath.Join(dir, "gateway.db"))
-	must(t, err)
-	defer db.Close()
-	testAdmin(t, db, true)
+	testAdmin(t, testutil.SQLite(t), true)
+}
+
+func TestAdminDiagnosticsPostgres(t *testing.T) {
+	testAdmin(t, testutil.Postgres(t), false)
 }
 
 func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	ctx := t.Context()
-	dir := t.TempDir()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	must(t, err)
-	privateKey, err := x509.MarshalPKCS8PrivateKey(priv)
-	must(t, err)
-	public, err := x509.MarshalPKIXPublicKey(pub)
-	must(t, err)
-	cfg := auth.Config{Issuer: "gw", Audience: "console", KeyID: "identity", SigningKeyPath: filepath.Join(dir, "private"), VerificationKeyPath: filepath.Join(dir, "public"), AccessTokenTTLSeconds: 600, RefreshTokenTTLSeconds: 1800}
-	must(t, os.WriteFile(cfg.SigningKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: privateKey}), 0600))
-	must(t, os.WriteFile(cfg.VerificationKeyPath, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}), 0600))
+	cfg := testutil.AuthConfig(t)
 	must(t, auth.BootstrapAdmin(ctx, db, sqlite, "owner@example.test", "Owner", "test login credentials"))
 	exec := func(q string, args ...any) { t.Helper(); _, err := db.Exec(q, args...); must(t, err) }
 	user := uuid.NewString()
 	exec(`INSERT INTO users(id,email,display_name,password_hash) SELECT $1,'user@example.test','User',password_hash FROM users WHERE role='admin'`, user)
-	svc, err := auth.New(db, sqlite, cfg)
-	must(t, err)
+	svc := testutil.Auth(t, db, sqlite, cfg)
 	m := http.NewServeMux()
 	svc.Register(m)
-	s, err := New(dir, 4096, 0)
+	s, err := New(t.TempDir(), 4096, 7)
 	must(t, err)
 	defer s.Close()
 	s.Register(m, svc)
@@ -90,15 +76,75 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	c := s.Begin(Settings{Capture: true, MaxBody: 1024, Tail: 128}, e.Operation)
 	c.Response(200, http.Header{"X-Trace": {"SENSITIVE"}}, true)
 	c.Push([]byte("data: SENSITIVE\n\n"))
-	must(t, s.Record(e, c, []byte(`{"input":"SENSITIVE"}`), upstream.Facts{TerminalFrame: "data: SENSITIVE"}))
+	must(t, s.RecordLifecycle(e, c, []byte(`{"input":"SENSITIVE"}`), upstream.Facts{TerminalFrame: "data: SENSITIVE"}, Lifecycle{}))
 	path := "request-logs/" + id + "/diagnostics"
 	call("GET", path, "", "", 401)
 	call("GET", path, member, "", 403)
-	call("GET", "request-logs/"+uuid.NewString()+"/diagnostics", admin, "", 404)
 	w := call("GET", path, admin, "", 200)
+	call("GET", "request-logs/"+uuid.NewString()+"/diagnostics", admin, "", 404)
 	var v map[string]any
 	must(t, json.Unmarshal(w.Body.Bytes(), &v))
 	if v["request_id"] != id || v["trigger_kind"] != "stream_terminal_error" || v["request_body"] != `{"input":"SENSITIVE"}` || v["stream_tail"] != "data: SENSITIVE\n\n" || v["terminal_frame"] != "data: SENSITIVE" || v["client_model"] != "SENSITIVE" || v["upstream_headers"].([]any)[0].([]any)[1] != "SENSITIVE" {
 		t.Fatal("missing raw diagnostics")
 	}
+	if len(v["lifecycle"].(map[string]any)["attempts"].([]any)) != 0 {
+		t.Fatal("expected empty attempt list alongside raw diagnostics")
+	}
+
+	e.ID, e.ClientModel, e.Outcome = uuid.NewString(), "chat", "cancelled"
+	path = "request-logs/" + e.ID + "/diagnostics"
+	first, drain := 0, 17
+	life := Lifecycle{TTFEMS: &first, DrainMS: &drain, DrainReason: "client_disconnected", UsageSource: "terminal"}
+	start := time.Now().UTC()
+	life.AddAttempt(AttemptSummary{Number: 1, ChannelID: "a", StartedAt: start, StatusCode: 503, RetryReason: "unavailable"})
+	life.AddAttempt(AttemptSummary{Number: 2, ChannelID: "b", StartedAt: start, DispatchState: "responded", StatusCode: 200})
+	must(t, s.RecordLifecycle(e, nil, []byte("SENSITIVE"), upstream.Facts{TerminalFrame: "SENSITIVE"}, life))
+	call("GET", path, member, "", 403)
+	w = call("GET", path, admin, "", 200)
+	if strings.Contains(w.Body.String(), "SENSITIVE") {
+		t.Fatal("summary exposed raw data")
+	}
+	var summary map[string]any
+	must(t, json.Unmarshal(w.Body.Bytes(), &summary))
+	l := summary["lifecycle"].(map[string]any)
+	attempts := l["attempts"].([]any)
+	if _, hasTTFT := l["ttft_ms"]; hasTTFT || l["ttfe_ms"] != float64(0) {
+		t.Fatalf("expected absent TTFT and measured zero TTFE: %v", l)
+	}
+	if summary["trigger_kind"] != "lifecycle" || len(summary["upstream_headers"].([]any)) != 0 || l["drain_ms"] != float64(17) || l["drain_reason"] != "client_disconnected" || l["usage_source"] != "terminal" {
+		t.Fatalf("unexpected lifecycle: %v", summary)
+	}
+	if len(attempts) != 2 || l["attempts_truncated"] != false || attempts[0].(map[string]any)["retry_reason"] != "unavailable" || attempts[1].(map[string]any)["channel_id"] != "b" || attempts[1].(map[string]any)["dispatch_state"] != "responded" {
+		t.Fatalf("unexpected attempts: %v", attempts)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pending := uuid.NewString()
+	must(t, s.RecordLifecycle(ledger.Event{ID: pending}, nil, nil, upstream.Facts{}, Lifecycle{}))
+	busy := func(t *testing.T, ctx context.Context, target string) {
+		t.Helper()
+		r := httptest.NewRequestWithContext(ctx, "GET", "/console/v1/request-logs/"+target+"/diagnostics", nil)
+		r.Header.Set("Authorization", "Bearer "+admin)
+		w := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() { defer close(done); m.ServeHTTP(w, r) }()
+		select {
+		case <-done:
+			if w.Code != 503 || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "SENSITIVE") {
+				t.Fatalf("busy diagnostics: status %d", w.Code)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("diagnostic handler blocked behind disk write")
+		}
+	}
+	t.Run("pending", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+		defer cancel()
+		busy(t, ctx, pending)
+		if ctx.Err() == nil {
+			t.Fatal("did not wait for pending record")
+		}
+	})
+	t.Run("other", func(t *testing.T) { busy(t, t.Context(), id) })
 }

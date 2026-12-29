@@ -11,10 +11,10 @@ import (
 func openSQLite(context.Context, string) (*sql.DB, error) {
 	return nil, errors.New("SQLite requires Linux")
 }
-func BackupSQLite(context.Context, string, string, string) error {
+func BackupSQLite(context.Context, string, string) error {
 	return errors.New("SQLite requires Linux")
 }
-func RestoreSQLite(context.Context, string, string, string) error {
+func RestoreSQLite(context.Context, string, string) error {
 	return errors.New("SQLite requires Linux")
 }
 func VerifySQLiteRestore(context.Context, string, string) error {

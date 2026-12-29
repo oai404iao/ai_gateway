@@ -2,7 +2,7 @@ export const onboardingCandidatesZhCN: Record<string, string> = {
   "Channel unavailable": "逻辑渠道不可用",
   "Channel group unavailable": "渠道组不可用",
   "Upstream access unavailable": "上游接入不可用",
-  "Connector operation unavailable": "连接器未提供此接口",
+  "Provider operation unavailable": "提供商未提供此接口",
   "Credential unavailable": "凭证不可用",
   "Capability disabled": "接口能力已停用",
   "No channel capabilities": "暂无渠道接口能力",

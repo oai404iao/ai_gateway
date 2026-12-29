@@ -17,7 +17,7 @@ Console 页面应让用户知道当前位置、返回目标和未保存修改的
 
 ## 页面层级与返回
 
-- 桌面端采用低铬双作用域（`Personal` / `Admin`）可折叠侧栏（快捷键 `[` 收起为图标窄轨，管理员可在侧栏切换作用域）；手机端从常用导航或「更多」进入，头像菜单集中放置账户入口。管理作用域下按 5 个扁平二级任务域组织：`Routing & Models`、`Upstreams & Infra`、`Identity & Access`、`Observability`、`System & Plugins`。
+- 桌面端采用低铬双作用域（`Personal` / `Admin`）可折叠侧栏（快捷键 `[` 收起为图标窄轨，管理员可在侧栏切换作用域）；手机端从常用导航或「更多」进入，头像菜单集中放置账户入口。管理作用域下按 5 个扁平二级任务域组织：`Routing & Models`、`Upstreams & Infra`、`Identity & Access`、`Observability`、`System`。
 - 全局命令面板（Command Palette 2.0，`⌘K` / `Ctrl+K`）支持实时实体搜索、UUID 直达跳转与常用快捷操作；管理目录分组按钮仅展开或收起，不离开当前页，目的地统一使用真实链接。直接访问或后退到子页时展开并高亮当前分支，手机端先显示可展开的当前位置。
 - 顶层工作区不人为增加“返回首页”。个人概览、报表与请求日志不因角色而改变范围；全局花费与全局请求日志使用各自独立的管理入口。
 - 详情、新建和独立编辑页在标题上方只有一个父级返回链接。文字明确目标，
@@ -91,13 +91,13 @@ Console 页面应让用户知道当前位置、返回目标和未保存修改的
 ## 标签与入口
 
 统一用语：上游接入、上游凭证、渠道组、逻辑渠道、渠道接口能力、客户端模型、
-操作路由规则、价格同步。凭证的认证类型与连接器类型分别显示，不把凭证管理重新挂回组。
+操作路由规则、价格同步。凭证的认证类型与供应商类型分别显示，不把凭证管理重新挂回组。
 价格中的 Token 单位统一使用十进制 `K` / `M` / `B` 简写（例如 `1M Token`）；
 不足千保持原数值，编辑框和提交的计价数值仍保留完整精度。
 
 路由拓扑总览使用 `/admin/routing/topology`，统一系统设置工作区使用 `/admin/system/*`，
 价格同步使用 `/admin/models?view=prices`，渠道组使用 `/admin/routing/channels?view=groups`，
-Codex 凭证使用 `/admin/routing/upstream-credentials?connector=codex`。独立能力与操作规则列表
+Codex 凭证使用 `/admin/routing/upstream-credentials?provider=codex`。独立能力与操作规则列表
 从对应工作区进入，不在全局导航重复列出。
 
 ## 检查覆盖与验收

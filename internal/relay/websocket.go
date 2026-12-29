@@ -1,37 +1,46 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
-	"strings"
 	"time"
 
-	"github.com/oai404iao/ai_gateway/internal/connector"
+	"github.com/oai404iao/ai_gateway/internal/clientinfo"
 	"github.com/oai404iao/ai_gateway/internal/policy"
+	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/routing"
-	"github.com/oai404iao/ai_gateway/internal/upstream"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
 
-func (s *Service) websocket(_ context.Context, r *http.Request, b []byte, preferred ws.Route) (ws.Attempt, error) {
-	var a ws.Attempt
+func wsSubject(k *routing.Key) string { return k.ID + ":" + k.User }
+
+func (s *Service) admitWS(r *http.Request, subject string, b []byte) (ws.Prepare, error) {
 	start := time.Now().UTC()
-	snap := s.Runtime.Current()
+	snap, key, e := s.authenticate(r)
+	if e != nil {
+		return nil, e
+	}
+	if wsSubject(key) != subject {
+		return nil, problem("invalid_api_key")
+	}
 	if int64(len(b)) > snap.Settings.Limits.WS && snap.Settings.Limits.WS > 0 {
-		return a, problem("websocket_message_too_large")
+		return nil, problem("websocket_message_too_large")
 	}
-	key, e := authenticate(snap, r)
+	_, release, e := s.admit(key, "responses-ws", 0)
 	if e != nil {
-		return a, e
+		return nil, e
 	}
-	release, e := s.admit(key)
-	if e != nil {
-		return a, e
-	}
-	in, err := policy.Parse("responses-ws", b, r.Header)
+	admittedAt := time.Now()
+	client := clientinfo.FromHeader(r.Header, "responses-ws")
+	headers := policy.Header(r.Header)
+	in, err := policy.ParseInbound("responses-ws", b, headers, &client)
 	if err == policy.ErrTier {
 		in.Tier = "<invalid>"
 	} else if err != nil {
@@ -39,114 +48,252 @@ func (s *Service) websocket(_ context.Context, r *http.Request, b []byte, prefer
 		if err == policy.ErrModel {
 			err = policy.ErrEmptyModel
 		}
-		return a, invalidRequest(err)
+		return nil, invalidRequest(err)
 	}
-	q, e := s.prepare(snap, key, "responses-ws", in, r.Header, routing.Identity(preferred), start)
+	req := &request{key: key, release: release, in: inbound{Request: in, headers: headers, client: client}}
+	req.life.AdmittedMS = elapsed(start, admittedAt)
+	return func(preferred ws.Route) (ws.Attempt, error) {
+		return s.websocket(snap, req, r, preferred, start)
+	}, nil
+}
+
+func (req *request) wsDenial(e *ws.Error) *ws.Error {
+	if e == nil || req.in.Previous == "" {
+		return e
+	}
+	switch e.Code {
+	case "session_route_busy", "session_routing_unavailable", "configuration_unavailable":
+		e.PreserveContinuation = true
+	case "accounting_unavailable":
+		// Accounting may instead have failed while recording a permanent refusal before selection.
+		e.PreserveContinuation = req.intent.ID != ""
+	}
+	return e
+}
+
+func (s *Service) websocket(snap *routing.Snapshot, req *request, r *http.Request, preferred ws.Route, start time.Time) (ws.Attempt, error) {
+	ctx := r.Context()
+	retry, e := s.prepare(snap, req, "responses-ws", r, preferred, start)
 	if e != nil {
-		release()
+		if preferred.ClientModel == req.in.Model && preferred.SessionDigest == req.real.digest {
+			req.wsDenial(e)
+		}
+		req.release()
+		return ws.Attempt{}, e
+	}
+	if createSeed := ws.SessionSeed(ctx); createSeed != nil && req.in.Previous == "" && req.session != nil {
+		*createSeed = req.session.digest
+	}
+	a, e := s.prepareWS(ctx, retry)
+	if e != nil && retry.denial == nil {
+		s.finish(retry.current, r)
+		req.release()
 		return a, e
 	}
-	retry := &retryPlan{service: s, q: q, cfg: &snap.Settings}
-	a, err = s.wsAttempt(r, retry)
-	if err != nil {
-		s.finish(q)
-		release()
-		return a, err
-	}
+	// Finish belongs to this create, even if a later dial selects another attempt.
 	a.Finish = func(result ws.Result) {
-		defer release()
-		q.ev.Outcome = result.Outcome
+		defer req.release()
+		q := retry.current
+		if q.stage == prepareFailed && q.ev.StatusCode != 0 {
+			q.summarize(false)
+			q.ev.StatusCode, q.ev.ErrorCode = result.Status, result.Code
+			q.ev.DeliveryOutcome = result.DeliveryOutcome
+			s.finish(q, r)
+			return
+		}
+		q.timing = result.Timing
+		q.source = "websocket"
+		q.drain = result.Drain
+		q.stage = result.Dispatch
+		q.committed = result.Committed
+		q.ev.DeliveryOutcome = result.DeliveryOutcome
+		if result.UpstreamStatus != 0 {
+			q.ev.UpstreamStatusCode = result.UpstreamStatus
+		}
 		q.ev.StatusCode = result.Status
 		q.ev.ErrorCode = result.Code
-		q.uncertain = result.Uncertain
-		switch result.Code {
-		case "upstream_websocket_handshake_failed":
-			q.candidate.Headers()
-		case "stream_idle_timeout":
-			q.candidate.ProbeFailed(&snap.Settings)
-		}
-		if result.Observation != nil {
-			q.facts = result.Observation.Facts
-		} else if len(result.Terminal) > 0 {
-			obs := upstream.NewObserver("responses", true)
-			if q.capture != nil {
-				obs.CaptureDiagnostics()
+
+		q.facts = result.Facts
+		if result.Dispatch != transport.NotSent {
+			handled := false
+			if len(result.Terminal) > 0 && result.Facts.Terminal == "failed" {
+				q.upstreamHeaders = frameHeaders(result.Terminal)
+				handled = s.observeFailure(ctx, q, result.UpstreamStatus, result.Facts.FailureCode(), q.upstreamHeaders)
 			}
-			obs.Push([]byte("data: "))
-			obs.Push(result.Terminal)
-			obs.Push([]byte("\n\n"))
-			q.facts = obs.Finish()
+			if !handled {
+				q.executionFeedback(&snap.Settings, ctx.Err() == nil && s.shutdown.Err() == nil && q.phase != draining)
+			}
 		}
-		s.finish(q)
+		s.finish(q, r)
+	}
+	if e != nil {
+		return a, e
 	}
 	return a, nil
 }
 
-func (s *Service) wsAttempt(r *http.Request, retry *retryPlan) (ws.Attempt, error) {
+func (s *Service) prepareWS(ctx context.Context, retry *retryPlan) (ws.Attempt, *ws.Error) {
+	for {
+		a, err := s.wsAttempt(ctx, retry)
+		q := retry.current
+		q.prepared = time.Now()
+		if err == nil {
+			q.phase = dispatching
+			q.stage = transport.NotSent
+			return a, nil
+		}
+		var public *ws.Error
+		if (q.in.Previous != "" || q.bound.locked) && errors.Is(err, provider.ErrUnavailable) {
+			public = q.routeError("no_healthy_channel")
+		} else if !errors.As(err, &public) {
+			public = problem("upstream_unavailable")
+		}
+		q.ev.ErrorCode, q.ev.StatusCode = public.Code, public.Status
+		if !errors.Is(err, provider.ErrUnavailable) || !retry.next(ctx) {
+			if retry.denial != nil {
+				public = retry.denial
+				q.ev.ErrorCode, q.ev.StatusCode = public.Code, public.Status
+			}
+			return a, public
+		}
+	}
+}
+
+func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, error) {
 	var a ws.Attempt
 	var err error
-	q := retry.q
+	q := retry.current
 	c := q.candidate
-	q.out, err = q.in.ForModel(c.Model)
-	if err == nil {
-		q.out, err = c.Plan.RequestJSON(q.out)
+	req, err := q.prepareUpstream(ctx)
+	if err != nil {
+		return a, err
 	}
-	a.Header = q.headers(r)
+	defer req.Body.Close()
+	a.Body, err = io.ReadAll(req.Body)
+	if err != nil {
+		return a, err
+	}
+	a.Dialer, err = s.client(c.Candidate)
+	if err != nil {
+		return a, err
+	}
+	a.Header = req.Header
+	a.FilterClientMetadata = c.FilterClientMetadata
+	a.URL = req.URL.String()
 	a.Transform = c.Plan.EventJSON
-	if err != nil || a.Header == nil {
-		return a, failure(400, "invalid_request", "body", "Request transform could not be applied.")
+	a.Observer = q.provider.Observer("responses-ws", true)
+	if q.capture != nil {
+		a.Observer.CaptureDiagnostics()
 	}
-	a.Route = ws.Route(c.Identity())
-	identity, _ := json.Marshal([]any{c.Revision, c.Credential, c.Secret, c.Account, c.Fedramp, c.Proxy, c.Settings, c.Compression})
+	a.Session = routing.SessionFor(q.key, c.Candidate)
+	a.Route = ws.Route{ID: c.ID, Model: c.Model, Provider: c.Provider, Credential: c.Credential, ClientModel: q.in.Model, SessionDigest: q.real.digest}
+	if q.real.apiKey == "" && (c.UpstreamSessionHeader != "" || provider.UsesSessionSeed(q.provider, q.in.client.Client)) {
+		a.Route.FormatWindow = q.window
+	}
+	identity, _ := json.Marshal([]any{c.Provider, c.Transport, c.Credential, c.Secret, c.Auth, c.Header, c.DataHash, c.Proxy, c.Settings, c.Compression})
 	a.Identity = fmt.Sprintf("%x", sha256.Sum256(identity))
-	a.URL = "ws" + strings.TrimPrefix(q.target(r), "http")
-	a.Body = q.out
-	a.Header.Del("Content-Type")
 	a.StreamTimeout = c.Idle
-	a.Client = s.client(c.Candidate)
-
-	if c.Connector == "codex" {
-		a.Dial = func(ctx context.Context) (ws.Upstream, error) {
-			if s.Connector == nil {
-				return nil, connector.ErrUnavailable
-			}
-			socket, err := s.Connector.Socket(ctx, retry.cfg.Limits.WS)
-			if err != nil {
-				return nil, connector.ErrUnavailable
-			}
-			return socket, nil
+	a.OnDrain = func() { s.enterDrain(q) }
+	a.ValidUntil = c.ValidUntil()
+	lockedHandshake := func() *ws.Error {
+		if q.bound.locked && q.in.Previous == "" && !s.Runtime.Stopped() {
+			return problem("session_channel_unavailable")
 		}
-		a.Begin = func(_ context.Context, u ws.Upstream) error {
-			external := u.(*connector.Socket)
-			cmd := q.command(r, retry.retries+1, a.Header)
-			if q.session == nil {
-				cmd.Metadata["affinity_hash"] = external.Session()
-			}
-			external.Begin(cmd)
+		return nil
+	}
+	a.DialResult = func(err error) *ws.Error {
+		switch {
+		case err == nil:
+			c.Headers()
+		case ctx.Err() != nil || s.shutdown != nil && s.shutdown.Err() != nil:
+			return nil
+		case err == ws.ErrConnect:
+			q.pathFailed = true
+			c.ConnectionFailed(retry.cfg)
+		case errors.Is(err, transport.ErrUpstreamResponse), transport.Classify(err) == transport.Responded:
+			c.ExecutionFailed(retry.cfg)
+			return lockedHandshake()
+		case isTimeout(err):
+			c.ExecutionFailed(retry.cfg)
+			return lockedHandshake()
+		}
+		return nil
+	}
+	a.FreshConnection = c.FreshConnection
+	a.Rejected = func(res *http.Response) *ws.Error {
+		q.ev.UpstreamStatusCode = res.StatusCode
+		q.upstreamHeaders = res.Header.Clone()
+		if ctx.Err() != nil || s.shutdown != nil && s.shutdown.Err() != nil {
 			return nil
 		}
-	} else {
-		a.Begin = func(context.Context, ws.Upstream) error { c.Headers(); return nil }
+		if res.StatusCode < 400 {
+			c.ExecutionFailed(retry.cfg)
+		} else {
+			s.observeHTTP(ctx, q, res, retry.cfg)
+		}
+		return lockedHandshake()
 	}
+	a.PermitDial = func(ctx context.Context) *ws.Error { return s.permitDial(ctx, q) }
+	a.Permit = func(ctx context.Context) *ws.Error {
+		denied := s.permitDispatch(ctx, q)
+		// Cancellation also exits permit with configuration_unavailable.
+		if denied == nil || ctx.Err() != nil || s.shutdown.Err() != nil {
+			return denied
+		}
+		return q.wsDenial(denied)
+	}
+	a.OnDispatch = func() { q.stage = transport.Uncertain }
 	a.Observe = func(frame []byte) {
+		if q == retry.current && q.phase == dispatching {
+			q.phase = relaying
+			q.stage = transport.Responded
+		}
 		q.capture.WebSocketFrame(frame)
-		if q.ev.TTFTMS == nil {
-			if c.Connector == "codex" {
-				c.Headers()
-			}
-			ms := int(time.Since(q.ev.StartedAt).Milliseconds())
-			q.ev.TTFTMS = &ms
-		}
 	}
-	a.Retry = func(reason error) (ws.Attempt, bool) {
-		if reason == connector.ErrConnect {
-			c.ConnectionFailed(retry.cfg)
+	a.Retry = func(reason error) (*ws.Attempt, *ws.Error) {
+		if q != retry.current || q.stage != transport.NotSent || ctx.Err() != nil || s.shutdown != nil && s.shutdown.Err() != nil {
+			return nil, nil
 		}
-		if !retry.next(reason == connector.ErrUnavailable) {
-			return ws.Attempt{}, false
+		switch {
+		case errors.Is(reason, provider.ErrUnavailable):
+			q.stage = prepareFailed
+		case reason != ws.ErrConnect && reason != ws.ErrNotSent:
+			return nil, nil
 		}
-		next, e := s.wsAttempt(r, retry)
-		return next, e == nil
+		if !retry.next(ctx) {
+			if retry.denial == nil && (q.pathFailed || errors.Is(reason, provider.ErrUnavailable)) {
+				return nil, lockedHandshake()
+			}
+			return nil, retry.denial
+		}
+		next, e := s.prepareWS(ctx, retry)
+		if e != nil {
+			return nil, retry.denial
+		}
+		return &next, nil
 	}
 	return a, nil
+}
+
+func frameHeaders(raw []byte) http.Header {
+	var frame struct {
+		Headers map[string]any `json:"headers"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if decoder.Decode(&frame) != nil || len(frame.Headers) == 0 {
+		return nil
+	}
+	h := make(http.Header)
+	for k, v := range frame.Headers {
+		switch value := v.(type) {
+		case string:
+			h.Set(k, value)
+		case json.Number:
+			if http.CanonicalHeaderKey(k) == "Retry-After" {
+				h.Set(k, value.String())
+			}
+		}
+	}
+	return h
 }

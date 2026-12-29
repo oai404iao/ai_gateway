@@ -122,20 +122,18 @@ See the [Console interaction standard](../../docs/development/console-interactio
 browser coverage in `e2e/model-onboarding.spec.ts`, `e2e/ux-model-workspace.spec.ts`
 and `e2e/routing-topology.spec.ts`.
 
-## Plugin administration
+## Providers and transport
 
-Administrator **Plugins** pages (`/admin/plugins` and `/admin/plugins/:id`)
-manage native package installation, directory discovery, version activation,
-disablement, inactive artifact deletion, and plugin-defined settings.
-The Console renders the settings fields declared by each plugin. Configure Codex
-on its plugin detail page; manage its OAuth accounts under **Upstream credentials**.
+Under **Upstream accesses**, choose General or Codex when creating an access.
+You can switch its transport between Go and Rust without changing the provider.
+Go is the default. For maintenance requests, set **Maintenance transport** under
+**System settings > Upstream timeouts** independently of the access transport.
 
-Every plugin mutation prompts for administrator password verification. The
-single-use authorization token stays in the current operation's memory, never
-browser storage. Install uploads use raw `application/octet-stream` tar.gz
-bytes. Install/discovery jobs are polled and their IDs remain in the page URL
-so progress can be reopened after refresh. Version and settings updates use
-server-issued ETags; conflicts reload the current resource.
+Use **System > Codex identity** (`/admin/providers/codex`) to edit the identity
+settings that Codex sends upstream. Saving requires administrator password
+verification. The Console keeps the single-use authorization token in memory
+and sends the draft's ETag with the update. A conflict reloads the saved settings.
+Manage OAuth accounts separately under **Upstream credentials > Codex**.
 
 ## API contract
 

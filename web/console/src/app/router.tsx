@@ -20,7 +20,7 @@ import {
   loadApiKeysPage,
   loadAuditLogsPage,
   loadChannelGroupStatusPage,
-  loadCodexQuotasPage,
+  loadQuotasPage,
   loadGatewayOverviewPage,
   loadModelsPage,
   loadOwnRequestLogsPage,
@@ -62,7 +62,7 @@ const ApiKeyDetailPage = lazy(() =>
   })),
 );
 const OwnRequestLogsPage = lazy(loadOwnRequestLogsPage);
-const CodexQuotasPage = lazy(loadCodexQuotasPage);
+const QuotasPage = lazy(loadQuotasPage);
 const AdminRequestLogsPage = lazy(loadAdminRequestLogsPage);
 const GatewayOverviewPage = lazy(loadGatewayOverviewPage);
 const StatisticsPage = lazy(loadStatisticsPage);
@@ -125,9 +125,7 @@ const ModelPricingPage = lazy(() =>
     default: m.ModelPricingPage,
   })),
 );
-const CodexImportPage = lazy(
-  () => import("@/features/admin/providers/codex-oauth/codex-import-page"),
-);
+const OAuthImportPage = lazy(() => import("@/features/admin/providers/oauth/import-page"));
 const AccessesPage = lazy(() =>
   import("@/features/admin/routing/accesses/accesses-page").then((m) => ({
     default: m.AccessesPage,
@@ -215,12 +213,9 @@ const SystemLoadPage = lazy(() =>
 const SystemPage = lazy(() =>
   import("@/features/admin/system/system-page").then((m) => ({ default: m.SystemPage })),
 );
-const PluginsPage = lazy(() =>
-  import("@/features/admin/plugins/plugins-page").then((m) => ({ default: m.PluginsPage })),
-);
-const PluginDetailPage = lazy(() =>
-  import("@/features/admin/plugins/plugin-detail-page").then((m) => ({
-    default: m.PluginDetailPage,
+const IdentityPage = lazy(() =>
+  import("@/features/admin/providers/identity/identity-page").then((m) => ({
+    default: m.IdentityPage,
   })),
 );
 
@@ -302,7 +297,7 @@ function appRouteElements() {
             <Route path="/api-keys" element={<ApiKeysPage />} />
             <Route path="/api-keys/:id" element={<ApiKeyDetailPage />} />
             <Route path="/usage/request-logs" element={<OwnRequestLogsPage />} />
-            <Route path="/codex-quotas" element={<CodexQuotasPage />} />
+            <Route path="/quotas" element={<QuotasPage />} />
             <Route path="/channel-group-status" element={<ChannelGroupStatusPage />} />
             <Route path="/statistics" element={<StatisticsPage />} />
             <Route path="/leaderboard" element={<SpendLeaderboardPage />} />
@@ -352,8 +347,8 @@ function appRouteElements() {
                 element={<CredentialDetailPage />}
               />
               <Route
-                path="/admin/routing/upstream-credentials/codex/import"
-                element={<CodexImportPage />}
+                path="/admin/routing/upstream-credentials/:provider/import"
+                element={<OAuthImportPage />}
               />
               <Route path="/admin/network/proxies" element={<ProxiesPage />} />
               <Route path="/admin/network/proxies/:id" element={<ProxyDetailPage />} />
@@ -377,8 +372,7 @@ function appRouteElements() {
                   element={<SystemPage key={id} section={id} label={label} />}
                 />
               ))}
-              <Route path="/admin/plugins" element={<PluginsPage />} />
-              <Route path="/admin/plugins/:id" element={<PluginDetailPage />} />
+              <Route path="/admin/providers/:provider" element={<IdentityPage />} />
             </Route>
 
             <Route path="*" element={<NotFound />} />

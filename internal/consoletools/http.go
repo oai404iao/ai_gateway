@@ -2,8 +2,6 @@ package consoletools
 
 import (
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -13,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type server struct {
@@ -26,31 +25,15 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
 	s := &server{db: db, sqlite: sqlite, cooldowns: make(map[[32]byte]time.Time)}
 	admin := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Type", "application/json")
-			actor, err := svc.Authenticate(r)
-			if errors.Is(err, auth.ErrPasswordChangeRequired) {
-				fail(w, 403, "forbidden")
+			if _, ok := auth.RequireAdmin(w, r, svc.Authenticate); !ok {
 				return
 			}
-			if err != nil {
-				fail(w, 401, "unauthorized")
-				return
-			}
-			if actor.Role != "admin" {
-				fail(w, 403, "forbidden")
-				return
-			}
+
 			next(w, r)
 		}
 	}
 	m.HandleFunc("GET /console/v1/search", admin(s.search))
 	m.HandleFunc("POST /console/v1/network/proxies/test", admin(s.proxyTest))
-}
-
-func fail(w http.ResponseWriter, status int, message string) {
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
 type item struct {
@@ -73,12 +56,12 @@ const entities = `WITH entities(rank,kind,id,title,subtitle,href,match_subtitle,
 func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		fail(w, 400, "invalid query")
+		consolehttp.Error(w, 422, "invalid query")
 		return
 	}
 	for k, v := range query {
 		if len(v) != 1 || k != "q" && k != "limit" {
-			fail(w, 400, "invalid query")
+			consolehttp.Error(w, 422, "invalid query")
 			return
 		}
 	}
@@ -86,14 +69,14 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	if query.Has("limit") {
 		limit, err = strconv.ParseUint(query.Get("limit"), 10, 64)
 		if err != nil {
-			fail(w, 400, "invalid query")
+			consolehttp.Error(w, 422, "invalid query")
 			return
 		}
 		limit = max(1, min(20, limit))
 	}
 	q := strings.TrimSpace(query.Get("q"))
 	if !utf8.ValidString(q) || strings.IndexByte(q, 0) >= 0 || utf8.RuneCountInString(q) > 200 {
-		fail(w, 422, "invalid query")
+		consolehttp.Error(w, 422, "invalid query")
 		return
 	}
 	items := make([]item, 0, limit)
@@ -104,23 +87,23 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 		}
 		rows, e := s.db.QueryContext(r.Context(), entities+where+` ORDER BY rank,CASE WHEN rank=6 THEN created END DESC,CASE WHEN rank=6 THEN id END DESC,id LIMIT $2`, strings.ToLower(q), int(limit))
 		if e != nil {
-			fail(w, 500, "search failed")
+			consolehttp.Error(w, 500, "search failed")
 			return
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var v item
 			if rows.Scan(&v.Kind, &v.ID, &v.Title, &v.Subtitle, &v.Href) != nil {
-				fail(w, 500, "search failed")
+				consolehttp.Error(w, 500, "search failed")
 				return
 			}
 			v.Href += v.ID
 			items = append(items, v)
 		}
 		if rows.Err() != nil {
-			fail(w, 500, "search failed")
+			consolehttp.Error(w, 500, "search failed")
 			return
 		}
 	}
-	_ = json.NewEncoder(w).Encode(map[string][]item{"items": items})
+	consolehttp.Write(w, 200, map[string][]item{"items": items})
 }

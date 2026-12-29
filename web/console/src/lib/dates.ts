@@ -27,11 +27,12 @@ function formatLocal(date: Date, withTime: boolean): string {
 }
 
 /** Human-readable absolute timestamp, e.g. "2026-01-02 03:04". */
-export function formatDateTime(value: string | null | undefined): string {
+export function formatDateTime(value: string | null | undefined, includeSeconds = false): string {
   if (!value) return "—";
   const date = parseISO(value);
   if (!date) return value;
-  return formatLocal(date, true);
+  const formatted = formatLocal(date, true);
+  return includeSeconds ? `${formatted}:${pad(date.getSeconds())}` : formatted;
 }
 
 /** Date-only timestamp, e.g. "2026-01-02". */

@@ -70,7 +70,7 @@ func Parse(raw []byte) (Policy, error) {
 		MaxEntries int    `json:"max_entries"`
 		TTL        int    `json:"default_ttl_seconds"`
 		Rules      []spec `json:"rules"`
-	}{MaxEntries: 100000, TTL: 3600}
+	}{}
 	if !utf8.Valid(raw) || json.Unmarshal(raw, &cfg) != nil || cfg == nil || cfg.MaxEntries < 1 || cfg.MaxEntries > 1000000 || cfg.TTL < 1 || cfg.TTL > maxTTL || len(cfg.Rules) > 64 {
 		return Policy{}, errPolicy
 	}
@@ -136,7 +136,7 @@ func (s spec) compile(ttl int) (rule, error) {
 		switch k.Type {
 		case "request_header":
 			name := strings.ToLower(strings.TrimSpace(k.Name))
-			if !validHeader.MatchString(name) || !allowed(name) {
+			if utf8.RuneCountInString(k.Name) > 256 || !validHeader.MatchString(name) || !allowed(name) {
 				return rule{}, errPolicy
 			}
 			r.sources = append(r.sources, source{header: http.CanonicalHeaderKey(name)})
@@ -262,14 +262,6 @@ func (p Policy) Names() []string {
 		names = append(names, r.name)
 	}
 	return names
-}
-func (p Policy) Match(op, model string, h http.Header, body []byte) ([32]byte, time.Duration, bool) {
-	m, ok := p.Resolve(op, model, h, body)
-	return m.Digest, m.TTL, ok
-}
-func (p Policy) MatchKey(op, model string, h http.Header, body []byte) ([32]byte, time.Duration, bool) {
-	m, ok := p.Resolve(op, model, h, body)
-	return m.CacheKey, m.TTL, ok
 }
 func (p Policy) Resolve(op, model string, h http.Header, body []byte) (Match, bool) {
 	var format string

@@ -5,24 +5,24 @@
 首次参与开发，先[设置环境](getting-started.md)，再阅读[当前架构](architecture.md)。
 部署和调用步骤在[用户指南](../user/README.md)，无需先读完所有设计记录。
 
-Go 候选版的交接条件、已验证项目及差异见[迁移计划](go-gateway-migration.md)。原生插件的历史决策保留在 ADR。
+数据库操作见[升级与恢复](../user/upgrades.md)。
 
-## 修改转发与连接器
+## 修改转发与供应商
 
 | 任务 | 阅读 |
 | --- | --- |
 | 理解请求顺序、快照和模块职责 | [架构](architecture.md) |
-| 查转发路径或宿主与插件边界 | [转发实现](relay-boundaries.md) · [架构决策](../adr/README.md) |
+| 查网关与供应商边界 | [转发实现](relay-boundaries.md) |
 | 修改上游身份、授权、能力与操作路由 | [上游实体与路由设计](upstream-identity-capabilities.md) |
-| 接入 Codex 子进程 | [本地协议与验证](connector-plugins.md)、[安装与切换](../user/connector-plugins.md) |
+| 开发供应商和传输 | [本地协议与验证](connector-plugins.md)、[配置与切换](../user/connector-plugins.md) |
 | 修改 Codex 生命周期与宿主适配 | [Codex 设计记录](codex-oauth-connector.md) |
 | 修改 Images generation/edit | [Images 转发](openai-images.md) |
-| 实现同格式 JSON/SSE 响应适配 | [响应处理顺序](connector-response-adapters.md) |
+| 修改响应头、SSE 或 WebSocket 事件 | [响应处理顺序](relay-boundaries.md#响应处理顺序) |
 | 修改响应观测、终态与缓存计数 | [上游响应观测与 usage 规范化](usage-normalization.md) |
 | 修改受限变换 | [Transform DSL](transform-dsl.md) |
 
 公共请求策略以[请求策略 JSON](../reference/request-allowlists.json)为准；供应商特有隐私和
-body/Header 策略归外部插件。转发变更需 deterministic tests 和经明确授权的真实上游验证，
+body/Header 策略归内置供应商。转发变更需 deterministic tests 和经明确授权的真实上游验证，
 见[测试入口](getting-started.md#选择验证层级)。
 
 ## 修改 Console
@@ -39,9 +39,8 @@ body/Header 策略归外部插件。转发变更需 deterministic tests 和经�
 
 - [数据库与控制面](database-architecture.md)：实体、事务、迁移与快照发布。
 - [软删除](soft-deletion.md)：墓碑、解绑、历史查询与不可恢复边界。
-- [持久化行为契约](persistence-contracts.md)和[操作接口](persistence-interfaces.md)：金额、原子性、错误与仓储边界。
-- [耐久请求流水线](request-log-durability.md)：spool、入口、独立投影与结算。
-- [独立计量事实](independent-metering.md)：财务事实、pending 集合和唯一结算回执。
+- [持久化契约与实现入口](persistence-contracts.md)：双后端的金额、归属和事务约束。
+- [计量、结算与故障恢复](independent-metering.md)：请求意图、事实、唯一回执、日志投影和未决请求。
 
 ### SQLite 专题
 
@@ -49,11 +48,10 @@ body/Header 策略归外部插件。转发变更需 deterministic tests 和经�
 
 | 职责 | 文档 |
 | --- | --- |
-| 整体范围与双后端决策 | [SQLite 后端](sqlite-backend.md) |
+| 连接、事务与控制面 | [SQLite 后端](sqlite-backend.md) |
 | 文件、lease、身份、迁移与恢复 | [生命周期](sqlite-lifecycle.md) |
 | 类型编码、约束与索引 | [schema 映射](sqlite-schema-mapping.md) |
-| 认证、管理与快照 | [身份与控制面](sqlite-control-plane.md) |
-| 计量、结算与查询 | [耐久计量](sqlite-metering.md) |
+| 金额写入、排行和百分位 | [精度与查询](sqlite-metering.md) |
 | OAuth、外部副作用与不确定结果 | [Codex 仓储](sqlite-codex.md) |
 
 ## 验证、排障与发布
@@ -64,7 +62,7 @@ body/Header 策略归外部插件。转发变更需 deterministic tests 和经�
 - [转发性能测试](forwarding-performance.md)：仅按需执行的隔离负载工具。
 - [CI 与安全扫描](continuous-integration.md)：质量检查、`ci-gate` 和 cache 写入限制。
 - [安全告警处置](security-alert-triage.md)：逐条证据、历史核查与重新评估条件。
-- [Go 与连接器工具链](rust-toolchain-policy.md)：固定版本及协调升级。
+- [网关、Console 与可选传输的工具链](toolchains.md)：固定版本及协调升级。
 - [版本发布](releasing.md)：验证、产物、tag 与发布后检查。
 
 ## 维护仓库与文档

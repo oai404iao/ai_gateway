@@ -7,9 +7,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/oai404iao/ai_gateway/internal/provider"
 )
 
 func TestNegotiatedCompression(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		accept, want string
 		status       int
@@ -51,7 +54,7 @@ func TestNegotiatedCompression(t *testing.T) {
 			if !strings.Contains(vary, "Origin") || !strings.Contains(vary, "Accept-Encoding") {
 				t.Fatal(vary)
 			}
-			reader, closeAll, err := decodeResponse(res.Body, res.Header)
+			reader, closeAll, err := provider.DecodeResponse(res.Body, res.Header)
 			defer closeAll()
 			if err != nil {
 				t.Fatal(err)
@@ -65,6 +68,7 @@ func TestNegotiatedCompression(t *testing.T) {
 }
 
 func TestCompressionBypass(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		media, rangeHeader string
 		size               int

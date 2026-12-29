@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import type { InviteUserInput, UserBatchUpdateInput } from "../src/api/types";
 import { SYSTEM_SETTINGS } from "../src/test/fixtures";
 import { E2E_USER, mockConsoleApi } from "./mock-api";
@@ -10,31 +10,22 @@ const users = Array.from({ length: 45 }, (_, index) => ({
   display_name: `E2E User ${index + 1}`,
 }));
 
-async function signIn(page: Page, path: string) {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("admin@example.com");
-  await page.getByLabel("Password", { exact: true }).fill("correct-horse-battery-staple");
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL("/");
-  await page.goto(path);
-}
-
 async function expectReachable(locator: Locator) {
   await expect(locator).toBeInViewport({ ratio: 1 });
-  await expect
-    .poll(() =>
-      locator.evaluate((element) => {
-        const { x, y, width, height } = element.getBoundingClientRect();
-        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-      }),
-    )
-    .toBe(true);
+  await locator.waitForFunction(
+    (element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    },
+    undefined,
+    { timeout: 5_000 },
+  );
 }
 
 test("the short invitation dialog can be scrolled and completed with mouse or keyboard", async ({
   page,
 }) => {
-  await mockConsoleApi(page);
+  await mockConsoleApi(page, "admin");
   const invitations: InviteUserInput[] = [];
   await page.route("**/console/v1/users", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
@@ -50,7 +41,7 @@ test("the short invitation dialog can be scrolled and completed with mouse or ke
       },
     });
   });
-  await signIn(page, "/admin/users");
+  await page.goto("/admin/users");
   await page.setViewportSize({ width: 844, height: 390 });
   const openInvite = page.getByRole("button", { name: "Invite user" });
   await openInvite.focus();
@@ -123,7 +114,7 @@ test("the short invitation dialog can be scrolled and completed with mouse or ke
 test("page selection and explicit all-user selection produce the confirmed batch scopes", async ({
   page,
 }) => {
-  await mockConsoleApi(page);
+  await mockConsoleApi(page, "admin");
   await page.route("**/console/v1/users*", (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const url = new URL(route.request().url());
@@ -151,7 +142,7 @@ test("page selection and explicit all-user selection produce the confirmed batch
       },
     });
   });
-  await signIn(page, "/admin/users");
+  await page.goto("/admin/users");
 
   const checkboxes = page.getByRole("table").getByRole("checkbox");
   const checked = page.getByRole("table").getByRole("checkbox", { checked: true });
@@ -194,7 +185,7 @@ test("page selection and explicit all-user selection produce the confirmed batch
 });
 
 test("system settings keep a stale draft through cancel and a failed reload", async ({ page }) => {
-  await mockConsoleApi(page);
+  await mockConsoleApi(page, "admin");
   const { updated_at, ...original } = SYSTEM_SETTINGS;
   const latest = {
     ...original,
@@ -232,7 +223,7 @@ test("system settings keep a stale draft through cancel and a failed reload", as
       headers: { ETag: writes.length === 2 ? '"saved"' : '"latest"' },
     });
   });
-  await signIn(page, "/admin/system/upstream");
+  await page.goto("/admin/system/upstream");
   const timeout = page.getByLabel("Connect timeout (seconds)");
   const save = page.getByRole("button", { name: "Save system settings" });
   const load = page.getByRole("button", { name: "Load latest version" });

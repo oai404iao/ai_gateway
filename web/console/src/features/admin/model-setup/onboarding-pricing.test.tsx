@@ -17,6 +17,10 @@ describe("onboarding pricing", () => {
       output_unit_price: "1.000000000001",
       advanced_billing: {
         ...MODEL.advanced_billing,
+        service_tiers: [
+          { id: "auto", enabled: true, multiplier: "7" },
+          { id: "default", enabled: false, multiplier: "2" },
+        ],
         request_multipliers: [{ json_pointer: "/effort", value: "high", multiplier: "1.5" }],
       },
     };
@@ -47,7 +51,10 @@ describe("onboarding pricing", () => {
         source_model_id: "next-model",
         price_unit_tokens: 1001,
         output_unit_price: model.output_unit_price,
-        advanced_billing: model.advanced_billing,
+        advanced_billing: {
+          ...model.advanced_billing,
+          service_tiers: [{ id: "default", enabled: false, multiplier: "2" }],
+        },
       }),
     });
   });

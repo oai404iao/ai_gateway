@@ -1,151 +1,157 @@
 package probe
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/oai404iao/ai_gateway/internal/connector"
-	"github.com/oai404iao/ai_gateway/internal/journal"
+	"github.com/oai404iao/ai_gateway/internal/audit"
+	"github.com/oai404iao/ai_gateway/internal/forwarding"
+	"github.com/oai404iao/ai_gateway/internal/ledger"
+	"github.com/oai404iao/ai_gateway/internal/requestlog"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
-type schedule struct {
-	Mode    string `json:"mode"`
-	Recover bool   `json:"auto_recover"`
-	Minutes int    `json:"interval_minutes"`
-	Prompt  string `json:"prompt"`
-}
-type config struct {
-	Test    schedule `json:"scheduled_testing"`
-	Disable struct {
-		Enabled  bool     `json:"enabled"`
-		Status   []int    `json:"error_status_codes"`
-		Keywords []string `json:"error_message_keywords"`
-	} `json:"automatic_disable"`
-}
+type schedule = routing.ProbeSchedule
+
 type report struct {
-	id     string
-	status int
-	body   []byte
+	version routing.BindingVersion
+	status  int
+	rule    int
 }
 type Worker struct {
-	db     *sql.DB
-	sqlite bool
-	rt     *routing.Runtime
-	child  *connector.Client
-	j      *journal.Journal
-	queue  chan report
+	UploadIdleTimeout time.Duration
+
+	db       *sql.DB
+	sqlite   bool
+	rt       *routing.Runtime
+	socket   string
+	pipeline *ledger.Pipeline
+	Logs     *requestlog.Writer
+	queue    chan report
+	queueMu  sync.Mutex
+	closed   bool
+	dropped  atomic.Uint64
+	forced   atomic.Uint64
+
+	testAfterPermit func()
 }
 
-func New(db *sql.DB, sqlite bool, rt *routing.Runtime, child *connector.Client, j *journal.Journal) *Worker {
-	return &Worker{db: db, sqlite: sqlite, rt: rt, child: child, j: j, queue: make(chan report, 128)}
+func New(db *sql.DB, sqlite bool, rt *routing.Runtime, socket string, pipeline *ledger.Pipeline) *Worker {
+	return &Worker{db: db, sqlite: sqlite, rt: rt, socket: socket, pipeline: pipeline, queue: make(chan report, 128)}
 }
 
 func (w *Worker) QueueLoad() (int, int) { return len(w.queue), cap(w.queue) }
 
-func (w *Worker) Report(id string, status int, body []byte) {
-	if status < 300 || status > 599 || uuid.Validate(id) != nil {
+func (w *Worker) DroppedReports() uint64 { return w.dropped.Load() }
+
+func (w *Worker) Forced() uint64 { return w.forced.Load() }
+
+func (w *Worker) Report(b *routing.DisableBinding, status int, code string) {
+	if b == nil || b.Disabled || !b.Allowed || !b.Policy.Enabled || !forwarding.SupportsDisableStatus(status) {
+		return
+	}
+	r := report{version: b.Version, status: status}
+	if !slices.Contains(b.Policy.Status, status) {
+		// Free-form messages can quote the prompt. Only match the parsed upstream code/type.
+		lower := strings.ToLower(code)
+		for i, raw := range b.Policy.Keywords {
+			if kw := strings.TrimSpace(raw); kw != "" && strings.Contains(lower, strings.ToLower(kw)) {
+				r.rule = i + 1
+				break
+			}
+		}
+		if r.rule == 0 {
+			return
+		}
+	}
+	w.queueMu.Lock()
+	defer w.queueMu.Unlock()
+	if w.closed {
+		w.dropped.Add(1)
 		return
 	}
 	select {
-	case w.queue <- report{id, status, bytes.Clone(body[:min(len(body), 64<<10)])}:
+	case w.queue <- r:
 	default:
-		slog.Warn("automatic disable queue full", "capability", id)
+		w.dropped.Add(1)
+	}
+}
+
+func (w *Worker) StopReports() {
+	w.queueMu.Lock()
+	defer w.queueMu.Unlock()
+	if !w.closed {
+		w.closed = true
+		close(w.queue)
 	}
 }
 
 const policySQL = `SELECT value FROM system_settings WHERE setting_key='forwarding_policy'`
 
-func settings(row *sql.Row) (config, error) {
-	var cfg config
-	var raw []byte
-	err := row.Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return cfg, nil
-	}
-	if err != nil {
-		return cfg, err
-	}
-	err = json.Unmarshal(raw, &cfg)
+func settings(row *sql.Row) (routing.Settings, error) {
+	var cfg routing.Settings
+	err := routing.ReadPolicy(row, &cfg)
 	return cfg, err
 }
 
-func (s schedule) valid() bool {
-	return (s.Mode == "global" || s.Mode == "failure_only") && s.Minutes > 0 && s.Minutes <= int((1<<63-1)/time.Minute) && strings.TrimSpace(s.Prompt) != "" && utf8.RuneCountInString(s.Prompt) <= 4000
+func (w *Worker) activeSchedule() schedule {
+	if snap := w.rt.View(); snap != nil {
+		return snap.Settings.Test
+	}
+	return schedule{}
 }
 
-func (w *Worker) Run(ctx context.Context) {
-	if ctx.Err() != nil {
-		return
-	}
-	done := make(chan struct{})
-	go func() { defer close(done); w.consume(ctx) }()
-	defer func() { <-done }()
+func (w *Worker) Run(ctx, active context.Context) {
 	for ctx.Err() == nil {
-		cfg, err := settings(w.db.QueryRowContext(ctx, policySQL))
+		cfg := w.activeSchedule()
 		delay := time.Minute
-		if err == nil && cfg.Test.valid() {
-			delay = time.Duration(cfg.Test.Minutes) * time.Minute
-		} else if err != nil {
-			slog.Warn("cannot load scheduled testing policy")
+		if cfg.Enabled() {
+			delay = time.Duration(cfg.Minutes) * time.Minute
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(delay):
 		}
-		if err == nil && cfg.Test.valid() {
-			w.round(ctx, cfg.Test)
+		if ctx.Err() == nil {
+			w.round(ctx, active, cfg)
 		}
 	}
 }
 
-func (w *Worker) consume(ctx context.Context) {
-	for {
+func (w *Worker) RunReports(ctx context.Context) {
+	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
 			return
-		case r := <-w.queue:
-			if err := w.transition(ctx, r, ""); err != nil {
-				slog.Warn("automatic disable failed", "capability", r.id)
+		case r, ok := <-w.queue:
+			if !ok {
+				return
+			}
+			if err := w.transition(ctx, r, nil); err != nil {
+				slog.Warn("automatic disable failed", "capability", r.version.ID)
 			}
 		}
 	}
 }
 
-func (c config) reason(r report) string {
-	if !c.Disable.Enabled {
-		return ""
-	}
-	if slices.Contains(c.Disable.Status, r.status) {
-		return fmt.Sprintf("automatic disable: upstream HTTP status %d", r.status)
-	}
-	lower := strings.ToLower(string(r.body))
-	for _, raw := range c.Disable.Keywords {
-		if kw := strings.TrimSpace(raw); kw != "" && strings.Contains(lower, strings.ToLower(kw)) {
-			return "automatic disable: configured error keyword"
-		}
-	}
-	return ""
-}
-
-func (w *Worker) transition(ctx context.Context, r report, recoverRevision string) error {
-	tx, err := w.db.BeginTx(ctx, nil)
+func (w *Worker) transition(ctx context.Context, r report, recovery *attempt) error {
+	write, err := routing.BeginWrite(ctx, w.db, nil)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	lock, now := " FOR UPDATE", "now()"
+	defer write.Rollback()
+	ctx, tx := write.SQL, write.Tx
+	lock, now := " FOR SHARE", "now()"
 	if w.sqlite {
 		lock, now = "", "ag_now()"
 	}
@@ -153,46 +159,72 @@ func (w *Worker) transition(ctx context.Context, r report, recoverRevision strin
 	if err != nil {
 		return err
 	}
-	action, reason := "auto_disable", cfg.reason(r)
+	v := r.version
+	if !w.sqlite {
+		if err = lockBinding(ctx, tx, v, recovery); err != nil {
+			return err
+		}
+	}
+	bindings, err := routing.DisableBindings(ctx, tx, w.sqlite, &cfg, v.ID)
+	if err != nil {
+		return err
+	}
+	b := bindings[v.ID]
+	if b != nil && v.Scheduled {
+		b.Version.ForProbe(cfg.Test, b.TestModel, b.PricingModel)
+	}
+	if b == nil || b.Version != v || b.Disabled != (recovery != nil) || recovery == nil && (!cfg.Disable.Enabled || !b.Allowed) {
+		slog.Info("stale_report", "capability", v.ID)
+		return nil
+	}
+	action, reason := "auto_disable", fmt.Sprintf("automatic disable: upstream HTTP status %d", r.status)
+	if r.rule != 0 {
+		reason = "automatic disable: configured error keyword"
+	}
 	set := `auto_disabled=TRUE,auto_disable_reason=$1,auto_disable_at=` + now
 	condition := ` AND auto_disable_allowed AND NOT auto_disabled`
 	var arg any = reason
-	if recoverRevision != "" {
-		if !cfg.Test.Recover || !cfg.Test.valid() {
+	if recovery != nil {
+		ok, err := w.canRecover(ctx, tx, b, recovery, cfg.Test)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			slog.Info("stale_report", "capability", v.ID)
 			return nil
 		}
 		action, reason = "auto_recover", "scheduled test succeeded"
-		arg = recoverRevision
-		set = `auto_disabled=FALSE,auto_disable_reason=NULL,auto_disable_at=NULL`
-		condition = ` AND auto_disabled AND revision=$1`
-	}
-	if reason == "" {
-		return nil
+		set = `auto_disabled=FALSE,auto_disable_reason=$1,auto_disable_at=NULL`
+		condition = ` AND auto_disabled`
+		arg = nil
 	}
 	var id string
-	stmt := `UPDATE channel_capabilities SET ` + set + `,revision=$2,updated_at=` + now + ` WHERE id=$3 AND deleted_at IS NULL AND enabled` + condition + ` RETURNING id`
-	if w.sqlite && recoverRevision != "" {
-		stmt = strings.NewReplacer("$1", "?1", "$2", "?2", "$3", "?3").Replace(stmt)
-	}
-	err = tx.QueryRowContext(ctx, stmt, arg, uuid.NewString(), r.id).Scan(&id)
+	stmt := `UPDATE channel_capabilities SET ` + set + `,revision=$2,updated_at=` + now + ` WHERE id=$3 AND revision=$4 AND deleted_at IS NULL AND enabled` + condition + ` RETURNING id`
+	err = tx.QueryRowContext(ctx, stmt, arg, uuid.NewString(), v.ID, v.CapabilityRevision).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	audit := func(disabled bool) string { return fmt.Sprintf(`{"auto_disabled":%t}`, disabled) }
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_logs(id,actor_type,action,object_type,object_id,before_redacted,after_redacted,reason,correlation_id) VALUES($1,'system',$2,'channel_capability',$3,$4,$5,$6,$7)`, uuid.NewString(), action, id, audit(recoverRevision != ""), audit(recoverRevision == ""), reason, uuid.NewString())
+	disabledView := func(disabled bool) string { return fmt.Sprintf(`{"auto_disabled":%t}`, disabled) }
+	err = audit.Insert(ctx, tx, audit.Entry{
+		Actor:  audit.System(),
+		Action: action, ObjectType: "channel_capability", ObjectID: id,
+		CorrelationID: uuid.NewString(),
+		Before:        disabledView(recovery != nil), After: disabledView(recovery == nil),
+		Reason: reason,
+	})
 	if err != nil {
 		return err
 	}
 	if err = routing.Validate(ctx, tx, w.sqlite); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = routing.Commit(routing.WithRuntime(ctx, w.rt), write); err != nil {
 		return err
 	}
-	publish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	publish, cancel := routing.CompletionContext(ctx, 10*time.Second)
 	defer cancel()
-	return w.rt.Publish(publish, w.db, w.sqlite)
+	return w.rt.Reload(publish, w.db, w.sqlite)
 }

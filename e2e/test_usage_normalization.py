@@ -1,4 +1,4 @@
-"""Offline wire and canonical billing oracles for connector-selected usage profiles."""
+"""Offline wire and canonical billing oracles for provider-selected usage profiles."""
 
 import copy
 from decimal import Decimal

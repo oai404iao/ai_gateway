@@ -2,7 +2,6 @@
 
 import json
 import io
-import hashlib
 import os
 from pathlib import Path
 import signal
@@ -13,7 +12,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from run import (
-    Resources, exercise_codex_oauth, exercise_connector, connector_config, redact,
+    Resources, exercise_codex_oauth, exercise_providers, redact,
     verify_oauth_plan, verify_settlement, websocket_warmup_id,
 )
 from mock.upstream import CONTRACT, MAX_REQUESTS, Scenario, Upstream
@@ -113,24 +112,6 @@ class HarnessTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r"\(unknown\)"):
                 request("http://localhost", "/test")
 
-    def test_connector_path_and_digest(self):
-        with self.assertRaisesRegex(RuntimeError, "absolute"):
-            connector_config(Path("relative"))
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'fixture"quoted'
-            path.write_bytes(b"synthetic executable")
-            for mode in (0o444, 0o777):
-                path.chmod(mode)
-                with self.assertRaisesRegex(RuntimeError, "unsafe"):
-                    connector_config(path)
-            path.chmod(0o755)
-            self.assertEqual(connector_config(path), {
-                "executable": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
-            link = path.with_name("link")
-            link.symlink_to(path)
-            with self.assertRaisesRegex(RuntimeError, "symlinks"):
-                connector_config(link)
-
     def test_codex_oauth_requires_provider_plan_and_rejects_state_without_exchange(self):
         flow = {
             "flow_id": "synthetic-flow",
@@ -160,11 +141,12 @@ class HarnessTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     exercise_codex_oauth(data)
 
-    def test_connector_rejects_digest_mismatch_before_settings_write(self):
+    def test_missing_builtin_rejected_before_settings_write(self):
         data = {"console": "http://localhost", "token": "test"}
-        with patch("run.request", return_value=({"status": "active", "artifact_digest": "different"}, {})) as api:
+        providers = [{"id": "general", "built_in": True, "operations": ["responses"]}]
+        with patch("run.request", return_value=(providers, {})) as api:
             with self.assertRaisesRegex(RuntimeError, "identity"):
-                exercise_connector(data, "expected")
+                exercise_providers(data)
             self.assertEqual(api.call_count, 1)
 
     def test_child_temp_directory_does_not_enclose_client_homes(self):

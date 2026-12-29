@@ -189,14 +189,20 @@ def write_index(
             + "\n".join(sorted(missing))
         )
 
+    shadcn = "LICENSES/shadcn-ui-MIT.txt"
+    shutil.copyfile(ROOT / shadcn, output / shadcn)
     lines = [
         "# Third-party license materials",
         "",
-        "Generated from the Gateway binary, `go.mod`, `go.sum` and `web/console/pnpm-lock.yaml`.",
+        "Generated from the Gateway binary, Go modules, Console dependencies and bundled source.",
         "The `LICENSES/` tree preserves the license and notice files supplied by each",
         "redistributed dependency. For packages that publish no standalone license",
         "file, it instead retains their upstream manifest and README as `UPSTREAM_*`",
         "material; this condition should be reviewed before changing those packages.",
+        "",
+        "## Console component source",
+        "",
+        f"shadcn/ui, Copyright (c) 2023 shadcn. [MIT]({shadcn})",
         "",
     ]
     for title, packages in (("Go runtime and linked dependencies", go), ("Console production dependencies", npm)):

@@ -2,20 +2,20 @@ package ledger
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	sqlite3 "github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
-	"github.com/oai404iao/ai_gateway/internal/journal"
 	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func faultCheck(t *testing.T, err error) {
@@ -25,40 +25,27 @@ func faultCheck(t *testing.T, err error) {
 	}
 }
 
-func openCrashFixture(t *testing.T, url, dir string, sqlite bool) (*sql.DB, *journal.Journal) {
+func openCrashFixture(t *testing.T, url string) *sql.DB {
 	t.Helper()
 	db, err := store.Open(t.Context(), url)
 	faultCheck(t, err)
 	t.Cleanup(func() { faultCheck(t, db.Close()) })
-	j, err := journal.Open(filepath.Join(dir, "spool"))
-	faultCheck(t, err)
-	t.Cleanup(func() { faultCheck(t, j.Close()) })
-	identity := `SELECT database_id FROM public._gateway_journal_identity`
-	if sqlite {
-		identity = `SELECT database_id FROM _gateway_sqlite_identity`
-	}
-	var id string
-	faultCheck(t, db.QueryRow(identity).Scan(&id))
-	faultCheck(t, j.BindDatabase(id))
-	return db, j
+	return db
 }
-
-func queueTerminal(t *testing.T, j *journal.Journal, e Event) {
+func admit(t *testing.T, db *sql.DB, sqlite bool, e *Event) {
 	t.Helper()
-	payload, err := json.Marshal(e)
-	faultCheck(t, err)
-	faultCheck(t, j.Admit(e.ID, []byte("intent")))
-	faultCheck(t, j.Finish(e.ID, payload))
+	faultCheck(t, e.Meter())
+	faultCheck(t, new(Pipeline).Admit(t.Context(), db, sqlite, *e))
 }
-
 func TestSQLiteCrashDuringReplay(t *testing.T) {
+	t.Parallel()
 	if at := os.Getenv("GATEWAY_TEST_SQLITE_KILL_AT"); at != "" {
 		syscall.Umask(0077)
 		dir, err := os.Getwd()
 		faultCheck(t, err)
-		db, j := openCrashFixture(t, "sqlite://"+filepath.Join(dir, "ledger.db"), dir, true)
-		e := seedTerminal(t, db, true)
-		queueTerminal(t, j, e)
+		db := openCrashFixture(t, "sqlite://"+filepath.Join(dir, "ledger.db"))
+		e := seedTerminal(t, db)
+		admit(t, db, true, &e)
 		conn, err := db.Conn(t.Context())
 		faultCheck(t, err)
 		faultCheck(t, conn.Raw(func(v any) error {
@@ -70,25 +57,20 @@ func TestSQLiteCrashDuringReplay(t *testing.T) {
 			return nil
 		}))
 		faultCheck(t, conn.Close())
-		faultCheck(t, j.Replay(func(string, []byte) error {
-			if err := Persist(t.Context(), db, true, e); err != nil {
-				return err
-			}
-			if at == "after-commit" {
-				return syscall.Kill(os.Getpid(), syscall.SIGKILL)
-			}
-			return nil
-		}))
+		var p Pipeline
+		faultCheck(t, p.Persist(t.Context(), db, true, e))
+		if at == "after-commit" {
+			syscall.Kill(os.Getpid(), syscall.SIGKILL)
+		}
 		t.Fatal("missed crash point")
 	}
 	for _, tc := range []struct {
 		at    string
 		state ledgerState
 	}{
-		{"request_log_ingest", ledgerState{}},
-		{"users", ledgerState{facts: 1, pending: 1, ingest: 1}},
-		{"request_logs", ledgerState{facts: 1, receipts: 1, ingest: 1}},
-		{"after-commit", ledgerState{facts: 1, receipts: 1, logs: 1}},
+		{"request_settlements", ledgerState{pending: 1}},
+		{"users", ledgerState{pending: 1}},
+		{"after-commit", ledgerState{facts: 1, receipts: 1}},
 	} {
 		t.Run(tc.at, func(t *testing.T) {
 			dir := t.TempDir()
@@ -101,23 +83,23 @@ func TestSQLiteCrashDuringReplay(t *testing.T) {
 			if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
 				t.Fatalf("missed crash point: %v %s", err, out)
 			}
-			db, j := openCrashFixture(t, "sqlite://"+filepath.Join(dir, "ledger.db"), dir, true)
-			checkReplay(t, db, j, true, tc.state)
+			db := openCrashFixture(t, "sqlite://"+filepath.Join(dir, "ledger.db"))
+			checkReplay(t, db, true, tc.state)
 		})
 	}
 }
 
-type ledgerState struct{ facts, pending, receipts, ingest, logs int }
+type ledgerState struct{ facts, pending, receipts, logs int }
 
-func checkReplay(t *testing.T, db *sql.DB, j *journal.Journal, sqlite bool, before ledgerState) {
+func checkReplay(t *testing.T, db *sql.DB, sqlite bool, before ledgerState) {
 	t.Helper()
 	check := func(want ledgerState) {
 		t.Helper()
 		var state ledgerState
 		var balance, quota string
-		faultCheck(t, db.QueryRow(`SELECT (SELECT count(*) FROM request_metering_facts),(SELECT count(*) FROM request_settlement_pending),
-   (SELECT count(*) FROM request_settlements),(SELECT count(*) FROM request_log_ingest),(SELECT count(*) FROM request_logs),
-   CAST(u.balance_amount AS TEXT),CAST(k.quota_used_amount AS TEXT) FROM users u JOIN api_keys k ON k.user_id=u.id WHERE NOT k.is_system`).Scan(&state.facts, &state.pending, &state.receipts, &state.ingest, &state.logs, &balance, &quota))
+		faultCheck(t, db.QueryRow(`SELECT (SELECT count(*) FROM request_metering_facts),(SELECT count(*) FROM request_intents),
+   (SELECT count(*) FROM request_settlements),(SELECT count(*) FROM request_logs),
+   CAST(u.balance_amount AS TEXT),CAST(k.quota_used_amount AS TEXT) FROM users u JOIN api_keys k ON k.user_id=u.id WHERE NOT k.is_system`).Scan(&state.facts, &state.pending, &state.receipts, &state.logs, &balance, &quota))
 		wantBalance, wantQuota := "9999999999999999.99999999", "0"
 		if want.receipts == 1 {
 			wantBalance, wantQuota = "9999999999999999.89999998", "0.10000001"
@@ -127,39 +109,109 @@ func checkReplay(t *testing.T, db *sql.DB, j *journal.Journal, sqlite bool, befo
 		}
 	}
 	check(before)
-	faultCheck(t, Recover(t.Context(), db, sqlite))
-	calls := 0
-	faultCheck(t, j.Replay(func(id string, p []byte) error {
-		var e Event
-		if err := json.Unmarshal(p, &e); err != nil {
-			return err
-		}
-		if e.ID != id {
-			return fmt.Errorf("unexpected slot %s for %s", id, e.ID)
-		}
-		calls++
-		return Persist(t.Context(), db, sqlite, e)
-	}))
-	if calls != 1 || len(j.Unresolved()) != 0 {
-		t.Fatalf("redelivery count %d, unresolved %v", calls, j.Unresolved())
+	var p Pipeline
+	faultCheck(t, p.Start(t.Context(), db, sqlite))
+	var orphaned int
+	faultCheck(t, db.QueryRow(`SELECT count(*) FROM request_intents WHERE failure_code='orphaned' AND failed_terminal IS NULL`).Scan(&orphaned))
+	if orphaned != before.pending {
+		t.Fatal(orphaned, before)
 	}
-	faultCheck(t, Recover(t.Context(), db, sqlite))
-	faultCheck(t, j.Replay(func(string, []byte) error { return errors.New("slot was not retired") }))
-	check(ledgerState{facts: 1, receipts: 1, logs: 1})
+	check(before)
 }
 
-func TestPostgresDisconnectDuringReplay(t *testing.T) {
-	db, j := openCrashFixture(t, postgresFixture(t), t.TempDir(), false)
-	e := seedTerminal(t, db, false)
-	queueTerminal(t, j, e)
-	execFixture(t, db, `CREATE FUNCTION disconnect_projection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
-  PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$;
-  CREATE TRIGGER disconnect_projection BEFORE INSERT ON request_logs FOR EACH ROW EXECUTE FUNCTION disconnect_projection()`)
-	err := j.Replay(func(string, []byte) error { return Persist(t.Context(), db, false, e) })
+func TestPostgresDisconnectBeforeCommit(t *testing.T) {
+	t.Parallel()
+	db := testutil.Postgres(t)
+	ctx := t.Context()
+	e := seedTerminal(t, db)
+	admit(t, db, false, &e)
+	execFixture(t, db, `CREATE FUNCTION disconnect_finance() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ PERFORM pg_terminate_backend(pg_backend_pid()); RETURN NEW; END $$;
+ CREATE TRIGGER disconnect_finance BEFORE DELETE ON request_intents FOR EACH ROW EXECUTE FUNCTION disconnect_finance()`)
+	var p Pipeline
 	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
-		t.Fatalf("expected PostgreSQL connection termination, got %v", err)
+	if err := p.Finish(ctx, db, false, e); !errors.As(err, &pgErr) || pgErr.Code != "57P01" {
+		t.Fatal(err)
 	}
-	execFixture(t, db, "DROP TRIGGER disconnect_projection ON request_logs")
-	checkReplay(t, db, j, false, ledgerState{facts: 1, receipts: 1, ingest: 1})
+	var rolledBack bool
+	faultCheck(t, db.QueryRow(`SELECT balance_amount=9999999999999999.99999999 AND quota_used_amount=0
+ AND EXISTS(SELECT 1 FROM request_intents WHERE id=$1) AND NOT EXISTS(SELECT 1 FROM request_metering_facts)
+ AND NOT EXISTS(SELECT 1 FROM request_settlements)
+ FROM users u JOIN api_keys k ON k.user_id=u.id WHERE k.id=$2`, e.ID, e.APIKeyID).Scan(&rolledBack))
+	if !rolledBack {
+		t.Fatal("partial financial commit")
+	}
+	execFixture(t, db, `DROP TRIGGER disconnect_finance ON request_intents`)
+	faultCheck(t, p.retryDue(ctx, db, false, time.Now().Add(time.Second)))
+	checkReplay(t, db, false, ledgerState{facts: 1, receipts: 1})
+}
+
+func TestMissingFactsStopsAdmission(t *testing.T) {
+	t.Parallel()
+	db := testutil.SQLite(t)
+	ctx := t.Context()
+	e := seedTerminal(t, db)
+	admit(t, db, true, &e)
+	var p Pipeline
+	execFixture(t, db, `ALTER TABLE request_metering_facts RENAME TO missing_facts`)
+	if err := p.Finish(ctx, db, true, e); err == nil {
+		t.Fatal("settled without facts")
+	}
+	e.ID = uuid.NewString()
+	if err := p.Admit(ctx, db, true, e); err == nil {
+		t.Fatal("admission continued after schema failure")
+	}
+}
+
+func TestDatabaseIdentityStopsRetryAndAdmission(t *testing.T) {
+	t.Parallel()
+	db := testutil.Postgres(t)
+	ctx := t.Context()
+	e := seedTerminal(t, db)
+	var p Pipeline
+	faultCheck(t, p.Admit(ctx, db, false, e))
+	faultCheck(t, e.Meter())
+	execFixture(t, db, `UPDATE _gateway_database_identity SET database_id=gen_random_uuid()`)
+	if p.Finish(ctx, db, false, e) == nil || p.Stats().Available {
+		t.Fatal("accepted replacement database")
+	}
+	if p.retryDue(ctx, db, false, time.Now().Add(time.Hour)) == nil {
+		t.Fatal("retried on replacement database")
+	}
+	e.ID = uuid.NewString()
+	if p.Admit(ctx, db, false, e) == nil {
+		t.Fatal("admission continued")
+	}
+	var unchanged bool
+	faultCheck(t, db.QueryRow(`SELECT (SELECT count(*) FROM request_intents WHERE failed_terminal IS NULL AND failure_code IS NULL)=1 AND NOT EXISTS(SELECT 1 FROM request_metering_facts)`).Scan(&unchanged))
+	if !unchanged {
+		t.Fatal("wrote to replacement database")
+	}
+}
+
+func TestRetryBudget(t *testing.T) {
+	t.Parallel()
+	db := testutil.SQLite(t)
+	e := seedTerminal(t, db)
+	ctx := t.Context()
+	var p Pipeline
+	admit(t, db, true, &e)
+	execFixture(t, db, `CREATE TRIGGER offline BEFORE DELETE ON request_intents BEGIN SELECT RAISE(ABORT,'offline'); END`)
+	if p.Finish(ctx, db, true, e) == nil {
+		t.Fatal("ignored failed settlement")
+	}
+	faultCheck(t, p.Retry(ctx, db, true))
+	if p.Stats().SettlementFailures != 1 {
+		t.Fatal("retried without delay")
+	}
+	for range 5 {
+		if p.retryDue(ctx, db, true, time.Now().Add(time.Hour)) == nil {
+			t.Fatal("missing retry")
+		}
+	}
+	execFixture(t, db, `DROP TRIGGER offline`)
+	faultCheck(t, p.retryDue(ctx, db, true, time.Now().Add(time.Hour)))
+	if s := p.Stats(); s.Pending != 1 || s.Available || s.Settled != 0 || s.SettlementFailures != 6 {
+		t.Fatal(s)
+	}
 }

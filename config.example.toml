@@ -8,28 +8,42 @@
 #   openssl rand -hex 32 > ./config/postgres-password
 #   chmod 600 ./config/postgres-password
 
-# Optional trusted Codex executable. Pin its digest, not the archive digest.
-# [plugins]
-# executable = "/opt/ai-gateway/connectors/codex-connector"
-# sha256 = "<64 lowercase hex digits>"
+[forwarding]
+# Set to 0 to stop immediately when a streaming client disconnects.
+cancel_drain_timeout_ms = 2000
+
+# Both providers use Go by default. Only Rust transport needs this Unix socket.
+# [transport]
+# socket = "/run/ai-gateway/transport.sock"
 
 [server]
 # Secure default for a same-host reverse proxy. Change to "0.0.0.0" only when
 # the data-plane listener is protected by the intended firewall/load balancer.
 host = "127.0.0.1"
 port = 3000
-# After this deadline, in-flight responses are cancelled during shutdown.
+# Only attempts already cleared for dispatch may finish during this grace period.
+# The gateway cancels remaining requests when the grace period expires.
 # Keep the service-manager/container stop timeout longer than this value plus
 # request_logging.shutdown_drain_seconds.
 shutdown_grace_period_seconds = 60
 
 [request_limits]
-# Configure public request and WebSocket limits in Console System settings.
+# Per process. Image generation and editing share a subset of foreground requests.
+max_in_flight_requests = 128
+max_image_requests = 2
+# Includes pending upgrades and connected downstream clients, not upstream idle sockets.
+max_downstream_websockets = 128
+downstream_websocket_idle_timeout_seconds = 600
+max_decoded_input_bytes = 268435456
+upload_idle_timeout_seconds = 30
 # Bodies larger than this threshold use an anonymous 0600 temporary file.
 image_edit_memory_bytes = 1_048_576
-# The directory is tightened to 0700. Capacity is exposed through Console
-# system-load metrics; image bytes are never written to request logs.
+# Use a private directory on a disk volume, not the system tmpfs.
 image_edit_spool_directory = "./data/image-edit-spool"
+# Originals and converted images share this per-process limit.
+image_edit_spool_max_bytes = 1_073_741_824
+# Free space to leave for other writers after each write. Defaults to 5 GiB.
+image_edit_spool_min_free_bytes = 5_368_709_120
 # Console management payloads such as model and route updates.
 console_body_bytes = 262_144
 # Login, refresh, password, and invitation payloads.
@@ -46,17 +60,17 @@ auth_body_bytes = 16_384
 # exclusive. URL-encode any inline password.
 url = "postgres://ai_gateway@127.0.0.1:5432/ai_gateway"
 password_file = "./config/postgres-password"
-# The data plane does not query PostgreSQL per request. Ten connections are
-# normally sufficient for migrations, Console/control-plane operations and
-# reloads. Total server demand is approximately:
-#   gateway_instances * database.max_connections
-# plus administration/monitoring headroom.
+# Admission and settlement use this pool. Run one gateway per database and
+# reserve one additional direct PostgreSQL connection for its runtime lock,
+# plus administration and monitoring headroom.
 max_connections = 10
 connect_timeout_seconds = 5
 
+# New databases start with scheduled testing off. Both global and failure_only can incur charges.
+# Raw anomaly and full response capture are off. Either can store unredacted bodies.
+# Change these policies in Console, not in TOML.
 [runtime_config]
-# Console mutations publish immediately in the local process. This periodic
-# reload is the cross-process/manual-database-change convergence fallback.
+# Console changes publish locally. This instance also reloads periodically.
 reload_interval_seconds = 30
 
 [observability]
@@ -64,11 +78,9 @@ reload_interval_seconds = 30
 filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
 
 [request_logging]
-# Never reuse a Rust spool. Drain it with the old binary before switching.
-# One private directory per process, bound to the database identity.
-spool_directory = "./data/go-request-log"
-spool_max_bytes = 1_073_741_824
-spool_min_free_bytes = 67_108_864
+# Shared shutdown budget after requests finish or grace expires: handler exit,
+# outstanding saves, financial retries and cleanup. Optional request logs and
+# diagnostics share at most 2 seconds of the remaining budget.
 shutdown_drain_seconds = 60
 
 # The Console API is a separate listener. It is intended to sit behind an
@@ -79,9 +91,7 @@ enabled = false
 # host = "127.0.0.1"
 # port = 3001
 # allowed_origins = ["https://console.example.com"]
-# Serve the embedded browser management UI from this listener. Requires
-# building with `-tags console` after
-# `pnpm --dir web/console build` produces web/console/dist.
+# Linux archives embed the Console. From source, use `make build` to embed it.
 # ui_enabled = false
 
 # [auth]

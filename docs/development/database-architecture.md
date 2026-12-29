@@ -2,8 +2,8 @@
 
 > 状态：当前。schema 以两后端的有序 migration 为准，本文说明数据所有权和事务边界。
 
-数据库保存配置、身份与会话、Connector 状态、财务事实、查询投影和审计。
-数据面使用不可变运行时快照；请求路径不逐次查库。PostgreSQL 和 Linux SQLite
+数据库保存配置、身份与会话、供应商设置、财务事实、查询投影和审计。
+数据面从不可变快照读取路由和授权，财务准入与结算仍逐请求访问数据库。PostgreSQL 和 Linux SQLite
 实现相同业务契约，但连接、锁、金额编码和备份方式不同。
 
 ## 目录
@@ -19,14 +19,13 @@
 
 | 层 | 所有权与边界 |
 | --- | --- |
-| TOML | 监听器、数据库、spool、秘密文件等进程配置 |
+| TOML | 监听器、数据库、秘密文件等进程配置 |
 | 控制面数据库 | 身份、授权、路由、上游拓扑、动态策略及审计 |
 | `routing.Snapshot` | 完整编译后的不可变配置；数据面选路和策略读取来源 |
 | 独立 Codex 凭证状态 | Token、刷新 generation、额度观测及维护生命周期 |
-| 本地 spool / admission | 数据库接收前的事件与未决证据；每进程独占目录 |
-| 数据库财务与投影 | 不可变计量事实、唯一结算回执、可恢复工作项及日志/排行榜投影 |
+| 数据库财务与投影 | 不可变计量事实、唯一结算回执、请求意图及日志/排行榜投影 |
 
-PostgreSQL 使用共享连接池，SQLite 使用一个连接。各业务包通过 `database/sql` 执行事务，见[操作接口](persistence-interfaces.md)和[文件所有权](sqlite-lifecycle.md)。
+同一数据库只允许一个网关实例运行。PostgreSQL 在业务连接池外用专用连接持有运行锁，SQLite 独占目录和文件，读写共用一个连接。见[持久化契约](persistence-contracts.md)和[文件所有权](sqlite-lifecycle.md)。
 
 ## 实体与所有权
 
@@ -39,22 +38,23 @@ PostgreSQL 使用共享连接池，SQLite 使用一个连接。各业务包通�
 | 上游拓扑 | `upstream_credentials`、`upstream_accesses`、`routing_groups`、`upstream_channels`、`channel_capabilities` | 认证、接入、组织、绑定和操作能力分别配置 |
 | 模型路由 | `models`、`model_routing_profiles`、`model_operation_rules`、`model_capability_tiers`、`model_capability_candidates` | 客户端计价身份、操作规则、priority/strategy、显式能力/wire-model/weight |
 | 授权目标 | `api_keys`、`api_key_policies` 的 `allowed_group_ids` / `allowed_channel_ids` | 分别保存所选组与直接渠道 UUID，不把组成员复制为直接选择 |
-| Codex | `codex_oauth_credentials`、OAuth flow、额度窗口、重置事件、组可见性 | OAuth 材料与提供方状态；不拥有渠道拓扑 |
-| 辅助配置 | `proxies`、`config_templates`、`system_settings`、插件生命周期与设置记录 | 网络、变换、动态通用策略及管理员安装的插件状态 |
-| 财务 | `request_metering_facts`、`request_settlements`、`request_settlement_pending` | 不可变终态事实（含可空凭证 ID）、唯一扣款权及未结算工作 |
-| 查询与审计 | `request_log_ingest`、`request_logs`、排行榜周期/条目、`audit_logs` | 耐久入口、可查询投影、统计快照及控制面审计 |
-| 派发身份 | group/channel/model-rule identity registry | 保留当前账本中派发、模型与渠道的稳定引用，用于查询，不是授权表，也不是将旧库转换到新库的映射工具 |
+| OAuth | `oauth_credentials`、`oauth_flows`、组可见性 | OAuth 材料与提供方状态；不拥有渠道拓扑 |
+| 凭证额度 | `credential_quota_snapshots`、`credential_quota_history`、`quota_reset_events` | 按凭证记录最新观测、资源历史与手动兑换 |
+| 辅助配置 | `proxies`、`config_templates`、`system_settings`、`provider_settings` | 网络、变换、动态通用策略及供应商设置 |
+| 财务 | `request_metering_facts`、`request_settlements`、`request_intents` | 不可变终态事实（含可空凭证 ID）、唯一扣款权及未关闭意图 |
+| 查询与审计 | `request_logs`、排行榜周期/条目、`audit_logs` | 可查询投影、统计快照及控制面审计 |
+| 派发身份 | group/channel/model-rule identity registry | 保留当前账本中派发、模型与渠道的稳定引用，用于查询，不是授权表 |
 
 ### 上游身份、能力与渠道授权
 
 - 静态凭证是认证材料与精确目标范围的唯一来源；OAuth Token 由 Codex 扩展持有。
   凭证不属于组或 pool，导入凭证不创建接入、渠道、能力或候选。
-- 接入拥有连接器 ID、Base URL、代理与超时；逻辑渠道绑定接入、nullable 凭证和管理组。
+- 接入拥有供应商 ID、传输方式、Base URL、代理与超时；逻辑渠道绑定接入、nullable 凭证和管理组。
 - 能力拥有操作、模型目录、独立健康、变换、压缩、探测、倍率及状态统计开关。
   六种操作决定传输；能力不能改绑所属渠道或操作。
 - 凭证、接入、渠道绑定和能力各有连接 revision。轮换、禁用、范围变更及
   A → B → A 改绑均不能恢复旧 WebSocket continuation。
-- `models.source_model_id` 是不可变客户端计价身份，每模型至多一个 profile。
+- `models.source_model_id` 标识客户端计价模型。每个模型至多关联一个路由 profile，关联后不能再修改 `source_model_id`。
   操作规则按 `(profile, operation)` 唯一，启用规则必须有非空层。
   候选显式保存能力/wire-model/weight；同层只禁止完全相同组合，组不参与动态展开路由。
 - 快照从 Key 所选组的当前成员和直接渠道授权记录推导有效授权，组选择不生成逐渠道授权记录。
@@ -75,8 +75,8 @@ PostgreSQL 使用共享连接池，SQLite 使用一个连接。各业务包通�
 
 `system_settings.forwarding_policy` 保存超时、精确候选重试、被动健康、自动禁用、
 定时测试、Session affinity、Responses WebSocket、公共请求上限、诊断策略和模型同步参数。
-插件设置与提供方隐私策略由插件独立拥有，不作为 host 通用系统设置解释。
-启动时仅在整行缺失时写入程序默认值。已有记录缺少的字段在读取时补入默认值，下次保存系统设置时写入完整对象。
+供应商模块解释其设置和隐私策略，不作为 host 通用系统设置解释。
+空库在建库事务中写入 `internal/forwarding/defaults.json`。读取、替换分节和重置都校验完整策略，不补缺项。已有库缺行或策略无效时不能启动。新增必填字段要通过增量迁移补齐。
 
 ## 控制面提交与发布
 
@@ -84,36 +84,29 @@ PostgreSQL 使用共享连接池，SQLite 使用一个连接。各业务包通�
 身份、权限和版本检查 → 事务内修改与候选校验 → 审计和提交 → 发布路由快照
 ```
 
-数据库提交和内存发布不是原子事务。已提交变更的发布失败时，`Runtime.Publish` 清空旧快照以保护撤销操作。例行轮询失败则保留上一份有效快照。
+数据库提交和内存发布不是同一事务。旧快照仍在内存中，不代表它能授权新派发。[Runtime.View](../../internal/routing/publication.go) 根据发布状态决定能否取得快照：
+
+- [敏感变更](../../internal/routing/write.go)正在提交、提交结果未知或已提交版本尚未发布时，`View` 返回 `nil`。提交结果未知时，普通重载也会返回 `ErrUnknown`。确认未提交的变更不推进版本。
+- 切换快照期间，调用方等待切换结束或状态变化。[Runtime.Confirm](../../internal/routing/permit.go) 不会在切换中签发许可。检查所用的快照已变时，派发方必须重新核对。
+- 没有阻断派发的变更时，例行重载失败不影响上一份有效配置。[更新模型价格](../../internal/catalog/mutate.go)时，只有 `source_model_id`、启用状态和档位权限均不变，且新旧计费策略都能解析，才走 `CommitPrice`。`PricePending` 本身不阻止派发。新价格发布后用于新计划，不追溯改写已有计划。
 
 ## 财务事实与查询投影
 
-```text
-intent / terminal slot → process-unique spool
-  → durable ingress → immutable fact + pending + readiness
-     ├─ unique settlement receipt + balance/quota + pending deletion
-     └─ indexed request_logs projection → ingress ack
-```
-
-- 两种后端在同一事务中写入计量事实、入口和合格待结算项。完整处理后才删除本地文件。
-
 - 事实和回执不得外键依赖日志；日志投影失败不阻塞已验证费用的结算。
-- 结算回执、余额、Key 已用额度和 pending 删除同事务，UUID 重放不重复扣款。
-- Console `billed_at` 由回执派生。usage、费用统计、排行榜与 Codex 窗口费用读取事实；
+- 同一事务写计量事实、认领合格回执、按新增非零回执更新账户并删除意图。重放同一终态不重复扣款。
+- Console `billed_at` 由回执派生。usage、费用统计、排行榜读取事实；
   成本非 NULL 不等于已结算，也不等于提供方账单。
-- 日志保存请求时模型/渠道身份、最终 wire model、usage、有效价格、费用、Peak 和有界诊断，
-  不保存 prompt、成功响应正文、完整 Header、Cookie 或秘密。
-- 每个逻辑请求只有一条最终日志；逐次尝试只在进程日志中记录。
-  Images、Codex 与发送后的 WebSocket 仍受各自不可重试规则约束。
+- 每个逻辑请求最多一条[查询日志](../../internal/requestlog/entry.go)，记录请求时的模型、渠道、最终上游模型、用量、有效价格和费用等。日志行不保存提示词、成功响应正文、完整请求头或凭据。
+- HTTP 和 WS 共用[入站识别结果](../../internal/relay/prepare.go)。`request_logs` 记录客户端类型、会话来源和通过校验的明文会话 ID，不从上游请求、绑定摘要或诊断文件反推。三项不写入计量事实或结算回执。个人日志查询按登录用户限定范围，只有管理接口返回渠道组和渠道的 ID、名称。
+- [诊断记录](../../internal/diagnostics/lifecycle.go)可包含逐次尝试的摘要，不参与结算。
 
-金额、资格、未知终态、恢复与保留要求见[独立计量事实](independent-metering.md)；
-本地同步和容量边界见[日志耐久化](request-log-durability.md)。
+金额、回执资格和未决请求的处理见[计量、结算与故障恢复](independent-metering.md)。
 
 ## 迁移与升级
 
 PostgreSQL（`migrations/`）和 SQLite（`migrations/sqlite/`）各自维护有序前向迁移链（从 `0001_baseline.sql` 起按序执行后续版本迁移）。PG 在同一事务持有 advisory lock，校验已应用迁移前缀与校验和并按序应用待执行迁移；重开要求已有历史记录与当前迁移链前缀完全匹配且成功，不允许跳过、篡改或回退。版本号相同不代表校验和与初始化历史相符。SQLite 文件身份与所有权检查独立于业务迁移链，见[生命周期](sqlite-lifecycle.md)。
 
-同一 v1 基线的 Rust 数据库可以在隔离演练后交给 Go。旧程序须先排空日志。PostgreSQL 迁移 0007 添加日志身份，SQLite 沿用已有身份文件。Go 不回放旧版 spool。更早的账本与切换后新写入按[升级与回滚](../user/upgrades.md)分别处理。
+已发布的基线和增量脚本不能改写。`store.Open` 只在空库初始化时写入默认转发策略。已有库必须通过身份、迁移历史和基线结构检查。检查失败时拒绝打开，不重建库或改写迁移记录。操作步骤见[升级与恢复](../user/upgrades.md)。
 
 ## 修改数据库的流程
 

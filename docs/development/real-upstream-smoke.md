@@ -7,7 +7,7 @@ Run `go test -run '^TestSmoke' ./e2e/go_parity` for local checks. A passing loca
 
 ## Forwarding coverage
 
-The Go test uses a loopback gateway listener, a synthetic client key, a private SQLite database and a temporary journal. It sends one request per selected case without client retries or HTTP fallback. Use HTTPS for real upstream targets.
+The Go test uses a loopback gateway listener, a synthetic client key, a private SQLite database. It sends one request per selected case without client retries or HTTP fallback. Use HTTPS for real upstream targets.
 
 The default profile covers Chat Completions and Responses JSON and SSE, plus Responses WebSocket. Complete optional Search and Images groups enable additional paid cases. Use the narrowest authorized mode. The [system tests](system-e2e.md) cover local clients separately.
 

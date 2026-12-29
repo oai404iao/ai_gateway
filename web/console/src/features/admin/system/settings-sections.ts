@@ -7,7 +7,7 @@ export const transportSections = [
 
 export const healthSections = [
   { id: "reliability", label: "Retries and health" },
-  { id: "testing", label: "Scheduled channel tests" },
+  { id: "testing", label: "Scheduled capability tests" },
   { id: "affinity", label: "Session affinity" },
   { id: "diagnostics", label: "Diagnostics" },
 ] as const;

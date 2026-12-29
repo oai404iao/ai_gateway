@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mockConsoleApi } from "./mock-api";
+import { signIn } from "./sign-in";
 
 for (const reducedMotion of ["reduce", "no-preference"] as const) {
   test(`loading indicator respects ${reducedMotion}`, async ({ page }) => {
@@ -42,10 +43,7 @@ test("pending content stops and resumes its skeleton when motion preference chan
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mockConsoleApi(page);
   await page.route("**/console/v1/me", () => {});
-  await page.goto("/login");
-  await page.getByLabel(/email/i).fill("admin@example.com");
-  await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await signIn(page);
   await expect(page).toHaveURL("/");
   await page.goto("/account");
   const skeleton = page.locator('[data-slot="skeleton"]').first();
@@ -61,10 +59,7 @@ test("pending content stops and resumes its skeleton when motion preference chan
 
 test("theme preference also controls toast appearance and survives reload", async ({ page }) => {
   await mockConsoleApi(page);
-  await page.goto("/login");
-  await page.getByLabel(/email/i).fill("admin@example.com");
-  await page.getByLabel(/^password$/i).fill("correct-horse-battery-staple");
-  await page.getByRole("button", { name: /sign in/i }).click();
+  await signIn(page);
   await expect(page).toHaveURL("/");
 
   await page.getByRole("button", { name: "Toggle theme" }).click();

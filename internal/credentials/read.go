@@ -5,97 +5,149 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math/big"
+	"slices"
+	"strconv"
 	"time"
+
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	"github.com/oai404iao/ai_gateway/internal/quota"
 )
 
 type object = map[string]any
 
-func read(ctx context.Context, db *sql.DB, sqlite bool, userID, id string, limit int) (any, string, error) {
+func beginRead(ctx context.Context, db *sql.DB, sqlite bool) (*sql.Tx, error) {
 	opts := sql.TxOptions{ReadOnly: true}
 	if !sqlite {
 		opts.Isolation = sql.LevelRepeatableRead
 	}
-	tx, err := db.BeginTx(ctx, &opts)
+	return db.BeginTx(ctx, &opts)
+}
+
+var errUnsupported = errors.New("unsupported operation")
+
+func readQuota(ctx context.Context, db *sql.DB, sqlite bool, id string, limit int) (object, error) {
+	tx, err := beginRead(ctx, db, sqlite)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var kind string
+	if err = tx.QueryRowContext(ctx, `SELECT provider_kind FROM upstream_credentials WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&kind); err != nil {
+		return nil, err
+	}
+	entry, _ := builtin.From(ctx).Lookup(kind)
+	if _, ok := entry.Provider().(provider.QuotaReader); !ok {
+		return nil, errUnsupported
+	}
+	if limit != 0 {
+		periods, err := quota.History(ctx, tx, id, limit)
+		return object{"periods": periods}, err
+	}
+	out := object{"credential_id": id, "provider_kind": kind, "snapshot": nil, "fresh_until": nil, "last_error_code": nil}
+	code, err := quota.LastError(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if code != "" {
+		out["last_error_code"] = code
+	}
+	current, err := quota.Latest(ctx, tx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out["snapshot"], out["fresh_until"] = current.Snapshot, current.FreshUntil
+	return out, nil
+}
+
+func read(ctx context.Context, db *sql.DB, sqlite bool, userID, id string, limit int) (any, string, error) {
+	tx, err := beginRead(ctx, db, sqlite)
 	if err != nil {
 		return nil, "", err
 	}
 	defer tx.Rollback()
 	own := userID != ""
-	fields := `c.channel_id AS id,c.plan_type,c.primary_used_percent,c.primary_window_seconds,c.primary_reset_at,
- c.secondary_used_percent,c.secondary_window_seconds,c.secondary_reset_at,c.quota_checked_at,`
-	bindings := ` FROM upstream_channels ch WHERE ch.credential_id=c.channel_id AND ch.deleted_at IS NULL`
-	order := ` ORDER BY c.label,c.channel_id`
-	where := ` WHERE c.deleted_at IS NULL AND c.plugin_id='codex'`
+	fields := `c.credential_id AS id,c.provider_kind,c.plan_type,`
+	bindings := ` FROM upstream_channels ch WHERE ch.credential_id=c.credential_id AND ch.deleted_at IS NULL`
+	order := ` ORDER BY c.label,c.credential_id`
+	where := ` WHERE c.deleted_at IS NULL AND u.deleted_at IS NULL`
 	var args []any
 	if own {
-		fields += `CAST(c.channel_id AS text) AS name,`
-		bindings = ` FROM upstream_channels ch JOIN user_group_codex_quota_visibility v ON v.channel_group_id=ch.group_id
+		fields += `CAST(c.credential_id AS text) AS name,`
+		bindings = ` FROM upstream_channels ch JOIN user_group_quota_visibility v ON v.channel_group_id=ch.group_id
  JOIN users u ON u.user_group_id=v.user_group_id WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL
- AND ch.credential_id=c.channel_id AND ch.deleted_at IS NULL`
+ AND ch.credential_id=c.credential_id AND ch.deleted_at IS NULL`
 		where += ` AND EXISTS(SELECT 1` + bindings + `)`
-		order = ` ORDER BY c.channel_id`
+		order = ` ORDER BY c.credential_id`
 		args = append(args, userID)
 	} else {
 		fields += `c.label,c.email,c.account_id,c.user_id,c.is_fedramp,c.access_token_expires_at,c.last_refreshed_at,
- c.quota_threshold_percent,c.runtime_status,c.quota_allowed,c.quota_limit_reached,c.quota_reset_credits_available,
+ u.quota_threshold_percent,c.reauth_required,c.refresh_state,
  c.last_error_code,CASE WHEN c.last_error_summary IS NOT NULL THEN '[redacted]' END AS last_error_summary,
- c.proxy_id,c.enabled,c.available_models,c.created_at,c.updated_at,`
+ c.proxy_id,u.enabled,c.available_models,c.created_at,c.updated_at,`
 	}
 	if id != "" {
-		if own {
-			where += ` AND c.channel_id=$2`
-		} else {
-			where += ` AND c.channel_id=$1`
-		}
+		where += ` AND c.credential_id=$` + strconv.Itoa(len(args)+1)
 		args = append(args, id)
 	}
 	aggregate := `COALESCE(json_agg(ch.id ORDER BY ch.id),'[]')`
 	if sqlite {
 		aggregate = `json_group_array(ch.id ORDER BY ch.id)`
 	}
-	if !sqlite && limit == 0 {
-		for _, kind := range []string{"primary", "secondary"} {
-			fields += `(SELECT ` + pgWindowCost + ` FROM codex_quota_window_periods p WHERE p.credential_id=c.channel_id AND p.ended_at IS NULL AND p.window_kind='` + kind + `') AS ` + kind + `_window_cost_amount,`
-		}
-	}
-	q := `SELECT ` + fields + `(SELECT ` + aggregate + bindings + `) AS channel_ids FROM codex_oauth_credentials c` + where + order
+	q := `SELECT ` + fields + `(SELECT ` + aggregate + bindings + `) AS channel_ids FROM oauth_credentials c JOIN upstream_credentials u ON u.id=c.credential_id` + where + order
 	views, err := query(ctx, tx, q, args...)
 	if err != nil {
 		return nil, "", err
+	}
+	if own {
+		reg := builtin.From(ctx)
+		views = slices.DeleteFunc(views, func(v object) bool {
+			p, _ := reg.Lookup(v["provider_kind"].(string))
+			delete(v, "provider_kind")
+			_, ok := p.Provider().(provider.QuotaReader)
+			return !ok
+		})
 	}
 	if id != "" && len(views) == 0 {
 		return nil, "", sql.ErrNoRows
 	}
 	if limit != 0 {
-		periods, err := windows(ctx, tx, sqlite, id, limit)
-		if err != nil {
-			return nil, "", err
-		}
-		body := object{"credential_id": id, "periods": periods}
-		if own {
-			for _, k := range []string{"name", "channel_ids", "plan_type"} {
-				body[k] = views[0][k]
-			}
-			for _, p := range periods {
-				delete(p, "id")
-				delete(p, "credential_id")
-			}
-		}
-		return body, "", nil
+		periods, err := quota.History(ctx, tx, id, limit)
+		v := views[0]
+		return object{"credential_id": id, "periods": periods, "name": v["name"], "channel_ids": v["channel_ids"], "plan_type": v["plan_type"]}, "", err
 	}
-	if sqlite {
-		for _, v := range views {
-			v["primary_window_cost_amount"] = nil
-			v["secondary_window_cost_amount"] = nil
-			periods, err := windows(ctx, tx, sqlite, v["id"].(string), 0)
+	now := time.Now()
+	for _, v := range views {
+		if own {
+			v["observed_at"], v["fresh_until"], v["limits"] = nil, nil, []provider.Limit{}
+			current, err := quota.Latest(ctx, tx, v["id"].(string))
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
 			if err != nil {
 				return nil, "", err
 			}
-			for _, p := range periods {
-				v[p["window_kind"].(string)+"_window_cost_amount"] = p["cost_amount"]
+			v["observed_at"], v["fresh_until"] = current.Snapshot.ObservedAt, current.FreshUntil
+			if current.Snapshot.Limits != nil {
+				v["limits"] = current.Snapshot.Limits
 			}
+			continue
 		}
+		var expiry *time.Time
+		if text, ok := v["access_token_expires_at"].(string); ok {
+			t, err := time.Parse(time.RFC3339Nano, text)
+			if err != nil {
+				return nil, "", err
+			}
+			expiry = &t
+		}
+		v["auth_status"] = quota.AuthStatus(v["reauth_required"].(bool), v["refresh_state"].(string), expiry, now)
+		delete(v, "reauth_required")
+		delete(v, "refresh_state")
 	}
 	if id == "" {
 		return views, "", nil
@@ -130,7 +182,7 @@ func query(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]object, er
 			case []byte:
 				v = string(x)
 			case time.Time:
-				v = x.UTC().Format("2006-01-02T15:04:05.000000Z")
+				v = x.UTC().Format(consolehttp.Micros)
 			}
 			switch name {
 			case "channel_ids", "available_models":
@@ -139,7 +191,7 @@ func query(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]object, er
 					return nil, err
 				}
 				v = list
-			case "enabled", "quota_allowed", "quota_limit_reached", "is_fedramp":
+			case "enabled", "reauth_required", "is_fedramp":
 				if n, ok := v.(int64); ok {
 					v = n != 0
 				}
@@ -149,76 +201,4 @@ func query(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]object, er
 		out = append(out, record)
 	}
 	return out, rows.Err()
-}
-
-const pgWindowCost = `(SELECT CAST(COALESCE(sum(f.cost_amount),0) AS text)
- FROM request_metering_facts f WHERE f.upstream_credential_id=p.credential_id AND f.cost_amount IS NOT NULL
- AND f.started_at>=p.started_at AND f.started_at<COALESCE(p.ended_at,LEAST(now(),p.scheduled_reset_at)))`
-
-func windows(ctx context.Context, tx *sql.Tx, sqlite bool, id string, limit int) ([]object, error) {
-	const fields = `id,credential_id,window_kind,window_seconds,started_at,scheduled_reset_at,ended_at,reset_reason,
- initial_used_percent,last_used_percent,first_observed_at,last_observed_at`
-	q := `SELECT ` + fields + ` FROM codex_quota_window_periods WHERE credential_id=$1 AND ended_at IS NULL`
-	args := []any{id}
-	if limit != 0 {
-		project := fields
-		if !sqlite {
-			project += `,` + pgWindowCost + ` AS cost_amount`
-		}
-		q = `WITH ranked AS (SELECT ` + fields + `,ROW_NUMBER() OVER(PARTITION BY window_kind ORDER BY started_at DESC,id DESC) AS pos
- FROM codex_quota_window_periods WHERE credential_id=$1 AND (reset_reason IS DISTINCT FROM 'openai_official' OR initial_used_percent<>0 OR last_used_percent<>0))
- SELECT ` + project + ` FROM ranked p WHERE pos<=$2 ORDER BY window_kind,started_at DESC,id DESC`
-		args = append(args, limit)
-	}
-	periods, err := query(ctx, tx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	if !sqlite {
-		return periods, nil
-	}
-	for _, p := range periods {
-		end := p["ended_at"]
-		open := end == nil
-		if open {
-			end = p["scheduled_reset_at"]
-		}
-		cost, err := sqliteCost(ctx, tx, id, p["started_at"].(string), end.(string), open)
-		if err != nil {
-			return nil, err
-		}
-		p["cost_amount"] = cost
-	}
-	return periods, nil
-}
-
-func sqliteCost(ctx context.Context, tx *sql.Tx, id, start, end string, open bool) (string, error) {
-	const bounds = ` FROM request_metering_facts WHERE upstream_credential_id=$1 AND cost_amount IS NOT NULL AND started_at>=$2 AND started_at<$3`
-	q := `SELECT cost_amount` + bounds
-	if open {
-		q += ` AND started_at<ag_now()`
-	}
-	rows, err := tx.QueryContext(ctx, q, id, start, end)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	var total, amount big.Rat
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return "", err
-		}
-		if _, ok := amount.SetString(text); !ok {
-			return "", errors.New("invalid stored cost")
-		}
-		total.Add(&total, &amount)
-	}
-	if err = rows.Err(); err != nil {
-		return "", err
-	}
-	if total.Sign() == 0 {
-		return "0", nil
-	}
-	return total.FloatString(8), nil
 }

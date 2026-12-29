@@ -12,26 +12,28 @@ import (
 )
 
 type record struct {
-	ID               string      `json:"request_id"`
-	At               time.Time   `json:"captured_at"`
-	Trigger          string      `json:"trigger_kind"`
-	Operation        string      `json:"api_operation"`
-	Protocol         string      `json:"request_protocol"`
-	Outcome          string      `json:"outcome"`
-	Client           string      `json:"client_model"`
-	Model            string      `json:"upstream_model,omitempty"`
-	Request          string      `json:"request_body,omitempty"`
-	RequestBytes     int         `json:"request_body_bytes"`
-	RequestTruncated bool        `json:"request_body_truncated"`
-	Status           int         `json:"upstream_status,omitempty"`
-	Headers          [][2]string `json:"upstream_headers"`
-	Body             string      `json:"upstream_body,omitempty"`
-	Encoding         string      `json:"upstream_body_encoding"`
-	Total            int64       `json:"upstream_body_bytes"`
-	Truncated        bool        `json:"upstream_body_truncated"`
-	Frame            string      `json:"terminal_frame,omitempty"`
-	Tail             string      `json:"stream_tail,omitempty"`
-	Usage            *usage      `json:"usage_diagnostic,omitempty"`
+	ID               string          `json:"request_id"`
+	At               time.Time       `json:"captured_at"`
+	Trigger          string          `json:"trigger_kind"`
+	Operation        string          `json:"api_operation"`
+	Protocol         string          `json:"request_protocol"`
+	Outcome          string          `json:"outcome"`
+	Client           string          `json:"client_model"`
+	Model            string          `json:"upstream_model,omitempty"`
+	RequestHeaders   [][2]string     `json:"request_headers,omitempty"`
+	Request          string          `json:"request_body,omitempty"`
+	RequestBytes     int             `json:"request_body_bytes"`
+	RequestTruncated bool            `json:"request_body_truncated"`
+	Status           int             `json:"upstream_status,omitempty"`
+	Headers          [][2]string     `json:"upstream_headers"`
+	Body             string          `json:"upstream_body,omitempty"`
+	Encoding         string          `json:"upstream_body_encoding"`
+	Total            int64           `json:"upstream_body_bytes"`
+	Truncated        bool            `json:"upstream_body_truncated"`
+	Frame            string          `json:"terminal_frame,omitempty"`
+	Tail             string          `json:"stream_tail,omitempty"`
+	Usage            *usage          `json:"usage_diagnostic,omitempty"`
+	Lifecycle        json.RawMessage `json:"lifecycle,omitempty"`
 }
 
 type usage struct {
@@ -64,12 +66,25 @@ func (c *Capture) trigger(e ledger.Event, f upstream.Facts) string {
 	return ""
 }
 
-func (c *Capture) project(e ledger.Event, request []byte, f upstream.Facts) (record, bool) {
-	trigger := c.trigger(e, f)
-	if trigger == "" {
+func (c *Capture) project(e ledger.Event, request []byte, f upstream.Facts, life json.RawMessage) (record, bool) {
+	var trigger string
+	if c != nil {
+		trigger = c.trigger(e, f)
+	}
+	if trigger == "" && life == nil {
 		return record{}, false
 	}
-	v := record{ID: e.ID, At: time.Now().UTC(), Trigger: trigger, Operation: e.Operation, Protocol: e.Protocol, Outcome: e.Outcome, Client: e.ClientModel, Model: e.UpstreamModel, Status: c.status, Headers: c.headers, Total: c.total, Truncated: c.total > int64(len(c.body)), Encoding: "utf8", Frame: f.TerminalFrame}
+	v := record{ID: e.ID, At: time.Now().UTC(), Trigger: trigger, Operation: e.Operation, Protocol: e.Protocol, Outcome: e.Outcome, Client: e.ClientModel, Model: e.UpstreamModel, Encoding: "utf8", Lifecycle: life}
+	if trigger == "" {
+		v.Trigger = "lifecycle"
+		v.Headers = [][2]string{}
+		v.Status = e.UpstreamStatusCode
+		return v, true
+	}
+	v.RequestHeaders = c.requestHeaders
+	v.Status, v.Headers, v.Total = c.status, c.headers, c.total
+	v.Truncated = c.total > int64(len(c.body))
+	v.Frame = f.TerminalFrame
 	if len(c.lastWS) > 0 {
 		v.Frame = string(c.lastWS)
 	}

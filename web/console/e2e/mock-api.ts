@@ -1,14 +1,19 @@
 import type { Page, Route } from "@playwright/test";
 import type {
+  AdminApiKeyView,
+  ApiKeyView,
   ConsoleProfile,
   ConsoleSession,
   ConsoleUser,
   ControlPlaneModel,
+  LogicalChannelView,
   RegisterInput,
+  TopologySummaryResponse,
 } from "../src/api/types";
 import {
-  CONNECTOR_PLUGINS,
+  PROVIDERS,
   OWN_COST_STATISTICS_REPORT,
+  SYSTEM_LOAD_REPORT,
   SYSTEM_SETTINGS,
 } from "../src/test/fixtures";
 
@@ -224,7 +229,6 @@ export const E2E_API_KEY = {
   secret: E2E_API_KEY_SECRET,
   status: "active",
   expires_at: null,
-  permissions: ["proxy", "models.read"],
   allowed_group_ids: ["00000000-0000-0000-0000-000000000021"],
   allowed_channel_ids: [],
   requests_per_minute: 60,
@@ -233,7 +237,12 @@ export const E2E_API_KEY = {
   quota_used_amount: "1.25",
   created_at: "2026-01-03T00:00:00.000Z",
   updated_at: "2026-01-03T00:00:00.000Z",
-};
+} satisfies ApiKeyView;
+const E2E_ADMIN_API_KEY = {
+  ...E2E_API_KEY,
+  user_id: E2E_USER.id,
+  user_status: E2E_USER.status,
+} satisfies AdminApiKeyView;
 export const E2E_CODEX_GROUP_ID = "00000000-0000-0000-0000-00000000c001";
 export const E2E_CODEX_CREDENTIAL_ID = "00000000-0000-0000-0000-00000000c002";
 
@@ -261,7 +270,15 @@ const E2E_ROUTING_GROUPS = [
 ];
 
 export const E2E_CHANNEL_ETAG = '"2026-01-02T00:00:00.000000Z"';
-const E2E_LOGICAL_CHANNELS = [
+const subscription = {
+  model: "gpt-5",
+  operation: "responses",
+  state: "available",
+  reason: "funding",
+  funding_kind: "subscription",
+  retry_at: null,
+} as const;
+const E2E_LOGICAL_CHANNELS: LogicalChannelView[] = [
   {
     id: E2E_STANDARD_CHANNEL_ID,
     group_id: E2E_ROUTING_GROUP_ID,
@@ -269,6 +286,22 @@ const E2E_LOGICAL_CHANNELS = [
     credential_id: null,
     name: "Upstream A",
     enabled: true,
+    allow_extra_credits: false,
+    allowed_clients: [],
+    lock_session: false,
+    upstream_session_header: null,
+    filter_client_metadata: false,
+    upstream_user_agent: "",
+    route_decisions: [
+      {
+        model: "gpt-5",
+        operation: "chat_completion",
+        state: "available",
+        reason: "unmetered",
+        funding_kind: "",
+        retry_at: null,
+      },
+    ],
     binding_revision: "00000000-0000-0000-0000-0000000000b1",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
@@ -281,6 +314,25 @@ const E2E_LOGICAL_CHANNELS = [
     credential_id: E2E_CODEX_CREDENTIAL_ID,
     name: "Personal Plus",
     enabled: true,
+    allow_extra_credits: true,
+    allowed_clients: [],
+    lock_session: false,
+    upstream_session_header: null,
+    filter_client_metadata: false,
+    upstream_user_agent: "",
+    route_decisions: [
+      subscription,
+      { ...subscription, model: "credits-model", funding_kind: "extra_credits" },
+      { ...subscription, model: "spent-model", state: "exhausted" },
+      {
+        model: "busy-model",
+        operation: "responses-ws",
+        state: "cooling",
+        reason: "rate_limit",
+        funding_kind: "",
+        retry_at: "2030-01-15T10:00:00Z",
+      },
+    ],
     binding_revision: "00000000-0000-0000-0000-0000000000b2",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
@@ -341,6 +393,7 @@ const E2E_OPERATION_RULES = [
 ];
 
 export const E2E_CODEX_CREDENTIAL = {
+  provider_kind: "codex",
   id: E2E_CODEX_CREDENTIAL_ID,
   channel_ids: [E2E_CODEX_CREDENTIAL_ID],
   label: "Personal Plus",
@@ -352,19 +405,7 @@ export const E2E_CODEX_CREDENTIAL = {
   access_token_expires_at: "2026-07-29T15:00:00.000Z",
   last_refreshed_at: "2026-07-29T12:00:00.000Z",
   quota_threshold_percent: 95,
-  runtime_status: "draining",
-  quota_allowed: true,
-  quota_limit_reached: false,
-  primary_used_percent: 96,
-  primary_window_seconds: 10_800,
-  primary_reset_at: "2026-07-29T15:00:00.000Z",
-  primary_window_cost_amount: "4.75",
-  secondary_used_percent: null,
-  secondary_window_seconds: null,
-  secondary_reset_at: null,
-  secondary_window_cost_amount: null,
-  quota_reset_credits_available: 2,
-  quota_checked_at: "2026-07-29T12:00:00.000Z",
+  auth_status: "valid",
   last_error_code: null,
   last_error_summary: null,
   proxy_id: null,
@@ -419,6 +460,8 @@ const E2E_PERSONAL_USAGE = {
 };
 
 const E2E_SYSTEM_LOAD = {
+  configuration: SYSTEM_LOAD_REPORT.configuration,
+  http_pool: SYSTEM_LOAD_REPORT.http_pool,
   sampled_at: "2026-07-27T10:00:00.000Z",
   started_at: "2026-07-27T08:00:00.000Z",
   uptime_seconds: 7_200,
@@ -450,37 +493,26 @@ const E2E_SYSTEM_LOAD = {
     session_affinity_entries: 128,
   },
   queues: {
-    request_log_notifications: {
-      depth: 128,
-      capacity: 1_024,
-      utilization_percent: 12.5,
-    },
-    request_log_projection: {
-      depth: 1,
-      capacity: 1,
-      utilization_percent: 100,
-    },
     automatic_disable: {
       depth: 0,
       capacity: 1_024,
       utilization_percent: 0,
     },
   },
+  accounting: {
+    active_intents: 12,
+    pending_financial_retries: 0,
+    reconciliation_required: 1,
+    settled_total: 19_742,
+    settlement_failures_total: 3,
+    accounting_available: true,
+  },
   request_log: {
-    spool_pending_bytes: 2_097_152,
-    ingress_backlog_rows_estimate: 240,
-    ingress_oldest_age_seconds: 12,
-    settlement_backlog_rows: 18,
-    settlement_oldest_age_seconds: 4,
-    recorded_total: 20_000,
-    spooled_total: 20_000,
-    projected_rows_total: 19_760,
-    projection_deferred_total: 0,
-    settled_rows_total: 19_742,
-    spool_append_failures_total: 0,
-    ingress_failures_total: 0,
-    projection_failures_total: 0,
-    settlement_failures_total: 0,
+    queue_depth: 8,
+    queue_capacity: 256,
+    written_total: 19_760,
+    dropped_total: 7,
+    write_failures_total: 2,
   },
   websocket: {
     enabled: true,
@@ -599,6 +631,9 @@ const E2E_PERSONAL_REQUEST_LOG = {
   api_format: "open_ai_responses",
   api_operation: "responses",
   request_protocol: "sse",
+  client_kind: "codex",
+  session_source: "session-id",
+  session_id: "synthetic-session-0123456789abcdef",
   client_model: "gateway-e2e-model",
   reasoning_effort: "high",
   requested_service_tier: "priority",
@@ -606,10 +641,6 @@ const E2E_PERSONAL_REQUEST_LOG = {
   upstream_model: "upstream-e2e-model",
   response_model: null,
   model_rule_id: "00000000-0000-0000-0000-0000000000f2",
-  channel_group_id: "00000000-0000-0000-0000-000000000021",
-  channel_group_name: "chat-primary",
-  channel_id: null,
-  channel_name: null,
   outcome: "failed",
   response_status_code: 429,
   ttft_ms: 120,
@@ -620,6 +651,7 @@ const E2E_PERSONAL_REQUEST_LOG = {
   cache_write_tokens: 0,
   output_tokens: 4,
   reasoning_tokens: 1,
+  charged_amount: "0.00010000",
   cost_amount: "0.00010000",
   peak_pricing: true,
   error_code: "rate_limit_exceeded",
@@ -631,6 +663,8 @@ export const E2E_SYSTEM_REQUEST_LOG = {
   ...E2E_PERSONAL_REQUEST_LOG,
   user_id: E2E_USER.id,
   user_name: E2E_USER.display_name,
+  channel_group_id: "00000000-0000-0000-0000-000000000021",
+  channel_group_name: "chat-primary",
   channel_id: "00000000-0000-0000-0000-000000000022",
   channel_name: "upstream-channel-name-long-enough-to-overflow-the-request-log-column",
 };
@@ -647,9 +681,16 @@ function paginateMock<T>(items: T[], url: URL, includeTotal = false) {
   };
 }
 
-export async function mockConsoleApi(page: Page): Promise<void> {
-  let authenticated = false;
-  let session: { user: ConsoleUser & ConsoleProfile; access_token: string } = ADMIN_PROFILE;
+const profiles = {
+  admin: ADMIN_PROFILE,
+  user: { user: E2E_USER, access_token: "e2e-user-token" },
+};
+
+export async function mockConsoleApi(page: Page, refreshAs?: keyof typeof profiles): Promise<void> {
+  let resetCredits = 2;
+  const oauthCredential = { ...E2E_CODEX_CREDENTIAL };
+  let session: { user: ConsoleUser & ConsoleProfile; access_token: string } | undefined =
+    refreshAs && profiles[refreshAs];
   const issuedSession = () => ({ ...session, token_type: "Bearer", expires_in: 900 });
   const sessions = structuredClone(E2E_SESSIONS);
   await page.route("**/console/v1/**", (route: Route) => {
@@ -658,16 +699,12 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     const path = url.pathname;
 
     if (path === "/console/v1/auth/login" && method === "POST") {
-      // The SPA stores the access token from the response body. This in-memory
-      // flag stands in for the HttpOnly refresh cookie after a full reload.
       const input = route.request().postDataJSON() as { email?: string };
       if (input.email === TEMPORARY_PASSWORD_PROFILE.user.email)
         session = TEMPORARY_PASSWORD_PROFILE;
-      else if (input.email === E2E_USER.email)
-        session = { user: E2E_USER, access_token: "e2e-user-token" };
+      else if (input.email === E2E_USER.email) session = profiles.user;
       else if (input.email === ADMIN_PROFILE.user.email) session = ADMIN_PROFILE;
       else return route.fulfill({ status: 401, json: { error: "Unauthorized" } });
-      authenticated = true;
       return route.fulfill({ json: issuedSession() });
     }
     if (path === "/console/v1/auth/register" && method === "POST") {
@@ -676,28 +713,22 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         user: { ...E2E_USER, email, display_name },
         access_token: "e2e-registered-user-token",
       };
-      authenticated = true;
       return route.fulfill({ json: issuedSession() });
     }
     if (path === "/console/v1/auth/refresh" && method === "POST") {
-      if (authenticated) {
+      if (session) {
         return route.fulfill({ json: issuedSession() });
       }
-      // Start unauthenticated so the login page renders; the login or
-      // registration POST above establishes the mocked refresh session.
       return route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
       });
     }
-    if (
-      !authenticated ||
-      route.request().headers().authorization !== `Bearer ${session.access_token}`
-    ) {
+    if (!session || route.request().headers().authorization !== `Bearer ${session.access_token}`) {
       return route.fulfill({ status: 401, json: { error: "Unauthorized" } });
     }
     if (path === "/console/v1/auth/logout" && method === "POST") {
-      authenticated = false;
+      session = undefined;
       return route.fulfill({ status: 204 });
     }
     if (path === "/console/v1/auth/complete-password-reset" && method === "POST") {
@@ -714,13 +745,13 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     if (targetSession && method === "DELETE") {
       targetSession.state = "revoked";
       targetSession.revoked_at = "2026-07-28T12:00:00.000Z";
-      if (targetSession.is_current) authenticated = false;
+      if (targetSession.is_current) session = undefined;
       return route.fulfill({ status: 204 });
     }
     if (path === "/console/v1/me/usage" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_PERSONAL_USAGE });
     }
-    if (path === "/console/v1/me/codex-quotas" && method === "GET") {
+    if (path === "/console/v1/me/quotas" && method === "GET") {
       return route.fulfill({
         status: 200,
         json: [
@@ -729,23 +760,31 @@ export async function mockConsoleApi(page: Page): Promise<void> {
             name: E2E_CODEX_CREDENTIAL_ID,
             channel_ids: [E2E_CODEX_CREDENTIAL_ID],
             plan_type: "plus",
-            primary_used_percent: 96,
-            primary_window_seconds: 10_800,
-            primary_reset_at: "2026-08-03T15:00:00.000Z",
-            primary_window_cost_amount: "4.75",
-            secondary_used_percent: 12,
-            secondary_window_seconds: 604_800,
-            secondary_reset_at: "2026-08-10T12:00:00.000Z",
-            secondary_window_cost_amount: "24.50",
-            quota_checked_at: "2026-08-03T12:00:00.000Z",
+            observed_at: "2026-08-03T12:00:00Z",
+            fresh_until: "2026-08-03T13:00:00Z",
+            limits: [
+              {
+                id: "rolling-limit",
+                scope: {},
+                period: { kind: "rolling", duration_seconds: 10800 },
+                state: "draining",
+                used_ratio: "0.96",
+                unit: { kind: "ratio" },
+              },
+              {
+                id: "weekly-limit",
+                scope: { models: ["alpha"] },
+                period: { kind: "rolling", duration_seconds: 604800 },
+                state: "available",
+                used_ratio: "0.12",
+                unit: { kind: "ratio" },
+              },
+            ],
           },
         ],
       });
     }
-    if (
-      path === `/console/v1/me/codex-quotas/${E2E_CODEX_CREDENTIAL_ID}/windows` &&
-      method === "GET"
-    ) {
+    if (path === `/console/v1/me/quotas/${E2E_CODEX_CREDENTIAL_ID}/history` && method === "GET") {
       return route.fulfill({
         status: 200,
         json: {
@@ -755,17 +794,14 @@ export async function mockConsoleApi(page: Page): Promise<void> {
           plan_type: "plus",
           periods: [
             {
-              window_kind: "primary",
-              window_seconds: 10_800,
-              started_at: "2026-08-03T09:00:00.000Z",
-              scheduled_reset_at: "2026-08-03T12:00:00.000Z",
-              ended_at: "2026-08-03T12:00:00.000Z",
-              reset_reason: "natural",
-              initial_used_percent: 5,
-              last_used_percent: 96,
-              first_observed_at: "2026-08-03T09:01:00.000Z",
-              last_observed_at: "2026-08-03T11:59:00.000Z",
-              cost_amount: "4.75",
+              resource_id: "rolling-limit",
+              credential_id: E2E_CODEX_CREDENTIAL_ID,
+              provider_kind: "codex",
+              period_start: "2026-08-03T09:00:00Z",
+              period_end: "2026-08-03T12:00:00Z",
+              observed_at: "2026-08-03T11:59:00Z",
+              used_ratio: "0.96",
+              unit: { kind: "ratio" },
             },
           ],
         },
@@ -811,8 +847,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
       const userId = url.searchParams.get("user_id");
       const status = url.searchParams.get("status");
-      const allKeys = [{ ...E2E_API_KEY, user_id: E2E_USER.id, user_name: E2E_USER.display_name }];
-      const rows = allKeys.filter(
+      const rows = [E2E_ADMIN_API_KEY].filter(
         (key) =>
           (!userId || key.user_id === userId) &&
           (!status || key.status === status) &&
@@ -824,7 +859,7 @@ export async function mockConsoleApi(page: Page): Promise<void> {
       return route.fulfill({
         status: 200,
         headers: { ETag: `"${E2E_API_KEY.updated_at}"` },
-        json: { ...E2E_API_KEY, user_id: E2E_USER.id, user_name: E2E_USER.display_name },
+        json: E2E_ADMIN_API_KEY,
       });
     }
     if (path === "/console/v1/user-groups" && method === "GET") {
@@ -1021,24 +1056,26 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     if (path === "/console/v1/system/load" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_SYSTEM_LOAD });
     }
-    if (path === "/console/v1/routing/upstream-credentials/codex" && method === "GET") {
+    if (path === "/console/v1/routing/upstream-credentials/oauth" && method === "GET") {
       return route.fulfill({
         status: 200,
-        json: [E2E_CODEX_CREDENTIAL],
+        json: [oauthCredential],
       });
     }
     if (
       path ===
-        `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/refresh` &&
+        `/console/v1/routing/upstream-credentials/${E2E_CODEX_CREDENTIAL_ID}/quota/refresh` &&
       method === "POST"
     ) {
+      oauthCredential.updated_at = "2026-07-29T12:01:00.000Z";
       return route.fulfill({ status: 204 });
     }
     if (
-      path ===
-        `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/reset` &&
+      path === `/console/v1/routing/upstream-credentials/${E2E_CODEX_CREDENTIAL_ID}/quota/reset` &&
       method === "POST"
     ) {
+      resetCredits -= 1;
+      oauthCredential.updated_at = "2026-07-29T12:02:00.000Z";
       return route.fulfill({
         status: 200,
         json: {
@@ -1049,36 +1086,94 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         },
       });
     }
-    if (
-      path ===
-        `/console/v1/routing/upstream-credentials/codex/${E2E_CODEX_CREDENTIAL_ID}/quota/windows` &&
-      method === "GET"
-    ) {
+    const quotaPath = `/console/v1/routing/upstream-credentials/${E2E_CODEX_CREDENTIAL_ID}/quota`;
+    if (path === quotaPath && method === "GET")
       return route.fulfill({
-        status: 200,
         json: {
           credential_id: E2E_CODEX_CREDENTIAL_ID,
+          provider_kind: "codex",
+          fresh_until: "2099-01-01T00:00:00Z",
+          last_error_code: null,
+          snapshot: {
+            observed_at: E2E_CODEX_CREDENTIAL.updated_at,
+            limits: [
+              {
+                id: "primary",
+                scope: {},
+                state: "draining",
+                unit: { kind: "ratio" },
+                used_ratio: "0.96",
+                period: { kind: "rolling", duration_seconds: 18000 },
+              },
+              {
+                id: "special",
+                scope: { models: ["model-alpha"], operations: ["responses"] },
+                state: "available",
+                unit: { kind: "request" },
+                remaining: "23",
+                period: { kind: "calendar" },
+              },
+            ],
+            balances: [
+              {
+                id: "credits",
+                kind: "unknown",
+                scope: {},
+                remaining: "4.7500",
+                unit: { kind: "credit", credit_id: "points" },
+              },
+            ],
+            benefits: [
+              {
+                id: "priority",
+                kind: "priority_pass",
+                status: "available",
+                scope: {},
+                available_count: 7,
+              },
+              {
+                id: "empty",
+                kind: "quota_reset",
+                status: "available",
+                scope: {},
+                available_count: 0,
+              },
+              {
+                id: "expired",
+                kind: "quota_reset",
+                status: "available",
+                scope: {},
+                available_count: 3,
+                expires_at: "2020-01-01T00:00:00Z",
+              },
+              {
+                id: "reset",
+                kind: "quota_reset",
+                status: "available",
+                scope: {},
+                available_count: resetCredits,
+              },
+            ],
+          },
+        },
+      });
+    if (path === `${quotaPath}/history` && method === "GET")
+      return route.fulfill({
+        json: {
           periods: [
             {
-              id: "00000000-0000-0000-0000-00000000c005",
+              provider_kind: "codex",
               credential_id: E2E_CODEX_CREDENTIAL_ID,
-              window_kind: "primary",
-              window_seconds: 10_800,
-              started_at: "2026-07-29T09:00:00.000Z",
-              scheduled_reset_at: "2026-07-29T12:00:00.000Z",
-              ended_at: "2026-07-29T12:00:00.000Z",
-              reset_reason: "manual",
-              initial_used_percent: 10,
-              last_used_percent: 96,
-              first_observed_at: "2026-07-29T09:01:00.000Z",
-              last_observed_at: "2026-07-29T11:59:00.000Z",
-              cost_amount: "4.75",
+              resource_id: "primary",
+              period_end: E2E_CODEX_CREDENTIAL.updated_at,
+              observed_at: E2E_CODEX_CREDENTIAL.updated_at,
+              used_ratio: "0.96",
+              unit: { kind: "ratio" },
             },
           ],
         },
       });
-    }
-    if (path === "/console/v1/routing/upstream-credentials/codex/batch" && method === "POST") {
+    if (path === "/console/v1/routing/upstream-credentials/oauth/batch" && method === "POST") {
       return route.fulfill({
         status: 200,
         json: {
@@ -1094,8 +1189,8 @@ export async function mockConsoleApi(page: Page): Promise<void> {
           {
             id: E2E_CODEX_CREDENTIAL_ID,
             name: "Personal Plus",
-            connector_kind: "codex",
-            kind: "codex_oauth",
+            provider_kind: "codex",
+            kind: "oauth",
             header_name: null,
             allowed_base_urls: ["https://codex.test"],
             enabled: true,
@@ -1114,7 +1209,8 @@ export async function mockConsoleApi(page: Page): Promise<void> {
           {
             id: E2E_LOGICAL_CHANNELS[0].access_id,
             name: "General access",
-            connector_kind: "general",
+            provider_kind: "general",
+            transport_kind: "go",
             base_url: "https://upstream.test",
             proxy_id: null,
             enabled: true,
@@ -1129,7 +1225,8 @@ export async function mockConsoleApi(page: Page): Promise<void> {
           {
             id: E2E_CODEX_GROUP_ID,
             name: "Codex access",
-            connector_kind: "codex",
+            provider_kind: "codex",
+            transport_kind: "go",
             base_url: "https://codex.test",
             proxy_id: null,
             enabled: true,
@@ -1162,6 +1259,49 @@ export async function mockConsoleApi(page: Page): Promise<void> {
     }
     if (path === "/console/v1/routing/logical-channels" && method === "GET") {
       return route.fulfill({ status: 200, json: E2E_LOGICAL_CHANNELS });
+    }
+    if (path === "/console/v1/routing/topology-summary" && method === "GET") {
+      const summary: TopologySummaryResponse = {
+        counts: {
+          models: 0,
+          routing_profiles: 0,
+          operation_rules: 0,
+          routing_groups: 2,
+          logical_channels: 2,
+          channel_capabilities: 3,
+          upstream_accesses: 2,
+          upstream_credentials: 1,
+        },
+        models: [],
+        groups: E2E_ROUTING_GROUPS.map((group) => ({
+          ...group,
+          channel_count: 1,
+          enabled_channel_count: 1,
+        })),
+        channels: [
+          {
+            ...E2E_LOGICAL_CHANNELS[0],
+            group_name: "Standard group",
+            access_name: "General access",
+            provider_kind: "general",
+            transport_kind: "go",
+            credential_name: null,
+            capability_count: 1,
+            enabled_capability_count: 1,
+          },
+          {
+            ...E2E_LOGICAL_CHANNELS[1],
+            group_name: "Codex subscriptions",
+            access_name: "Codex access",
+            provider_kind: "codex",
+            transport_kind: "go",
+            credential_name: "Personal Plus",
+            capability_count: 2,
+            enabled_capability_count: 2,
+          },
+        ],
+      };
+      return route.fulfill({ json: summary });
     }
     if (
       path === `/console/v1/routing/logical-channels/${E2E_STANDARD_CHANNEL_ID}` &&
@@ -1329,8 +1469,8 @@ export async function mockConsoleApi(page: Page): Promise<void> {
         },
       });
     }
-    if (path === "/console/v1/system/connectors" && method === "GET") {
-      return route.fulfill({ json: CONNECTOR_PLUGINS });
+    if (path === "/console/v1/system/providers" && method === "GET") {
+      return route.fulfill({ json: PROVIDERS });
     }
     if (path.startsWith("/console/v1/system/settings/") && method === "PATCH") {
       return route.fulfill({

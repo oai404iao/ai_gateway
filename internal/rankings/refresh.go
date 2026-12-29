@@ -100,19 +100,19 @@ func Refresh(ctx context.Context, db *sql.DB, sqlite bool, now time.Time) error 
 const postgresGroup = `CREATE TEMP TABLE spend_rows ON COMMIT DROP AS
  SELECT period, date_trunc(period,started_at AT TIME ZONE 'Asia/Shanghai')::date AS period_start,
         user_id,count(*) AS request_count,count(cost_amount) AS priced_request_count,
-        sum(coalesce(input_tokens,0)+coalesce(output_tokens,0))::bigint AS total_tokens,sum(cost_amount) AS cost_amount
+        least(9223372036854775807,coalesce(sum(coalesce(input_tokens,0)::numeric+coalesce(output_tokens,0)) FILTER (WHERE usage_state='final'),0))::bigint AS total_tokens,sum(cost_amount) AS cost_amount
  FROM request_metering_facts CROSS JOIN (VALUES ('day'),('week'),('month')) AS windows(period)
  WHERE request_source='client' GROUP BY period,period_start,user_id HAVING count(cost_amount)>0`
 
 const sqliteGroup = `CREATE TEMP TABLE spend_rows AS
- WITH clients AS (SELECT date(substr(started_at,1,19)||'Z','+8 hours') AS day,user_id,cost_amount,input_tokens,output_tokens
+ WITH clients AS (SELECT date(substr(started_at,1,19)||'Z','+8 hours') AS day,user_id,cost_amount,usage_state,input_tokens,output_tokens
                  FROM request_metering_facts WHERE request_source='client'),
       windows(period) AS (VALUES ('day'),('week'),('month'))
  SELECT period, CASE period WHEN 'day' THEN day
                WHEN 'week' THEN date(day,'-'||((CAST(strftime('%w',day) AS INTEGER)+6)%7)||' days')
                ELSE date(day,'start of month') END AS period_start,
         user_id,count(*) AS request_count,count(cost_amount) AS priced_request_count,
-        sum(coalesce(input_tokens,0))+sum(coalesce(output_tokens,0)) AS total_tokens,ag_spend_sum(cost_amount) AS cost_amount
+        coalesce(ag_token_sum(input_tokens,output_tokens) FILTER (WHERE usage_state='final'),0) AS total_tokens,ag_spend_sum(cost_amount) AS cost_amount
  FROM clients CROSS JOIN windows GROUP BY period,period_start,user_id HAVING count(cost_amount)>0`
 
 const postgresPeriods = `INSERT INTO spend_leaderboard_periods(period,period_start,period_end,refreshed_at,total_cost_amount)

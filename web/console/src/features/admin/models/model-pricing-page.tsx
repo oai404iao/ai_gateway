@@ -796,11 +796,11 @@ export function ModelPricingPage({
                       <DetailField
                         label={t("Service tiers")}
                         value={
-                          watchedServiceTiers.some((tier) => tier.enabled) ? (
-                            <ServiceTierBadges tiers={watchedServiceTiers} compact />
-                          ) : (
-                            t("None")
-                          )
+                          <ServiceTierBadges
+                            tiers={watchedServiceTiers}
+                            compact
+                            empty={t("None")}
+                          />
                         }
                         className="col-span-2"
                       />

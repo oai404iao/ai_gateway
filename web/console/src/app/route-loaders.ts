@@ -22,9 +22,9 @@ export const loadStatisticsPage: RouteChunkLoader = () =>
     default: m.StatisticsPage,
   }));
 
-export const loadCodexQuotasPage: RouteChunkLoader = () =>
-  import("@/features/codex-quotas/codex-quotas-page").then((m) => ({
-    default: m.CodexQuotasPage,
+export const loadQuotasPage: RouteChunkLoader = () =>
+  import("@/features/quotas/quotas-page").then((m) => ({
+    default: m.QuotasPage,
   }));
 
 export const loadChannelGroupStatusPage: RouteChunkLoader = () =>
@@ -73,7 +73,7 @@ export const ROUTE_CHUNK_LOADERS: Record<string, RouteChunkLoader> = {
   "/usage/request-logs": loadOwnRequestLogsPage,
   "/api-keys": loadApiKeysPage,
   "/statistics": loadStatisticsPage,
-  "/codex-quotas": loadCodexQuotasPage,
+  "/quotas": loadQuotasPage,
   "/channel-group-status": loadChannelGroupStatusPage,
   "/leaderboard": loadSpendLeaderboardPage,
   "/account": loadProfilePage,

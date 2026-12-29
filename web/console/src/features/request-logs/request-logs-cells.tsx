@@ -1,9 +1,12 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy } from "lucide-react";
+import { toast } from "sonner";
 import type { RequestLogView } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
+  formatDecimal,
   formatDurationMs,
   formatExactTokens,
   formatTokens,
@@ -50,6 +53,70 @@ export function TruncatedName({ value }: { value: string | null }) {
       </TooltipTrigger>
       <TooltipContent className="break-words">{value}</TooltipContent>
     </Tooltip>
+  );
+}
+
+export function RequestSession({
+  log,
+  compact = false,
+}: {
+  log: RequestLogView;
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+  const { client_kind: kind, session_source: source, session_id: id } = log;
+  if (compact && !kind && !source && !id) return "—";
+
+  async function copySessionId() {
+    if (!id) return;
+    try {
+      await navigator.clipboard.writeText(id);
+      toast.success(t("Copied"));
+    } catch {
+      toast.error(t("Copy failed"));
+    }
+  }
+
+  const labelClass = compact ? "sr-only" : "text-xs text-muted-foreground";
+  return (
+    <div
+      className={cn(
+        "grid min-w-0 max-w-full items-center gap-x-2 gap-y-0.5 wrap-anywhere",
+        compact && "max-md:grid-cols-[auto_minmax(0,1fr)]",
+      )}
+    >
+      <span className={cn(compact && "truncate")} title={kind ?? undefined}>
+        <span className={labelClass}>{t("Client kind")}: </span>
+        <span className="font-medium">{kind ?? "—"}</span>
+      </span>
+      <span
+        className={cn(compact && "truncate text-xs text-muted-foreground")}
+        title={source ?? undefined}
+      >
+        <span className={labelClass}>{t("Session source")}: </span>
+        <span>{source ?? "—"}</span>
+      </span>
+      <span className="col-span-full flex min-w-0 items-start gap-1">
+        <span className={cn("text-xs leading-6", compact && "truncate")} title={id ?? undefined}>
+          <span className={labelClass}>{t("Session ID")}: </span>
+          <bdi className={cn("font-mono select-all", !compact && "whitespace-pre-wrap")}>
+            {id ?? "—"}
+          </bdi>
+        </span>
+        {id && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={t("Copy session ID")}
+            title={t("Copy session ID")}
+            onClick={copySessionId}
+          >
+            <Copy />
+          </Button>
+        )}
+      </span>
+    </div>
   );
 }
 
@@ -140,17 +207,21 @@ export function RequestModel({ log, compact = false }: { log: RequestLogView; co
         <span className={labelClass}>{t("Requested model")}: </span>
         <span className="font-medium">{log.client_model}</span>
       </span>
-      <span className={cn("text-xs", compact && "flex max-w-full gap-1 text-muted-foreground")}>
+      <span
+        className={cn(
+          "flex max-w-full flex-col gap-0.5 text-xs",
+          compact && "text-muted-foreground",
+        )}
+      >
         <span
-          className={cn(compact && "min-w-[1em] truncate")}
+          className={cn(compact && "truncate")}
           title={compact ? `${t("Upstream model")}: ${upstream}` : undefined}
         >
           <span className={labelClass}>{t("Upstream model")}: </span>
           <span>{upstream}</span>
         </span>
-        <span className="shrink-0"> / </span>
         <span
-          className={cn(compact && "min-w-[1em] truncate")}
+          className={cn(compact && "truncate")}
           title={compact ? `${t("Response model")}: ${response}` : undefined}
         >
           <span className={labelClass}>{t("Response model")}: </span>
@@ -209,12 +280,16 @@ export function RequestDuration({ log }: { log: RequestLogView }) {
   );
 }
 
-export function RequestCost({ log }: { log: RequestLogView }) {
+export function requestAmount(amount: string | null | undefined) {
+  return amount == null ? "—" : `${formatDecimal(amount, { maximumFractionDigits: 8 })} USD`;
+}
+
+export function RequestCost({ log, exact = false }: { log: RequestLogView; exact?: boolean }) {
   const { t } = useI18n();
 
   return (
     <span className="flex flex-wrap items-center gap-1.5 wrap-anywhere tabular-nums">
-      <span>{formatUsd(log.cost_amount)}</span>
+      <span>{exact ? requestAmount(log.charged_amount) : formatUsd(log.charged_amount)}</span>
       {log.peak_pricing ? (
         <Badge variant="warning" aria-label={t("Peak pricing")} title={t("Peak pricing")}>
           {t("Peak")}

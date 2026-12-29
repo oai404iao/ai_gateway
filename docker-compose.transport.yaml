@@ -1,0 +1,11 @@
+# Append after either base Compose file. Start the Rust service separately.
+# Set [transport].socket to /run/gateway-transport/transport.sock in the container.
+services:
+  gateway:
+    volumes:
+      - type: bind
+        source: ${AI_GATEWAY_TRANSPORT_DIR:?set the absolute path to the private transport socket directory}
+        target: /run/gateway-transport
+        read_only: true
+        bind:
+          create_host_path: false

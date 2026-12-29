@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { adminModelsRoutingZhCN } from "@/app/i18n/admin-models-routing";
-import { adminProvidersCodexZhCN } from "@/app/i18n/admin-providers-codex";
-import { adminSystemPluginsUsersZhCN } from "@/app/i18n/admin-system-plugins-users";
+import { adminProvidersOAuthZhCN } from "@/app/i18n/admin-providers-oauth";
+import { adminSystemProvidersUsersZhCN } from "@/app/i18n/admin-system-providers-users";
 import { commonZhCN } from "@/app/i18n/common";
 import { navigationAndAuthZhCN } from "@/app/i18n/navigation-and-auth";
 import { statisticsAndLogsZhCN } from "@/app/i18n/statistics-and-logs";
@@ -21,8 +21,8 @@ export const zhCN = {
   ...navigationAndAuthZhCN,
   ...statisticsAndLogsZhCN,
   ...adminModelsRoutingZhCN,
-  ...adminProvidersCodexZhCN,
-  ...adminSystemPluginsUsersZhCN,
+  ...adminProvidersOAuthZhCN,
+  ...adminSystemProvidersUsersZhCN,
 } as const satisfies Record<string, string>;
 
 export type KnownI18nKey = keyof typeof zhCN;

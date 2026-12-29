@@ -146,8 +146,8 @@ describe("StatisticsPage", () => {
     expect(await screen.findByText("Host CPU")).toBeInTheDocument();
     expect(screen.getByText("42.5%")).toBeInTheDocument();
     expect(screen.getByText("Bounded queues")).toBeInTheDocument();
-    expect(screen.getByText("Request-log notifications")).toBeInTheDocument();
-    expect(screen.getByText("2 MiB")).toBeInTheDocument();
+    expect(screen.getByText("Automatic disable")).toBeInTheDocument();
+    expect(screen.getByText("19,742")).toBeInTheDocument();
     expect(screen.getByText("Responses WebSocket pool")).toBeInTheDocument();
     expect(screen.getByText("900 / 100")).toBeInTheDocument();
   });
@@ -180,9 +180,9 @@ describe("StatisticsPage", () => {
       "href",
       "/channel-group-status",
     );
-    expect(within(consoleNav).getByRole("link", { name: "Codex quotas" })).toHaveAttribute(
+    expect(within(consoleNav).getByRole("link", { name: "Subscription quotas" })).toHaveAttribute(
       "href",
-      "/codex-quotas",
+      "/quotas",
     );
     expect(within(consoleNav).getByRole("link", { name: "Spend leaderboard" })).toHaveAttribute(
       "href",
@@ -318,6 +318,6 @@ describe("StatisticsPage", () => {
       granularity: "hour",
       api_key_id: OWN_API_KEY.id,
     });
-    expect(screen.queryByRole("combobox", { name: "Codex credential" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "OAuth credential" })).not.toBeInTheDocument();
   });
 });

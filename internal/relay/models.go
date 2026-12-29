@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oai404iao/ai_gateway/internal/clientinfo"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
@@ -26,22 +27,19 @@ type modelList struct {
 }
 
 func (s *Service) models(w http.ResponseWriter, r *http.Request) {
-	snap := s.Runtime.Current()
-	k, e := authenticate(snap, r)
+	snap, k, e := s.authenticate(r)
 	if e != nil {
 		reject(w, e)
 		return
 	}
-	if !slices.Contains(k.Permissions, "models.read") {
-		reject(w, permissionDenied("This API key cannot list models."))
-		return
-	}
+	client := clientinfo.Identify(r.Header)
+	s.traceClient("models", client)
 	list := modelList{Object: "list", Data: []modelItem{}}
 	codex := isCodexModelsRequest(r)
 	models := []codexModel{}
 	for i := range snap.Models {
 		m := &snap.Models[i]
-		visible, ws := m.Access(k)
+		visible, ws := m.Access(k, client)
 		if !visible {
 			continue
 		}
@@ -126,7 +124,7 @@ type codexModel struct {
 	Supported        bool                `json:"supported_in_api"`
 	Priority         int                 `json:"priority"`
 	Tiers            []routing.ModelTier `json:"service_tiers"`
-	DefaultTier      string              `json:"default_service_tier"`
+	DefaultTier      string              `json:"default_service_tier,omitempty"`
 	PreferWS         bool                `json:"prefer_websockets"`
 	Reasoning        string              `json:"default_reasoning_level,omitempty"`
 	Levels           []reasoningLevel    `json:"supported_reasoning_levels"`
@@ -177,6 +175,7 @@ func modelInfo(m *routing.ListedModel, index int, ws bool) (codexModel, error) {
 		if err := json.Unmarshal(m.Capabilities, &info); err != nil {
 			return info, err
 		}
+		info.PreferWS = ws && info.PreferWS
 	}
 	if info.Modalities == nil {
 		info.Modalities = []string{"text", "image"}
@@ -197,5 +196,8 @@ func modelInfo(m *routing.ListedModel, index int, ws bool) (codexModel, error) {
 	info.Visibility = "list"
 	info.Supported = true
 	info.Tiers = m.ServiceTiers
+	if m.DefaultDisabled && (info.DefaultTier == "auto" || info.DefaultTier == "default") {
+		info.DefaultTier = ""
+	}
 	return info, nil
 }
