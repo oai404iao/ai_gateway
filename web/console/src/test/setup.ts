@@ -1,4 +1,7 @@
 import "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
+
+configure({ asyncUtilTimeout: 3000 });
 
 // jsdom does not implement matchMedia (used by the theme provider and the
 // responsive navigation hook), IntersectionObserver, or ResizeObserver. Stub

@@ -194,7 +194,7 @@ jobs:
       - *store
       - *restore_pnpm
       - *install
-      - run: pnpm --dir web/console test -- --shard=${{ matrix.shard }}/2
+      - run: pnpm --dir web/console test --shard=${{ matrix.shard }}/2
 
   console-browser:
     runs-on: ubuntu-24.04
