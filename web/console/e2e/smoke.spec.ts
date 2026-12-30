@@ -585,7 +585,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page.getByRole("button", { name: "Connect account" })).toBeVisible();
     await expect(page.getByText("Personal Plus")).toBeVisible();
     await expect(page.getByText("96% used")).toBeVisible();
-    await expect(page.getByText("4.7500 points")).toBeVisible();
+    await expect(page.getByText("4.75 points")).toBeVisible();
     await expect(page.getByText(/priority_pass · 7/)).toBeVisible();
     await expect(page.getByText(/model-alpha · responses/)).toBeVisible();
     await expect(page.getByText("Authentication valid", { exact: true })).toBeVisible();

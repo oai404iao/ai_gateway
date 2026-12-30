@@ -4,6 +4,13 @@ import { currentLocale, translate, type ConsoleLocale } from "@/app/i18n";
 
 export type DecimalInput = string | number | null | undefined;
 
+/** Decimal text for exact quantities and inputs, without grouping or rounding. */
+export function formatExactDecimal(value: string | null | undefined, missing = "—"): string {
+  if (value == null) return missing;
+  const text = /^-?\d+\.\d+$/.test(value) ? value.replace(/\.?0+$/, "") : value;
+  return text === "-0" ? "0" : text;
+}
+
 function parseFiniteInput(
   value: DecimalInput,
 ): { raw: number | Intl.StringNumericLiteral; numeric: number; isString: boolean } | null {

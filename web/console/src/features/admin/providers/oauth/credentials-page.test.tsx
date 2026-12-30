@@ -215,7 +215,7 @@ describe("OAuthPage", () => {
               observed_at: CREDENTIAL.updated_at,
               unit: { kind: "credit", credit_id: "points" },
               used: "4.7500",
-              capacity: "10",
+              capacity: "10.0000",
             },
           ],
         }),
@@ -228,7 +228,7 @@ describe("OAuthPage", () => {
     );
     const dialog = within(await screen.findByRole("dialog"));
     expect(await dialog.findByText("96% used")).toBeVisible();
-    expect(dialog.getByText("4.7500 / 10 points")).toBeVisible();
+    expect(dialog.getByText("4.75 / 10 points")).toBeVisible();
     expect(dialog.getAllByText("—")).toHaveLength(6);
     expect(dialog.queryByText(/USD/)).not.toBeInTheDocument();
   });

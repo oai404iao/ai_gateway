@@ -19,7 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { DecimalInput } from "@/components/shared/decimal-field";
 import {
   Select,
   SelectContent,
@@ -308,9 +308,8 @@ export function UserBatchEditDialog({
               </SelectContent>
             </Select>
             {state.balance_operation !== "unchanged" ? (
-              <Input
+              <DecimalInput
                 aria-label={t("Balance amount")}
-                inputMode="decimal"
                 value={state.balance_amount}
                 onChange={(event) => patch({ balance_amount: event.target.value })}
                 aria-invalid={Boolean(fieldError("balance_amount"))}

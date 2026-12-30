@@ -81,7 +81,7 @@ describe("upstream credential management", () => {
     expect(await screen.findByText("0 USD")).toBeVisible();
     expect(screen.getByText("Unknown pts")).toBeVisible();
     expect(screen.getByText("Unlimited")).toBeVisible();
-    expect(screen.getByText("0.00 Codex Credits")).toBeVisible();
+    expect(screen.getByText("0 Codex Credits")).toBeVisible();
     expect(screen.getByText("Credits enabled · Unlimited")).toBeVisible();
     expect(screen.getByText("Extra Credits · exhausted")).toBeVisible();
     expect(screen.queryByText(/Credits available/)).not.toBeInTheDocument();
@@ -275,7 +275,8 @@ describe("upstream credential management", () => {
                 unit: { kind: "credit", credit_id: "codex" },
                 used: "1.2300",
                 capacity: "1.2300",
-                remaining_percent: "0",
+                remaining: "0.0000",
+                remaining_percent: "0.00",
               },
             ],
             balances: [
@@ -311,9 +312,11 @@ describe("upstream credential management", () => {
       ),
     );
     expect(await screen.findByText("Token refresh uncertain")).toBeVisible();
-    expect(await screen.findByText("2.500 pts")).toBeVisible();
+    expect(await screen.findByText("2.5 pts")).toBeVisible();
     expect(screen.getByText("Spending limit · exhausted")).toBeVisible();
-    expect(screen.getByText("1.2300 / 1.2300 Codex Credits · 0% remaining")).toBeVisible();
+    expect(
+      screen.getByText("1.23 / 1.23 Codex Credits · 0 Codex Credits remaining · 0% remaining"),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save credential" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete credential" })).not.toBeInTheDocument();
   });

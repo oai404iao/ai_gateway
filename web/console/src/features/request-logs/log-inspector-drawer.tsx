@@ -14,7 +14,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRequestLog, useRequestLogDiagnostics } from "@/features/request-logs/api";
 import { formatDateTime } from "@/lib/dates";
 import { billingModeLabel } from "@/lib/billing-mode";
-import { formatBytes, formatDecimal, formatDurationMs, formatInteger } from "@/lib/formatters";
+import {
+  formatBytes,
+  formatDecimal,
+  formatDurationMs,
+  formatExactDecimal,
+  formatInteger,
+} from "@/lib/formatters";
 import { apiOperationLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
 import { RequestLifecycle } from "./request-lifecycle";
@@ -491,7 +497,10 @@ export function LogInspectorDrawer({
                         value={
                           detail.data.credits_cost == null && detail.data.credits_unit == null
                             ? "—"
-                            : [detail.data.credits_cost, detail.data.credits_unit]
+                            : [
+                                formatExactDecimal(detail.data.credits_cost, ""),
+                                detail.data.credits_unit,
+                              ]
                                 .filter((part) => part != null && part !== "")
                                 .join(" ")
                         }
@@ -551,7 +560,8 @@ export function LogInspectorDrawer({
                     value={detail.data.usage_state ? t(detail.data.usage_state) : "—"}
                   />
                   {detail.data.calculated_amount != null &&
-                  detail.data.calculated_amount !== detail.data.cost_amount ? (
+                  formatExactDecimal(detail.data.calculated_amount) !==
+                    formatExactDecimal(detail.data.cost_amount) ? (
                     <DetailField
                       label={t("Gateway estimate")}
                       value={requestAmount(detail.data.calculated_amount)}

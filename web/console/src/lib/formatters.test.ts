@@ -7,6 +7,7 @@ import {
   formatCompactNumber,
   formatDecimal,
   formatDurationMs,
+  formatExactDecimal,
   formatExactTokens,
   formatInteger,
   formatList,
@@ -26,6 +27,22 @@ afterEach(() => {
 });
 
 describe("formatters", () => {
+  it("removes only fractional padding from exact decimal text", () => {
+    expect(formatExactDecimal("1000.000000")).toBe("1000");
+    expect(formatExactDecimal("1000")).toBe("1000");
+    expect(formatExactDecimal("-0.000")).toBe("0");
+    expect(formatExactDecimal("-120.0300400")).toBe("-120.03004");
+    expect(formatExactDecimal("9007199254740993.0000000100")).toBe("9007199254740993.00000001");
+    expect(formatExactDecimal("0.0000000000000000000000000001")).toBe(
+      "0.0000000000000000000000000001",
+    );
+    expect(formatExactDecimal("1e-10")).toBe("1e-10");
+    expect(formatExactDecimal("1.")).toBe("1.");
+    expect(formatExactDecimal("")).toBe("");
+    expect(formatExactDecimal(undefined)).toBe("—");
+    expect(formatExactDecimal(null, "Unknown")).toBe("Unknown");
+  });
+
   it("formats USD amounts and balances without trailing zeros", () => {
     expect(formatUsd("24.50000")).toBe("24.5 USD");
     expect(formatUsd("1.50000")).toBe("1.5 USD");

@@ -95,6 +95,8 @@ Console 页面应让用户知道当前位置、返回目标和未保存修改的
 价格中的 Token 单位统一使用十进制 `K` / `M` / `B` 简写（例如 `1M Token`）；
 不足千保持原数值，编辑框和提交的计价数值仍保留完整精度。
 
+金额、额度、单价和倍率不显示小数末尾的零。需要保留全部有效位时用 `formatExactDecimal`，例如 `4.7500` 显示为 `4.75`，`100.00` 显示为 `100`。小数输入框用 `DecimalField` 或 `DecimalInput`，回填和失焦时去掉尾零，输入中保留原文。显示格式不改变提交值、原始 JSON 或导出数据。
+
 路由拓扑总览使用 `/admin/routing/topology`，统一系统设置工作区使用 `/admin/system/*`，
 价格同步使用 `/admin/models?view=prices`，渠道组使用 `/admin/routing/channels?view=groups`，
 Codex 凭证使用 `/admin/routing/upstream-credentials?provider=codex`。独立能力与操作规则列表

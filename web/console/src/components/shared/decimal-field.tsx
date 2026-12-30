@@ -1,7 +1,30 @@
-import { useId } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import { Input } from "@/components/ui/input";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { useI18n } from "@/app/i18n";
+import { formatExactDecimal } from "@/lib/formatters";
+
+type DecimalInputProps = Omit<ComponentProps<typeof Input>, "value"> & { value: string | null };
+
+export function DecimalInput({ value, onChange, onBlur, ...props }: DecimalInputProps) {
+  const [editing, setEditing] = useState(false);
+  const text = value ?? "";
+  return (
+    <Input
+      inputMode="decimal"
+      {...props}
+      value={editing || props["aria-invalid"] ? text : formatExactDecimal(text)}
+      onChange={(event) => {
+        setEditing(true);
+        onChange?.(event);
+      }}
+      onBlur={(event) => {
+        setEditing(false);
+        onBlur?.(event);
+      }}
+    />
+  );
+}
 
 interface DecimalFieldProps {
   id?: string;
@@ -13,7 +36,6 @@ interface DecimalFieldProps {
   description?: string;
 }
 
-/** Edits a rust_decimal string. Keeps the raw text so precision is preserved. */
 export function DecimalField({
   id,
   label,
@@ -31,10 +53,9 @@ export function DecimalField({
         {label}
         {required ? <span className="text-destructive"> *</span> : null}
       </FieldLabel>
-      <Input
+      <DecimalInput
         id={inputId}
-        inputMode="decimal"
-        value={value ?? ""}
+        value={value}
         placeholder="0"
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={Boolean(error)}
