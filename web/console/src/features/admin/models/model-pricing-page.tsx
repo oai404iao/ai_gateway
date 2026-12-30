@@ -50,6 +50,7 @@ import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { multiplyDecimal } from "@/lib/decimal";
 import { formatDateTime } from "@/lib/dates";
 import { formatPricingTokens } from "./pricing-tokens";
+import { BILLING_MODES, billingModeLabel, billingModeUnitLabel } from "./billing-mode";
 import { cn } from "@/lib/utils";
 import { ModelPriceComparison } from "./model-price-comparison";
 import { ServiceTiersCard } from "./service-tiers-card";
@@ -115,6 +116,7 @@ export function ModelPricingPage({
     formState: { isSubmitting },
   } = form;
   const [
+    billingMode,
     inputUnitPrice,
     cachedInputUnitPrice,
     cacheWriteUnitPrice,
@@ -126,6 +128,7 @@ export function ModelPricingPage({
   ] = useWatch({
     control: form.control,
     name: [
+      "billing_mode",
       "input_unit_price",
       "cached_input_unit_price",
       "cache_write_unit_price",
@@ -263,6 +266,8 @@ export function ModelPricingPage({
         display_name: model.display_name,
         provider_name: model.provider_name,
         enabled: model.enabled,
+        billing_mode: values.billing_mode,
+        flat_unit_price: values.flat_unit_price,
         price_unit_tokens: values.price_unit_tokens,
         input_unit_price: values.input_unit_price,
         cached_input_unit_price: values.cached_input_unit_price,
@@ -370,28 +375,78 @@ export function ModelPricingPage({
                     <CardHeader>
                       <CardTitle>{t("Base prices")}</CardTitle>
                       <CardDescription>
-                        {t("Prices are in USD per token unit shown below.")}
+                        {billingMode === "token"
+                          ? t("Prices are in USD per token unit shown below.")
+                          : t("Flat unit price in {unit}. Multipliers still apply.", {
+                              unit: t(billingModeUnitLabel(billingMode)),
+                            })}
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <FieldGroup className="grid gap-5 md:grid-cols-2">
-                        <Field data-invalid={Boolean(form.formState.errors.price_unit_tokens)}>
-                          <FieldLabel htmlFor="pricing_price_unit_tokens">
-                            {t("Price unit tokens")}
-                          </FieldLabel>
-                          <Input
-                            id="pricing_price_unit_tokens"
-                            type="number"
-                            min={1}
-                            aria-invalid={Boolean(form.formState.errors.price_unit_tokens)}
-                            {...form.register("price_unit_tokens", { valueAsNumber: true })}
-                          />
-                          {form.formState.errors.price_unit_tokens ? (
-                            <FieldError>
-                              {t(form.formState.errors.price_unit_tokens.message ?? "")}
-                            </FieldError>
-                          ) : null}
+                        <Field className="md:col-span-2">
+                          <FieldLabel>{t("Billing mode")}</FieldLabel>
+                          <div
+                            role="group"
+                            aria-label={t("Billing mode")}
+                            className="flex flex-wrap gap-2"
+                          >
+                            {BILLING_MODES.map((mode) => (
+                              <Button
+                                key={mode}
+                                type="button"
+                                size="sm"
+                                variant={billingMode === mode ? "default" : "outline"}
+                                aria-pressed={billingMode === mode}
+                                onClick={() =>
+                                  form.setValue("billing_mode", mode, {
+                                    shouldDirty: true,
+                                    shouldValidate: true,
+                                  })
+                                }
+                              >
+                                {t(billingModeLabel(mode))}
+                              </Button>
+                            ))}
+                          </div>
                         </Field>
+                        {billingMode === "token" ? (
+                          <Field data-invalid={Boolean(form.formState.errors.price_unit_tokens)}>
+                            <FieldLabel htmlFor="pricing_price_unit_tokens">
+                              {t("Price unit tokens")}
+                            </FieldLabel>
+                            <Input
+                              id="pricing_price_unit_tokens"
+                              type="number"
+                              min={1}
+                              aria-invalid={Boolean(form.formState.errors.price_unit_tokens)}
+                              {...form.register("price_unit_tokens", { valueAsNumber: true })}
+                            />
+                            {form.formState.errors.price_unit_tokens ? (
+                              <FieldError>
+                                {t(form.formState.errors.price_unit_tokens.message ?? "")}
+                              </FieldError>
+                            ) : null}
+                          </Field>
+                        ) : (
+                          <Controller
+                            control={form.control}
+                            name="flat_unit_price"
+                            render={({ field: controlled, fieldState }) => (
+                              <DecimalField
+                                label={t("Flat unit price ({unit})", {
+                                  unit: t(billingModeUnitLabel(billingMode)),
+                                })}
+                                value={controlled.value}
+                                onChange={controlled.onChange}
+                                error={
+                                  fieldState.error ? t(fieldState.error.message ?? "") : undefined
+                                }
+                                required
+                              />
+                            )}
+                          />
+                        )}
                         <Field data-invalid={Boolean(form.formState.errors.price_effective_at)}>
                           <FieldLabel htmlFor="pricing_price_effective_at">
                             {t("Price effective at")}
@@ -409,24 +464,28 @@ export function ModelPricingPage({
                             </FieldError>
                           ) : null}
                         </Field>
-                        {PRICE_FIELDS.map((field) => (
-                          <Controller
-                            key={field.key}
-                            control={form.control}
-                            name={field.key}
-                            render={({ field: controlled, fieldState }) => (
-                              <DecimalField
-                                label={t(field.label)}
-                                value={controlled.value}
-                                onChange={controlled.onChange}
-                                error={
-                                  fieldState.error ? t(fieldState.error.message ?? "") : undefined
-                                }
-                                required
+                        {billingMode === "token"
+                          ? PRICE_FIELDS.map((field) => (
+                              <Controller
+                                key={field.key}
+                                control={form.control}
+                                name={field.key}
+                                render={({ field: controlled, fieldState }) => (
+                                  <DecimalField
+                                    label={t(field.label)}
+                                    value={controlled.value}
+                                    onChange={controlled.onChange}
+                                    error={
+                                      fieldState.error
+                                        ? t(fieldState.error.message ?? "")
+                                        : undefined
+                                    }
+                                    required
+                                  />
+                                )}
                               />
-                            )}
-                          />
-                        ))}
+                            ))
+                          : null}
                       </FieldGroup>
                     </CardContent>
                   </Card>

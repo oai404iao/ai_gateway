@@ -6,7 +6,9 @@
     "migrations/0002_session_identity_mapping.sql": "f50a5ccffde4bad959db5db19848bbb6cec8badea746cdde6a1f185c17bd90b2",
     "migrations/sqlite/0002_session_identity_mapping.sql": "2c04a06e3f9bd119b49815c91e36fecc6de74858fb10715e369504fe0e71707f",
     "migrations/0003_proxy_binding.sql": "7a33d6b96133f12f9105e210fea83686dfffe8d7a0a85174e3976f4044f1f898",
-    "migrations/sqlite/0003_proxy_binding.sql": "1880741ba0e19960499d8aa3959889876df7b988db71f443e64761b0346a7845"
+    "migrations/sqlite/0003_proxy_binding.sql": "1880741ba0e19960499d8aa3959889876df7b988db71f443e64761b0346a7845",
+    "migrations/0004_billing_modes.sql": "160fd7aac1eeac29fd590f74f953f49ca53bb2c1e4f33185fed1d74f467c42cc",
+    "migrations/sqlite/0004_billing_modes.sql": "ab3733b168fab00388e7778d26070d24338d3794047c9b8f9478a406adb063ae"
   },
   "operations": {
     "login": "POST /console/v1/auth/login",

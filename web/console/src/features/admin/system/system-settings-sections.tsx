@@ -1080,6 +1080,52 @@ export function SystemSettingsFormSections({
                 ) : null}
               </Field>
 
+              <Field data-invalid={Boolean(form.formState.errors.models_sync?.vercel_api_url)}>
+                <FieldLabel htmlFor="models_sync_vercel_api_url">
+                  {t(settingsLabels["models_sync.vercel_api_url"])}
+                </FieldLabel>
+                <Input
+                  id="models_sync_vercel_api_url"
+                  type="url"
+                  placeholder="https://ai-gateway.vercel.sh/v1/models"
+                  aria-invalid={Boolean(form.formState.errors.models_sync?.vercel_api_url)}
+                  {...form.register("models_sync.vercel_api_url")}
+                />
+                <FieldDescription>
+                  {t(
+                    "HTTPS URL without credentials or fragments. Default: https://ai-gateway.vercel.sh/v1/models.",
+                  )}
+                </FieldDescription>
+                {form.formState.errors.models_sync?.vercel_api_url ? (
+                  <FieldError>
+                    {errorMessage(form.formState.errors.models_sync.vercel_api_url.message)}
+                  </FieldError>
+                ) : null}
+              </Field>
+
+              <Field data-invalid={Boolean(form.formState.errors.models_sync?.litellm_api_url)}>
+                <FieldLabel htmlFor="models_sync_litellm_api_url">
+                  {t(settingsLabels["models_sync.litellm_api_url"])}
+                </FieldLabel>
+                <Input
+                  id="models_sync_litellm_api_url"
+                  type="url"
+                  placeholder="https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+                  aria-invalid={Boolean(form.formState.errors.models_sync?.litellm_api_url)}
+                  {...form.register("models_sync.litellm_api_url")}
+                />
+                <FieldDescription>
+                  {t(
+                    "HTTPS URL without credentials or fragments. Default: https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json.",
+                  )}
+                </FieldDescription>
+                {form.formState.errors.models_sync?.litellm_api_url ? (
+                  <FieldError>
+                    {errorMessage(form.formState.errors.models_sync.litellm_api_url.message)}
+                  </FieldError>
+                ) : null}
+              </Field>
+
               <div className="grid gap-4 md:grid-cols-2">
                 <Field
                   data-invalid={Boolean(form.formState.errors.models_sync?.request_timeout_seconds)}

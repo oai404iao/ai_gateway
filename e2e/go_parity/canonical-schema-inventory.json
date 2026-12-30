@@ -516,11 +516,13 @@
   "models": {
     "checks": [
       "models_advanced_billing_object",
+      "models_billing_mode_check",
       "models_cache_write_unit_price_check",
       "models_cached_input_unit_price_check",
       "models_currency_usd_only",
       "models_deleted_actor_check",
       "models_deleted_state_check",
+      "models_flat_unit_price_check",
       "models_input_unit_price_check",
       "models_output_unit_price_check",
       "models_price_unit_tokens_check",
@@ -545,7 +547,9 @@
       "updated_at",
       "advanced_billing",
       "deleted_at",
-      "deleted_by"
+      "deleted_by",
+      "billing_mode",
+      "flat_unit_price"
     ],
     "constraints": [
       "models_deleted_by_fkey",
@@ -570,7 +574,9 @@
       "provider_name": "varchar",
       "source_model_id": "varchar",
       "source_payload": "jsonb",
-      "updated_at": "timestamptz"
+      "updated_at": "timestamptz",
+      "billing_mode": "text",
+      "flat_unit_price": "numeric"
     }
   },
   "oauth_credentials": {
@@ -857,6 +863,8 @@
   "request_logs": {
     "checks": [
       "request_logs_api_operation_format_check",
+      "request_logs_billable_units_check",
+      "request_logs_billing_mode_check",
       "request_logs_cache_write_tokens_check",
       "request_logs_cache_write_unit_price_check",
       "request_logs_cached_input_tokens_check",
@@ -870,6 +878,7 @@
       "request_logs_currency_usd_only",
       "request_logs_delivery_outcome_check",
       "request_logs_failed_cancelled_zero_cost_check",
+      "request_logs_flat_unit_price_check",
       "request_logs_input_tokens_check",
       "request_logs_input_unit_price_check",
       "request_logs_outcome_check",
@@ -943,7 +952,10 @@
       "calculated_amount",
       "client_kind",
       "session_source",
-      "session_id"
+      "session_id",
+      "billing_mode",
+      "flat_unit_price",
+      "billable_units"
     ],
     "constraints": [
       "request_logs_api_key_id_fkey",
@@ -1009,11 +1021,16 @@
       "upstream_outcome": "text",
       "upstream_status_code": "int4",
       "usage_state": "text",
-      "user_id": "uuid"
+      "user_id": "uuid",
+      "billing_mode": "text",
+      "flat_unit_price": "numeric",
+      "billable_units": "numeric"
     }
   },
   "request_metering_facts": {
     "checks": [
+      "request_metering_facts_billable_units_check",
+      "request_metering_facts_billing_mode_check",
       "request_metering_facts_cache_write_unit_price_check",
       "request_metering_facts_cached_input_unit_price_check",
       "request_metering_facts_calculated_amount_check",
@@ -1027,6 +1044,7 @@
       "request_metering_facts_cost_amount_check",
       "request_metering_facts_currency_check",
       "request_metering_facts_delivery_outcome_check",
+      "request_metering_facts_flat_unit_price_check",
       "request_metering_facts_input_tokens_check",
       "request_metering_facts_input_unit_price_check",
       "request_metering_facts_outcome_check",
@@ -1081,7 +1099,10 @@
       "upstream_status_code",
       "calculated_amount",
       "billing_version",
-      "terminal_digest"
+      "terminal_digest",
+      "billing_mode",
+      "flat_unit_price",
+      "billable_units"
     ],
     "constraints": [
       "request_metering_facts_api_key_id_fkey",
@@ -1132,7 +1153,10 @@
       "usage_state": "text",
       "user_id": "uuid",
       "billing_version": "int4",
-      "terminal_digest": "bytea"
+      "terminal_digest": "bytea",
+      "billing_mode": "text",
+      "flat_unit_price": "numeric",
+      "billable_units": "numeric"
     }
   },
   "request_settlements": {

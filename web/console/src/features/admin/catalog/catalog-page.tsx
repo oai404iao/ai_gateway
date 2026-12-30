@@ -13,11 +13,17 @@ import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
 import { useApplyCatalogModels, useModelSyncPreview } from "@/features/admin/api";
-import type { ModelSyncPreviewModel, ModelSyncSelection } from "@/api/types";
+import type { ModelSyncPreviewModel, ModelSyncSelection, ModelSyncSource } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { formatDateTime } from "@/lib/dates";
 import { formatInteger, formatMultiplier, formatUsd, formatUsdAmount } from "@/lib/formatters";
 import { formatPricingTokens } from "@/features/admin/models/pricing-tokens";
+import {
+  billingModeLabel,
+  billingModeUnitLabel,
+  MODEL_SYNC_SOURCES,
+  normalizeBillingMode,
+} from "@/features/admin/models/billing-mode";
 import { useI18n } from "@/app/i18n";
 
 function actionVariant(action: ModelSyncPreviewModel["action"]) {
@@ -108,6 +114,7 @@ function BillingDetails({ model }: { model: ModelSyncPreviewModel }) {
 export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
   const preview = useModelSyncPreview();
   const applyCatalogModels = useApplyCatalogModels();
+  const [source, setSource] = useState<ModelSyncSource>("models.dev");
   const [providerIds, setProviderIds] = useState("");
   const [selected, setSelected] = useState<Set<ModelSyncPreviewModel>>(new Set());
   const [search, setSearch] = useState("");
@@ -133,10 +140,20 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
     setPage(1);
   };
 
+  const selectSource = (next: ModelSyncSource) => {
+    if (next === source) return;
+    setSource(next);
+    preview.reset();
+    setSelected(new Set());
+    setSearch("");
+    setPage(1);
+  };
+
   const fetchPreview = async () => {
     setPage(1);
     try {
       await preview.mutateAsync({
+        source,
         provider_ids: providerIds
           .split(/[,\s]+/)
           .map((item) => item.trim())
@@ -155,7 +172,7 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
       ({ provider_id, model_id, preview_token }) => ({ provider_id, model_id, preview_token }),
     );
     try {
-      const result = await applyCatalogModels.mutateAsync({ selections });
+      const result = await applyCatalogModels.mutateAsync({ source, selections });
       toast.success(
         t("Imported {imported}, updated {updated} model billing configuration(s).", {
           imported: result.imported_count,
@@ -213,13 +230,27 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
     { key: "provider", header: t("Provider"), render: (model) => model.provider_name },
     {
       key: "input",
-      header: t("Input price"),
-      render: (model) => (
-        <div className="flex flex-col items-start gap-1">
-          <span className="tabular-nums">{formatUsd(model.input_unit_price)}</span>
-          <BillingDetails model={model} />
-        </div>
-      ),
+      header: t("Price"),
+      render: (model) => {
+        const mode = normalizeBillingMode(model.billing_mode);
+        if (mode !== "token") {
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <div className="flex items-center gap-1.5">
+                <Badge variant="secondary">{t(billingModeLabel(mode))}</Badge>
+                <span className="tabular-nums">{formatUsd(model.flat_unit_price ?? "0")}</span>
+              </div>
+              <span className="text-xs text-muted-foreground">{t(billingModeUnitLabel(mode))}</span>
+            </div>
+          );
+        }
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <span className="tabular-nums">{formatUsd(model.input_unit_price)}</span>
+            <BillingDetails model={model} />
+          </div>
+        );
+      },
     },
     {
       key: "tiers",
@@ -256,10 +287,25 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
       <PageHeader embedded={embedded} title={t("Price sync")} />
       <Card>
         <CardHeader>
-          <CardTitle>models.dev</CardTitle>
+          <CardTitle>{t("Catalog source")}</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4">
+            <div role="group" aria-label={t("Catalog source")} className="flex flex-wrap gap-2">
+              {MODEL_SYNC_SOURCES.map((option) => (
+                <Button
+                  key={option.id}
+                  type="button"
+                  size="sm"
+                  variant={source === option.id ? "default" : "outline"}
+                  aria-pressed={source === option.id}
+                  disabled={preview.isPending || applyCatalogModels.isPending}
+                  onClick={() => selectSource(option.id)}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="providers">{t("Provider ids (optional)")}</FieldLabel>

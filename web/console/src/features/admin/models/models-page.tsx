@@ -16,6 +16,7 @@ import { CatalogPage } from "@/features/admin/catalog/catalog-page";
 import type { ControlPlaneModel } from "@/api/types";
 import { formatUsdAmount } from "@/lib/formatters";
 import { formatPricingTokens } from "./pricing-tokens";
+import { billingModeUnitLabel, normalizeBillingMode } from "./billing-mode";
 import { ServiceTierBadges } from "./service-tier-badges";
 import { ModelWorkspaceEditor } from "./model-workspace-drawer";
 
@@ -82,6 +83,15 @@ export function ModelsPage() {
       basis: 10,
       className: "tabular-nums",
       render: (model) => {
+        const mode = normalizeBillingMode(model.billing_mode);
+        if (mode !== "token") {
+          return (
+            <div className="flex flex-col gap-0.5 text-xs">
+              <span className="text-muted-foreground">{t(billingModeUnitLabel(mode))}</span>
+              <span>{formatUsdAmount(model.flat_unit_price ?? "0")}</span>
+            </div>
+          );
+        }
         const tokens = formatPricingTokens(model.price_unit_tokens);
         return (
           <div className="flex flex-col gap-0.5 text-xs">
