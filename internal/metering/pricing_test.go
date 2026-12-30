@@ -55,7 +55,6 @@ func TestPricingApplyCodexUsesRequestedServiceTier(t *testing.T) {
 	}
 }
 
-
 func TestApplyNonTokenModes(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	base := func(mode, flat string) Pricing {

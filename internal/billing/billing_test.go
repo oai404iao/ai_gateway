@@ -293,7 +293,6 @@ func TestExactBoundaries(t *testing.T) {
 	}
 }
 
-
 func TestNonTokenBillingModes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
