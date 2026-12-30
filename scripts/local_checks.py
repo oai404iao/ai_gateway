@@ -108,7 +108,7 @@ def selection(files):
                 return None
             if name.endswith('_test.go'):
                 source = path.read_text()
-                if '.Skip' in source or 'testutil.Postgres' in source:
+                if re.search(r'\.\s*Skip(?:f|Now)?\b', source) or 'testutil.Postgres' in source:
                     return None
             elif domain not in ('transform', 'transport'):
                 return None
