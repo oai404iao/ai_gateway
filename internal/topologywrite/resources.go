@@ -13,6 +13,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/clientinfo"
 	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/transform"
 )
@@ -24,13 +25,13 @@ type group struct {
 
 type access struct {
 	group
-	LegacyProxy *string `json:"proxy_id"`
-	Provider    string  `json:"provider_kind"`
-	Transport   *string `json:"transport_kind"`
-	Base        string  `json:"base_url"`
-	Connect     *int32  `json:"connect_timeout_ms"`
-	Head        *int32  `json:"response_header_timeout_ms"`
-	Idle        *int32  `json:"stream_idle_timeout_ms"`
+	LegacyProxy     *string         `json:"proxy_id"`
+	LegacyTransport json.RawMessage `json:"transport_kind"`
+	Provider        string          `json:"provider_kind"`
+	Base            string          `json:"base_url"`
+	Connect         *int32          `json:"connect_timeout_ms"`
+	Head            *int32          `json:"response_header_timeout_ms"`
+	Idle            *int32          `json:"stream_idle_timeout_ms"`
 }
 
 type channel struct {
@@ -72,17 +73,21 @@ func (x *mutation) write(b []byte) error {
 		}
 		return x.save("name,enabled", strings.TrimSpace(g.Name), *g.Enabled)
 	case "upstream_accesses":
-		transport, provider := "go", ""
-		if x.action == "update" {
-			if err := x.tx.QueryRowContext(x.ctx, `SELECT provider_kind,transport_kind FROM upstream_accesses WHERE id=$1`, x.id).Scan(&provider, &transport); err != nil {
+		var a access
+		// Older Consoles send proxy_id:null and the default transport. Never
+		// silently discard a credential-level override.
+		if !consolehttp.Decode(b, &a) || a.LegacyProxy != nil || a.Enabled == nil {
+			return invalid
+		}
+		if a.LegacyTransport != nil {
+			cfg, err := routing.LoadPolicy(x.ctx, x.tx)
+			if err != nil {
 				return err
 			}
-		}
-		a := access{Transport: &transport}
-		// Older Consoles always send proxy_id:null. A real binding must be
-		// edited on the credential, never silently discarded here.
-		if !consolehttp.Decode(b, &a) || a.LegacyProxy != nil || a.Enabled == nil || a.Transport == nil || (*a.Transport != "go" && *a.Transport != "rust") {
-			return invalid
+			var kind string
+			if json.Unmarshal(a.LegacyTransport, &kind) != nil || kind != cfg.Upstream.DefaultTransport {
+				return invalid
+			}
 		}
 		if _, ok := builtin.From(x.ctx).Lookup(a.Provider); !ok {
 			return invalid
@@ -93,6 +98,10 @@ func (x *mutation) write(b []byte) error {
 		}
 		a.Base = base
 		if x.action == "update" {
+			var provider string
+			if err := x.tx.QueryRowContext(x.ctx, `SELECT provider_kind FROM upstream_accesses WHERE id=$1`, x.id).Scan(&provider); err != nil {
+				return err
+			}
 			if provider != a.Provider {
 				return invalid
 			}
@@ -115,7 +124,7 @@ func (x *mutation) write(b []byte) error {
 				return err
 			}
 		}
-		return x.save("name,enabled,provider_kind,transport_kind,base_url,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,revision", strings.TrimSpace(a.Name), *a.Enabled, a.Provider, *a.Transport, a.Base, a.Connect, a.Head, a.Idle, uuid.NewString())
+		return x.save("name,enabled,provider_kind,base_url,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,revision", strings.TrimSpace(a.Name), *a.Enabled, a.Provider, a.Base, a.Connect, a.Head, a.Idle, uuid.NewString())
 	case "upstream_channels":
 		c := channel{AllowExtraCredits: new(bool)}
 		if x.action == "create" {

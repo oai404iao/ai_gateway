@@ -1,15 +1,95 @@
 package discovery
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/provider/codex"
 	"github.com/oai404iao/ai_gateway/internal/testutil"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
+
+type rotatingAccount struct {
+	codex.Provider
+	rotate func()
+}
+
+func (p rotatingAccount) DefaultSettings() json.RawMessage {
+	p.rotate()
+	return p.Provider.DefaultSettings()
+}
+
+func TestDiscoveryTransport(t *testing.T) {
+	s := service{db: testutil.SQLite(t), sqlite: true}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const base = "https://models.test"
+	key, account := uuid.NewString(), uuid.NewString()
+	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES(?,'anonymous','general',?)`, uuid.NewString(), base)
+	exec(`INSERT INTO upstream_credentials(id,name,kind,provider_kind,secret,allowed_base_urls,transport_kind) VALUES
+		(?,'key','bearer','general','test',?,'rust'),(?,'account','oauth','codex',NULL,?,'go')`,
+		key, string(encode([]string{base})), account, string(encode([]string{codex.ResponsesBase})))
+	exec(`INSERT INTO oauth_credentials(credential_id,provider_kind,label,user_id,id_token,access_token,refresh_token,last_refreshed_at)
+		VALUES(?,'codex','account','user','fixture','fixture','fixture',ag_now())`, account)
+	s.network.Socket = "/test/transport.sock"
+	var sent []string
+	s.network.Send = func(opts transport.Options, r *http.Request) (*http.Response, error) {
+		if opts.Socket != s.network.Socket || !strings.HasPrefix(opts.PoolScope, "maintenance:") {
+			t.Fatal("wrong transport socket or pool")
+		}
+		sent = append(sent, opts.Kind)
+		body := `{"data":[{"id":"general"}]}`
+		if strings.HasSuffix(r.URL.Path, "/codex/models") {
+			if r.Header.Get("Authorization") == "Bearer rotated" && (opts.Kind != "rust" || opts.Proxy == nil) {
+				t.Fatal("discovery combined a new OAuth token with the old network policy")
+			}
+			body = `{"models":[{"slug":"codex"}]}`
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	ctx := t.Context()
+	check := func(credential any, want string) {
+		t.Helper()
+		sent = nil
+		_, err := s.discover(ctx, encode(object{"api_format": "open_ai_responses", "credential_id": credential, "base_url": base}))
+		if err != nil || !slices.Equal(sent, []string{want}) {
+			t.Fatalf("discover %v: sent %v (%v), want %s", credential, sent, err, want)
+		}
+	}
+	check(nil, "go")
+	check(key, "rust")
+	testutil.SetDefaultTransport(t, s.db, s.sqlite, "rust")
+	check(nil, "rust")
+	// Commit a reauthorization after the credential lookup, before the provider builds its request.
+	registry, err := provider.NewRegistry(rotatingAccount{rotate: sync.OnceFunc(func() {
+		exec(`BEGIN;
+		 INSERT INTO proxies(id,name,proxy_url) VALUES('edcf386e-9553-48a0-a051-89a4f3488a3c','new','http://proxy.test:8080');
+		 UPDATE upstream_credentials SET transport_kind='rust',proxy_id='edcf386e-9553-48a0-a051-89a4f3488a3c',updated_at=ag_now() WHERE kind='oauth';
+		 UPDATE oauth_credentials SET access_token='rotated',updated_at=ag_now(); COMMIT`)
+	})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = provider.WithRegistry(ctx, registry)
+	check(account, "go")
+	check(account, "rust")
+	ctx = t.Context()
+	exec(`UPDATE upstream_credentials SET transport_kind=NULL,updated_at=ag_now()`)
+	check(account, "rust")
+	check(key, "rust")
+}
 
 func TestDiscoverNativeModels(t *testing.T) {
 	s := service{db: testutil.SQLite(t), sqlite: true}

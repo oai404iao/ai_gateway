@@ -1,4 +1,4 @@
-import { useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { DecimalInput } from "@/components/shared/decimal-field";
 import {
   Select,
   SelectContent,
@@ -148,11 +148,17 @@ export function CapabilityBatchDialog({
             ))}
             <Field data-invalid={Boolean(form.formState.errors.billing_multiplier)}>
               <FieldLabel htmlFor="batch-multiplier">{t("Billing multiplier")}</FieldLabel>
-              <Input
-                id="batch-multiplier"
-                placeholder={t("Unchanged")}
-                aria-invalid={Boolean(form.formState.errors.billing_multiplier)}
-                {...form.register("billing_multiplier")}
+              <Controller
+                control={form.control}
+                name="billing_multiplier"
+                render={({ field, fieldState }) => (
+                  <DecimalInput
+                    id="batch-multiplier"
+                    placeholder={t("Unchanged")}
+                    aria-invalid={fieldState.invalid}
+                    {...field}
+                  />
+                )}
               />
               <FieldError>
                 {form.formState.errors.billing_multiplier?.message &&

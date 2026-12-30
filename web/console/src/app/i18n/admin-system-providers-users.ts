@@ -6,7 +6,7 @@ export const adminSystemProvidersUsersZhCN = {
   "Changes apply to new requests once published.": "变更发布后对新请求生效。",
   "Operation details": "操作详情",
   "No channel groups with quota-enabled channels are configured.": "尚无支持额度查询的渠道组。",
-  "Upstream timeouts": "上游超时",
+  "Transport and timeouts": "上游传输与超时",
   "Retries and health": "重试与健康",
   "Runtime maintenance": "运行维护",
   "System settings navigation": "系统设置导航",

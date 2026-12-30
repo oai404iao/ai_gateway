@@ -1,5 +1,6 @@
 import { authLabels } from "./credential-helpers";
 import { CredentialQuotaPanel } from "../quota/credential-quota";
+import { TransportLabel } from "../transport-field";
 import { Pencil, RefreshCw, Trash2 } from "lucide-react";
 import type { ProviderView, OAuthCredentialView } from "@/api/types";
 import type { Column } from "@/components/shared/resource-table";
@@ -132,6 +133,12 @@ export function buildOAuthCredentialColumns({
           </p>
         </>
       ),
+    },
+    {
+      key: "transport",
+      header: t("Transport"),
+      className: "align-top text-sm",
+      render: (credential) => <TransportLabel value={credential.transport_kind} />,
     },
     {
       key: "proxy",

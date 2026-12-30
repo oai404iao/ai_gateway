@@ -3511,6 +3511,11 @@ components:
     TransportKind:
       type: string
       enum: [go, rust]
+    CredentialTransport:
+      type: string
+      nullable: true
+      enum: [go, rust, null]
+      description: Overrides upstream.default_transport for forwarding, probes and maintenance. Null inherits the system default.
     CredentialKinds:
       type: array
       items: { type: string, enum: [bearer, header, oauth] }
@@ -3747,14 +3752,15 @@ components:
 
     SystemUpstreamSettings:
       type: object
+      description: default_transport applies to anonymous channels and credentials without an explicit override. It also applies before a credential is known, unless the OAuth flow or import specifies a transport.
       additionalProperties: false
       required:
         [connect_timeout_seconds, response_header_timeout_seconds,
          images_response_header_timeout_seconds,
          standalone_web_search_response_header_timeout_seconds,
-         stream_idle_timeout_seconds, maintenance_transport]
+         stream_idle_timeout_seconds, default_transport]
       properties:
-        maintenance_transport: { $ref: "#/components/schemas/TransportKind" }
+        default_transport: { $ref: "#/components/schemas/TransportKind" }
         connect_timeout_seconds: { type: integer, format: int64, minimum: 1 }
         response_header_timeout_seconds: { type: integer, format: int64, minimum: 1 }
         images_response_header_timeout_seconds:
@@ -4842,12 +4848,11 @@ components:
 
     UpstreamAccessView:
       type: object
-      required: [id, name, provider_kind, transport_kind, base_url, connect_timeout_ms, response_header_timeout_ms, stream_idle_timeout_ms, enabled, revision, created_at, updated_at, deleted_at]
+      required: [id, name, provider_kind, base_url, connect_timeout_ms, response_header_timeout_ms, stream_idle_timeout_ms, enabled, revision, created_at, updated_at, deleted_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         provider_kind: { $ref: "#/components/schemas/ProviderKind" }
-        transport_kind: { $ref: "#/components/schemas/TransportKind" }
         base_url: { type: string }
         connect_timeout_ms: { type: integer, minimum: 1, nullable: true }
         response_header_timeout_ms: { type: integer, minimum: 1, nullable: true }
@@ -4859,7 +4864,7 @@ components:
         deleted_at: { type: string, format: date-time, nullable: true }
 
     UpstreamAccessInput:
-      description: Omitting transport_kind selects go on creation and preserves the current transport on update. Null and unsupported values are rejected.
+      description: Configure the transport on the credential or use the system default.
       type: object
       additionalProperties: false
       required: [name, provider_kind, base_url, enabled]
@@ -4872,7 +4877,10 @@ components:
           enum: [null]
           deprecated: true
           description: Legacy clients may send null. Configure the upstream proxy on the credential.
-        transport_kind: { $ref: "#/components/schemas/TransportKind" }
+        transport_kind:
+          allOf: [{ $ref: "#/components/schemas/TransportKind" }]
+          deprecated: true
+          description: Legacy clients may send the current system default only. This field is not stored on the access.
         base_url: { type: string, minLength: 1 }
         connect_timeout_ms: { type: integer, minimum: 1, nullable: true }
         response_header_timeout_ms: { type: integer, minimum: 1, nullable: true }
@@ -5108,7 +5116,7 @@ components:
 
     UpstreamCredentialView:
       type: object
-      required: [quota_threshold_percent, session_identity_mapping_enabled, id, name, provider_kind, kind, header_name, allowed_base_urls, proxy_id, enabled, provider_managed, channel_ids, created_at, updated_at]
+      required: [quota_threshold_percent, session_identity_mapping_enabled, id, name, provider_kind, kind, header_name, allowed_base_urls, proxy_id, transport_kind, enabled, provider_managed, channel_ids, created_at, updated_at]
       properties:
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         session_identity_mapping_enabled: { type: boolean }
@@ -5119,6 +5127,7 @@ components:
         header_name: { type: string, nullable: true }
         allowed_base_urls: { type: array, items: { type: string } }
         proxy_id: { type: string, format: uuid, nullable: true }
+        transport_kind: { $ref: "#/components/schemas/CredentialTransport" }
         enabled: { type: boolean }
         provider_managed: { type: boolean }
         channel_ids: { type: array, items: { type: string, format: uuid } }
@@ -5135,6 +5144,7 @@ components:
 
     UpstreamCredentialInput:
       type: object
+      description: Omit transport_kind to inherit on creation or preserve the current choice on update. Send null to restore inheritance.
       additionalProperties: false
       required: [name, kind, allowed_base_urls, enabled]
       properties:
@@ -5149,6 +5159,7 @@ components:
           description: Immutable provider identity, independent of authentication material. OAuth credentials use the managed workflow.
         header_name: { type: string, nullable: true }
         proxy_id: { type: string, format: uuid, nullable: true }
+        transport_kind: { $ref: "#/components/schemas/CredentialTransport" }
         secret:
           type: string
           minLength: 1
@@ -5312,7 +5323,7 @@ components:
         [provider_kind, id, channel_ids, label, email, account_id, user_id, plan_type, is_fedramp,
          access_token_expires_at, last_refreshed_at, quota_threshold_percent, session_identity_mapping_enabled,
          auth_status, last_error_code,
-         last_error_summary, proxy_id, enabled, available_models,
+         last_error_summary, proxy_id, transport_kind, enabled, available_models,
          created_at, updated_at]
       properties:
         provider_kind: { $ref: "#/components/schemas/ProviderKind" }
@@ -5341,6 +5352,7 @@ components:
         last_error_code: { type: string, nullable: true }
         last_error_summary: { type: string, nullable: true }
         proxy_id: { type: string, format: uuid, nullable: true }
+        transport_kind: { $ref: "#/components/schemas/CredentialTransport" }
         enabled: { type: boolean }
         available_models:
           type: array
@@ -5390,6 +5402,7 @@ components:
 
     OAuthCredentialSettings:
       type: object
+      description: An explicit transport_kind applies to the initial exchange or import and the saved credential. Omitted or null uses the default for that request and preserves a matched credential's override.
       required: [label]
       properties:
         label: { type: string, minLength: 1, maxLength: 100 }
@@ -5398,6 +5411,7 @@ components:
           format: uuid
           nullable: true
           description: Sets the credential proxy for maintenance and forwarding. Omitted or null preserves the proxy of a matched credential. Use the credential update endpoint to unbind it.
+        transport_kind: { $ref: "#/components/schemas/CredentialTransport" }
         quota_threshold_percent:
           type: integer
           minimum: 1
@@ -5533,6 +5547,7 @@ components:
 
     OAuthCredentialExportItem:
       type: object
+      description: Version 4 includes transport_kind and session_identity_mapping_enabled. Version 3 omits both fields.
       required:
         [provider_kind, provider_data, label, email, account_id, user_id, plan_type, is_fedramp, id_token,
          access_token, refresh_token, proxy_key,
@@ -5552,17 +5567,20 @@ components:
         access_token: { type: string }
         refresh_token: { type: string }
         proxy_key: { type: string, format: uuid, nullable: true }
+        transport_kind: { $ref: "#/components/schemas/CredentialTransport" }
         session_identity_mapping_enabled: { type: boolean, description: Included in version 4 bundles. }
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         enabled: { type: boolean }
 
     OAuthCredentialUpdateInput:
       type: object
+      description: Omit transport_kind to preserve the current choice. Send null to restore inheritance.
       required: [label, enabled, proxy_id, quota_threshold_percent]
       properties:
         label: { type: string, minLength: 1, maxLength: 100 }
         enabled: { type: boolean }
         proxy_id: { type: string, format: uuid, nullable: true }
+        transport_kind: { $ref: "#/components/schemas/CredentialTransport" }
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         session_identity_mapping_enabled: { type: boolean }
 

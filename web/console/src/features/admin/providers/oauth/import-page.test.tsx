@@ -65,6 +65,7 @@ describe("OAuthImportPage", () => {
       provider_kind,
       provider_data: { tenant: provider_kind },
       proxy_key: "source-proxy",
+      transport_kind: version === 4 ? (provider_kind === "codex" ? "rust" : null) : undefined,
       session_identity_mapping_enabled: version === 4 ? provider_kind !== "codex" : undefined,
       account_id: null,
       user_id: null,
@@ -81,9 +82,15 @@ describe("OAuthImportPage", () => {
     expect(
       screen.getByRole("combobox", { name: "Bulk proxy assignment" }),
     ).toHaveAccessibleDescription(/all linked channels.*existing credentials keep their proxy/i);
+    expect(screen.getByRole("combobox", { name: "Transport for codex" })).toHaveTextContent(
+      version === 4 ? "Rust" : "System default",
+    );
     await user.click(screen.getByRole("button", { name: "Validate and import selected" }));
     await waitFor(() => expect(submitted).toHaveLength(2));
     expect(submitted.map((item) => item.proxy_id)).toEqual([PROXY.id, PROXY.id]);
+    expect(submitted.map((item) => item.transport_kind)).toEqual(
+      version === 4 ? ["rust", null] : [undefined, undefined],
+    );
     expect(
       submitted.map((item) => [
         item.provider_kind,
@@ -149,12 +156,17 @@ describe("OAuthImportPage", () => {
     expect(screen.getByRole("combobox", { name: "Proxy for cpa@example.test" })).toHaveTextContent(
       PROXY.name,
     );
+    const transport = screen.getByRole("combobox", { name: "Transport for cpa@example.test" });
+    expect(transport).toHaveTextContent("System default");
+    await user.click(transport);
+    await user.click(await screen.findByRole("option", { name: "Go" }));
 
     await user.click(screen.getByRole("button", { name: "Validate and import selected" }));
     await waitFor(() =>
       expect(submitted).toMatchObject({
         label: "cpa@example.test",
         enabled: true,
+        transport_kind: "go",
         proxy_id: PROXY.id,
         quota_threshold_percent: 95,
         account_id: "account-cpa",

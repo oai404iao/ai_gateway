@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
 const liveRows = ` FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id WHERE c.provider_kind=u.provider_kind AND u.kind='oauth' AND c.deleted_at IS NULL AND u.deleted_at IS NULL `
@@ -20,10 +21,24 @@ type settings struct {
 	Threshold                     int     `json:"quota_threshold_percent"`
 	SessionIdentityMappingEnabled *bool   `json:"session_identity_mapping_enabled,omitempty"`
 	Proxy                         *string `json:"proxy_id"`
+	Transport                     *string `json:"transport_kind"`
 }
 
 func (s settings) valid() bool {
-	return s.Label != "" && len(s.Label) <= 100 && strings.IndexFunc(s.Label, unicode.IsControl) < 0 && s.Threshold >= 1 && s.Threshold <= 100 && (s.Proxy == nil || consolehttp.ValidID(*s.Proxy))
+	return s.Label != "" && len(s.Label) <= 100 && strings.IndexFunc(s.Label, unicode.IsControl) < 0 && s.Threshold >= 1 && s.Threshold <= 100 &&
+		(s.Proxy == nil || consolehttp.ValidID(*s.Proxy)) && (s.Transport == nil || transport.ValidKind(*s.Transport))
+}
+
+func (s settings) transportKind() string {
+	if s.Transport == nil {
+		return ""
+	}
+	return *s.Transport
+}
+
+type update struct {
+	settings
+	keepTransport bool
 }
 
 type target struct {
@@ -32,7 +47,7 @@ type target struct {
 }
 
 func (x mutation) change(r *http.Request, op string, raw []byte) ([]string, error) {
-	var change *settings
+	var change *update
 	var items []target
 	if op == "batch" {
 		var in struct {
@@ -60,15 +75,18 @@ func (x mutation) change(r *http.Request, op string, raw []byte) ([]string, erro
 				Threshold                     int             `json:"quota_threshold_percent"`
 				SessionIdentityMappingEnabled *bool           `json:"session_identity_mapping_enabled"`
 				Proxy                         json.RawMessage `json:"proxy_id"`
+				Transport                     json.RawMessage `json:"transport_kind"`
 			}
 			if !parse(raw, &in) || in.Enabled == nil {
 				return nil, invalid
 			}
-			change = &settings{
-				Label:                         strings.TrimSpace(in.Label),
-				Enabled:                       *in.Enabled,
-				Threshold:                     in.Threshold,
-				SessionIdentityMappingEnabled: in.SessionIdentityMappingEnabled,
+			change = &update{keepTransport: in.Transport == nil}
+			change.Label = strings.TrimSpace(in.Label)
+			change.Enabled = *in.Enabled
+			change.Threshold = in.Threshold
+			change.SessionIdentityMappingEnabled = in.SessionIdentityMappingEnabled
+			if !change.keepTransport && json.Unmarshal(in.Transport, &change.Transport) != nil {
+				return nil, invalid
 			}
 			if json.Unmarshal(in.Proxy, &change.Proxy) != nil || !change.valid() {
 				return nil, invalid
@@ -101,7 +119,7 @@ func (x mutation) change(r *http.Request, op string, raw []byte) ([]string, erro
 	return ids, nil
 }
 
-func (x mutation) apply(t target, op string, change *settings) error {
+func (x mutation) apply(t target, op string, change *update) error {
 	lock := " FOR UPDATE OF c,u"
 	if x.sqlite {
 		lock = ""
@@ -110,7 +128,7 @@ func (x mutation) apply(t target, op string, change *settings) error {
 	var beforeMapping bool
 	var rev, kind string
 	var stamp any
-	if err := x.tx.QueryRowContext(x.ctx, `SELECT c.provider_kind,c.label,u.enabled,u.quota_threshold_percent,u.session_identity_mapping_enabled,u.proxy_id,u.revision,c.updated_at`+liveRows+` AND c.credential_id=$1`+lock, t.ID).Scan(&kind, &before.Label, &before.Enabled, &before.Threshold, &beforeMapping, &before.Proxy, &rev, &stamp); err != nil {
+	if err := x.tx.QueryRowContext(x.ctx, `SELECT c.provider_kind,c.label,u.enabled,u.quota_threshold_percent,u.session_identity_mapping_enabled,u.proxy_id,u.transport_kind,u.revision,c.updated_at`+liveRows+` AND c.credential_id=$1`+lock, t.ID).Scan(&kind, &before.Label, &before.Enabled, &before.Threshold, &beforeMapping, &before.Proxy, &before.Transport, &rev, &stamp); err != nil {
 		return err
 	}
 	before.SessionIdentityMappingEnabled = &beforeMapping
@@ -142,7 +160,10 @@ func (x mutation) apply(t target, op string, change *settings) error {
 	}
 	next := before
 	if change != nil {
-		next = *change
+		next = change.settings
+		if change.keepTransport {
+			next.Transport = before.Transport
+		}
 		if next.SessionIdentityMappingEnabled == nil {
 			v := beforeMapping
 			next.SessionIdentityMappingEnabled = &v
@@ -164,7 +185,7 @@ func (x mutation) apply(t target, op string, change *settings) error {
 	if next.Enabled != before.Enabled || nextMapping != beforeMapping || proxyChanged {
 		rev = uuid.NewString()
 	}
-	if err := x.one(`UPDATE upstream_credentials SET name=$1,enabled=$2,revision=$3,quota_threshold_percent=$4,session_identity_mapping_enabled=$5,proxy_id=$6,updated_at=`+x.now+` WHERE id=$7 AND deleted_at IS NULL`, next.Label, next.Enabled, rev, next.Threshold, nextMapping, next.Proxy, t.ID); err != nil {
+	if err := x.one(`UPDATE upstream_credentials SET name=$1,enabled=$2,revision=$3,quota_threshold_percent=$4,session_identity_mapping_enabled=$5,proxy_id=$6,transport_kind=$7,updated_at=`+x.now+` WHERE id=$8 AND deleted_at IS NULL`, next.Label, next.Enabled, rev, next.Threshold, nextMapping, next.Proxy, next.Transport, t.ID); err != nil {
 		return err
 	}
 	return x.audit(t.ID, "update", before, next)

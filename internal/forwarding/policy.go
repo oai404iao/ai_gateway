@@ -43,17 +43,24 @@ type Settings struct {
 		Status  []int `json:"retryable_status_codes"`
 	} `json:"request_retry"`
 	Upstream struct {
-		MaintenanceTransport string `json:"maintenance_transport"`
-		Connect              int    `json:"connect_timeout_seconds"`
-		Head                 int    `json:"response_header_timeout_seconds"`
-		Images               int    `json:"images_response_header_timeout_seconds"`
-		Search               int    `json:"standalone_web_search_response_header_timeout_seconds"`
-		Idle                 int    `json:"stream_idle_timeout_seconds"`
+		DefaultTransport string `json:"default_transport"`
+		Connect          int    `json:"connect_timeout_seconds"`
+		Head             int    `json:"response_header_timeout_seconds"`
+		Images           int    `json:"images_response_header_timeout_seconds"`
+		Search           int    `json:"standalone_web_search_response_header_timeout_seconds"`
+		Idle             int    `json:"stream_idle_timeout_seconds"`
 	} `json:"upstream"`
 	Health struct {
 		Threshold int `json:"connection_failure_threshold"`
 		Cooldown  int `json:"cooldown_seconds"`
 	} `json:"passive_health"`
+}
+
+func (s *Settings) TransportKind(override string) string {
+	if override != "" {
+		return override
+	}
+	return s.Upstream.DefaultTransport
 }
 
 type Diagnostics struct {

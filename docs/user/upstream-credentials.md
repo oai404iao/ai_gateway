@@ -6,8 +6,8 @@
 
 ## 创建并绑定凭证
 
-1. 在「上游凭证 → 通用」创建静态凭证，填写认证方式、密钥、允许的上游 Base URL 和可选的出站代理。订阅账号使用[专用 Codex 流程](codex.md)。
-2. 在「上游接入」配置 Base URL、供应商、传输方式和超时。打开「渠道配置」中的逻辑渠道，选择接入和凭证。无需认证的通用服务可明确选择无凭证，Codex 必须绑定兼容凭证。
+1. 在「上游凭证 → 通用」创建静态凭证，填写认证方式、密钥和允许的上游 Base URL。按需配置出站代理和 [Go/Rust 传输](connector-plugins.md#选择-go-或-rust)。订阅账号使用[专用 Codex 流程](codex.md)。
+2. 在「上游接入」配置 Base URL、供应商和超时。打开「渠道配置」中的逻辑渠道，选择接入和凭证。无需认证的通用服务可明确选择无凭证，Codex 必须绑定兼容凭证。
 3. 按[路由指南](routing.md)添加操作能力、模型候选和 Key 授权。多个渠道共用凭证时仍分别授权；改绑不会把已完成或在途请求的费用转移到另一账号。
 
 出站代理按凭证生效。模型发现、探测和所有引用该凭证的渠道都使用同一出口。无凭证渠道直连。要为不同渠道指定不同出口，请分别配置凭证。
@@ -33,6 +33,6 @@
 
 ## 使用 Console API 自动化
 
-管理员用 `/console/v1/routing/upstream-credentials` 管理通用凭证。创建时提供 `secret`；更新省略表示保留，`null` 或空白值会被拒绝。认证类型不能原地修改。列表不返回密钥，但管理员可在详情读取静态密钥；响应带 `Cache-Control: no-store`。更新和删除均须使用详情的 `ETag` 发送 `If-Match`。
+管理员用 `/console/v1/routing/upstream-credentials` 管理通用凭证。创建时提供 `secret`；更新省略表示保留，`null` 或空白值会被拒绝。认证类型不能原地修改。列表不返回密钥，详情中的 `secret` 为 `null`，响应带 `Cache-Control: no-store`。更新和删除均须使用详情的 `ETag` 发送 `If-Match`。
 
-逻辑渠道和模型发现使用 `credential_id`，不传密钥。Codex 的 OAuth、刷新及显式导出有独立端点。旧版接入请求可继续传 `proxy_id: null`，非空代理 ID 请在凭证上设置。精确请求和响应见 [Console OpenAPI](../openapi/console-v1.yaml)。
+逻辑渠道和模型发现使用 `credential_id`，不传密钥。Codex 的 OAuth、刷新及显式导出有独立端点。旧版接入请求可继续传 `proxy_id: null` 和与系统默认值相同的 `transport_kind`，但这两个字段都不会写入接入。非空代理 ID 和传输覆盖值请在凭证上设置。精确请求和响应见 [Console OpenAPI](../openapi/console-v1.yaml)。

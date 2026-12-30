@@ -29,7 +29,7 @@ Header helper 只在 account ID 非空时发送 chatgpt-account-id。
 
 ## 原生 Bundle
 
-默认导出 `ai-gateway-oauth-credentials` v4。仅备份 Codex 时，可在 `POST /console/v1/routing/upstream-credentials/oauth/export` 指定 `version: 3`，导出 `ai-gateway-codex-credentials`。导入仍支持 v3。版本不符时不创建凭证或代理草稿。Bundle 包含凭证和可选出站代理。v4 还包含会话身份映射开关，不含映射记录。渠道绑定、模型和路由权重由管理员在导入后配置。
+默认导出 `ai-gateway-oauth-credentials` v4。仅备份 Codex 时，可在 `POST /console/v1/routing/upstream-credentials/oauth/export` 指定 `version: 3`，导出 `ai-gateway-codex-credentials`。导入仍支持 v3。版本不符时不创建凭证或代理草稿。Bundle 包含凭证和可选出站代理。v4 还包含会话身份映射开关和凭证的 `transport_kind`，不含映射记录或系统默认传输。渠道绑定、模型和路由权重由管理员在导入后配置。
 
 ## 身份、去重与验证
 
@@ -50,4 +50,4 @@ personal user ID，最后才用相同 Token 检测重复草稿。同一 Business
 - CLIProxyAPI last refresh、expired 和未知扩展不直接成为控制面字段。
 - 代理必须显式检查映射，不通过导入绕过目标范围或凭证校验。
 - 网关只导出自身 Bundle，不生成 CLIProxyAPI/Sub2API 文件，也不承诺无损往返外部产品。
-- 重新导入已匹配的凭证时，省略代理或提交 `null` 会保留原代理。指定其他代理会同时改变维护请求与所有关联渠道的出口。
+- 重新导入时，省略代理或传输方式，或将相应字段设为 `null`，会保留已匹配凭证上的原设置。显式设置会影响导入核验、后续维护和所有关联渠道。新账号未指定传输时使用目标系统的默认值。

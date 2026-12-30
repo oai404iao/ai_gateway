@@ -19,10 +19,11 @@ import (
 var errConflict = errors.New("credential conflict")
 
 type existing struct {
+	networkPolicy
 	id, revision, label, scope string
 	generation                 int64
 	enabled                    bool
-	user, proxy                *string
+	user                       *string
 }
 
 func (h handler) lookup(ctx context.Context, tx *sql.Tx, c credential) (existing, error) {
@@ -33,7 +34,7 @@ func (h handler) lookup(ctx context.Context, tx *sql.Tx, c credential) (existing
 	if h.sqlite {
 		lock = ""
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.credential_id,u.revision,c.label,u.allowed_base_urls,c.refresh_generation,c.user_id,c.email,u.enabled,u.proxy_id
+	rows, err := tx.QueryContext(ctx, `SELECT c.credential_id,u.revision,c.label,u.allowed_base_urls,c.refresh_generation,c.user_id,c.email,u.enabled,u.proxy_id,u.transport_kind
  FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id
  WHERE c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2 AND c.deleted_at IS NULL
  AND u.deleted_at IS NULL AND u.kind='oauth' AND u.provider_kind=c.provider_kind ORDER BY c.credential_id`+lock, c.Identity.Account, c.Kind)
@@ -46,7 +47,7 @@ func (h handler) lookup(ctx context.Context, tx *sql.Tx, c credential) (existing
 	for rows.Next() {
 		var row existing
 		var email *string
-		if err := rows.Scan(&row.id, &row.revision, &row.label, &row.scope, &row.generation, &row.user, &email, &row.enabled, &row.proxy); err != nil {
+		if err := rows.Scan(&row.id, &row.revision, &row.label, &row.scope, &row.generation, &row.user, &email, &row.enabled, &row.Proxy, &row.Transport); err != nil {
 			return existing{}, err
 		}
 		records = append(records, row)
@@ -112,7 +113,10 @@ func (h handler) persist(ctx context.Context, p auth.Principal, flowID string, c
 		}
 	}
 	if c.Proxy == nil {
-		c.Proxy = before.proxy
+		c.Proxy = before.Proxy
+	}
+	if c.Transport == nil {
+		c.Transport = before.Transport
 	}
 	if err = h.save(ctx, tx, c, before, id, flowID); err != nil {
 		return "", "", "", err
@@ -121,10 +125,11 @@ func (h handler) persist(ctx context.Context, p auth.Principal, flowID string, c
 	if action == "update" {
 		previous["label"] = before.label
 		previous["refresh_generation"] = before.generation
-		previous["proxy_id"] = before.proxy
+		previous["proxy_id"] = before.Proxy
+		previous["transport_kind"] = before.Transport
 	}
 	old, _ := json.Marshal(previous)
-	after, _ := json.Marshal(map[string]any{"label": c.Label, "enabled": action == "create" || before.enabled, "provider_kind": c.Kind, "quota_threshold_percent": c.Threshold, "proxy_id": c.Proxy})
+	after, _ := json.Marshal(map[string]any{"label": c.Label, "enabled": action == "create" || before.enabled, "provider_kind": c.Kind, "quota_threshold_percent": c.Threshold, "proxy_id": c.Proxy, "transport_kind": c.Transport})
 	correlation := uuid.NewString()
 	err = audit.Insert(ctx, tx, audit.Entry{
 		Actor:  audit.User(p.UserID, p.Role),
@@ -148,14 +153,14 @@ func (h handler) save(ctx context.Context, tx *sql.Tx, c credential, before exis
 	if before.id == "" {
 		scope, _ := json.Marshal([]string{c.Base})
 		mappingEnabled := c.Kind == "codex"
-		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id) VALUES($1,$2,'oauth',$3,$4,$5,$6,$7)`, id, c.Label, string(scope), c.Kind, c.Threshold, mappingEnabled, c.Proxy); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id,transport_kind) VALUES($1,$2,'oauth',$3,$4,$5,$6,$7,$8)`, id, c.Label, string(scope), c.Kind, c.Threshold, mappingEnabled, c.Proxy, c.Transport); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO oauth_credentials(label,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,provider_kind,account_id,last_refreshed_at)
  VALUES($1,$2,$3,coalesce($4,''),$5,$6,$7,$8,$9,$10,$11,$12,$13,`+h.now()+`)`, append(args, c.Identity.Account)...)
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,revision=$4,updated_at=`+h.now()+` WHERE id=$5 AND revision=$6 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, uuid.NewString(), id, before.revision)
+	res, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,transport_kind=$4,revision=$5,updated_at=`+h.now()+` WHERE id=$6 AND revision=$7 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, c.Transport, uuid.NewString(), id, before.revision)
 	if err != nil {
 		return err
 	}

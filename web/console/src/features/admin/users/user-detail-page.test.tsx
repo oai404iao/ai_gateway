@@ -49,7 +49,7 @@ describe("UserDetailPage", () => {
     renderAppAt(`/admin/users/${managedUser.id}`);
 
     expect(await screen.findByDisplayValue(managedUser.display_name)).toBeInTheDocument();
-    const balance = screen.getByDisplayValue(managedUser.balance_amount);
+    const balance = screen.getByDisplayValue("12.5");
     await user.clear(balance);
     await user.type(balance, "25.5");
     await user.click(screen.getByRole("button", { name: /update balance/i }));

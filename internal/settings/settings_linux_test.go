@@ -190,13 +190,18 @@ func checkSettings(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatalf("diagnostic settings not persisted: %v", err)
 	}
 	cfg, err := routing.LoadPolicy(ctx, db)
-	if err != nil || cfg.Upstream.MaintenanceTransport != "go" {
-		t.Fatal(cfg.Upstream.MaintenanceTransport, err)
+	if err != nil || cfg.Upstream.DefaultTransport != "go" {
+		t.Fatal(cfg.Upstream.DefaultTransport, err)
 	}
 	upstream := values["upstream"].(object)
+	legacy, err := json.Marshal(upstream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("PATCH", "settings/upstream", get(), strings.Replace(string(legacy), "default_transport", "maintenance_transport", 1), 422)
 	setTransport := func(value string, status int) {
 		t.Helper()
-		upstream["maintenance_transport"] = value
+		upstream["default_transport"] = value
 		raw, err := json.Marshal(upstream)
 		if err != nil {
 			t.Fatal(err)
@@ -206,8 +211,8 @@ func checkSettings(t *testing.T, db *sql.DB, sqlite bool) {
 	setTransport("codex", 422)
 	setTransport("rust", 200)
 	cfg, err = routing.LoadPolicy(ctx, db)
-	if err != nil || cfg.Upstream.MaintenanceTransport != "rust" || rt.Current().Settings.Upstream.MaintenanceTransport != cfg.Upstream.MaintenanceTransport {
-		t.Fatal(cfg.Upstream.MaintenanceTransport, err)
+	if err != nil || cfg.Upstream.DefaultTransport != "rust" || rt.Current().Settings.Upstream.DefaultTransport != cfg.Upstream.DefaultTransport {
+		t.Fatal(cfg.Upstream.DefaultTransport, err)
 	}
 	if sqlite {
 		old := get()

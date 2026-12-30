@@ -47,23 +47,26 @@ type Network struct {
 	Socket string
 	Send   func(transport.Options, *http.Request) (*http.Response, error)
 }
-type sender struct {
+
+type Sender struct {
 	network Network
 	options transport.Options
 	target  *url.URL
 }
 
-func (n Network) Open(ctx context.Context, db *sql.DB, p *routing.Proxy, base string) (http.RoundTripper, error) {
+func (s *Sender) TransportKind() string { return s.options.Kind }
+
+func (n Network) Open(ctx context.Context, db *sql.DB, p *routing.Proxy, base, override string) (*Sender, error) {
 	cfg, err := routing.LoadPolicy(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	return n.OpenWithTimeouts(p, base, cfg.Upstream.MaintenanceTransport, time.Duration(cfg.Upstream.Connect)*time.Second, time.Duration(cfg.Upstream.Head)*time.Second)
+	return n.OpenWithTimeouts(p, base, cfg.TransportKind(override), time.Duration(cfg.Upstream.Connect)*time.Second, time.Duration(cfg.Upstream.Head)*time.Second)
 }
 
-func (n Network) OpenWithTimeouts(p *routing.Proxy, base, kind string, connect, head time.Duration) (http.RoundTripper, error) {
+func (n Network) OpenWithTimeouts(p *routing.Proxy, base, kind string, connect, head time.Duration) (*Sender, error) {
 	normal, err := target.NormalizeBase(base)
-	if err != nil || normal != strings.TrimRight(base, "/") {
+	if err != nil || normal != strings.TrimRight(base, "/") || !transport.ValidKind(kind) {
 		return nil, provider.ErrInvalid
 	}
 	u, err := url.Parse(normal)
@@ -77,9 +80,10 @@ func (n Network) OpenWithTimeouts(p *routing.Proxy, base, kind string, connect, 
 			return nil, provider.ErrInvalid
 		}
 	}
-	return sender{n, opts, u}, nil
+	return &Sender{n, opts, u}, nil
 }
-func (s sender) RoundTrip(r *http.Request) (*http.Response, error) {
+
+func (s *Sender) RoundTrip(r *http.Request) (*http.Response, error) {
 	u := r.URL
 	if u == nil || u.Opaque != "" || r.RequestURI != "" || !boundPath(u.Path, s.target.Path) || u.Scheme != s.target.Scheme || u.Host != s.target.Host || r.Host != u.Host || u.User != nil || u.Fragment != "" || (r.Method != "POST" && r.Method != "GET") {
 		if r.Body != nil {

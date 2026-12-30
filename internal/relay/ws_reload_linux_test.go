@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"github.com/oai404iao/ai_gateway/internal/provider/codex"
 	"github.com/oai404iao/ai_gateway/internal/relay"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 type wsCreate struct {
@@ -354,13 +355,29 @@ func TestWSReloadProxy(t *testing.T) {
 	}
 }
 
+func TestWSReloadTransport(t *testing.T) {
+	t.Parallel()
+	f := newWSReload(t, publicationService)
+	original := f.s.Runtime.View().Settings.Upstream.DefaultTransport
+	other := map[string]string{"go": "rust", "rust": "go"}[original]
+	f.turn(t, "", 1, 1, .006)
+	testutil.SetDefaultTransport(t, f.s.DB, f.s.SQLite, other)
+	check(t, f.s.Publish(f.ctx))
+	f.missing(t, "resp1")
+	publishChange(t, f.s, `UPDATE upstream_credentials SET transport_kind='`+original+`',updated_at=ag_now()`)
+	f.turn(t, "", 2, 2, .006)
+	testutil.SetDefaultTransport(t, f.s.DB, f.s.SQLite, original)
+	check(t, f.s.Publish(f.ctx))
+	f.turn(t, "resp2", 2, 3, .006)
+}
+
 func TestWSReloadOAuth(t *testing.T) {
 	t.Parallel()
 	f := newWSReload(t, func(t *testing.T, base string) *relay.Service {
 		s := fixtureService(t, t.Context(), base, "codex", `{"account_id":"mock-account"}`, true, nil)
 		s.TransportSocket = os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")
 		if s.TransportSocket != "" {
-			_, err := s.DB.Exec(`UPDATE upstream_accesses SET transport_kind='rust',updated_at=ag_now()`)
+			_, err := s.DB.Exec(`UPDATE upstream_credentials SET transport_kind='rust',updated_at=ag_now()`)
 			check(t, err)
 		}
 		return s

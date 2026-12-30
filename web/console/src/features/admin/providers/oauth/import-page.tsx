@@ -1,5 +1,6 @@
 import { NO_PROXY } from "./credential-helpers";
 import { ProxyImpact } from "./credential-fields";
+import { TransportField } from "../transport-field";
 import { useProviders } from "../api";
 import type { ProviderView } from "@/api/types";
 import { useParams } from "react-router";
@@ -280,6 +281,7 @@ function ImportForm({
         label: target.label.trim(),
         enabled: target.enabled,
         session_identity_mapping_enabled: target.session_identity_mapping_enabled,
+        transport_kind: target.transport_kind,
         proxy_id: target.proxy_id || null,
         quota_threshold_percent: Number(target.quota_threshold_percent),
         access_token: target.access_token.trim(),
@@ -497,6 +499,11 @@ function ImportForm({
           <Card>
             <CardHeader>
               <CardTitle>{t("2. Review credentials")}</CardTitle>
+              <CardDescription>
+                {t(
+                  "With System default, authorization and validation use the system setting. New credentials inherit it. Existing credentials keep their transport.",
+                )}
+              </CardDescription>
               <CardDescription id={proxyImpactId}>
                 <ProxyImpact />
               </CardDescription>
@@ -615,6 +622,23 @@ function ImportForm({
                           </>
                         );
                       },
+                    },
+                    {
+                      key: "transport",
+                      header: t("Transport"),
+                      className: "min-w-44 align-top",
+                      render: (credential) => (
+                        <TransportField
+                          inline
+                          allowDefault
+                          label={t("Transport for {label}", { label: credential.label })}
+                          value={credential.transport_kind ?? null}
+                          disabled={importing || credential.status === "imported"}
+                          onChange={(transport_kind) =>
+                            patchCredential(credential.id, { transport_kind })
+                          }
+                        />
+                      ),
                     },
                     {
                       key: "proxy",

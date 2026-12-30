@@ -81,7 +81,7 @@ describe("upstream credential management", () => {
     expect(await screen.findByText("0 USD")).toBeVisible();
     expect(screen.getByText("Unknown pts")).toBeVisible();
     expect(screen.getByText("Unlimited")).toBeVisible();
-    expect(screen.getByText("0.00 Codex Credits")).toBeVisible();
+    expect(screen.getByText("0 Codex Credits")).toBeVisible();
     expect(screen.getByText("Credits enabled · Unlimited")).toBeVisible();
     expect(screen.getByText("Extra Credits · exhausted")).toBeVisible();
     expect(screen.queryByText(/Credits available/)).not.toBeInTheDocument();
@@ -103,9 +103,12 @@ describe("upstream credential management", () => {
     await user.click(screen.getByRole("combobox", { name: "Provider" }));
     expect(screen.queryByRole("option", { name: /codex/i })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "General" }));
+    await user.click(screen.getByRole("combobox", { name: "Transport" }));
+    await user.click(await screen.findByRole("option", { name: "Rust" }));
     await user.click(screen.getByRole("button", { name: "Save credential" }));
     await waitFor(() => expect(submitted?.provider_kind).toBe("general"));
     expect(submitted?.kind).toBe("bearer");
+    expect(submitted?.transport_kind).toBe("rust");
   });
   it("creates a scoped credential without reselecting the default authentication type", async () => {
     let submitted: UpstreamCredentialInput | undefined;
@@ -121,6 +124,7 @@ describe("upstream credential management", () => {
     const user = userEvent.setup();
     renderAt("new");
     await user.type(await screen.findByLabelText("Name"), "Reusable identity");
+    expect(screen.getByRole("combobox", { name: "Transport" })).toHaveTextContent("System default");
     await user.type(screen.getByLabelText("Credential secret"), "test-new-secret");
     await user.type(screen.getByLabelText("Allowed Base URLs"), "https://api.example.test");
     await user.click(screen.getByRole("button", { name: "Save credential" }));
@@ -132,6 +136,7 @@ describe("upstream credential management", () => {
         header_name: null,
         secret: "test-new-secret",
         allowed_base_urls: ["https://api.example.test"],
+        transport_kind: null,
         proxy_id: null,
         enabled: true,
         session_identity_mapping_enabled: false,
@@ -152,6 +157,8 @@ describe("upstream credential management", () => {
     );
     const user = userEvent.setup();
     renderAt("?provider=general");
+    expect(await screen.findByRole("columnheader", { name: "Transport" })).toBeVisible();
+    expect(screen.getByRole("cell", { name: "System default" })).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "New credential" }));
     expect(await screen.findByRole("combobox", { name: "Provider" })).toHaveTextContent(/general/i);
     await user.type(screen.getByLabelText("Name"), "Scoped to provider");
@@ -179,6 +186,12 @@ describe("upstream credential management", () => {
     const submitted: UpstreamCredentialInput[] = [];
     let ifMatch: string | null = null;
     server.use(
+      http.get("/console/v1/routing/upstream-credentials/:id", () =>
+        HttpResponse.json(
+          { ...UPSTREAM_CREDENTIAL_DETAIL, transport_kind: "rust" },
+          { headers: { ETag: `"${UPSTREAM_CREDENTIAL.updated_at}"` } },
+        ),
+      ),
       http.put("/console/v1/routing/upstream-credentials/:id", async ({ request }) => {
         submitted.push((await request.json()) as UpstreamCredentialInput);
         ifMatch = request.headers.get("if-match");
@@ -191,17 +204,23 @@ describe("upstream credential management", () => {
       expect(screen.getByLabelText("Name")).toHaveValue(UPSTREAM_CREDENTIAL.name),
     );
     expect(screen.getByLabelText("Credential secret")).toHaveValue("");
+    const transport = screen.getByRole("combobox", { name: "Transport" });
+    expect(transport).toHaveTextContent("Rust");
     expect(screen.getByRole("button", { name: "Delete credential" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Save credential" }));
     await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0].transport_kind).toBe("rust");
     expect(submitted[0]).not.toHaveProperty("secret");
     expect(ifMatch).toBe(`"${UPSTREAM_CREDENTIAL.updated_at}"`);
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Save credential" })).toBeEnabled(),
     );
     await user.type(screen.getByLabelText("Credential secret"), "rotated-test-secret");
+    await user.click(transport);
+    await user.click(await screen.findByRole("option", { name: "System default" }));
     await user.click(screen.getByRole("button", { name: "Save credential" }));
     await waitFor(() => expect(submitted[1]?.secret).toBe("rotated-test-secret"));
+    expect(submitted[1].transport_kind).toBeNull();
   });
 
   it("reloads a conflicting credential edit", async () => {
@@ -209,6 +228,7 @@ describe("upstream credential management", () => {
     const editedElsewhere = {
       ...UPSTREAM_CREDENTIAL_DETAIL,
       name: "New upstream identity",
+      transport_kind: "go",
       updated_at: "2026-08-02T00:00:00Z",
     };
     const path = `/console/v1/routing/upstream-credentials/${UPSTREAM_CREDENTIAL.id}`;
@@ -240,6 +260,7 @@ describe("upstream credential management", () => {
       ),
     ).toBeInTheDocument();
     expect(await screen.findByDisplayValue(editedElsewhere.name)).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Transport" })).toHaveTextContent("Go");
     expect(writes).toEqual([
       {
         ifMatch: `"${UPSTREAM_CREDENTIAL.updated_at}"`,
@@ -275,7 +296,8 @@ describe("upstream credential management", () => {
                 unit: { kind: "credit", credit_id: "codex" },
                 used: "1.2300",
                 capacity: "1.2300",
-                remaining_percent: "0",
+                remaining: "0.0000",
+                remaining_percent: "0.00",
               },
             ],
             balances: [
@@ -311,9 +333,11 @@ describe("upstream credential management", () => {
       ),
     );
     expect(await screen.findByText("Token refresh uncertain")).toBeVisible();
-    expect(await screen.findByText("2.500 pts")).toBeVisible();
+    expect(await screen.findByText("2.5 pts")).toBeVisible();
     expect(screen.getByText("Spending limit · exhausted")).toBeVisible();
-    expect(screen.getByText("1.2300 / 1.2300 Codex Credits · 0% remaining")).toBeVisible();
+    expect(
+      screen.getByText("1.23 / 1.23 Codex Credits · 0 Codex Credits remaining · 0% remaining"),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save credential" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete credential" })).not.toBeInTheDocument();
   });

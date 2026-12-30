@@ -109,6 +109,7 @@ try {
   const credentialEtag = (await credentialLoaded).headers().etag;
   assert.ok(credentialEtag, "credential GET must provide ETag");
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("System E2E shared identity");
+  await expect(page.getByRole("combobox", { name: "Transport", exact: true })).toContainText(data.transport === "rust" ? "Rust" : "Go");
   await expect(page.getByLabel("Credential secret", { exact: true })).toHaveValue("");
   await expect(page.getByRole("button", { name: "Delete credential", exact: true })).toBeDisabled();
   await expect(page.getByRole("link", { name: "system-e2e-disabled-reference", exact: true })).toBeVisible();
@@ -121,6 +122,7 @@ try {
   const credentialRead = await context.request.get(credentialUrl, { headers: { Authorization: `Bearer ${data.token}` } });
   const credential = await credentialRead.json();
   assert.equal(credential.secret, null, "credential detail must not echo the secret");
+  assert.equal(credential.transport_kind, data.transport, "key rotation must preserve the transport override");
   assert.equal(credential.channel_ids.length, 2);
   await navigateWithRefresh(`${data.console}/admin/routing/logical-channels/${data.logical_channel_id}`);
   await expect(page.getByLabel("Credential", { exact: true })).toContainText("System E2E shared identity");

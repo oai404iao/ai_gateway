@@ -337,8 +337,10 @@ reload_interval_seconds=3600
 	if got := query(`SELECT value->'upstream'->>'connect_timeout_seconds' FROM system_settings WHERE setting_key='forwarding_policy'`, ""); got != "3" {
 		t.Errorf("forwarding policy connect timeout after restart: %q, want 3", got)
 	}
-	if got := query(`SELECT provider_kind,transport_kind FROM upstream_accesses WHERE name='parity'`, ""); got != "general|go" {
-		t.Errorf("provider and transport after restart: %q", got)
+	if got := query(`SELECT c.provider_kind,p.value->'upstream'->>'default_transport'
+ FROM upstream_credentials c CROSS JOIN system_settings p
+ WHERE c.name='parity' AND c.transport_kind IS NULL AND p.setting_key='forwarding_policy'`, ""); got != "general|go" {
+		t.Errorf("provider and inherited transport after restart: %q", got)
 	}
 	got := query(`SELECT l.api_operation,l.request_protocol,l.response_model,f.input_tokens,f.cached_input_tokens,f.output_tokens,s.cost_amount
  FROM request_logs l JOIN request_metering_facts f ON l.id=f.id JOIN request_settlements s ON f.id=s.request_id ORDER BY l.api_operation;

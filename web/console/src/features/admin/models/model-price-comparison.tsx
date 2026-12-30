@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { BillingMode, ControlPlaneModel } from "@/api/types";
 import { useI18n } from "@/app/i18n";
-import { Input } from "@/components/ui/input";
+import { DecimalInput } from "@/components/shared/decimal-field";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
@@ -181,7 +181,7 @@ export function ModelPriceComparison({
                 )}
               >
                 {label}
-                <Input
+                <DecimalInput
                   type="number"
                   min={0}
                   step={mode === "per_second" ? "0.000001" : 1}

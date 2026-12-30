@@ -42,6 +42,14 @@ func Open(ctx context.Context, url string) (*sql.DB, error) {
 }
 
 var ErrHistory = errors.New("incompatible database identity or migration history; use a fresh Go database or a matching backup")
+var ErrTransportConflict = errors.New("mixed Go/Rust transports: unify anonymous channels and unify or split shared credentials before upgrading")
+
+func migrationError(version int, err error) error {
+	if strings.Contains(err.Error(), "mixed_transport_kinds_unify_or_split_before_upgrade") {
+		return ErrTransportConflict
+	}
+	return fmt.Errorf("migration %d: %w", version, err)
+}
 
 type migration struct {
 	description, statement string
@@ -126,7 +134,7 @@ func migrate(ctx context.Context, tx *sql.Tx, sqlite, empty bool) error {
 		m := entries[i]
 		start := time.Now()
 		if _, err = tx.ExecContext(ctx, m.statement); err != nil {
-			return fmt.Errorf("migration %d: %w", i+1, err)
+			return migrationError(i+1, err)
 		}
 		args := []any{i + 1, m.description, m.checksum}
 		if !sqlite {
@@ -282,7 +290,7 @@ func preparePostgres(ctx context.Context, db *sql.DB) error {
 		start := time.Now()
 		if _, err = mtx.ExecContext(ctx, m.statement); err != nil {
 			mtx.Rollback()
-			return fmt.Errorf("migration %d: %w", i+1, err)
+			return migrationError(i+1, err)
 		}
 		if _, err = mtx.ExecContext(ctx, `INSERT INTO public._sqlx_migrations(version,description,checksum,success,execution_time) VALUES($1,$2,$3,true,$4)`, i+1, m.description, m.checksum, time.Since(start).Nanoseconds()); err != nil {
 			mtx.Rollback()

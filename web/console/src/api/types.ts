@@ -19,6 +19,7 @@ export type ApiFormat = S["ApiFormat"];
 export type ApiOperation = S["ApiOperation"];
 export type SelectionStrategy = S["SelectionStrategy"];
 export type TransportKind = S["TransportKind"];
+export type CredentialTransport = S["CredentialTransport"];
 export type ProviderView = S["ProviderView"];
 export type ProviderAuthorization = S["ProviderAuthorization"];
 export type ProviderSettingsView = S["ProviderSettingsView"];

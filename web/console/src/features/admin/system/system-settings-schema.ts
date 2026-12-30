@@ -67,7 +67,7 @@ const apiHostsSchema = z
 const timeoutSeconds = z.number().int().min(1, "Enter a positive number of seconds.");
 
 const upstreamSchema = z.object({
-  maintenance_transport: z.enum(["go", "rust"]),
+  default_transport: z.enum(["go", "rust"]),
   connect_timeout_seconds: timeoutSeconds,
   response_header_timeout_seconds: timeoutSeconds,
   images_response_header_timeout_seconds: timeoutSeconds,

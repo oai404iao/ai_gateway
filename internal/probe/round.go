@@ -137,7 +137,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	var scope, template, override, policy []byte
 	var effective any
 	var connect, head, idle sql.NullInt64
-	var source, wire, revision, account, user string
+	var source, revision, account, user string
 	var generation int64
 	var allow bool
 	var threshold int
@@ -150,7 +150,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	}
 	err = tx.QueryRowContext(ctx, `SELECT c.test_model,c.operation,c.auto_disabled,c.request_compression,CAST(c.billing_multiplier AS TEXT),c.override_document,t.document,
  g.id,a.base_url,coalesce(CAST(k.id AS TEXT),''),coalesce(k.kind,''),coalesce(k.header_name,''),coalesce(o.access_token,k.secret,''),k.allowed_base_urls,
- a.provider_kind,a.transport_kind,o.provider_data,ps.settings_value,coalesce(o.account_id,''),coalesce(o.user_id,''),coalesce(o.refresh_generation,0),
+ a.provider_kind,o.provider_data,ps.settings_value,coalesce(o.account_id,''),coalesce(o.user_id,''),coalesce(o.refresh_generation,0),
  p.id IS NOT NULL,coalesce(p.proxy_url,''),p.username,p.password,`+hosts+`,
  a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,m.id,m.price_unit_tokens,m.billing_mode,CAST(m.flat_unit_price AS TEXT),CAST(m.input_unit_price AS TEXT),CAST(m.cached_input_unit_price AS TEXT),CAST(m.cache_write_unit_price AS TEXT),CAST(m.output_unit_price AS TEXT),m.price_effective_at,m.advanced_billing,ch.allow_extra_credits,coalesce(k.quota_threshold_percent,0),coalesce(cast(k.revision as text),'')
  FROM channel_capabilities c JOIN upstream_channels ch ON ch.id=c.channel_id JOIN routing_groups g ON g.id=ch.group_id JOIN upstream_accesses a ON a.id=ch.access_id JOIN models m ON m.id=c.test_pricing_model_id
@@ -165,7 +165,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
   AND (ch.credential_id IS NULL OR k.id IS NOT NULL) AND (c.config_template_id IS NULL OR t.id IS NOT NULL) AND m.enabled AND m.deleted_at IS NULL AND m.currency='USD'`, id).Scan(
 		&a.model, &a.op, &a.disabled, &compression, &a.multiplier, &override, &template,
 		&e.ChannelGroupID, &base, &e.UpstreamCredentialID, &kind, &header, &secret, &scope,
-		&source, &wire, &rawData, &settings, &account, &user, &generation, &proxied, &via.URL, &via.Username, &via.Password, &bypass,
+		&source, &rawData, &settings, &account, &user, &generation, &proxied, &via.URL, &via.Username, &via.Password, &bypass,
 		&connect, &head, &idle, &e.ModelID, &a.price.Unit, &a.price.Mode, &a.price.FlatUnitPrice, &a.price.Input, &a.price.Cached,
 		&a.price.CacheWrite, &a.price.Output, &effective, &policy, &allow, &threshold, &revision,
 	)
@@ -200,7 +200,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 		ID: id, Channel: binding.Version.Channel, Disable: binding, TokenExpiry: binding.TokenExpiry, Revision: binding.Version.Revision,
 		Credential: e.UpstreamCredentialID, Auth: kind, Header: header, Secret: secret, CredentialRevision: revision, OAuthAccount: account, OAuthUser: user, RefreshGeneration: generation,
 		Operation: a.op, Model: a.model, AllowExtraCredits: allow, Access: binding.Version.Access,
-		Base: base, Transport: wire, Provider: source, Settings: settings, Compression: compression,
+		Base: base, Transport: binding.Transport, Provider: source, Settings: settings, Compression: compression,
 	}
 	var rules []string
 	var endpoint *url.URL
@@ -341,7 +341,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	}
 	a.body = request.Body
 	a.dispatch = func(send context.Context) (*http.Response, error) {
-		tr := transport.New(transport.Options{Kind: wire, Socket: w.socket, PoolScope: "probe:" + rand.Text(), Connect: a.connect, Head: a.head, UploadIdle: w.UploadIdleTimeout, Proxy: endpoint})
+		tr := transport.New(transport.Options{Kind: c.Transport, Socket: w.socket, PoolScope: "probe:" + rand.Text(), Connect: a.connect, Head: a.head, UploadIdle: w.UploadIdleTimeout, Proxy: endpoint})
 		defer tr.CloseIdleConnections()
 		permit, cancel := context.WithCancel(send)
 		defer cancel()

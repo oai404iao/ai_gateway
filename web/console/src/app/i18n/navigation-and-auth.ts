@@ -56,7 +56,7 @@ export const navigationAndAuthZhCN = {
   "Back to account": "返回账户",
   Light: "浅色",
   Dark: "深色",
-  "System default": "跟随系统",
+  "System default": "系统默认",
   "Toggle theme": "切换主题",
   Language: "语言",
   English: "English",

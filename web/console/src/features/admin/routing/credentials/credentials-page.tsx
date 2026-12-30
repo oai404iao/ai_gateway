@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProviders, supportsStaticCredential } from "@/features/admin/providers/api";
+import { TransportLabel } from "@/features/admin/providers/transport-field";
 import { CredentialDetailPage } from "./credential-detail-page";
 
 const OAuthCredentials = lazy(() => import("@/features/admin/providers/oauth/credentials-page"));
@@ -101,6 +102,11 @@ export function CredentialsPage() {
                         : credential.kind === "bearer"
                           ? "Bearer"
                           : t("Custom header"),
+                  },
+                  {
+                    key: "transport",
+                    header: t("Transport"),
+                    render: (credential) => <TransportLabel value={credential.transport_kind} />,
                   },
                   {
                     key: "channels",

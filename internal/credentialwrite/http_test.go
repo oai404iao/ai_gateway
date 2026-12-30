@@ -77,7 +77,11 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 	svc.Register(m)
 	published := 0
 	modelCalls := 0
+	wantTransport := transport.Go
 	network := maintenance.Network{Send: func(o transport.Options, r *http.Request) (*http.Response, error) {
+		if o.Kind != wantTransport {
+			t.Fatalf("%s: got %s transport, want %s", r.URL.Path, o.Kind, wantTransport)
+		}
 		if r.URL.String() == accountTarget && r.Header.Get("Authorization") == "Bearer opaque" && strings.HasPrefix(o.PoolScope, "maintenance:") && !strings.Contains(o.PoolScope, providertest.Kind) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"workspace_id":"verified"}`))}, nil
 		}
@@ -85,7 +89,7 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 		if r.Header.Get("ChatGPT-Account-ID") == "workspace-b" {
 			return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(`{"error":"workspace-mismatch"}`))}, nil
 		}
-		if o.Kind != "go" || r.URL.Path != "/backend-api/codex/models" || r.Header.Get("Authorization") == "" {
+		if r.URL.Path != "/backend-api/codex/models" || r.Header.Get("Authorization") == "" {
 			t.Fatal("invalid discovery request")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[{"slug":"m"}]}`))}, nil
@@ -129,6 +133,8 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 	input := strings.Replace(oldInput, `{`, `{"provider_kind":"codex",`, 1)
 	call("POST", path, oldInput, "", 422)
 	call("POST", path, strings.Replace(input, "codex", "missing", 1), "", 422)
+	call("POST", path, strings.Replace(input, `{`, `{"transport_kind":"",`, 1), "", 422)
+	call("POST", path, strings.Replace(input, `{`, `{"transport_kind":"Rust",`, 1), "", 422)
 	call("POST", path, strings.Replace(input, `{`, `{"user_id":"wrong",`, 1), "", 422)
 	call("POST", path, strings.Replace(input, `{`, `{"account_id":"workspace-a","provider_data":{"account_id":"workspace-b"},`, 1), "", 422)
 	call("POST", path, strings.Replace(input, `{`, `{"user_id":"wrong","provider_data":{"user_id":"u1"},`, 1), "", 422)
@@ -136,12 +142,14 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatalf("conflicting identities triggered %d model requests", modelCalls)
 	}
 	ctx = provider.WithRegistry(ctx, builtin.New(accountImporter{}))
-	imported := call("POST", path, `{"provider_kind":"test_subscription","label":"account","access_token":"opaque","refresh_token":"refresh"}`, "", 201)["id"].(string)
+	wantTransport = transport.Rust
+	imported := call("POST", path, `{"provider_kind":"test_subscription","label":"account","access_token":"opaque","refresh_token":"refresh","transport_kind":"rust"}`, "", 201)["id"].(string)
 	var account, models string
-	check(db.QueryRow(`SELECT account_id,available_models FROM oauth_credentials WHERE credential_id=$1`, imported).Scan(&account, &models))
+	check(db.QueryRow(`SELECT account_id,available_models FROM oauth_credentials c JOIN upstream_credentials u ON u.id=c.credential_id WHERE credential_id=$1 AND u.transport_kind='rust'`, imported).Scan(&account, &models))
 	if account != "verified" || models != "[]" || modelCalls != 0 {
 		t.Fatalf("account=%q models=%q calls=%d", account, models, modelCalls)
 	}
+	wantTransport = transport.Go
 	a := call("POST", path, input, "", 201)["id"].(string)
 	check(db.QueryRow(`SELECT available_models FROM oauth_credentials WHERE credential_id=$1`, a).Scan(&models))
 	if models != `["m"]` || modelCalls != 1 {
@@ -151,21 +159,21 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 	proxyID := uuid.NewString()
 	_, err := db.Exec(`INSERT INTO proxies(id,name,proxy_url) VALUES($1,'egress','http://proxy.test:8080')`, proxyID)
 	check(err)
-	call("PUT", path+"/"+a, fmt.Sprintf(`{"enabled":false,"label":"renamed","proxy_id":%q,"quota_threshold_percent":80,"session_identity_mapping_enabled":false}`, proxyID), first, 200)
+	call("PUT", path+"/"+a, fmt.Sprintf(`{"enabled":false,"label":"renamed","proxy_id":%q,"quota_threshold_percent":80,"session_identity_mapping_enabled":false,"transport_kind":"rust"}`, proxyID), first, 200)
 	call("DELETE", path+"/"+a, "", first, 409)
-	for _, body := range []string{input, strings.Replace(input, `{`, `{"proxy_id":null,`, 1)} {
+	for _, body := range []string{input, strings.Replace(input, `{`, `{"proxy_id":null,"transport_kind":null,`, 1)} {
 		if id := call("POST", path, body, "", 200)["id"].(string); id != a {
 			t.Fatal("identity changed")
 		}
 		var preserved bool
-		check(db.QueryRow(`SELECT proxy_id IS NOT DISTINCT FROM $1 AND NOT enabled AND NOT session_identity_mapping_enabled FROM upstream_credentials WHERE id=$2`, proxyID, a).Scan(&preserved))
+		check(db.QueryRow(`SELECT proxy_id IS NOT DISTINCT FROM $1 AND transport_kind='rust' AND NOT enabled AND NOT session_identity_mapping_enabled FROM upstream_credentials WHERE id=$2`, proxyID, a).Scan(&preserved))
 		if !preserved {
 			t.Fatal("reimport lost credential settings")
 		}
 	}
 
 	secondInput := strings.Replace(input, "eyJzdWIiOiJ1MSJ9", "eyJzdWIiOiJ1MiJ9", 1)
-	b := call("POST", path, secondInput, "", 201)["id"].(string)
+	b := call("POST", path, strings.Replace(secondInput, `{`, `{"transport_kind":null,`, 1), "", 201)["id"].(string)
 	batch := func(op, stamp string) string {
 		return fmt.Sprintf(`{"operation":%q,"items":[{"id":"%s","updated_at":%s},{"id":"%s","updated_at":%s}]}`, op, a, tag(a), b, stamp)
 	}
@@ -206,11 +214,15 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 		for _, raw := range export["credentials"].([]any) {
 			row := raw.(map[string]any)
 			mapping, hasMapping := row["session_identity_mapping_enabled"]
-			if hasMapping != (export["version"] == 4.0) {
-				t.Fatal("mapping flag should only appear in v4")
+			kind, hasTransport := row["transport_kind"]
+			if hasMapping != (export["version"] == 4.0) || hasTransport != hasMapping {
+				t.Fatal("mapping flag and transport should only appear in v4")
 			}
-			if row["user_id"] == "u1" && (row["proxy_key"] != proxyID || hasMapping && mapping != false) {
-				t.Fatal("incorrect exported proxy or mapping setting")
+			if row["user_id"] == "u1" && (row["proxy_key"] != proxyID || hasMapping && (mapping != false || kind != transport.Rust)) {
+				t.Fatal("incorrect exported network or mapping settings")
+			}
+			if row["user_id"] == "u2" && kind != nil {
+				t.Fatal("export froze the inherited transport")
 			}
 		}
 	}
@@ -221,8 +233,8 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal("incorrect export")
 	}
 	item := items[0].(map[string]any)
-	if item["proxy_key"] != nil || len(out["proxies"].([]any)) != 0 {
-		t.Fatal("export included excluded proxy")
+	if item["proxy_key"] != nil || len(out["proxies"].([]any)) != 0 || item["transport_kind"] != transport.Rust {
+		t.Fatal("excluding proxies should not affect transport")
 	}
 	if item["provider_kind"] != "codex" || item["provider_data"].(map[string]any)["user_id"] != "u1" {
 		t.Fatal("missing provider identity in export")
@@ -250,12 +262,33 @@ func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 	if count != 0 || published != 8 {
 		t.Fatalf("audit leaks=%d reload count=%d", count, published)
 	}
-	bound := strings.Replace(secondInput, `{`, fmt.Sprintf(`{"proxy_id":%q,`, proxyID), 1)
+	bound := strings.Replace(secondInput, `{`, fmt.Sprintf(`{"proxy_id":%q,"transport_kind":"rust",`, proxyID), 1)
+	wantTransport = transport.Rust
 	call("POST", path, bound, "", 200)
-	var assigned string
-	check(db.QueryRow(`SELECT proxy_id FROM upstream_credentials WHERE id=$1`, b).Scan(&assigned))
-	if assigned != proxyID {
-		t.Fatal("explicit proxy on reimport was ignored")
+	wantTransport = transport.Go
+	revision := func() string {
+		t.Helper()
+		var rev string
+		check(db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1 AND proxy_id=$2 AND transport_kind='rust'`, b, proxyID).Scan(&rev))
+		return rev
+	}
+	rev := revision()
+	edit := fmt.Sprintf(`{"enabled":true,"label":"fixture","proxy_id":%q,"quota_threshold_percent":95}`, proxyID)
+	call("PUT", path+"/"+b, strings.Replace(edit, `{`, `{"transport_kind":"unknown",`, 1), tag(b), 422)
+	call("PUT", path+"/"+b, edit, tag(b), 200)
+	if revision() != rev {
+		t.Fatal("omitted transport invalidated revision")
+	}
+	reset := call("PUT", path+"/"+b, strings.Replace(edit, `{`, `{"transport_kind":null,`, 1), tag(b), 200)
+	var inherited bool
+	check(db.QueryRow(`SELECT transport_kind IS NULL AND revision=$1 FROM upstream_credentials WHERE id=$2`, rev, b).Scan(&inherited))
+	var rawBefore, rawAfter []byte
+	var before, after map[string]any
+	check(db.QueryRow(`SELECT before_redacted,after_redacted FROM audit_logs WHERE correlation_id=$1`, reset["correlation_id"]).Scan(&rawBefore, &rawAfter))
+	check(json.Unmarshal(rawBefore, &before))
+	check(json.Unmarshal(rawAfter, &after))
+	if kind, ok := after["transport_kind"]; !inherited || before["transport_kind"] != transport.Rust || !ok || kind != nil {
+		t.Fatal("transport reset changed the credential generation or did not update the audit")
 	}
 	call("PUT", path+"/"+b, `{"enabled":true,"label":"fixture","proxy_id":null,"quota_threshold_percent":95}`, tag(b), 200)
 	var unbound bool

@@ -25,7 +25,7 @@ func must(t *testing.T, err error) {
 const rowID = "12345678-0000-4000-8000-123456789012"
 const data = `INSERT INTO routing_groups(id,name) VALUES ('@id','visible'),('00000000-0000-4000-8000-000000000002','hidden');
 INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES ('@id','access','codex','https://example.test');
-INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls) VALUES ('@id','key','oauth','codex','["https://example.test"]');
+INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls,transport_kind) VALUES ('@id','key','oauth','codex','["https://example.test"]','rust');
 INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name) VALUES ('@id','@id','@id','@id','chan'),('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000002','@id','@id','hidden');
 INSERT INTO oauth_credentials(provider_kind,credential_id,label,account_id,id_token,access_token,refresh_token,last_refreshed_at,last_error_summary) VALUES ('codex','@id','private-label','private-account','SENSITIVE','SENSITIVE','SENSITIVE','2024-01-01T00:00:00.000000Z','SENSITIVE');
 `
@@ -92,7 +92,9 @@ func exercise(t *testing.T, db *sql.DB, sqlite bool) {
 	get(adminPath, "", 401)
 	get(adminPath, user, 403)
 	get(adminDetail, user, 403)
-	get(adminPath, admin, 200)
+	if !strings.Contains(get(adminPath, admin, 200).Body.String(), `"transport_kind":"rust"`) {
+		t.Fatal("missing credential transport")
+	}
 	detail := get(adminDetail, admin, 200)
 	if !strings.Contains(detail.Body.String(), `"auth_status":"valid"`) || detail.Header().Get("ETag") == "" || !strings.Contains(detail.Body.String(), "private-label") {
 		t.Fatal("missing admin metadata")
@@ -113,7 +115,7 @@ func exercise(t *testing.T, db *sql.DB, sqlite bool) {
 	get(history+"?limit=0", user, 422)
 	w := get(history+"?limit=1", user, 200)
 	for _, raw := range []string{own.Body.String(), w.Body.String()} {
-		if strings.Contains(raw, "private-") || strings.Contains(raw, "00000000-0000-4000-8000-000000000002") {
+		if strings.Contains(raw, "transport_kind") || strings.Contains(raw, "private-") || strings.Contains(raw, "00000000-0000-4000-8000-000000000002") {
 			t.Fatal("own response disclosed identity or hidden channel")
 		}
 	}

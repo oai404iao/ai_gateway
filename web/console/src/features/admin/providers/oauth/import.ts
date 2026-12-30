@@ -1,4 +1,4 @@
-import type { ProxyView } from "@/api/types";
+import type { CredentialTransport, ProxyView } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { translate } from "@/app/i18n";
 
@@ -41,6 +41,7 @@ export interface OAuthCredentialImportDraft {
   access_token: string;
   refresh_token: string;
   source_proxy_key: string;
+  transport_kind?: CredentialTransport;
   proxy_id: string;
   quota_threshold_percent: string;
   enabled: boolean;
@@ -189,8 +190,21 @@ function parseNativeBundle(
       sourceProxyKey,
       defaultLabel: `OAuth credential ${index + 1}`,
     });
-    if (payload.version === 4 && typeof value.session_identity_mapping_enabled === "boolean") {
-      draft.session_identity_mapping_enabled = value.session_identity_mapping_enabled;
+    if (payload.version === 4) {
+      const transport = value.transport_kind;
+      if (transport != null && transport !== "go" && transport !== "rust") {
+        result.errors.push(
+          translate("{name}: Credential {number} has an invalid transport.", {
+            name: sourceName,
+            number: index + 1,
+          }),
+        );
+        return;
+      }
+      draft.transport_kind = transport;
+      if (typeof value.session_identity_mapping_enabled === "boolean") {
+        draft.session_identity_mapping_enabled = value.session_identity_mapping_enabled;
+      }
     }
     result.credentials.push(draft);
   });

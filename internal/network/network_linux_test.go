@@ -98,7 +98,13 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 		return w.Header().Get("ETag")
 	}
 	const key = `{"name":"key","kind":"header","header_name":"X-API-Key","allowed_base_urls":["HTTPS://EXAMPLE.TEST:443/v1/"],"secret":"SENSITIVE","enabled":true}`
+	withTransport := func(body, value string) string {
+		return strings.Replace(body, `{`, `{"transport_kind":`+value+`,`, 1)
+	}
 	for _, bad := range []string{
+		withTransport(key, `"Rust"`),
+		withTransport(key, `""`),
+		withTransport(key, `false`),
 		strings.Replace(key, `"name":`, `"quota_threshold_percent":101,"name":`, 1),
 		strings.Replace(key, `"name":`, `"provider_kind":null,"name":`, 1),
 		strings.Replace(key, "X-API-Key", "Authorization", 1),
@@ -119,15 +125,24 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 			t.Fatal("rollback failed")
 		}
 	}
-	kid := create(credential, key)
+	for _, input := range []string{
+		strings.Replace(key, `"key"`, `"omitted"`, 1),
+		withTransport(strings.Replace(key, `"key"`, `"inherited"`, 1), `null`),
+	} {
+		path := credential + "/" + create(credential, input)
+		if !strings.Contains(call("GET", path, admin, "", "", 200).Body.String(), `"transport_kind":null`) {
+			t.Fatal("inherited transport was stored as an explicit override")
+		}
+	}
+	kid := create(credential, withTransport(key, `"rust"`))
 	path := credential + "/" + kid
 	old := tag(path)
 	update := strings.Replace(key, `"secret":"SENSITIVE",`, "", 1)
 	call("PUT", path, admin, "", update, 422)
 	call("PUT", path, admin, old, strings.Replace(update, `{`, `{"quota_threshold_percent":85,`, 1), 200)
 	gotCred := call("GET", path, admin, "", "", 200).Body.String()
-	if !strings.Contains(gotCred, `"quota_threshold_percent":85`) || !strings.Contains(gotCred, `"session_identity_mapping_enabled":false`) {
-		t.Fatalf("credential threshold/default mapping unexpected: %s", gotCred)
+	if !strings.Contains(gotCred, `"quota_threshold_percent":85`) || !strings.Contains(gotCred, `"session_identity_mapping_enabled":false`) || !strings.Contains(gotCred, `"transport_kind":"rust"`) {
+		t.Fatalf("credential settings unexpected: %s", gotCred)
 	}
 	var revBefore, revAfter string
 	must(t, db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, kid).Scan(&revBefore))
@@ -139,6 +154,16 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	must(t, db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, kid).Scan(&revAfter))
 	if revBefore == revAfter {
 		t.Fatal("credential revision did not change when toggling session_identity_mapping_enabled")
+	}
+	call("PUT", path, admin, tag(path), withTransport(update, `"invalid"`), 422)
+	for _, value := range []string{`"rust"`, `"go"`, `null`} {
+		call("PUT", path, admin, tag(path), withTransport(update, value), 200)
+		var rev string
+		must(t, db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, kid).Scan(&rev))
+		gotCred = call("GET", path, admin, "", "", 200).Body.String()
+		if rev != revAfter || !strings.Contains(gotCred, `"transport_kind":`+value) {
+			t.Fatalf("transport %s: revision changed=%v, credential=%s", value, rev != revAfter, gotCred)
+		}
 	}
 	call("DELETE", path, admin, old, "", 409)
 	var secret, header string
@@ -214,7 +239,7 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	call("PUT", tp, admin, tag(tp), `{"name":"other","enabled":true,"document":{}}`, 200)
 	var audits int
 	must(t, db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_role='admin' AND object_type IN ('proxy','upstream_credential','config_template') AND CAST(before_redacted AS TEXT) NOT LIKE '%SENSITIVE%' AND CAST(after_redacted AS TEXT) NOT LIKE '%SENSITIVE%'`).Scan(&audits))
-	if audits != 11 || reloads != 11 {
+	if audits != 16 || reloads != 16 {
 		t.Fatal(audits, reloads)
 	}
 }

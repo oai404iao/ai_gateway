@@ -345,8 +345,8 @@ describe("RequestLogsView", () => {
       upstream_model: "upstream-detail-model",
       expected_funding_source: "extra_credits",
       actual_funding_source: null,
-      credits_cost: null,
-      credits_unit: null,
+      credits_cost: "0.000000012300",
+      credits_unit: "points",
       allow_extra_credits: true,
       response_model: "reported-detail-model",
       model_rule_id: null,
@@ -364,6 +364,7 @@ describe("RequestLogsView", () => {
       output_tokens: 4,
       reasoning_tokens: 1,
       cost_amount: "0.0001",
+      calculated_amount: "0.00010000",
       error_code: "provider_error",
       error_summary: "Upstream quota exhausted.\nTry another channel.",
       billed_at: "2026-07-21T06:00:02Z",
@@ -402,6 +403,7 @@ describe("RequestLogsView", () => {
     expect(sessionField).toHaveTextContent("Session ID: —");
     expect(screen.getByText("Routing basis").parentElement).toHaveTextContent("extra credits");
     expect(screen.getByText("Provider-reported source").parentElement).toHaveTextContent("—");
+    expect(screen.getByText("0.0000000123 points")).toBeVisible();
     expect([...document.querySelectorAll("dt")].map((label) => label.textContent)).toEqual([
       "Started",
       "Model",

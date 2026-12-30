@@ -33,7 +33,7 @@ describe("SystemPage", () => {
     expect(screen.queryByLabelText("Connect timeout (seconds)")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "MCP Servers" })).not.toBeInTheDocument();
 
-    await user.click(menu().getByRole("link", { name: "Upstream timeouts" }));
+    await user.click(menu().getByRole("link", { name: "Transport and timeouts" }));
     const timeout = await screen.findByLabelText("Connect timeout (seconds)");
     await user.clear(timeout);
     await user.type(timeout, "12");
@@ -48,7 +48,7 @@ describe("SystemPage", () => {
     await user.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(await screen.findByRole("heading", { name: "API hosts" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Codex" })).not.toBeInTheDocument();
-    await user.click(menu().getByRole("link", { name: "Upstream timeouts" }));
+    await user.click(menu().getByRole("link", { name: "Transport and timeouts" }));
     expect(await screen.findByLabelText("Connect timeout (seconds)")).toHaveValue(
       SYSTEM_SETTINGS.upstream.connect_timeout_seconds,
     );
@@ -217,7 +217,11 @@ describe("SystemPage", () => {
     renderSettings();
 
     const connectTimeout = await screen.findByLabelText("Connect timeout (seconds)");
-    await user.click(screen.getByRole("combobox", { name: "Maintenance transport" }));
+    const transport = screen.getByRole("combobox", { name: "Default transport" });
+    expect(transport).toHaveTextContent("Go");
+    expect(transport).toHaveAccessibleDescription(/anonymous channels and credentials/i);
+    await user.click(transport);
+    expect(screen.queryByRole("option", { name: "System default" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "Rust" }));
     await user.clear(connectTimeout);
     await user.type(connectTimeout, "12");
@@ -235,7 +239,7 @@ describe("SystemPage", () => {
     expect(section).toBe("upstream");
     expect(received).toEqual({
       ...SYSTEM_SETTINGS.upstream,
-      maintenance_transport: "rust",
+      default_transport: "rust",
       connect_timeout_seconds: 12,
       response_header_timeout_seconds: 5,
       images_response_header_timeout_seconds: 12,

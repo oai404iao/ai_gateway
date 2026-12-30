@@ -160,13 +160,7 @@ func testOpaqueSubscription(t *testing.T, db *sql.DB, sqlite bool) {
 	h := handler{db: db, sqlite: sqlite, authenticate: func(*http.Request) (auth.Principal, error) { return admin, nil }}
 	h.network.Socket = os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")
 	if h.network.Socket != "" {
-		set := `jsonb_set(value,'{upstream,maintenance_transport}','"rust"')`
-		if sqlite {
-			set = `json_set(value,'$.upstream.maintenance_transport','rust')`
-		}
-		if _, err := db.Exec(`UPDATE system_settings SET value=` + set + `,updated_at=` + h.now() + ` WHERE setting_key='forwarding_policy'`); err != nil {
-			t.Fatal(err)
-		}
+		testutil.SetDefaultTransport(t, db, sqlite, "rust")
 	}
 	if _, err := db.Exec(`INSERT INTO users(id,display_name,role) VALUES($1,'Owner','admin')`, admin.UserID); err != nil {
 		t.Fatal(err)
@@ -202,6 +196,10 @@ func testOpaqueSubscription(t *testing.T, db *sql.DB, sqlite bool) {
 	callback := `{"callback_url":"http://localhost:1455/auth/callback?code=code&state=` + authURL.Query().Get("state") + `"}`
 	call("codex", complete, callback, 410)
 	id := call(kind, complete, callback, 201)["id"]
+	var inherited bool
+	if err := db.QueryRow(`SELECT transport_kind IS NULL FROM upstream_credentials WHERE id=$1`, id).Scan(&inherited); err != nil || !inherited {
+		t.Fatalf("OAuth persisted the default transport: %v", err)
+	}
 	call(kind, complete, callback, 410)
 	call("codex", id+"/refresh", "", 404)
 	call(id, "quota/reset", `{"confirm":true,"benefit_id":"quota_reset"}`, 422)

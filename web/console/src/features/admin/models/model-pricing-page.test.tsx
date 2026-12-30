@@ -15,6 +15,48 @@ function renderPricing() {
 describe("ModelPricingPage", () => {
   beforeEach(seedAuthenticatedSession);
 
+  it("hides decimal padding without rounding prices or rewriting the draft while typing", async () => {
+    const user = userEvent.setup();
+    const model = {
+      ...MODEL,
+      input_unit_price: "0.150000000000",
+      output_unit_price: "900719925474.099312345600",
+      advanced_billing: {
+        ...MODEL.advanced_billing,
+        service_tiers: [{ id: "priority", enabled: true, multiplier: "1.250000" }],
+      },
+    };
+    let submitted: ModelInput | undefined;
+    server.use(
+      http.get("/console/v1/models/:id", () =>
+        HttpResponse.json(model, { headers: { ETag: `"${MODEL.updated_at}"` } }),
+      ),
+      http.put("/console/v1/models/:id", async ({ request }) => {
+        submitted = (await request.json()) as ModelInput;
+        return HttpResponse.json({ id: MODEL.id, correlation_id: MODEL.id });
+      }),
+    );
+    renderPricing();
+    const input = await screen.findByLabelText(/^Input unit price/);
+    expect(input).toHaveValue("0.15");
+    expect(screen.getByLabelText(/^Reference input unit price/)).toHaveValue("0.15");
+    expect(screen.getByLabelText(/^Output unit price/)).toHaveValue("900719925474.0993123456");
+    expect(screen.getByLabelText(/^Tier multiplier/)).toHaveValue("1.25");
+    expect(screen.getByText("priority 1.25×")).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save model pricing" });
+    await user.click(input);
+    expect(input).toHaveValue("0.15");
+    expect(save).toBeDisabled();
+    await user.clear(input);
+    await user.type(input, "0.0000100");
+    expect(input).toHaveValue("0.0000100");
+    await user.tab();
+    expect(input).toHaveValue("0.00001");
+    await user.click(save);
+    await waitFor(() => expect(submitted?.input_unit_price).toBe("0.0000100"));
+    expect(submitted?.output_unit_price).toBe(model.output_unit_price);
+  });
+
   it.each([
     ["per_image", "Sample images", "3", "0.12", "0.75", "1.5"],
     ["per_second", "Sample seconds", "1.25", "0.05", "0.3125", "1.1234567"],

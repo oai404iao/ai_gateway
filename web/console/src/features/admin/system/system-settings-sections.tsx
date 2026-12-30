@@ -122,12 +122,14 @@ export function SystemSettingsFormSections({
           <CardContent>
             <FieldGroup>
               <TransportField
-                label={t(settingsLabels["upstream.maintenance_transport"])}
-                description={t("Used for maintenance requests independently of access transport.")}
+                label={t(settingsLabels["upstream.default_transport"])}
+                description={t(
+                  "Anonymous channels and credentials set to System default use this transport.",
+                )}
                 disabled={fieldsLocked}
-                value={form.watch("upstream.maintenance_transport")}
+                value={form.watch("upstream.default_transport")}
                 onChange={(value) =>
-                  form.setValue("upstream.maintenance_transport", value, { shouldDirty: true })
+                  form.setValue("upstream.default_transport", value, { shouldDirty: true })
                 }
               />
               <Field

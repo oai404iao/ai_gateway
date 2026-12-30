@@ -90,6 +90,61 @@ func exerciseQueuedFailure(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 }
 
+func TestProbeTransport(t *testing.T) {
+	for _, tc := range []struct {
+		name, override, before, after string
+	}{
+		{"anonymous", "", "go", "rust"},
+		{"inherit", "", "go", "rust"},
+		{"go", "go", "go", "go"},
+		{"rust", "rust", "rust", "rust"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := testutil.SQLite(t)
+			seedRoute(t, db, true)
+			_, err := db.Exec(`UPDATE channel_capabilities SET test_model='wire',test_pricing_model_id=id,updated_at=ag_now()`)
+			must(t, err)
+			if tc.name == "anonymous" {
+				_, err = db.Exec(`UPDATE upstream_channels SET credential_id=NULL,updated_at=ag_now()`)
+			} else if tc.override != "" {
+				_, err = db.Exec(`UPDATE upstream_credentials SET transport_kind=$1,updated_at=ag_now()`, tc.override)
+			}
+			must(t, err)
+			setProbePolicy(t, db, true, "global", []int{503})
+			rt := new(routing.Runtime)
+			w := New(db, true, rt, "", nil)
+			check := func(want string) *routing.DisableBinding {
+				t.Helper()
+				must(t, rt.Publish(ctx, db, true))
+				c := rt.View().Routes[[2]string{"responses", "wire"}].Candidates[0]
+				a, err := w.prepare(ctx, id, w.activeSchedule())
+				must(t, err)
+				a.body.Close()
+				if c.Transport != want || c.Disable.Transport != want || a.lease.Transport != want {
+					t.Fatalf("relay=%s binding=%s probe=%s, want %s", c.Transport, c.Disable.Transport, a.lease.Transport, want)
+				}
+				return a.lease.Disable
+			}
+			before := check(tc.before)
+			w.Report(before, 503, "")
+			if n, _ := w.QueueLoad(); n != 1 {
+				t.Fatal("probe failure not queued")
+			}
+			testutil.SetDefaultTransport(t, db, true, "rust")
+			after := check(tc.after)
+			unchanged := tc.before == tc.after
+			if (before.Version == after.Version) != unchanged {
+				t.Fatal("probe version did not track the effective transport")
+			}
+			must(t, w.transition(ctx, <-w.queue, nil))
+			if testBinding(t, w, id).Disabled != unchanged {
+				t.Fatal("queued probe failure did not match the effective transport")
+			}
+		})
+	}
+}
+
 func TestProbeHealth(t *testing.T) {
 	exerciseProbeHealth(t, testutil.SQLite(t), true)
 }

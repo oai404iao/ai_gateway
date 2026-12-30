@@ -76,7 +76,7 @@ func checkRefreshTimeouts(t *testing.T, op string, headMS int) {
 	const policy = "system/settings"
 	get := func() *httptest.ResponseRecorder { return call("GET", policy, "", "") }
 	patch := func(tag string, seconds int) int {
-		body := fmt.Sprintf(`{"maintenance_transport":"go","connect_timeout_seconds":%d,"response_header_timeout_seconds":6,"images_response_header_timeout_seconds":7,"standalone_web_search_response_header_timeout_seconds":8,"stream_idle_timeout_seconds":90}`, seconds)
+		body := fmt.Sprintf(`{"default_transport":"go","connect_timeout_seconds":%d,"response_header_timeout_seconds":6,"images_response_header_timeout_seconds":7,"standalone_web_search_response_header_timeout_seconds":8,"stream_idle_timeout_seconds":90}`, seconds)
 		return call("PATCH", policy+"/upstream", tag, body).Code
 	}
 	if code := patch(get().Header().Get("ETag"), 3); code != 200 {

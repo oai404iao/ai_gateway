@@ -299,6 +299,11 @@ export const adminProvidersOAuthZhCN = {
   "Select credential {number}": "选择第 {number} 个凭证",
   "Label for credential {number}": "第 {number} 个凭证的标签",
   "Proxy for {label}": "{label} 的代理",
+  "Transport for {label}": "{label} 的传输方式",
+  "With System default, authorization and validation use the system setting. New credentials inherit it. Existing credentials keep their transport.":
+    "选择「系统默认」时，授权和验证使用系统的默认传输方式。新凭证继承该设置，已有凭证保留原传输方式。",
+  "{name}: Credential {number} has an invalid transport.":
+    "{name}：第 {number} 个凭证的传输方式无效。",
   "Threshold for {label}": "{label} 的阈值",
   "Edit tokens for {label}": "编辑 {label} 的 Token",
   "{ready} of {selected} selected drafts are ready.":

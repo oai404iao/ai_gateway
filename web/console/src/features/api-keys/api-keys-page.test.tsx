@@ -455,7 +455,7 @@ describe("ApiKeysPage", () => {
       allowed_channel_ids: [CHANNEL.id],
       requests_per_minute: 81,
       max_concurrent_requests: 7,
-      quota_limit_amount: "123.45",
+      quota_limit_amount: "123.45000000",
     };
     let revoked = false;
     const { user, writes, reload } = await openConflictedKey(

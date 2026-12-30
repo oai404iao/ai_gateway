@@ -19,6 +19,7 @@ async function mockPricing(page: Page, baseURL: string, extraWindows = 0) {
   await mockConsoleApi(page, "admin");
   let model: ControlPlaneModel = {
     ...E2E_MODEL,
+    input_unit_price: "0.140000000000",
     advanced_billing: {
       ...E2E_MODEL.advanced_billing,
       time_multipliers: [

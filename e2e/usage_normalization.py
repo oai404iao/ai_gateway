@@ -65,7 +65,7 @@ def exercise_usage_normalization(resources, data):
     with UsageUpstream() as upstream:
         group, _ = api("/routing/groups", "POST", {"name": "usage-parser", "enabled": True})
         access, _ = api("/routing/accesses", "POST", {
-            "name": "usage-parser", "provider_kind": "general", "transport_kind": data["transport"],
+            "name": "usage-parser", "provider_kind": "general",
             "base_url": upstream.url, "enabled": True})
         channel, _ = api("/routing/logical-channels", "POST", {
             "group_id": group["id"], "access_id": access["id"], "name": "usage-parser",

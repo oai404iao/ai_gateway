@@ -110,7 +110,7 @@ func TestEffectiveTimeouts(t *testing.T) {
 	_, err = db.Exec(strings.ReplaceAll(string(fixture), ":mock", "'http://127.0.0.1:1'"))
 	require(t, err)
 	get := func() string { return call("GET", "", "", "", 200).Header().Get("ETag") }
-	const upstream = `{"maintenance_transport":"go","connect_timeout_seconds":10,"response_header_timeout_seconds":5,"images_response_header_timeout_seconds":10,"standalone_web_search_response_header_timeout_seconds":4,"stream_idle_timeout_seconds":90}`
+	const upstream = `{"default_transport":"go","connect_timeout_seconds":10,"response_header_timeout_seconds":5,"images_response_header_timeout_seconds":10,"standalone_web_search_response_header_timeout_seconds":4,"stream_idle_timeout_seconds":90}`
 	call("PATCH", "/upstream", get(), upstream, 200)
 	route := [2]string{"responses", "parity-model"}
 	if c := rt.View().Routes[route].Candidates[0]; c.Connect != 10*time.Second || c.Head != 5*time.Second {

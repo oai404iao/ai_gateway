@@ -102,8 +102,14 @@ func exercise(t *testing.T, db *sql.DB, sqlite bool) {
 		if resource == channels && (detail["allow_extra_credits"] != false || detail["route_decisions"] == nil) {
 			t.Fatal(detail)
 		}
-		if resource == accesses && (detail["provider_kind"] != "general" || detail["transport_kind"] != "go") {
-			t.Fatal("access provider or transport missing")
+		for _, item := range []object{list[0], detail} {
+			kind, present := item["transport_kind"]
+			if resource == accesses && (item["provider_kind"] != "general" || present) {
+				t.Fatal("access provider missing or obsolete transport exposed")
+			}
+			if resource == credentials && (!present || kind != nil) {
+				t.Fatal("credential must expose its nullable override")
+			}
 		}
 		if resource == credentials && (detail["secret"] != nil || detail["channel_ids"].([]any)[0] != rowID) {
 			t.Fatal("credential detail")
@@ -119,10 +125,11 @@ func exercise(t *testing.T, db *sql.DB, sqlite bool) {
 		Counts   map[string]int `json:"counts"`
 		Channels []struct {
 			Decisions []routing.ChannelDecision `json:"route_decisions"`
+			Transport string                    `json:"transport_kind"`
 		} `json:"channels"`
 	}
 	must(t, json.Unmarshal(w.Body.Bytes(), &overview))
-	if len(overview.Channels) != 1 || len(overview.Channels[0].Decisions) != 1 {
+	if len(overview.Channels) != 1 || len(overview.Channels[0].Decisions) != 1 || overview.Channels[0].Transport != "go" {
 		t.Fatal(w.Body.String())
 	}
 	decision := overview.Channels[0].Decisions[0]
@@ -143,6 +150,23 @@ func exercise(t *testing.T, db *sql.DB, sqlite bool) {
 	if work["capabilities"].([]any)[0].(object)["settings"].(object)["enabled"] != true || work["channel_etag"] == "" {
 		t.Fatal("workspace")
 	}
+	testutil.SetDefaultTransport(t, db, sqlite, "rust")
+	assertTransport := func(want string) {
+		t.Helper()
+		w := get(summary, admin, 200)
+		must(t, json.Unmarshal(w.Body.Bytes(), &overview))
+		if len(overview.Channels) != 1 || overview.Channels[0].Transport != want {
+			t.Fatalf("want transport %s, got %s", want, w.Body)
+		}
+	}
+	assertTransport("rust")
+	now := map[bool]string{true: "ag_now()", false: "now()"}[sqlite]
+	_, err = db.Exec(`UPDATE upstream_credentials SET transport_kind='go',updated_at=`+now+` WHERE id=$1`, rowID)
+	must(t, err)
+	assertTransport("go")
+	_, err = db.Exec(`UPDATE upstream_channels SET credential_id=NULL,updated_at=`+now+` WHERE id=$1`, rowID)
+	must(t, err)
+	assertTransport("rust")
 }
 
 func TestRedactionPreservesTokenLimits(t *testing.T) {

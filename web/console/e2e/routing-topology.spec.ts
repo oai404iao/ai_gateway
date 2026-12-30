@@ -41,16 +41,39 @@ test.describe("canonical routing topology", () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto("/admin/routing/topology");
     const ordinary = page.getByRole("row", { name: /Upstream A/ });
+    await expect(ordinary.getByRole("cell", { name: "Go", exact: true })).toBeVisible();
     await expect(
       ordinary.getByRole("cell", { name: "可路由 gpt-5 · Chat Completions", exact: true }),
     ).toBeVisible();
     const codex = page.getByRole("row", { name: /Personal Plus/ });
+    await expect(codex.getByRole("cell", { name: "Rust", exact: true })).toBeVisible();
     await expect(codex).toContainText("依据订阅额度路由");
     await expect(codex).toContainText("依据额外 Credits 路由");
     await expect(codex).toContainText("订阅额度已耗尽，暂停路由");
     await expect(codex).toContainText(
       /busy-model · Responses WebSocket · 请求限速 · 重试时间：2030年/,
     );
+  });
+
+  test("transport selection belongs to credentials, not accesses", async ({ page }) => {
+    await prepare(page);
+    await page.evaluate(() => localStorage.setItem("ai-gateway-console.locale", "zh-CN"));
+    await page.goto("/admin/routing/accesses");
+    await expect(page.getByRole("row", { name: /General access/ })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "传输方式" })).toHaveCount(0);
+    await page.getByRole("button", { name: "新建接入" }).click();
+    await expect(page.getByLabel("Base URL", { exact: true })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "传输方式" })).toHaveCount(0);
+
+    await page.goto("/admin/routing/upstream-credentials?provider=general");
+    await page.getByRole("button", { name: "新建凭证" }).click();
+    const transport = page.getByRole("combobox", { name: "传输方式" });
+    await expect(transport).toContainText("系统默认");
+    await transport.press("Enter");
+    await expect(page.getByRole("option")).toContainText(["系统默认", "Go", "Rust"]);
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await expect(transport).toContainText("Rust");
   });
 
   test("the cross-channel catalog action stays usable on narrow and short screens", async ({

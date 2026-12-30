@@ -116,7 +116,7 @@ func (h handler) prepare(ctx context.Context, raw []byte) (*importData, error) {
 		}
 		return nil, err
 	}
-	sender, err := h.network.Open(ctx, h.db, network, target)
+	sender, err := h.network.Open(ctx, h.db, network, target, c.transportKind())
 	if err != nil {
 		if errors.Is(err, provider.ErrInvalid) || errors.Is(err, routing.ErrInvalidConfig) {
 			return nil, unavailable
@@ -179,7 +179,7 @@ func (x mutation) lookup(c *importData) (storedImport, error) {
 	if x.sqlite {
 		lock = ""
 	}
-	rows, err := x.tx.QueryContext(x.ctx, `SELECT c.credential_id,c.refresh_generation,u.enabled,c.user_id,u.allowed_base_urls,c.email,c.label,u.proxy_id,u.quota_threshold_percent,u.session_identity_mapping_enabled`+liveRows+` AND c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2`+lock, identity.Account, c.Provider)
+	rows, err := x.tx.QueryContext(x.ctx, `SELECT c.credential_id,c.refresh_generation,u.enabled,c.user_id,u.allowed_base_urls,c.email,c.label,u.proxy_id,u.transport_kind,u.quota_threshold_percent,u.session_identity_mapping_enabled`+liveRows+` AND c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2`+lock, identity.Account, c.Provider)
 	if err != nil {
 		return storedImport{}, err
 	}
@@ -189,7 +189,7 @@ func (x mutation) lookup(c *importData) (storedImport, error) {
 	for rows.Next() {
 		var v storedImport
 		var candidate maintenance.IdentityCandidate
-		if err := rows.Scan(&v.id, &v.generation, &v.Enabled, &candidate.User, &v.scope, &candidate.Email, &v.Label, &v.Proxy, &v.Threshold, &v.SessionIdentityMappingEnabled); err != nil {
+		if err := rows.Scan(&v.id, &v.generation, &v.Enabled, &candidate.User, &v.scope, &candidate.Email, &v.Label, &v.Proxy, &v.Transport, &v.Threshold, &v.SessionIdentityMappingEnabled); err != nil {
 			return storedImport{}, err
 		}
 		records = append(records, v)
@@ -248,6 +248,9 @@ func (x mutation) save(c *importData) (string, bool, error) {
 		if c.Proxy == nil {
 			c.Proxy = old.Proxy
 		}
+		if c.Transport == nil {
+			c.Transport = old.Transport
+		}
 		if c.SessionIdentityMappingEnabled == nil {
 			c.SessionIdentityMappingEnabled = old.SessionIdentityMappingEnabled
 		}
@@ -260,14 +263,14 @@ func (x mutation) save(c *importData) (string, bool, error) {
 		if c.SessionIdentityMappingEnabled != nil {
 			mappingEnabled = *c.SessionIdentityMappingEnabled
 		}
-		err = x.one(`INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,enabled,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id) VALUES($1,$2,'oauth',$3,$4,$5,$6,$7,$8)`, id, c.Label, string(scope), c.Enabled, c.Provider, c.Threshold, mappingEnabled, c.Proxy)
+		err = x.one(`INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,enabled,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id,transport_kind) VALUES($1,$2,'oauth',$3,$4,$5,$6,$7,$8,$9)`, id, c.Label, string(scope), c.Enabled, c.Provider, c.Threshold, mappingEnabled, c.Proxy, c.Transport)
 		if err == nil {
 			err = x.one(`INSERT INTO oauth_credentials(label,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,account_id,last_refreshed_at,provider_kind) VALUES($1,$2,$3,coalesce($4,''),$5,$6,$7,$8,$9,$10,$11,$12,`+x.now+`,$13)`, append(args, t.Identity.Account, c.Provider)...)
 		}
 	} else {
 		before = old.settings
 		action = "update"
-		err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,session_identity_mapping_enabled=$4,revision=$5,updated_at=`+x.now+` WHERE id=$6 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, c.SessionIdentityMappingEnabled, uuid.NewString(), id)
+		err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,session_identity_mapping_enabled=$4,transport_kind=$5,revision=$6,updated_at=`+x.now+` WHERE id=$7 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, c.SessionIdentityMappingEnabled, c.Transport, uuid.NewString(), id)
 		if err == nil {
 			err = x.one(`UPDATE oauth_credentials SET label=$1,email=$2,plan_type=$3,id_token=coalesce($4,''),access_token=$5,refresh_token=$6,access_token_expires_at=$7,available_models=$8,user_id=$9,provider_data=$10,refresh_generation=refresh_generation+1,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,updated_at=`+x.now+`,last_refreshed_at=`+x.now+`,refresh_state='idle' WHERE credential_id=$11 AND refresh_generation=$12 AND last_refreshed_at <= $13 AND deleted_at IS NULL`, append(args, old.generation, x.stamp(c.start))...)
 		}

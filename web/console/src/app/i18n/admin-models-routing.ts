@@ -697,9 +697,13 @@ export const adminModelsRoutingZhCN = {
   "Shallow-merge safe metadata only when the target is an object.":
     "仅当目标是对象时，浅合并安全元数据。",
   Transport: "传输方式",
-  "Maintenance transport": "维护请求传输方式",
-  "Used for maintenance requests independently of access transport.":
-    "仅用于维护请求，与接入的传输方式相互独立。",
+  "Default transport": "默认传输方式",
+  "Anonymous channels and credentials set to System default use this transport.":
+    "匿名渠道和选择「系统默认」的凭证使用此传输方式。",
+  "All linked channels and maintenance requests use this transport.":
+    "所有关联渠道和凭证维护请求共用此传输方式。",
+  "Rust requires a running gateway-transport service. There is no automatic fallback to Go.":
+    "使用 Rust 需要运行 gateway-transport 服务。服务不可用时不会自动切回 Go。",
   "Add a JSON Patch for the selected streaming event.": "为所选流式事件添加 JSON Patch。",
   "Could not load proxies.": "无法加载代理列表。",
   Event: "事件",

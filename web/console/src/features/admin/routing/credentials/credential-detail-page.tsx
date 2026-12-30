@@ -3,6 +3,7 @@ import { authLabels } from "../../providers/oauth/credential-helpers";
 import { formatDateTime } from "@/lib/dates";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { CredentialQuotaPanel } from "../../providers/quota/credential-quota";
+import { TransportField, TransportLabel } from "../../providers/transport-field";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
@@ -49,6 +50,7 @@ const schema = z
     header_name: z.string(),
     secret: z.string(),
     allowed_base_urls: z.array(z.string().url()).min(1),
+    transport_kind: z.enum(["go", "rust"]).nullable(),
     proxy_id: z.string(),
     enabled: z.boolean(),
     quota_threshold_percent: z.number().int().min(1).max(100),
@@ -72,6 +74,7 @@ const defaults: FormValues = {
   header_name: "",
   secret: "",
   allowed_base_urls: [],
+  transport_kind: null,
   proxy_id: "__none__",
   enabled: true,
   quota_threshold_percent: 95,
@@ -107,18 +110,26 @@ export function CredentialDetailPage({
         : defaults.provider_kind,
     },
   });
-  const [providerKind, kind, allowedBaseUrls, proxyId, enabled, sessionIdentityMappingEnabled] =
-    useWatch({
-      control: form.control,
-      name: [
-        "provider_kind",
-        "kind",
-        "allowed_base_urls",
-        "proxy_id",
-        "enabled",
-        "session_identity_mapping_enabled",
-      ],
-    });
+  const [
+    providerKind,
+    kind,
+    allowedBaseUrls,
+    transportKind,
+    proxyId,
+    enabled,
+    sessionIdentityMappingEnabled,
+  ] = useWatch({
+    control: form.control,
+    name: [
+      "provider_kind",
+      "kind",
+      "allowed_base_urls",
+      "transport_kind",
+      "proxy_id",
+      "enabled",
+      "session_identity_mapping_enabled",
+    ],
+  });
   const credential = query.data?.data;
   const oauth = useOAuthCredential(credential?.kind === "oauth" ? credential.id : "");
   const capabilities = providers.data?.find(
@@ -177,6 +188,7 @@ export function CredentialDetailPage({
         header_name: loaded.header_name ?? "",
         secret: "",
         allowed_base_urls: loaded.allowed_base_urls,
+        transport_kind: loaded.transport_kind,
         proxy_id: loaded.proxy_id ?? "__none__",
         enabled: loaded.enabled,
         quota_threshold_percent: loaded.quota_threshold_percent,
@@ -208,6 +220,7 @@ export function CredentialDetailPage({
       provider_kind: provider.id,
       header_name: values.kind === "header" ? values.header_name.trim() : null,
       allowed_base_urls: values.allowed_base_urls,
+      transport_kind: values.transport_kind,
       proxy_id: values.proxy_id === "__none__" ? null : values.proxy_id,
       enabled: values.enabled,
       session_identity_mapping_enabled: values.session_identity_mapping_enabled,
@@ -259,6 +272,9 @@ export function CredentialDetailPage({
             {managed && (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <StatusBadge value={credential.enabled} />
+                <span>
+                  {t("Transport")}: <TransportLabel value={credential.transport_kind} />
+                </span>
                 {oauth.error && <span role="alert">{oauth.error.message}</span>}
                 {oauth.data && (
                   <>
@@ -428,6 +444,17 @@ export function CredentialDetailPage({
                     ) : null}
                     <FieldError errors={[form.formState.errors.secret]} />
                   </Field>
+                  <TransportField
+                    allowDefault
+                    label={t("Transport")}
+                    description={t(
+                      "All linked channels and maintenance requests use this transport.",
+                    )}
+                    value={transportKind}
+                    onChange={(value) =>
+                      form.setValue("transport_kind", value, { shouldDirty: true })
+                    }
+                  />
                   <Field>
                     <FieldLabel htmlFor="credential-proxy">{t("Proxy")}</FieldLabel>
                     <Select

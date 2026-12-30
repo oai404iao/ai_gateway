@@ -23,7 +23,7 @@ function renderAppAt(path: string) {
 describe("ModelDetailPage", () => {
   it("shows the saved flat rate and validates a new billing unit before saving", async () => {
     seedAuthenticatedSession();
-    const model = { ...MODEL, billing_mode: "per_image", flat_unit_price: "0.04" };
+    const model = { ...MODEL, billing_mode: "per_image", flat_unit_price: "0.040000000000" };
     let submitted: ModelInput | undefined;
     server.use(
       http.get("/console/v1/models/:id", () =>

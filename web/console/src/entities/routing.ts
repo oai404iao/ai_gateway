@@ -356,6 +356,7 @@ const TOPOLOGY_SUMMARY_KEY = ["console", "routing-topology-summary"] as const;
 export function topologySummaryQueryOptions() {
   return queryOptions({
     queryKey: TOPOLOGY_SUMMARY_KEY,
+    staleTime: 0,
     queryFn: ({ signal }) => apiGet<TopologySummaryResponse>("/routing/topology-summary", signal),
   });
 }

@@ -81,6 +81,26 @@ describe("OAuth import parser", () => {
     });
   });
 
+  it("rejects invalid v4 transports instead of silently falling back to the default", () => {
+    const parsed = parseOAuthImportDocuments([
+      {
+        name: "gateway.json",
+        content: JSON.stringify({
+          type: "ai-gateway-oauth-credentials",
+          version: 4,
+          credentials: [
+            { provider_kind: "codex", transport_kind: "unknown" },
+            { provider_kind: "codex", access_token: "access", refresh_token: "refresh" },
+          ],
+        }),
+      },
+    ]);
+    expect(parsed.errors).toEqual(["gateway.json: Credential 1 has an invalid transport."]);
+    expect(parsed.credentials).toHaveLength(1);
+    expect(parsed.credentials[0]?.transport_kind).toBeUndefined();
+    expect(parsed.credentials[0]?.selected).toBe(true);
+  });
+
   it.each([undefined, 1, 2, 4, "3"])(
     "rejects native version %s before creating drafts",
     (version) => {

@@ -183,18 +183,18 @@ test("management groups disclose destinations and deep links restore the active 
   const settingLink = (name: string) => settingsNav.getByRole("link", { name, exact: true });
   await expect(settingLink("API hosts")).toHaveAttribute("aria-current", "page");
 
-  await settingLink("Upstream timeouts").click();
+  await settingLink("Transport and timeouts").click();
   await expect(page).toHaveURL("/admin/system/upstream");
   await page.reload();
   await expect(leaf("System settings")).toHaveAttribute("aria-current", "page");
-  await expect(settingLink("Upstream timeouts")).toHaveAttribute("aria-current", "page");
+  await expect(settingLink("Transport and timeouts")).toHaveAttribute("aria-current", "page");
   const timeout = page.getByLabel("Connect timeout (seconds)");
   await timeout.fill("27");
   await settingLink("API hosts").click();
   const guard = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
   await guard.getByRole("button", { name: "Cancel" }).click();
   await expect(timeout).toHaveValue("27");
-  await expect(settingLink("Upstream timeouts")).toHaveAttribute("aria-current", "page");
+  await expect(settingLink("Transport and timeouts")).toHaveAttribute("aria-current", "page");
   await settingLink("API hosts").click();
   await guard.getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL("/admin/system/general");
@@ -235,7 +235,7 @@ test("a short desktop rail reveals the selected settings page without moving foc
   await login(page);
   await page.getByRole("button", { name: "Find page" }).click();
   const finder = page.getByRole("dialog", { name: "Command palette" });
-  await finder.getByRole("combobox").fill("Upstream timeouts");
+  await finder.getByRole("combobox").fill("Transport and timeouts");
   await page.keyboard.press("Enter");
   const active = page
     .getByRole("navigation", { name: "Management navigation" })

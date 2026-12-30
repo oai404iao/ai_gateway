@@ -27,8 +27,9 @@ import (
 )
 
 type managed struct {
+	networkPolicy
 	id, access, refresh              string
-	proxy, account, user             *string
+	account, user                    *string
 	kind, authKind, header, revision string
 	raw                              []byte
 	impl                             provider.Registration
@@ -46,13 +47,19 @@ const liveCredentials = ` FROM upstream_credentials u
  LEFT JOIN oauth_credentials c ON u.kind='oauth' AND c.credential_id=u.id AND c.provider_kind=u.provider_kind`
 const enabledCredentials = ` u.enabled AND u.deleted_at IS NULL AND (u.kind!='oauth' OR (c.credential_id IS NOT NULL AND c.deleted_at IS NULL))`
 
+// Check the prepared sender when claiming an irreversible operation. Comparing
+// just the nullable override misses a concurrent system default change.
+const currentNetwork = `EXISTS (SELECT 1 FROM upstream_credentials WHERE id=$1 AND enabled AND deleted_at IS NULL
+ AND proxy_id IS NOT DISTINCT FROM $2 AND coalesce(transport_kind,
+ (SELECT value->'upstream'->>'default_transport' FROM system_settings WHERE setting_key='forwarding_policy'))=$3)`
+
 func (h handler) load(ctx context.Context, id, owner string) (managed, error) {
 	var m managed
 	m.id = id
 	var reauth, expired bool
 	err := h.db.QueryRowContext(ctx, `SELECT u.kind,u.provider_kind,u.revision,u.allowed_base_urls,coalesce(u.header_name,''),coalesce(c.access_token,u.secret),
- coalesce(c.refresh_token,''),u.proxy_id,c.account_id,c.user_id,c.provider_data,coalesce(c.refresh_generation,0),coalesce(c.reauth_required,false) OR coalesce(c.refresh_state='uncertain',false), coalesce(c.access_token_expires_at<=`+h.now()+`,false)`+liveCredentials+`
- WHERE u.id=$1 AND ($2='' OR (u.kind='oauth' AND u.provider_kind=$2)) AND `+enabledCredentials, id, owner).Scan(&m.authKind, &m.kind, &m.revision, &m.scope, &m.header, &m.access, &m.refresh, &m.proxy, &m.account, &m.user, &m.raw, &m.generation, &reauth, &expired)
+ coalesce(c.refresh_token,''),u.proxy_id,u.transport_kind,c.account_id,c.user_id,c.provider_data,coalesce(c.refresh_generation,0),coalesce(c.reauth_required,false) OR coalesce(c.refresh_state='uncertain',false), coalesce(c.access_token_expires_at<=`+h.now()+`,false)`+liveCredentials+`
+ WHERE u.id=$1 AND ($2='' OR (u.kind='oauth' AND u.provider_kind=$2)) AND `+enabledCredentials, id, owner).Scan(&m.authKind, &m.kind, &m.revision, &m.scope, &m.header, &m.access, &m.refresh, &m.Proxy, &m.Transport, &m.account, &m.user, &m.raw, &m.generation, &reauth, &expired)
 	if err != nil && err != sql.ErrNoRows {
 		return m, errors.Join(errStorage, err)
 	}
@@ -181,9 +188,9 @@ func (h handler) execute(ctx context.Context, id uuid.UUID, action, actor, owner
 		return nil, errors.Join(errStorage, err)
 	}
 	m.input = provider.Account{Credential: provider.Credential{ID: m.id, Kind: m.authKind, Header: m.header, Token: m.access, Data: data}, Settings: settings, Base: m.impl.Target(purpose)}
-	var sender http.RoundTripper
+	var sender *maintenance.Sender
 	if purpose != provider.Usage {
-		sender, err = h.sender(ctx, m.impl, m.proxy, purpose)
+		sender, err = h.sender(ctx, m.impl, m.networkPolicy, purpose)
 		if err != nil {
 			return nil, err
 		}
@@ -256,7 +263,7 @@ func (m managed) objectType() string {
 	return "upstream_credential"
 }
 
-func (h handler) resetQuota(ctx context.Context, m managed, actor, correlation, benefitID string, sender http.RoundTripper) (any, error) {
+func (h handler) resetQuota(ctx context.Context, m managed, actor, correlation, benefitID string, sender *maintenance.Sender) (any, error) {
 	intent, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -268,6 +275,13 @@ func (h handler) resetQuota(ctx context.Context, m managed, actor, correlation, 
 	}
 	if err != nil {
 		return nil, err
+	}
+	var current bool
+	if err = intent.QueryRowContext(ctx, `SELECT `+currentNetwork, m.id, m.Proxy, sender.TransportKind()).Scan(&current); err != nil {
+		return nil, err
+	}
+	if !current {
+		return nil, errConflict
 	}
 	if err = intent.Commit(); err != nil {
 		return nil, err
@@ -340,7 +354,7 @@ func (h handler) observeQuota(ctx context.Context, m managed, afterReset bool) (
 	defer cancel()
 	var snapshot provider.QuotaSnapshot
 	m.input.Base = m.impl.Target(provider.Usage)
-	sender, fetchErr := h.sender(request, m.impl, m.proxy, provider.Usage)
+	sender, fetchErr := h.sender(request, m.impl, m.networkPolicy, provider.Usage)
 	if fetchErr == nil {
 		snapshot, fetchErr = m.impl.Provider().(provider.QuotaReader).Usage(request, sender, m.input)
 	}
@@ -407,10 +421,11 @@ func (h handler) restoreUnsent(ctx context.Context, m managed) error {
 	return nil
 }
 
-func (h handler) rotate(ctx context.Context, m managed, sender http.RoundTripper) error {
+func (h handler) rotate(ctx context.Context, m managed, sender *maintenance.Sender) error {
 	routing.Writing(ctx)
 	// A lost refresh reply must not cause the previous refresh token to be sent again.
-	res, err := routing.ExecChange(ctx, h.db, h.sqlite, `UPDATE oauth_credentials SET refresh_state='uncertain',last_error_code='refresh_uncertain',last_error_summary=NULL,updated_at=`+h.now()+` WHERE credential_id=$1 AND refresh_generation=$2 AND provider_kind=$3 AND refresh_state='idle' AND NOT reauth_required AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM upstream_credentials WHERE id=$1 AND enabled AND deleted_at IS NULL AND proxy_id IS NOT DISTINCT FROM $4)`, m.id, m.generation, m.kind, m.proxy)
+	res, err := routing.ExecChange(ctx, h.db, h.sqlite, `UPDATE oauth_credentials SET refresh_state='uncertain',last_error_code='refresh_uncertain',last_error_summary=NULL,updated_at=`+h.now()+`
+ WHERE credential_id=$1 AND `+currentNetwork+` AND refresh_generation=$4 AND provider_kind=$5 AND refresh_state='idle' AND NOT reauth_required AND deleted_at IS NULL`, m.id, m.Proxy, sender.TransportKind(), m.generation, m.kind)
 	if errors.Is(err, routing.ErrPending) && res != nil {
 		if n, e := res.RowsAffected(); e == nil && n == 1 {
 			return errors.Join(err, h.restoreUnsent(ctx, m))

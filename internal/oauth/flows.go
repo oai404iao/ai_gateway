@@ -22,6 +22,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
 const route = "/console/v1/routing/upstream-credentials/{provider}/oauth/flows"
@@ -77,10 +78,15 @@ func (h handler) now() string {
 	return "now()"
 }
 
-type flow struct {
-	Label     string  `json:"label"`
+type networkPolicy struct {
 	Proxy     *string `json:"proxy_id"`
-	Threshold int     `json:"quota_threshold_percent"`
+	Transport *string `json:"transport_kind"`
+}
+
+type flow struct {
+	networkPolicy
+	Label     string `json:"label"`
+	Threshold int    `json:"quota_threshold_percent"`
 }
 
 func (h handler) start(w http.ResponseWriter, r *http.Request, p auth.Principal) {
@@ -89,7 +95,8 @@ func (h handler) start(w http.ResponseWriter, r *http.Request, p auth.Principal)
 		return
 	}
 	in.Label = strings.TrimSpace(in.Label)
-	if in.Label == "" || len(in.Label) > 100 || strings.IndexFunc(in.Label, unicode.IsControl) >= 0 || in.Threshold < 1 || in.Threshold > 100 || in.Proxy != nil && uuid.Validate(*in.Proxy) != nil {
+	if in.Label == "" || len(in.Label) > 100 || strings.IndexFunc(in.Label, unicode.IsControl) >= 0 || in.Threshold < 1 || in.Threshold > 100 ||
+		in.Proxy != nil && uuid.Validate(*in.Proxy) != nil || in.Transport != nil && !transport.ValidKind(*in.Transport) {
 		consolehttp.Error(w, 422, "request rejected")
 		return
 	}
@@ -119,7 +126,7 @@ func (h handler) start(w http.ResponseWriter, r *http.Request, p auth.Principal)
 		return
 	}
 	expiry := time.Now().UTC().Add(15 * time.Minute).Truncate(time.Microsecond)
-	_, err = h.db.ExecContext(ctx, `INSERT INTO oauth_flows(id,actor_user_id,label,proxy_id,quota_threshold_percent,state_hash,code_verifier,expires_at,provider_kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, p.UserID, in.Label, in.Proxy, in.Threshold, h.hash(p, kind, id, state), verifier, h.stamp(expiry), kind)
+	_, err = h.db.ExecContext(ctx, `INSERT INTO oauth_flows(id,actor_user_id,label,proxy_id,quota_threshold_percent,state_hash,code_verifier,expires_at,provider_kind,transport_kind) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, id, p.UserID, in.Label, in.Proxy, in.Threshold, h.hash(p, kind, id, state), verifier, h.stamp(expiry), kind, in.Transport)
 	if err != nil {
 		consolehttp.Error(w, 500, r.PathValue("provider")+"_persistence_failed")
 		return
@@ -184,7 +191,7 @@ func (h handler) complete(w http.ResponseWriter, r *http.Request, p auth.Princip
 	var expected []byte
 	var verifier string
 	where := ` WHERE id=$1 AND actor_user_id=$2 AND provider_kind=$3 AND completed_at IS NULL AND expires_at>` + h.now()
-	err := h.db.QueryRowContext(ctx, `SELECT provider_kind,label,proxy_id,quota_threshold_percent,state_hash,code_verifier FROM oauth_flows`+where, id, p.UserID, r.PathValue("provider")).Scan(&c.Kind, &c.Label, &c.Proxy, &c.Threshold, &expected, &verifier)
+	err := h.db.QueryRowContext(ctx, `SELECT provider_kind,label,proxy_id,transport_kind,quota_threshold_percent,state_hash,code_verifier FROM oauth_flows`+where, id, p.UserID, r.PathValue("provider")).Scan(&c.Kind, &c.Label, &c.Proxy, &c.Transport, &c.Threshold, &expected, &verifier)
 	if errors.Is(err, sql.ErrNoRows) {
 		consolehttp.Error(w, 410, r.PathValue("provider")+"_oauth_flow_expired")
 		return
@@ -214,7 +221,7 @@ func (h handler) complete(w http.ResponseWriter, r *http.Request, p auth.Princip
 		providerError(w, err)
 		return
 	}
-	sender, err := h.sender(ctx, impl, c.Proxy, provider.Exchange)
+	sender, err := h.sender(ctx, impl, c.networkPolicy, provider.Exchange)
 	if err != nil {
 		networkError(w, r, err)
 		return
@@ -265,15 +272,19 @@ func (h handler) complete(w http.ResponseWriter, r *http.Request, p auth.Princip
 	consolehttp.Write(w, status, map[string]string{"id": resultID, "correlation_id": correlation})
 }
 
-func (h handler) sender(ctx context.Context, impl provider.Registration, proxyID *string, purpose provider.Purpose) (http.RoundTripper, error) {
+func (h handler) sender(ctx context.Context, impl provider.Registration, policy networkPolicy, purpose provider.Purpose) (*maintenance.Sender, error) {
 	base := impl.Target(purpose)
 	if base == "" {
 		return nil, provider.ErrInvalid
 	}
-	proxy, err := h.proxy(ctx, proxyID, base)
-	var sender http.RoundTripper
+	proxy, err := h.proxy(ctx, policy.Proxy, base)
+	var sender *maintenance.Sender
 	if err == nil {
-		sender, err = h.network.Open(ctx, h.db, proxy, base)
+		var override string
+		if policy.Transport != nil {
+			override = *policy.Transport
+		}
+		sender, err = h.network.Open(ctx, h.db, proxy, base, override)
 	}
 	if err != nil && !invalidNetwork(err) {
 		return nil, errors.Join(errStorage, err)
@@ -303,7 +314,7 @@ func (h handler) exchange(parent context.Context, c *credential, code, verifier 
 	if !ok {
 		return nil
 	}
-	sender, err = h.sender(ctx, impl, c.Proxy, provider.Models)
+	sender, err = h.sender(ctx, impl, c.networkPolicy, provider.Models)
 	if err != nil {
 		return err
 	}

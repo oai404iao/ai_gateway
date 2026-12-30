@@ -205,6 +205,7 @@ describe("TopologyOverviewPage", () => {
     expect(prodChannelRow).toHaveTextContent("Primary Pool");
     expect(prodChannelRow).toHaveTextContent("OpenAI Main Access");
     expect(prodChannelRow).toHaveTextContent("Prod Key Alpha");
+    expect(within(prodChannelRow).getByRole("cell", { name: "Rust" })).toBeVisible();
     expect(prodChannelRow).toHaveTextContent("Metadata filtering on");
     expect(prodChannelRow).toHaveTextContent("UA: General/2.0");
     expect(prodChannelRow).toHaveTextContent("3 / 3 active");
@@ -217,6 +218,7 @@ describe("TopologyOverviewPage", () => {
       within(backupChannelRow).getByRole("button", { name: "Anthropic Backup" }),
     ).toBeInTheDocument();
     expect(backupChannelRow).toHaveTextContent("No authentication");
+    expect(within(backupChannelRow).getByRole("cell", { name: "Go" })).toBeVisible();
     expect(backupChannelRow).toHaveTextContent("Metadata filtering off");
     expect(backupChannelRow).toHaveTextContent("UA: Codex identity");
     expect(backupChannelRow).not.toHaveTextContent("Inactive/1.0");

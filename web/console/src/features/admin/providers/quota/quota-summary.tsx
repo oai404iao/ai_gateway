@@ -8,7 +8,7 @@ import type {
 import { useI18n, translate } from "@/app/i18n";
 import { Progress } from "@/components/ui/progress";
 import { formatDateTime } from "@/lib/dates";
-import { formatEstimatedQuotaTotal, formatUsd } from "@/lib/formatters";
+import { formatEstimatedQuotaTotal, formatExactDecimal, formatUsd } from "@/lib/formatters";
 import { unitLabel, usageLabel } from "./format";
 
 function scopeLabel(scope: QuotaScope) {
@@ -99,7 +99,7 @@ function QuotaBalanceRow({ balance }: { balance: QuotaBalance }) {
         {balance.label || (balance.id === "credits" ? "Credits" : balance.id)} · {t(balance.kind)}
       </p>
       <p>
-        {balance.remaining ?? t("Unknown")} {unitLabel(balance.unit)}
+        {formatExactDecimal(balance.remaining, t("Unknown"))} {unitLabel(balance.unit)}
       </p>
       <p className="text-muted-foreground">
         {[
