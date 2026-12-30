@@ -140,27 +140,27 @@ func (h handler) save(ctx context.Context, tx *sql.Tx, c credential, before exis
 	if c.Expiry != nil {
 		expiry = h.stamp(*c.Expiry)
 	}
-	args := []any{c.Label, c.Proxy, c.Identity.Email, c.Identity.Plan, c.Tokens.ID, c.Tokens.Access, c.Tokens.Refresh, expiry, string(models), c.Identity.User, string(c.ProviderData), id, c.Kind}
+	args := []any{c.Label, c.Identity.Email, c.Identity.Plan, c.Tokens.ID, c.Tokens.Access, c.Tokens.Refresh, expiry, string(models), c.Identity.User, string(c.ProviderData), id, c.Kind}
 	if before.id == "" {
 		scope, _ := json.Marshal([]string{c.Base})
 		mappingEnabled := c.Kind == "codex"
-		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,quota_threshold_percent,session_identity_mapping_enabled) VALUES($1,$2,'oauth',$3,$4,$5,$6)`, id, c.Label, string(scope), c.Kind, c.Threshold, mappingEnabled); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id) VALUES($1,$2,'oauth',$3,$4,$5,$6,$7)`, id, c.Label, string(scope), c.Kind, c.Threshold, mappingEnabled, c.Proxy); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO oauth_credentials(label,proxy_id,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,provider_kind,account_id,last_refreshed_at)
- VALUES($1,$2,$3,$4,coalesce($5,''),$6,$7,$8,$9,$10,$11,$12,$13,$14,`+h.now()+`)`, append(args, c.Identity.Account)...)
+		_, err := tx.ExecContext(ctx, `INSERT INTO oauth_credentials(label,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,provider_kind,account_id,last_refreshed_at)
+ VALUES($1,$2,$3,coalesce($4,''),$5,$6,$7,$8,$9,$10,$11,$12,$13,`+h.now()+`)`, append(args, c.Identity.Account)...)
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,updated_at=`+h.now()+` WHERE id=$3 AND revision=$4 AND deleted_at IS NULL`, c.Label, c.Threshold, id, before.revision)
+	res, err := tx.ExecContext(ctx, `UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,revision=$4,updated_at=`+h.now()+` WHERE id=$5 AND revision=$6 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, uuid.NewString(), id, before.revision)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return errConflict
 	}
-	res, err = tx.ExecContext(ctx, `UPDATE oauth_credentials SET label=$1,proxy_id=$2,email=$3,plan_type=$4,id_token=coalesce($5,''),access_token=$6,refresh_token=$7,access_token_expires_at=$8,available_models=$9,user_id=$10,provider_data=$11,
+	res, err = tx.ExecContext(ctx, `UPDATE oauth_credentials SET label=$1,email=$2,plan_type=$3,id_token=coalesce($4,''),access_token=$5,refresh_token=$6,access_token_expires_at=$7,available_models=$8,user_id=$9,provider_data=$10,
  updated_at=`+h.now()+`,last_refreshed_at=`+h.now()+`,refresh_state='idle',reauth_required=false,last_error_code=NULL,last_error_summary=NULL,refresh_generation=refresh_generation+1
- WHERE credential_id=$12 AND provider_kind=$13 AND refresh_generation=$14 AND deleted_at IS NULL AND last_refreshed_at <= (SELECT created_at FROM oauth_flows WHERE id=$15)`, append(args, before.generation, flowID)...)
+ WHERE credential_id=$11 AND provider_kind=$12 AND refresh_generation=$13 AND deleted_at IS NULL AND last_refreshed_at <= (SELECT created_at FROM oauth_flows WHERE id=$14)`, append(args, before.generation, flowID)...)
 	if err != nil {
 		return err
 	}

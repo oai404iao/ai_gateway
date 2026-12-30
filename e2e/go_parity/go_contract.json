@@ -4,7 +4,9 @@
     "migrations/sqlite/0001_baseline.sql": "75e6400b08bea745d532ed706f0374d6cad199d163bb5b478ba758390b0405fc",
     "docs/reference/request-allowlists.json": "f339d87b8eebaada6b177761cdb58c210a9a3daf4e654a02c7ce0fd4b538f368",
     "migrations/0002_session_identity_mapping.sql": "f50a5ccffde4bad959db5db19848bbb6cec8badea746cdde6a1f185c17bd90b2",
-    "migrations/sqlite/0002_session_identity_mapping.sql": "2c04a06e3f9bd119b49815c91e36fecc6de74858fb10715e369504fe0e71707f"
+    "migrations/sqlite/0002_session_identity_mapping.sql": "2c04a06e3f9bd119b49815c91e36fecc6de74858fb10715e369504fe0e71707f",
+    "migrations/0003_proxy_binding.sql": "7a33d6b96133f12f9105e210fea83686dfffe8d7a0a85174e3976f4044f1f898",
+    "migrations/sqlite/0003_proxy_binding.sql": "1880741ba0e19960499d8aa3959889876df7b988db71f443e64761b0346a7845"
   },
   "operations": {
     "login": "POST /console/v1/auth/login",

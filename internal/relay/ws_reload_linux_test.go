@@ -328,7 +328,7 @@ func TestWSReloadProxy(t *testing.T) {
 	t.Cleanup(proxy.Close)
 	f.turn(t, "", 1, 1, .006)
 	publishChange(t, f.s, fmt.Sprintf(`INSERT INTO proxies(id,name,proxy_url) VALUES('9403991a-d449-426c-9272-bfad163cbbb5','test','%s');
- UPDATE upstream_accesses SET proxy_id=(SELECT id FROM proxies),updated_at=ag_now()`, proxy.URL))
+ UPDATE upstream_credentials SET proxy_id=(SELECT id FROM proxies),updated_at=ag_now()`, proxy.URL))
 	f.missing(t, "resp1")
 	f.turn(t, "", 2, 2, .006)
 	rule := func(host string) {

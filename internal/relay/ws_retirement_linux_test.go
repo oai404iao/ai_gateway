@@ -198,8 +198,8 @@ func TestWSRetireExpiry(t *testing.T) {
 	if f.SQLite {
 		hosts, extra = `json_array('127.0.0.1')`, `json_array('127.0.0.1','unused.test')`
 	}
-	publishChange(t, f.Service, `INSERT INTO proxies(id,name,proxy_url,no_proxy_hosts) SELECT id,'bypassed','http://127.0.0.1:1',`+hosts+` FROM upstream_accesses;
-		UPDATE upstream_accesses SET proxy_id=id,updated_at=ag_now()`)
+	publishChange(t, f.Service, `INSERT INTO proxies(id,name,proxy_url,no_proxy_hosts) SELECT id,'bypassed','http://127.0.0.1:1',`+hosts+` FROM upstream_credentials;
+		UPDATE upstream_credentials SET proxy_id=id,updated_at=ag_now()`)
 	a, b := f.dial(t, "local-parity-only"), f.dial(t, "second-local")
 	f.turn(t, a, 1, retireCreate, "", retireDone)
 	f.turn(t, b, 2, retireCreate, "", retireDone)

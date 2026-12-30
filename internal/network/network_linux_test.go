@@ -172,7 +172,12 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal("credentials not cleared")
 	}
 	exec(`INSERT INTO routing_groups(id,name) VALUES($1,'Test')`, group)
-	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url,proxy_id) VALUES($1,'Test','general','https://example.test/v1',$2)`, access, pid)
+	now := "now()"
+	if sqlite {
+		now = "ag_now()"
+	}
+	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES($1,'Test','general','https://example.test/v1')`, access)
+	exec(`UPDATE upstream_credentials SET proxy_id=$1,updated_at=`+now+` WHERE id=$2`, pid, kid)
 	exec(`INSERT INTO upstream_channels(id,group_id,access_id,name,credential_id,enabled,upstream_session_header) VALUES($1,$2,$3,'Test',$4,FALSE,'X-Session-Id')`, channel, group, access, kid)
 	if !strings.Contains(call("GET", "routing/logical-channels/"+channel, admin, "", "", 200).Body.String(), `"session_identity_mapping_enabled":true`) {
 		t.Fatal("logical channel did not reflect credential session_identity_mapping_enabled")
@@ -185,12 +190,8 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	call("PUT", path, admin, tag(path), strings.Replace(update, "v1/", "v10/", 1), 422)
 	call("DELETE", path, admin, tag(path), "", 409)
 	call("DELETE", pp, admin, tag(pp), "", 409)
-	now := "now()"
-	if sqlite {
-		now = "ag_now()"
-	}
 	exec(`UPDATE upstream_channels SET credential_id=NULL,updated_at=`+now+` WHERE id=$1`, channel)
-	exec(`UPDATE upstream_accesses SET proxy_id=NULL,updated_at=`+now+` WHERE id=$1`, access)
+	exec(`UPDATE upstream_credentials SET proxy_id=NULL,updated_at=`+now+` WHERE id=$1`, kid)
 	call("DELETE", pp, admin, tag(pp), "", 200)
 	call("DELETE", path, admin, tag(path), "", 200)
 	call("GET", path, admin, "", "", 404)

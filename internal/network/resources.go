@@ -35,7 +35,7 @@ func (x change) credential(b []byte) error {
 		if used {
 			return credentialInUse
 		}
-		return x.run(`UPDATE upstream_credentials SET secret=NULL,enabled=FALSE,deleted_at=`+x.now+`,updated_at=`+x.now+`,revision=$1 WHERE id=$2`, uuid.NewString(), x.id)
+		return x.run(`UPDATE upstream_credentials SET secret=NULL,proxy_id=NULL,enabled=FALSE,deleted_at=`+x.now+`,updated_at=`+x.now+`,revision=$1 WHERE id=$2`, uuid.NewString(), x.id)
 	}
 	var v struct {
 		common
@@ -43,6 +43,7 @@ func (x change) credential(b []byte) error {
 		Provider                      *string         `json:"provider_kind"`
 		Header                        *string         `json:"header_name"`
 		Secret                        json.RawMessage `json:"secret"`
+		Proxy                         json.RawMessage `json:"proxy_id"`
 		Threshold                     *int            `json:"quota_threshold_percent"`
 		SessionIdentityMappingEnabled *bool           `json:"session_identity_mapping_enabled"`
 		Allowed                       []string        `json:"allowed_base_urls"`
@@ -89,9 +90,10 @@ func (x change) credential(b []byte) error {
 		seen[normalized] = true
 	}
 	var secret string
+	var proxyID *string
 	if x.action == "update" {
 		var kind, provider string
-		if err := x.row(`SELECT provider_kind,kind,secret FROM upstream_credentials WHERE id=$1`, x.id).Scan(&provider, &kind, &secret); err != nil {
+		if err := x.row(`SELECT provider_kind,kind,secret,proxy_id FROM upstream_credentials WHERE id=$1`, x.id).Scan(&provider, &kind, &secret, &proxyID); err != nil {
 			return err
 		}
 		if kind != v.Kind || provider != *v.Provider {
@@ -116,6 +118,25 @@ func (x change) credential(b []byte) error {
 			return err
 		}
 	}
+	if v.Proxy != nil {
+		var next *string
+		if json.Unmarshal(v.Proxy, &next) != nil {
+			return invalid
+		}
+		if next != nil {
+			if !consolehttp.ValidID(*next) {
+				return invalid
+			}
+			var ok bool
+			if err := x.row(`SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND enabled)`, *next).Scan(&ok); err != nil {
+				return err
+			}
+			if !ok {
+				return invalid
+			}
+		}
+		proxyID = next
+	}
 	if v.Secret != nil {
 		var next string
 		if json.Unmarshal(v.Secret, &next) != nil {
@@ -132,10 +153,10 @@ func (x change) credential(b []byte) error {
 		if v.SessionIdentityMappingEnabled != nil {
 			mappingEnabled = *v.SessionIdentityMappingEnabled
 		}
-		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,provider_kind,quota_threshold_percent,session_identity_mapping_enabled)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10,95),$11)`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), *v.Provider, v.Threshold, mappingEnabled)
+		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10,95),$11,$12)`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), *v.Provider, v.Threshold, mappingEnabled, proxyID)
 	}
-	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,session_identity_mapping_enabled=coalesce($6,session_identity_mapping_enabled),revision=CASE WHEN header_name IS DISTINCT FROM $2 OR secret<>$3 OR allowed_base_urls<>$4 OR enabled<>$5 OR ($6 IS NOT NULL AND session_identity_mapping_enabled<>$6) THEN $7 ELSE revision END,quota_threshold_percent=coalesce($8,quota_threshold_percent),updated_at=`+x.now+` WHERE id=$9`, v.Name, v.Header, secret, string(scope), *v.Enabled, v.SessionIdentityMappingEnabled, uuid.NewString(), v.Threshold, x.id)
+	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,proxy_id=$6,session_identity_mapping_enabled=coalesce($7,session_identity_mapping_enabled),revision=CASE WHEN header_name IS DISTINCT FROM $2 OR secret<>$3 OR allowed_base_urls<>$4 OR enabled<>$5 OR proxy_id IS DISTINCT FROM $6 OR ($7 IS NOT NULL AND session_identity_mapping_enabled<>$7) THEN $8 ELSE revision END,quota_threshold_percent=coalesce($9,quota_threshold_percent),updated_at=`+x.now+` WHERE id=$10`, v.Name, v.Header, secret, string(scope), *v.Enabled, proxyID, v.SessionIdentityMappingEnabled, uuid.NewString(), v.Threshold, x.id)
 }
 
 var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -161,7 +182,7 @@ func normalizeHost(raw string) (string, error) {
 func (x change) proxy(b []byte) error {
 	if x.action == "delete" {
 		var used bool
-		if err := x.row(`SELECT EXISTS(SELECT 1 FROM upstream_accesses WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM oauth_credentials WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM oauth_flows WHERE proxy_id=$1)`, x.id).Scan(&used); err != nil {
+		if err := x.row(`SELECT EXISTS(SELECT 1 FROM upstream_credentials WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM upstream_accesses WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM oauth_credentials WHERE proxy_id=$1) OR EXISTS(SELECT 1 FROM oauth_flows WHERE proxy_id=$1)`, x.id).Scan(&used); err != nil {
 			return err
 		}
 		if used {

@@ -27,8 +27,8 @@ func seedRoute(t *testing.T, db *sql.DB, sqlite bool) {
  INSERT INTO group_identity_registry(id,label,created_at,canonical_group_id) SELECT id,name,created_at,id FROM routing_groups;
  INSERT INTO proxies(id,name,proxy_url) VALUES('@id','proxy','http://127.0.0.1:8123');
  INSERT INTO config_templates(id,name,document) VALUES('@id','template','{}');
- INSERT INTO upstream_accesses(id,name,provider_kind,base_url,proxy_id) VALUES('@id','access','general','https://example.invalid','@id');
- INSERT INTO upstream_credentials(id,name,kind,secret,allowed_base_urls,provider_kind) VALUES('@id','fixture','bearer','fixture','["https://example.invalid"]','general');
+ INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES('@id','access','general','https://example.invalid');
+ INSERT INTO upstream_credentials(id,name,kind,secret,allowed_base_urls,provider_kind,proxy_id) VALUES('@id','fixture','bearer','fixture','["https://example.invalid"]','general','@id');
  INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name) VALUES('@id','@id','@id','@id','channel');
  INSERT INTO channel_capabilities(id,channel_id,enabled,operation,auto_disable_allowed,config_template_id,available_models) VALUES('@id','@id',TRUE,'responses',TRUE,'@id',` + models + `);
  INSERT INTO channel_identity_registry(id,label,created_at,canonical_channel_id,capability_id) SELECT id,'x',created_at,channel_id,id FROM channel_capabilities;

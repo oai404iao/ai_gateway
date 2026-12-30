@@ -51,7 +51,7 @@ func (h handler) load(ctx context.Context, id, owner string) (managed, error) {
 	m.id = id
 	var reauth, expired bool
 	err := h.db.QueryRowContext(ctx, `SELECT u.kind,u.provider_kind,u.revision,u.allowed_base_urls,coalesce(u.header_name,''),coalesce(c.access_token,u.secret),
- coalesce(c.refresh_token,''),c.proxy_id,c.account_id,c.user_id,c.provider_data,coalesce(c.refresh_generation,0),coalesce(c.reauth_required,false) OR coalesce(c.refresh_state='uncertain',false), coalesce(c.access_token_expires_at<=`+h.now()+`,false)`+liveCredentials+`
+ coalesce(c.refresh_token,''),u.proxy_id,c.account_id,c.user_id,c.provider_data,coalesce(c.refresh_generation,0),coalesce(c.reauth_required,false) OR coalesce(c.refresh_state='uncertain',false), coalesce(c.access_token_expires_at<=`+h.now()+`,false)`+liveCredentials+`
  WHERE u.id=$1 AND ($2='' OR (u.kind='oauth' AND u.provider_kind=$2)) AND `+enabledCredentials, id, owner).Scan(&m.authKind, &m.kind, &m.revision, &m.scope, &m.header, &m.access, &m.refresh, &m.proxy, &m.account, &m.user, &m.raw, &m.generation, &reauth, &expired)
 	if err != nil && err != sql.ErrNoRows {
 		return m, errors.Join(errStorage, err)
@@ -410,7 +410,7 @@ func (h handler) restoreUnsent(ctx context.Context, m managed) error {
 func (h handler) rotate(ctx context.Context, m managed, sender http.RoundTripper) error {
 	routing.Writing(ctx)
 	// A lost refresh reply must not cause the previous refresh token to be sent again.
-	res, err := routing.ExecChange(ctx, h.db, h.sqlite, `UPDATE oauth_credentials SET refresh_state='uncertain',last_error_code='refresh_uncertain',last_error_summary=NULL,updated_at=`+h.now()+` WHERE credential_id=$1 AND refresh_generation=$2 AND proxy_id IS NOT DISTINCT FROM $3 AND provider_kind=$4 AND refresh_state='idle' AND NOT reauth_required AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM upstream_credentials WHERE id=$1 AND enabled AND deleted_at IS NULL)`, m.id, m.generation, m.proxy, m.kind)
+	res, err := routing.ExecChange(ctx, h.db, h.sqlite, `UPDATE oauth_credentials SET refresh_state='uncertain',last_error_code='refresh_uncertain',last_error_summary=NULL,updated_at=`+h.now()+` WHERE credential_id=$1 AND refresh_generation=$2 AND provider_kind=$3 AND refresh_state='idle' AND NOT reauth_required AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM upstream_credentials WHERE id=$1 AND enabled AND deleted_at IS NULL AND proxy_id IS NOT DISTINCT FROM $4)`, m.id, m.generation, m.kind, m.proxy)
 	if errors.Is(err, routing.ErrPending) && res != nil {
 		if n, e := res.RowsAffected(); e == nil && n == 1 {
 			return errors.Join(err, h.restoreUnsent(ctx, m))

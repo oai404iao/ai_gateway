@@ -393,7 +393,7 @@ const routeSQL = `SELECT r.id,r.operation,m.id,m.source_model_id,m.currency,m.pr
  t.priority,t.strategy,x.weight,x.upstream_model,c.id,c.request_compression,cast(c.billing_multiplier as text),ch.id,g.id,
  cast(ch.binding_revision as text)||':'||cast(c.revision as text)||':'||cast(a.revision as text)||':'||coalesce(cast(k.revision as text),''),a.base_url,a.provider_kind,a.transport_kind,ps.settings_value,
  coalesce(cast(k.id as text),''),coalesce(k.kind,''),coalesce(k.header_name,''),coalesce(o.access_token,k.secret,''),k.allowed_base_urls,
- o.provider_data,o.access_token_expires_at,a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,a.proxy_id,ct.document,c.override_document,ch.allow_extra_credits,coalesce(k.quota_threshold_percent,0),coalesce(cast(k.revision as text),''),a.id,coalesce(o.account_id,''),coalesce(o.user_id,''),coalesce(o.refresh_generation,0),coalesce(k.session_identity_mapping_enabled,false)
+ o.provider_data,o.access_token_expires_at,a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,k.proxy_id,ct.document,c.override_document,ch.allow_extra_credits,coalesce(k.quota_threshold_percent,0),coalesce(cast(k.revision as text),''),a.id,coalesce(o.account_id,''),coalesce(o.user_id,''),coalesce(o.refresh_generation,0),coalesce(k.session_identity_mapping_enabled,false)
  FROM model_operation_rules r JOIN model_routing_profiles p ON p.id=r.model_routing_profile_id JOIN models m ON m.id=p.model_id
  JOIN model_capability_tiers t ON t.rule_id=r.id AND t.operation=r.operation JOIN model_capability_candidates x ON x.tier_id=t.id AND x.operation=t.operation
  JOIN channel_capabilities c ON c.id=x.capability_id AND c.operation=x.operation JOIN upstream_channels ch ON ch.id=c.channel_id

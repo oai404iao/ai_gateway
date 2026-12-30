@@ -48,8 +48,8 @@ func testRefresh(t *testing.T, db *sql.DB, sqlite bool) {
 		rules = `["chatgpt.com"]`
 	}
 	exec(`INSERT INTO proxies(id,name,proxy_url,no_proxy_hosts) VALUES($1,'test','http://proxy.test:8080',$2)`, proxy, rules)
-	exec(`INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls) VALUES($1,'test','oauth','codex','["https://chatgpt.com/backend-api/codex"]')`, id.String())
-	exec(`INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,proxy_id,account_id,user_id,id_token,access_token,refresh_token,last_refreshed_at) VALUES('codex','{"account_id":"workspace","user_id":"test-user"}',$1,'test',$2,'workspace','test-user','old-id','old-access','old-refresh',$3)`, id.String(), proxy, h.stamp(time.Now().Add(-10*24*time.Hour)))
+	exec(`INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls,proxy_id) VALUES($1,'test','oauth','codex','["https://chatgpt.com/backend-api/codex"]',$2)`, id.String(), proxy)
+	exec(`INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,account_id,user_id,id_token,access_token,refresh_token,last_refreshed_at) VALUES('codex','{"account_id":"workspace","user_id":"test-user"}',$1,'test','workspace','test-user','old-id','old-access','old-refresh',$2)`, id.String(), h.stamp(time.Now().Add(-10*24*time.Hour)))
 	var calls int
 	access := jwt(`{"exp":2100000000}`)
 	send := func(o transport.Options, r *http.Request) (*http.Response, error) {

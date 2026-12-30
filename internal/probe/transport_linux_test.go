@@ -88,7 +88,9 @@ func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direc
 		_, err := w.db.ExecContext(ctx, strings.NewReplacer("@id", id, "@via", via.URL, "@base", base, "@now", now, "@models", models).Replace(s))
 		must(t, err)
 	}
-	exec(t, `INSERT INTO proxies(id,name,proxy_url,username,password) VALUES('@id','proxy','@via','username','SECRET-PROXY'); UPDATE upstream_accesses SET proxy_id='@id',updated_at=@now WHERE id='@id'`)
+	exec(t, `INSERT INTO proxies(id,name,proxy_url,username,password) VALUES('@id','proxy','@via','username','SECRET-PROXY');
+ INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,provider_kind,proxy_id) VALUES('@id','probe','header','x-probe-cred','probe-secret','["@base"]','general','@id');
+ UPDATE upstream_channels SET credential_id='@id',updated_at=@now WHERE id='@id'`)
 	cfg.Mode = "global"
 	setProbePolicy(t, w.db, w.sqlite, "global", []int{429, 503})
 	must(t, w.rt.Publish(ctx, w.db, w.sqlite))
@@ -100,13 +102,13 @@ func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direc
 		}
 	}
 	must(t, w.probe(ctx, ctx, id, cfg))
-	checkProbe(t, "wire", "0.000005", "")
+	checkProbe(t, "wire", "0.000005", id)
 	if general.Load() != 1 || direct.Load() != 1 {
 		t.Fatal("probe bypassed configured proxy")
 	}
 	exec(t, `UPDATE proxies SET no_proxy_hosts=`+bypass+`,updated_at=@now WHERE id='@id'`)
 	must(t, w.probe(ctx, ctx, id, cfg))
-	checkProbe(t, "wire", "0.000005", "")
+	checkProbe(t, "wire", "0.000005", id)
 	if general.Load() != 1 || direct.Load() != 2 {
 		t.Fatal("explicit host bypass not applied")
 	}
@@ -144,7 +146,7 @@ func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direc
 		}
 		resume()
 		must(t, <-done)
-		checkProbe(t, "wire", "0.000005", "")
+		checkProbe(t, "wire", "0.000005", id)
 		after := testBinding(t, w, id)
 		if !after.Disabled || after.Version != newer.Version {
 			t.Fatal("old successful probe restored stale target")
@@ -230,7 +232,7 @@ func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direc
 	if !errors.Is(w.probe(ctx, ctx, id, cfg), provider.ErrUnavailable) {
 		t.Fatal("scheduled probe ignored rate cooldown")
 	}
-	exec(t, `UPDATE upstream_accesses SET proxy_id=NULL,updated_at=@now WHERE id='@id'`)
+	exec(t, `UPDATE upstream_credentials SET proxy_id=NULL,updated_at=@now WHERE id='@id'`)
 	seed := func(id string) {
 		tx, err := w.db.Begin()
 		must(t, err)
@@ -246,9 +248,9 @@ func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direc
 	}
 	const cid = "00000000-0000-4000-8000-000000000124"
 	exec(t, strings.ReplaceAll(`INSERT INTO proxies(id,name,proxy_url,username,password) VALUES('@cid','codex-proxy','@via','username','SECRET-PROXY');
- INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind) VALUES('@cid','codex','oauth','["@base/api"]','codex');
+ INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,proxy_id) VALUES('@cid','codex','oauth','["@base/api"]','codex','@cid');
  INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,account_id,id_token,access_token,refresh_token,last_refreshed_at,available_models) VALUES('codex','{"account_id":"mock-account"}','@cid','codex','mock-account','SECRET-ID','SECRET-ACCESS','SECRET-REFRESH',@now,'["wire"]');
- INSERT INTO upstream_accesses(id,name,provider_kind,base_url,proxy_id) VALUES('@cid','codex','codex','@base/api','@cid');
+ INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES('@cid','codex','codex','@base/api');
  INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name) VALUES('@cid','@id','@cid','@cid','codex');
  INSERT INTO channel_capabilities(id,channel_id,operation,enabled,available_models,test_model,test_pricing_model_id,billing_multiplier) VALUES('@cid','@cid','responses',TRUE,@models,'wire','@id','2');
  INSERT INTO channel_identity_registry(id,label,created_at,canonical_channel_id,capability_id) SELECT id,'codex',created_at,channel_id,id FROM channel_capabilities WHERE id='@cid'`, "@cid", cid))
@@ -289,9 +291,9 @@ func exerciseTransport(t *testing.T, w *Worker, cfg schedule, base string, direc
 	t.Run("subscription", func(t *testing.T) {
 		const sid = "00000000-0000-4000-8000-000000000125"
 		exec(t, strings.NewReplacer("@sid", sid, "@provider", providertest.Kind, "@cid", cid).Replace(`
- INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind) VALUES('@sid','subscription','oauth','["@base/subscription"]','@provider');
+ INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,proxy_id) VALUES('@sid','subscription','oauth','["@base/subscription"]','@provider','@cid');
  INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,account_id,access_token,refresh_token,last_refreshed_at,available_models) VALUES('@provider','{"workspace_id":"abc"}','@sid','subscription','abc','SECRET-ACCESS','SECRET-REFRESH',@now,'["wire"]');
- INSERT INTO upstream_accesses(id,name,provider_kind,base_url,proxy_id) VALUES('@sid','subscription','@provider','@base/subscription','@cid');
+ INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES('@sid','subscription','@provider','@base/subscription');
  INSERT INTO upstream_channels(id,group_id,access_id,credential_id,name) VALUES('@sid','@id','@sid','@sid','subscription');
  INSERT INTO channel_capabilities(id,channel_id,operation,enabled,available_models,test_model,test_pricing_model_id) VALUES('@sid','@sid','responses',TRUE,@models,'wire','@id');
  INSERT INTO channel_identity_registry(id,label,created_at,canonical_channel_id,capability_id) SELECT id,'subscription',created_at,channel_id,id FROM channel_capabilities WHERE id='@sid'`))

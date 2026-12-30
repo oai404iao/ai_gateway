@@ -43,7 +43,7 @@ func TestSessionHeaderProbe(t *testing.T) {
 	socket := os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")
 	wire := map[bool]string{false: "go", true: "rust"}[socket != ""]
 	exec(`INSERT INTO users(id,display_name,role) VALUES($1,'owner','admin')`, id)
-	exec(`UPDATE upstream_accesses SET proxy_id=NULL,base_url=$1,transport_kind=$2,updated_at=ag_now()`, up.URL, wire)
+	exec(`UPDATE upstream_accesses SET base_url=$1,transport_kind=$2,updated_at=ag_now()`, up.URL, wire)
 	exec(`UPDATE upstream_channels SET credential_id=NULL,upstream_session_header='CommandCodeSessionId',updated_at=ag_now();
  UPDATE models SET advanced_billing='{"request_multipliers":[{"json_pointer":"/metadata/plan","value":"gold","multiplier":2}]}',updated_at=ag_now();
  UPDATE config_templates SET document='{"version":2,"api_format":"open_ai_responses","request_headers":{"set":{"User-Agent":"probe-agent"}},"request_json":[{"op":"add","path":"/metadata","value":{"plan":"gold"}}]}',updated_at=ag_now();

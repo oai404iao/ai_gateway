@@ -65,7 +65,6 @@ describe("upstream accesses", () => {
         provider_kind: "general",
         transport_kind: "go",
         base_url: "https://api.example.test",
-        proxy_id: null,
         connect_timeout_ms: null,
         response_header_timeout_ms: null,
         stream_idle_timeout_ms: null,
@@ -112,7 +111,6 @@ describe("upstream accesses", () => {
     await waitFor(() => expect(submitted?.response_header_timeout_ms).toBe(30000));
     expect(submitted?.provider_kind).toBe("general");
     expect(submitted?.transport_kind).toBe("rust");
-    expect(submitted?.proxy_id).toBeNull();
     expect(ifMatch).toBe(`"${UPSTREAM_ACCESS.updated_at}"`);
   });
 

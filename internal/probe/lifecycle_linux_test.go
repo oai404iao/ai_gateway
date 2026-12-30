@@ -154,7 +154,7 @@ func backgroundRoute(t *testing.T, ctx context.Context, db *sql.DB, sqlite bool,
 	exec(`INSERT INTO users(id,display_name,role,balance_amount) VALUES('@id','owner','admin','10');
  INSERT INTO api_keys(id,user_id,name,secret_value,status,allowed_group_ids) VALUES('@id','@id','client','local-parity-only','active',` + groups + `);
  INSERT INTO model_rule_identity_registry(id,label,created_at,canonical_rule_id) VALUES('@id','wire',@now,'@id');
- UPDATE upstream_accesses SET base_url='@base',provider_kind='@provider',proxy_id=NULL,transport_kind='@wire',updated_at=@now;
+ UPDATE upstream_accesses SET base_url='@base',provider_kind='@provider',transport_kind='@wire',updated_at=@now;
  INSERT INTO upstream_credentials(id,name,provider_kind,kind,allowed_base_urls) VALUES('@cid','subscription','@provider','oauth','["@base"]');
  UPDATE upstream_channels SET credential_id='@cid',updated_at=@now;
  INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,account_id,access_token,refresh_token,last_refreshed_at,available_models) VALUES('@provider','{"workspace_id":"A"}','@cid','test','A','old','refresh',@now,'["wire"]');
