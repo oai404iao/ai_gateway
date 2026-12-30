@@ -6,8 +6,8 @@ import (
 )
 
 var gatewayErrors = map[string]string{
-	"session_id_required":         problem("session_id_required").Message,
-	"session_route_busy":          problem("session_route_busy").Message,
+	"session_id_required":                  problem("session_id_required").Message,
+	"session_route_busy":                   problem("session_route_busy").Message,
 	"session_channel_unavailable":          problem("session_channel_unavailable").Message,
 	"session_routing_unavailable":          problem("session_routing_unavailable").Message,
 	"session_identity_mapping_unavailable": problem("session_identity_mapping_unavailable").Message,
