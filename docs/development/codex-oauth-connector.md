@@ -19,17 +19,17 @@
 
 ## 运行时边界
 
-[Go 转发器](../../internal/relay/)从路由快照取得凭证、接入、代理和设置。校验供应商准备的最终请求后，通过[接入指定的传输](connector-plugins.md)发送。Token、代理密码和 IPC 原始帧不得进入日志。
+[Go 转发器](../../internal/relay/)从路由快照取得凭证、接入、代理和设置。校验供应商准备的最终请求后，通过[凭证指定或继承的传输](connector-plugins.md)发送。Token、代理密码和 IPC 原始帧不得进入日志。
 
 ## 持久化模型
 
 `upstream_credentials` 是公共凭证身份，`oauth_credentials` 是同 UUID 的 OAuth 扩展。
 扩展表以 `credential_id` 引用公共凭证。启用状态和额度阈值保存在公共凭证上。
-凭证拥有 Token、quota、出站代理和账号模型目录，没有组/pool 归属。
+凭证拥有 Token、quota、传输方式、出站代理和账号模型目录，没有组/pool 归属。
 未绑定任何渠道的凭证也能导入、刷新、查询或删除。
 
 `routing_groups → upstream_channels → credential_id` 是所有供应商共用的组织关系。
-逻辑渠道另行引用 `upstream_accesses`，后者决定供应商、传输方式、目标和超时；
+逻辑渠道另行引用 `upstream_accesses`，后者决定供应商、目标和超时；
 各 `channel_capabilities` 显式声明操作、启用状态、模型目录、变换及健康配置。
 同一凭证可由多个兼容渠道复用，但不共享授权、连接池、路由赋值或能力开关。
 通用渠道和能力 CRUD 同样管理 Codex，不存在 provider-managed 渠道写入例外。
@@ -51,7 +51,7 @@ account/email 回退匹配。
 不删除接入、渠道、能力或金融历史。凭证与渠道改绑先验证完整候选，提交后再[发布快照](database-architecture.md#控制面提交与发布)。
 
 OAuth PKCE 临时状态单独保存在 `oauth_flows`，按发起时的 `provider_kind`、actor、过期时间和
-`completed_at` 限定。数据库只保存 `state` 的 SHA-256；`code_verifier` 在一次性 flow
+`completed_at` 限定。可选的 `transport_kind` 随授权流程保存，回调换取令牌和发现模型时生效。数据库只保存 `state` 的 SHA-256；`code_verifier` 在一次性 flow
 完成或清理前保存。
 
 ## 凭证快照与维护

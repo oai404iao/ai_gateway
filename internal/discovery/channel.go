@@ -69,31 +69,55 @@ func (s service) proxy(ctx context.Context, id *string, base string) (*routing.P
 	return &p, nil
 }
 
-func (s service) oauthModels(ctx context.Context, impl provider.Registration, discovery provider.ModelDiscovery, id string, proxy *string, scopes []string, settings json.RawMessage) (object, error) {
-	desc := impl.Descriptor()
-	if !slices.Contains(scopes, desc.DefaultBase) {
-		return nil, ErrInvalid
-	}
-	var token string
-	var raw []byte
+type discoveryCredential struct {
+	provider.Credential
+	owner, transport string
+	proxy            *string
+	scopes           []string
+	rawData          []byte
+}
+
+func (s service) credential(ctx context.Context, id string) (discoveryCredential, error) {
+	var c discoveryCredential
+	c.ID = id
+	var scopes []byte
 	now := "now()"
 	if s.sqlite {
 		now = "ag_now()"
 	}
-	err := s.db.QueryRowContext(ctx, `SELECT access_token,provider_data FROM oauth_credentials WHERE credential_id=$1 AND provider_kind=$2 AND refresh_state='idle' AND deleted_at IS NULL AND NOT reauth_required AND (access_token_expires_at IS NULL OR access_token_expires_at>`+now+`)`, id, desc.ID).Scan(&token, &raw)
+	// Reauthorization replaces the token and its network policy in one commit.
+	err := s.db.QueryRowContext(ctx, `SELECT u.provider_kind,u.kind,coalesce(o.access_token,u.secret,''),coalesce(u.header_name,''),
+ u.allowed_base_urls,CAST(u.proxy_id AS TEXT),coalesce(u.transport_kind,''),o.provider_data
+ FROM upstream_credentials u LEFT JOIN oauth_credentials o
+ ON u.kind='oauth' AND o.credential_id=u.id AND o.provider_kind=u.provider_kind
+ AND o.refresh_state='idle' AND o.deleted_at IS NULL AND NOT o.reauth_required
+ AND (o.access_token_expires_at IS NULL OR o.access_token_expires_at>`+now+`)
+ WHERE u.id=$1 AND u.enabled AND u.deleted_at IS NULL AND (u.kind!='oauth' OR o.credential_id IS NOT NULL)`, id).
+		Scan(&c.owner, &c.Kind, &c.Token, &c.Header, &scopes, &c.proxy, &c.transport, &c.rawData)
 	if err != nil {
-		return nil, reference(err)
+		return discoveryCredential{}, reference(err)
 	}
-	data, err := provider.ParseCredentialData(impl.Provider(), raw)
+	if c.Token == "" || json.Unmarshal(scopes, &c.scopes) != nil {
+		return discoveryCredential{}, ErrInvalid
+	}
+	return c, nil
+}
+
+func (s service) oauthModels(ctx context.Context, impl provider.Registration, discovery provider.ModelDiscovery, c discoveryCredential, settings json.RawMessage) (object, error) {
+	if !slices.Contains(c.scopes, impl.Descriptor().DefaultBase) {
+		return nil, ErrInvalid
+	}
+	data, err := provider.ParseCredentialData(impl.Provider(), c.rawData)
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	base := desc.Targets[provider.Models]
-	p, err := s.proxy(ctx, proxy, base)
+	c.Data = data
+	base := impl.Target(provider.Models)
+	p, err := s.proxy(ctx, c.proxy, base)
 	if err != nil {
 		return nil, err
 	}
-	sender, err := s.network.Open(ctx, s.db, p, base)
+	sender, err := s.network.Open(ctx, s.db, p, base, c.transport)
 	if err != nil {
 		if err == provider.ErrInvalid {
 			return nil, ErrUpstream
@@ -102,7 +126,7 @@ func (s service) oauthModels(ctx context.Context, impl provider.Registration, di
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	return models(ctx, discovery, sender, provider.Account{Base: base, Credential: provider.Credential{ID: id, Kind: "oauth", Token: token, Data: data}, Settings: settings})
+	return models(ctx, discovery, sender, provider.Account{Base: base, Credential: c.Credential, Settings: settings})
 }
 func models(ctx context.Context, discovery provider.ModelDiscovery, sender http.RoundTripper, account provider.Account) (object, error) {
 	list, err := discovery.Models(ctx, sender, account)
@@ -133,42 +157,36 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 	if json.Unmarshal(d.Credential, &id) != nil {
 		return nil, ErrInvalid
 	}
-	var secret, header, kind string
-	var credProxy *string
-	var scopes []string
-	owner := d.Provider
+	c := discoveryCredential{owner: d.Provider, proxy: d.Proxy}
 	if id != nil {
-		var b []byte
-
 		if uuid.Validate(*id) != nil {
 			return nil, ErrInvalid
 		}
-		if err := s.db.QueryRowContext(ctx, `SELECT provider_kind,kind,coalesce(secret,''),coalesce(header_name,''),allowed_base_urls,CAST(proxy_id AS TEXT) FROM upstream_credentials WHERE id=$1 AND enabled AND deleted_at IS NULL`, *id).Scan(&owner, &kind, &secret, &header, &b, &credProxy); err != nil {
-			return nil, reference(err)
+		var err error
+		c, err = s.credential(ctx, *id)
+		if err != nil {
+			return nil, err
 		}
-		if json.Unmarshal(b, &scopes) != nil {
+		if d.Provider != "" && d.Provider != c.owner {
 			return nil, ErrInvalid
 		}
-		if d.Provider != "" && d.Provider != owner || kind != "oauth" && secret == "" {
-			return nil, ErrInvalid
-		}
-	} else if owner == "" {
-		owner = "general"
+	} else if c.owner == "" {
+		c.owner = "general"
 	}
-	impl, _ := builtin.From(ctx).Lookup(owner)
+	impl, _ := builtin.From(ctx).Lookup(c.owner)
 	discovery, ok := impl.Provider().(provider.ModelDiscovery)
-	if !ok || !allows(impl.Descriptor(), d.Format, kind) {
+	if !ok || !allows(impl.Descriptor(), d.Format, c.Kind) {
 		return nil, ErrInvalid
 	}
-	settings, err := maintenance.Settings(ctx, s.db, owner)
+	settings, err := maintenance.Settings(ctx, s.db, c.owner)
 	if err != nil {
 		if err == provider.ErrInvalid {
 			return nil, ErrUpstream
 		}
 		return nil, err
 	}
-	if kind == "oauth" {
-		return s.oauthModels(ctx, impl, discovery, *id, credProxy, scopes, settings)
+	if c.Kind == "oauth" {
+		return s.oauthModels(ctx, impl, discovery, c, settings)
 	}
 	base, err := target.NormalizeBase(d.Base)
 	if err != nil {
@@ -176,13 +194,13 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 	}
 	if id == nil {
 		var found bool
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM upstream_accesses WHERE base_url=$1 AND provider_kind=$2 AND enabled AND deleted_at IS NULL)`, base, owner).Scan(&found); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM upstream_accesses WHERE base_url=$1 AND provider_kind=$2 AND enabled AND deleted_at IS NULL)`, base, c.owner).Scan(&found); err != nil {
 			return nil, reference(err)
 		}
 		if !found {
 			return nil, ErrInvalid
 		}
-	} else if !slices.ContainsFunc(scopes, func(scope string) bool { normal, e := target.NormalizeBase(scope); return e == nil && base == normal }) {
+	} else if !slices.ContainsFunc(c.scopes, func(scope string) bool { normal, e := target.NormalizeBase(scope); return e == nil && base == normal }) {
 		return nil, ErrInvalid
 	}
 	var template []byte
@@ -199,7 +217,7 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 	if e != nil || plan.RequestHeaders(h) != nil {
 		return nil, ErrInvalid
 	}
-	if kind == "header" && !target.ValidHeader(header) {
+	if c.Kind == "header" && !target.ValidHeader(c.Header) {
 		return nil, ErrInvalid
 	}
 	if fixed := impl.Target(provider.Models); fixed != "" && fixed != base {
@@ -222,25 +240,17 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 	if min(connect, head, idle) < 1 || max(connect, head, idle) > math.MaxInt32 {
 		return nil, ErrInvalid
 	}
-	proxyID := credProxy
-	if proxyID == nil && id == nil {
-		proxyID = d.Proxy
-	}
-	p, e := s.proxy(ctx, proxyID, base)
+	p, e := s.proxy(ctx, c.proxy, base)
 	if e != nil {
 		return nil, e
 	}
-	cred := provider.Credential{Kind: kind, Token: secret, Header: header}
-	if id != nil {
-		cred.ID = *id
-	}
-	tr, err := s.network.OpenWithTimeouts(p, base, cfg.Upstream.MaintenanceTransport, time.Duration(connect)*time.Millisecond, time.Duration(head)*time.Millisecond)
+	tr, err := s.network.OpenWithTimeouts(p, base, cfg.TransportKind(c.transport), time.Duration(connect)*time.Millisecond, time.Duration(head)*time.Millisecond)
 	if err != nil {
 		return nil, ErrUpstream
 	}
 	ctx, cancel := context.WithTimeout(ctx, (time.Duration(connect)+time.Duration(head)+time.Duration(idle))*time.Millisecond)
 	defer cancel()
-	return models(ctx, discovery, tr, provider.Account{Base: base, Format: d.Format, Headers: h, Credential: cred, Settings: settings})
+	return models(ctx, discovery, tr, provider.Account{Base: base, Format: d.Format, Headers: h, Credential: c.Credential, Settings: settings})
 }
 
 func reference(err error) error {

@@ -81,7 +81,7 @@ func testChannelPolicy(t *testing.T, db *sql.DB, sqlite bool) {
 	base := fmt.Sprintf(`{"name":"main","group_id":%q,"access_id":%q,"enabled":true,"credential_id":null`, group, access)
 	const filtered = `,"filter_client_metadata":true`
 	codex := post("routing/accesses", `{"name":"codex","enabled":true,"provider_kind":"codex","base_url":"https://example.test"}`, "id", 201)
-	exec(`INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls) VALUES($1,'codex','oauth','codex','["https://example.test"]')`, codex)
+	exec(`INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls,transport_kind) VALUES($1,'codex','oauth','codex','["https://example.test"]','rust')`, codex)
 	call("POST", channels, fmt.Sprintf(`{"name":"codex","group_id":%q,"access_id":%q,"enabled":true,"credential_id":%q,"upstream_session_header":"sESSION-ID"}`, group, codex, codex), "", 422)
 	for _, field := range []string{
 		`"filter_client_metadata":null`, `"filter_client_metadata":1`, `"filter_client_metadata":"false"`,
@@ -149,6 +149,9 @@ func testChannelPolicy(t *testing.T, db *sql.DB, sqlite bool) {
 	verify(get(channels+"/"+codexID), `[]`, `false`, `true`, `null`, `"Codex channel"`)
 
 	const credentials = "routing/upstream-credentials"
+	if !strings.Contains(get(credentials+"/"+codex).Body.String(), `"transport_kind":"rust"`) {
+		t.Fatal("OAuth credential override missing from routing view")
+	}
 	const credential = `{"name":"agent","kind":"header","header_name":"UsEr-AgEnT","secret":"fixture","enabled":true,"allowed_base_urls":["https://example.test"]}`
 	credID := post(credentials, credential, "id", 201)
 	credPath := credentials + "/" + credID

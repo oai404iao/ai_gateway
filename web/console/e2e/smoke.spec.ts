@@ -484,8 +484,13 @@ test.describe("Console SPA smoke", () => {
     await expect(page).toHaveURL("/");
     await managementPage(page, "System settings");
     const settingsNav = page.getByRole("navigation", { name: "System settings navigation" });
-    await settingsNav.getByRole("link", { name: "Upstream timeouts", exact: true }).click();
+    await settingsNav.getByRole("link", { name: "Transport and timeouts", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/system\/upstream$/);
+    const transport = page.getByRole("combobox", { name: "Default transport" });
+    await expect(transport).toContainText("Go");
+    await transport.click();
+    await page.getByRole("option", { name: "Rust" }).click();
+    await expect(transport).toHaveAccessibleDescription(/requires a running gateway-transport/);
     await expect(page.getByLabel("Connect timeout (seconds)")).toBeVisible();
     await expect(page.getByLabel("Codex originator")).toHaveCount(0);
     await expect(page.getByRole("link", { name: "MCP Servers" })).toHaveCount(0);
@@ -499,6 +504,8 @@ test.describe("Console SPA smoke", () => {
     await page.getByRole("button", { name: "Save system settings" }).click();
     const request = await saved;
     expect(request.postDataJSON().connect_timeout_seconds).toBe(12);
+    expect(request.postDataJSON().default_transport).toBe("rust");
+    expect(request.postDataJSON()).not.toHaveProperty("maintenance_transport");
     expect(request.postDataJSON()).not.toHaveProperty("codex");
     expect(request.headers()["if-match"]).toBe('"2026-01-02T00:00:00.000Z"');
     expect(request.postDataJSON()).not.toHaveProperty("mcp");
@@ -1042,6 +1049,11 @@ test("subscription credentials honor the registry on desktop and mobile", async 
     page.getByRole("dialog", { name: "Connect Test Subscription account" }),
   ).toBeVisible();
   await expect(page.getByLabel("Label", { exact: true })).toBeEditable();
+  const transport = page.getByRole("combobox", { name: "Transport" });
+  await expect(transport).toContainText("System default");
+  await transport.click();
+  await page.getByRole("option", { name: "Rust" }).click();
+  await expect(transport).toContainText("Rust");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

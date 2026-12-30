@@ -22,7 +22,7 @@ function renderAt(id: string) {
 }
 
 describe("upstream accesses", () => {
-  it("selects provider and transport independently without changing authentication or topology", async () => {
+  it("selects the provider without configuring a transport on the access", async () => {
     let submitted: UpstreamAccessInput | undefined;
     server.use(
       http.get("/console/v1/system/providers", () =>
@@ -39,11 +39,10 @@ describe("upstream accesses", () => {
     await user.type(screen.getByLabelText("Base URL"), "https://api.example.test");
     await user.click(screen.getByRole("combobox", { name: "Provider" }));
     await user.click(await screen.findByRole("option", { name: SUBSCRIPTION.display_name }));
-    await user.click(screen.getByRole("combobox", { name: "Transport" }));
-    await user.click(await screen.findByRole("option", { name: "Rust" }));
+    expect(screen.queryByRole("combobox", { name: "Transport" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save access" }));
     await waitFor(() => expect(submitted?.provider_kind).toBe(SUBSCRIPTION.id));
-    expect(submitted?.transport_kind).toBe("rust");
+    expect(submitted).not.toHaveProperty("transport_kind");
     expect(submitted?.enabled).toBe(false);
   });
   it("creates a disabled access without reselecting seeded selects or adding credentials", async () => {
@@ -63,7 +62,6 @@ describe("upstream accesses", () => {
       expect(submitted).toEqual({
         name: "Independent access",
         provider_kind: "general",
-        transport_kind: "go",
         base_url: "https://api.example.test",
         connect_timeout_ms: null,
         response_header_timeout_ms: null,
@@ -91,12 +89,6 @@ describe("upstream accesses", () => {
     let submitted: UpstreamAccessInput | undefined;
     let ifMatch: string | null = null;
     server.use(
-      http.get("/console/v1/routing/accesses/:id", () =>
-        HttpResponse.json(
-          { ...UPSTREAM_ACCESS, transport_kind: "rust" },
-          { headers: { ETag: `"${UPSTREAM_ACCESS.updated_at}"` } },
-        ),
-      ),
       http.put("/console/v1/routing/accesses/:id", async ({ request }) => {
         submitted = (await request.json()) as UpstreamAccessInput;
         ifMatch = request.headers.get("if-match");
@@ -107,14 +99,15 @@ describe("upstream accesses", () => {
     renderAt(UPSTREAM_ACCESS.id);
     await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue(UPSTREAM_ACCESS.name));
     expect(screen.getByLabelText("Provider")).toBeDisabled();
+    expect(screen.queryByLabelText("Transport")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save access" }));
     await waitFor(() => expect(submitted?.response_header_timeout_ms).toBe(30000));
     expect(submitted?.provider_kind).toBe("general");
-    expect(submitted?.transport_kind).toBe("rust");
+    expect(submitted).not.toHaveProperty("transport_kind");
     expect(ifMatch).toBe(`"${UPSTREAM_ACCESS.updated_at}"`);
   });
 
-  it("keeps the draft ETag when refocusing after another administrator switches to Rust", async () => {
+  it("keeps the draft ETag when refocusing after another administrator changes the URL", async () => {
     const path = `/console/v1/routing/accesses/${UPSTREAM_ACCESS.id}`;
     let current = UPSTREAM_ACCESS;
     const writes: (string | null)[] = [];
@@ -134,7 +127,7 @@ describe("upstream accesses", () => {
     current = {
       ...UPSTREAM_ACCESS,
       name: "Updated access",
-      transport_kind: "rust",
+      base_url: "https://updated.example.test",
       updated_at: "2026-08-02T00:00:00Z",
     };
     window.dispatchEvent(new Event("visibilitychange"));
@@ -143,15 +136,15 @@ describe("upstream accesses", () => {
     await user.click(screen.getByRole("button", { name: "Save access" }));
     await waitFor(() => expect(writes).toEqual([`"${UPSTREAM_ACCESS.updated_at}"`]));
     expect(await screen.findByDisplayValue(current.name)).toBeVisible();
-    expect(screen.getByLabelText("Transport")).toHaveTextContent(/rust/i);
+    expect(screen.getByLabelText("Base URL")).toHaveValue(current.base_url);
   });
 
   it("reloads the full dirty draft on conflict before retrying and blocks non-positive timeouts", async () => {
-    const writes: { ifMatch: string | null; name: string; transport: string | undefined }[] = [];
+    const writes: { ifMatch: string | null; name: string; url: string }[] = [];
     const editedElsewhere = {
       ...UPSTREAM_ACCESS,
       name: "New upstream access",
-      transport_kind: "rust",
+      base_url: "https://updated.example.test",
       updated_at: "2026-08-02T00:00:00Z",
     };
     const path = `/console/v1/routing/accesses/${UPSTREAM_ACCESS.id}`;
@@ -161,9 +154,9 @@ describe("upstream accesses", () => {
         return HttpResponse.json(current, { headers: { ETag: `"${current.updated_at}"` } });
       }),
       http.put(path, async ({ request }) => {
-        const { name, transport_kind } = (await request.json()) as UpstreamAccessInput;
+        const { name, base_url } = (await request.json()) as UpstreamAccessInput;
         const ifMatch = request.headers.get("if-match");
-        writes.push({ ifMatch, name, transport: transport_kind });
+        writes.push({ ifMatch, name, url: base_url });
         return ifMatch === `"${editedElsewhere.updated_at}"`
           ? HttpResponse.json({ id: UPSTREAM_ACCESS.id })
           : HttpResponse.json({ error: "conflict" }, { status: 409 });
@@ -186,7 +179,7 @@ describe("upstream accesses", () => {
       {
         ifMatch: `"${UPSTREAM_ACCESS.updated_at}"`,
         name: `${UPSTREAM_ACCESS.name} draft`,
-        transport: "go",
+        url: UPSTREAM_ACCESS.base_url,
       },
     ]);
     await user.click(screen.getByRole("button", { name: "Save access" }));
@@ -194,7 +187,7 @@ describe("upstream accesses", () => {
     expect(writes[1]).toEqual({
       ifMatch: `"${editedElsewhere.updated_at}"`,
       name: editedElsewhere.name,
-      transport: "rust",
+      url: editedElsewhere.base_url,
     });
   });
 });

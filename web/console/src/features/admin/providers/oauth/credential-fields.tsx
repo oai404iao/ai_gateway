@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NO_PROXY, type CredentialSettingsState } from "./credential-helpers";
+import { TransportField } from "../transport-field";
 
 export function ProxyImpact({ editing = false }: { editing?: boolean }) {
   const { t } = useI18n();
@@ -97,6 +98,19 @@ export function SettingsFields({
           placeholder={t("Personal account")}
         />
       </Field>
+      <TransportField
+        allowDefault
+        label={t("Transport")}
+        value={state.transport_kind}
+        onChange={(transport_kind) => onChange({ transport_kind })}
+        description={
+          editing
+            ? t("All linked channels and maintenance requests use this transport.")
+            : t(
+                "With System default, authorization and validation use the system setting. New credentials inherit it. Existing credentials keep their transport.",
+              )
+        }
+      />
       <ProxyField
         value={state.proxy_id}
         onChange={(proxy_id) => onChange({ proxy_id })}

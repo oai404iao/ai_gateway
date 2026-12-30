@@ -291,6 +291,7 @@ export function EditCredentialDialog({
     setState({
       label: credential.label,
       enabled: credential.enabled,
+      transport_kind: credential.transport_kind,
       proxy_id: credential.proxy_id ?? "",
       quota_threshold_percent: String(credential.quota_threshold_percent),
       session_identity_mapping_enabled: credential.session_identity_mapping_enabled,

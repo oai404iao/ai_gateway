@@ -109,7 +109,7 @@ func parse(raw []byte, v any) bool {
 		return false
 	}
 	for key, value := range fields {
-		if bytes.Equal(value, []byte("null")) && key != "proxy_id" && key != "account_id" && key != "user_id" && key != "id_token" {
+		if bytes.Equal(value, []byte("null")) && key != "proxy_id" && key != "transport_kind" && key != "account_id" && key != "user_id" && key != "id_token" {
 			return false
 		}
 	}

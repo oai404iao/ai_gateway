@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
 //go:embed defaults.json
@@ -101,7 +103,7 @@ func valid(v object) bool {
 		n := func(k string) int { return int(m[k].(float64)) }
 		switch section {
 		case "upstream":
-			if k := m["maintenance_transport"]; k != "go" && k != "rust" {
+			if !transport.ValidKind(m["default_transport"].(string)) {
 				return false
 			}
 		case "websocket":

@@ -124,10 +124,18 @@ and `e2e/routing-topology.spec.ts`.
 
 ## Providers and transport
 
-Under **Upstream accesses**, choose General or Codex when creating an access.
-You can switch its transport between Go and Rust without changing the provider.
-Go is the default. For maintenance requests, set **Maintenance transport** under
-**System settings > Upstream timeouts** independently of the access transport.
+Choose the provider, Base URL, and timeouts under **Upstream accesses**.
+Under **Upstream credentials**, choose **System default**, **Go**, or **Rust**
+for each credential. All channels using that credential share its transport
+for forwarding, probes, and maintenance. Anonymous channels and credentials
+set to **System default** use **System settings > Transport and timeouts > Default
+transport** (initially Go).
+
+When connecting or importing an OAuth account, **System default** uses the
+default transport for the initial exchange or validation. New credentials
+inherit the default. If the account already exists, its transport stays
+unchanged. To clear an override, edit the credential and select **System
+default**. Version 4 exports preserve transport overrides.
 
 Use **System > Codex identity** (`/admin/providers/codex`) to edit the identity
 settings that Codex sends upstream. Saving requires administrator password

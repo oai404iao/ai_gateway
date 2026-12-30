@@ -660,7 +660,8 @@
       "codex_oauth_flows_label_check",
       "codex_oauth_flows_quota_threshold_percent_check",
       "codex_oauth_flows_state_hash_check",
-      "oauth_flows_provider_kind_check"
+      "oauth_flows_provider_kind_check",
+      "oauth_flows_transport_kind_check"
     ],
     "columns": [
       "id",
@@ -673,7 +674,8 @@
       "expires_at",
       "completed_at",
       "created_at",
-      "provider_kind"
+      "provider_kind",
+      "transport_kind"
     ],
     "constraints": [
       "codex_oauth_flows_actor_user_id_fkey",
@@ -691,7 +693,8 @@
       "provider_kind": "text",
       "proxy_id": "uuid",
       "quota_threshold_percent": "int2",
-      "state_hash": "bytea"
+      "state_hash": "bytea",
+      "transport_kind": "text"
     }
   },
   "provider_settings": {
@@ -1417,7 +1420,8 @@
       "upstream_credentials_name_check",
       "upstream_credentials_provider_kind_check",
       "upstream_credentials_quota_threshold_percent_check",
-      "upstream_credentials_scope_check"
+      "upstream_credentials_scope_check",
+      "upstream_credentials_transport_kind_check"
     ],
     "columns": [
       "id",
@@ -1434,7 +1438,8 @@
       "provider_kind",
       "quota_threshold_percent",
       "session_identity_mapping_enabled",
-      "proxy_id"
+      "proxy_id",
+      "transport_kind"
     ],
     "constraints": [
       "upstream_credentials_id_provider_kind_kind_key",
@@ -1456,7 +1461,8 @@
       "secret": "text",
       "updated_at": "timestamptz",
       "session_identity_mapping_enabled": "bool",
-      "proxy_id": "uuid"
+      "proxy_id": "uuid",
+      "transport_kind": "text"
     }
   },
   "user_group_quota_visibility": {

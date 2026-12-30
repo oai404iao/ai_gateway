@@ -58,10 +58,12 @@ test.describe("mobile navigation", () => {
 
     await toggle.click();
     await finder.getByRole("combobox").fill("/admin/system/upstream");
-    await finder.getByRole("option", { name: /Upstream timeouts/ }).click();
+    await finder.getByRole("option", { name: /Transport and timeouts/ }).click();
     await expect(page).toHaveURL(/\/admin\/system\/upstream$/);
     await expect(finder).toBeHidden();
-    await expect(page.getByRole("heading", { level: 1, name: /Upstream timeouts/ })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /Transport and timeouts/ }),
+    ).toBeVisible();
     await expect(page.getByRole("main")).toBeFocused();
   });
 

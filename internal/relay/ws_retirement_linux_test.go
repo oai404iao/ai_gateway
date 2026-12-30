@@ -227,7 +227,7 @@ func TestWSRetireOAuthExpiry(t *testing.T) {
 		s := fixtureService(t, t.Context(), base, "codex", `{"account_id":"mock-account"}`, true, nil)
 		s.TransportSocket = os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")
 		if s.TransportSocket != "" {
-			_, err := s.DB.Exec(`UPDATE upstream_accesses SET transport_kind='rust',updated_at=ag_now()`)
+			_, err := s.DB.Exec(`UPDATE upstream_credentials SET transport_kind='rust',updated_at=ag_now()`)
 			check(t, err)
 		}
 		deadline = time.Now().UTC().Add(1500 * time.Millisecond).Truncate(time.Microsecond)

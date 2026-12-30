@@ -30,6 +30,9 @@ func openDatabase(ctx context.Context, cfg config.Config, sqlite bool) (*sql.DB,
 		if errors.Is(err, store.ErrHistory) {
 			return nil, store.ErrHistory
 		}
+		if errors.Is(err, store.ErrTransportConflict) {
+			return nil, store.ErrTransportConflict
+		}
 		return nil, errors.New("cannot open or migrate database")
 	}
 	if !sqlite {

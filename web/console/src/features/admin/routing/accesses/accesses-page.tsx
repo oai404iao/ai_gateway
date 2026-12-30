@@ -15,9 +15,7 @@ export function AccessesPage() {
       query={query}
       rowKey={(access) => access.id}
       rowName={(access) => access.name}
-      searchText={(access) =>
-        `${access.name} ${access.provider_kind} ${access.transport_kind} ${access.base_url}`
-      }
+      searchText={(access) => `${access.name} ${access.provider_kind} ${access.base_url}`}
       createLabel={t("New access")}
       renderEditor={(access, { close }) => (
         <AccessDetailPage key={access.id} id={access.id} embedded onDone={close} />
@@ -31,11 +29,6 @@ export function AccessesPage() {
           render: (access) =>
             providers.data?.find((item) => item.id === access.provider_kind)?.display_name ??
             `${access.provider_kind} · ${t("Unavailable")}`,
-        },
-        {
-          key: "transport",
-          header: t("Transport"),
-          render: (access) => (access.transport_kind === "rust" ? "Rust" : "Go"),
         },
         { key: "base-url", header: "Base URL", render: (access) => access.base_url },
         {

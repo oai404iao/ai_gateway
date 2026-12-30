@@ -14,6 +14,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/provider"
+	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/quota"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/testutil"
@@ -48,11 +50,14 @@ func testRefresh(t *testing.T, db *sql.DB, sqlite bool) {
 		rules = `["chatgpt.com"]`
 	}
 	exec(`INSERT INTO proxies(id,name,proxy_url,no_proxy_hosts) VALUES($1,'test','http://proxy.test:8080',$2)`, proxy, rules)
-	exec(`INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls,proxy_id) VALUES($1,'test','oauth','codex','["https://chatgpt.com/backend-api/codex"]',$2)`, id.String(), proxy)
+	exec(`INSERT INTO upstream_credentials(id,name,kind,provider_kind,allowed_base_urls,proxy_id,transport_kind) VALUES($1,'test','oauth','codex','["https://chatgpt.com/backend-api/codex"]',$2,'rust')`, id.String(), proxy)
 	exec(`INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,account_id,user_id,id_token,access_token,refresh_token,last_refreshed_at) VALUES('codex','{"account_id":"workspace","user_id":"test-user"}',$1,'test','workspace','test-user','old-id','old-access','old-refresh',$2)`, id.String(), h.stamp(time.Now().Add(-10*24*time.Hour)))
 	var calls int
 	access := jwt(`{"exp":2100000000}`)
 	send := func(o transport.Options, r *http.Request) (*http.Response, error) {
+		if o.Kind != transport.Rust {
+			t.Fatalf("%s ignored credential transport: %s", r.URL.Path, o.Kind)
+		}
 		if r.URL.Path == "/oauth/token" {
 			calls++
 			if _, err := h.execute(ctx, id, "refresh", "", "codex", "", 0); !errors.Is(err, errConflict) {
@@ -116,6 +121,35 @@ func testRefresh(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 	call("quota/refresh", 204)
 	check(`SELECT count(*)=1 FROM credential_quota_snapshots WHERE credential_id=$1`, id.String())
+	rejectStale := func(change func()) {
+		t.Helper()
+		stale, err := h.load(ctx, id.String(), "codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		stale.impl, _ = builtin.From(ctx).Lookup(stale.kind)
+		refresh, err := h.sender(ctx, stale.impl, stale.networkPolicy, provider.Refresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reset, err := h.sender(ctx, stale.impl, stale.networkPolicy, provider.Reset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change()
+		if err = h.rotate(ctx, stale, refresh); !errors.Is(err, errConflict) {
+			t.Fatalf("refresh claimed with stale transport: %v", err)
+		}
+		if _, err = h.resetQuota(ctx, stale, actor, uuid.NewString(), "quota_reset", reset); !errors.Is(err, errConflict) {
+			t.Fatalf("quota reset claimed with stale transport: %v", err)
+		}
+		check(`SELECT refresh_state='idle' AND refresh_generation=1 FROM oauth_credentials WHERE credential_id=$1`, id.String())
+		check(`SELECT count(*)=0 FROM quota_reset_events WHERE credential_id=$1`, id.String())
+	}
+	rejectStale(func() {
+		exec(`UPDATE upstream_credentials SET transport_kind=NULL,updated_at=`+h.now()+` WHERE id=$1`, id.String())
+	})
+	rejectStale(func() { testutil.SetDefaultTransport(t, db, sqlite, transport.Rust) })
 	var reset struct {
 		Correlation string `json:"correlation_id"`
 		Refreshed   bool   `json:"quota_refreshed"`
@@ -125,29 +159,30 @@ func testRefresh(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 	check(`SELECT count(*)=1 FROM quota_reset_events WHERE credential_id=$1 AND correlation_id=$2 AND windows_reset=1 AND outcome='reset'`, id.String(), reset.Correlation)
 	check(`SELECT count(*)=2 FROM audit_logs WHERE actor_user_id=$1 AND correlation_id=$2 AND action IN ('quota_reset_requested','reset_quota')`, actor, reset.Correlation)
+	setTransport := func(kind string) {
+		expr := map[bool]string{true: `json_set(value,'$.upstream.default_transport',$1,'$.upstream.connect_timeout_seconds',7,'$.upstream.response_header_timeout_seconds',41)`, false: `jsonb_set(value,'{upstream}',(value->'upstream') || jsonb_build_object('default_transport',$1::text,'connect_timeout_seconds',7,'response_header_timeout_seconds',41))`}[sqlite]
+		exec(`UPDATE system_settings SET value=`+expr+`,updated_at=`+h.now()+` WHERE setting_key='forwarding_policy'`, kind)
+	}
+	setTransport("rust")
+	call("quota/refresh", 204)
 	send = func(o transport.Options, r *http.Request) (*http.Response, error) {
 		var in map[string]string
 		if json.NewDecoder(r.Body).Decode(&in) != nil || in["refresh_token"] != "new-refresh" {
 			t.Fatal("stale refresh token")
 		}
 		if o.Kind != transport.Rust || o.Connect != 7*time.Second || o.Head != 41*time.Second {
-			t.Fatal("maintenance transport not selected independently")
+			t.Fatal("credential did not inherit system transport or timeouts")
 		}
 		o.Socket = filepath.Join(t.TempDir(), "missing.sock")
 		return transport.New(o).RoundTrip(r)
 	}
-	setTransport := func(kind string) {
-		expr := map[bool]string{true: `json_set(value,'$.upstream.maintenance_transport',$1,'$.upstream.connect_timeout_seconds',7,'$.upstream.response_header_timeout_seconds',41)`, false: `jsonb_set(value,'{upstream}',(value->'upstream') || jsonb_build_object('maintenance_transport',$1::text,'connect_timeout_seconds',7,'response_header_timeout_seconds',41))`}[sqlite]
-		_, err := db.Exec(`UPDATE system_settings SET value=`+expr+`,updated_at=`+h.now()+` WHERE setting_key='forwarding_policy'`, kind)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	setTransport("rust")
 	call("refresh", 502)
 	setTransport("go")
 	check(`SELECT NOT reauth_required AND refresh_state='idle' AND refresh_generation=1 FROM oauth_credentials WHERE credential_id=$1`, id.String())
 	send = func(o transport.Options, r *http.Request) (*http.Response, error) {
+		if o.Kind != transport.Go {
+			t.Fatalf("inherited transport did not follow updated default: %s", o.Kind)
+		}
 		return response(map[string]string{"refresh_token": "rotated"})
 	}
 	before, err := quota.Get(ctx, db, id.String(), time.Now())

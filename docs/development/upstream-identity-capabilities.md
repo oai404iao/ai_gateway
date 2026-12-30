@@ -30,9 +30,9 @@
 
 | 实体 | 唯一配置来源 |
 | --- | --- |
-| 上游凭证 | 稳定 UUID、供应商 ID、认证类型、出站代理、静态认证材料、精确目标范围及生命周期 |
+| 上游凭证 | 稳定 UUID、供应商 ID、认证类型、传输方式、出站代理、静态认证材料、精确目标范围及生命周期 |
 | OAuth 扩展 | OAuth Token、账号、账号模型目录、generation 与刷新状态 |
-| 上游接入 | 供应商 ID、传输方式、Base URL 和超时 |
+| 上游接入 | 供应商 ID、Base URL 和超时 |
 | 逻辑渠道 | 接入/nullable 凭证绑定、管理组、总开关与 binding revision |
 | 渠道能力 | 操作、模型目录、独立健康/开关、变换、压缩、探测、倍率及状态统计开关 |
 | 管理组 | 组织关系与管理开关，不拥有格式、供应商或认证 |
@@ -92,7 +92,7 @@ Bearer 或指定 Header 的 secret 只在凭证保存，不在渠道复制。
 | `images_generation` | 非流式 JSON 图片生成 |
 | `images_edit` | 非流式 multipart 图片编辑 |
 
-不持久化可配置 transports，不以独立布尔值生成未实现的操作/传输组合。
+操作支持的 HTTP、SSE、WebSocket 组合由协议定义，不由凭证的 Go/Rust 传输选择决定。
 供应商声明实现上限，管理员只能收窄。
 Codex 对 HTTP 非流式 Responses 的拒绝仍有效，操作存在不代表供应商支持每种请求形态。
 
@@ -146,7 +146,7 @@ Policy 只约束[自助签发及目标变更](console-auth.md#api-key-自助服�
 - 额度窗口按凭证 UUID 延续。用户可见性经用户组授权的渠道组所引用凭证限定，并按凭证去重，
   不是重新引入 pool 所属。
 - SQLite 保留未决刷新标记；重启不会把未知兑换变成可安全重试，见[SQLite Codex](sqlite-codex.md)。
-- Go 内置 `general` 与 `codex`。接入独立选择 `go` 或 `rust` 传输，详见[供应商与传输](connector-plugins.md)。
+- Go 内置 `general` 与 `codex`。未指定传输的凭证和匿名渠道继承系统默认传输，详见[供应商与传输](connector-plugins.md)。
 
 请求凭证归属与当前绑定分开保存：在选路快照中捕获 UUID 或明确无认证，随事实同事务持久化。冲突不覆盖；后续改绑不移动已完成或在途请求费用。
 

@@ -30,9 +30,9 @@ def main():
                 result = subprocess.run(
                     [
                         "go", "test", "-race", "-count=1", "-v", "-run",
-                        "^Test(WSRetireOnlyAfterPublication|WSReloadBilling|PublicResponseHeaderTimeout|"
+                        "^Test(WSRetireOnlyAfterPublication|WSReloadBilling|WSReloadTransport|PublicResponseHeaderTimeout|"
                         "PublicUpstreamUploadTimeout|ImageUploadReadFailure|BackgroundLifecycle|HTTPPoolLifecycle|"
-                        "SessionHeaderReal|SessionHeaderWindow|SessionHeaderRetry|SessionHeaderProbe)$",
+                        "HTTPPoolDefaultTransport|SessionHeaderReal|SessionHeaderWindow|SessionHeaderRetry|SessionHeaderProbe)$",
                         "./internal/relay", "./internal/provider/codex", "./internal/probe",
                     ],
                     env={**os.environ, "GATEWAY_TEST_TRANSPORT_SOCKET": path},

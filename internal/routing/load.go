@@ -21,6 +21,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/quota"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/transform"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
 func (s *Snapshot) read(ctx context.Context, db *sql.DB, sqlite bool) error {
@@ -85,10 +86,22 @@ func ReadPolicy(row *sql.Row, cfg *Settings) error {
 	return nil
 }
 
-func LoadPolicy(ctx context.Context, db *sql.DB) (Settings, error) {
+type policyReader interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func LoadPolicy(ctx context.Context, db policyReader) (Settings, error) {
 	var cfg Settings
 	err := ReadPolicy(db.QueryRowContext(ctx, policySQL), &cfg)
 	return cfg, err
+}
+
+func resolveTransport(cfg *Settings, override string) (string, error) {
+	kind := cfg.TransportKind(override)
+	if !transport.ValidKind(kind) {
+		return "", fmt.Errorf("%w: unknown transport", ErrInvalidConfig)
+	}
+	return kind, nil
 }
 
 func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
@@ -337,6 +350,9 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 				template, overrides = nil, nil
 			}
 		}
+		if c.Transport, e = resolveTransport(cfg, c.Transport); e != nil {
+			return e
+		}
 		if e = c.ConfigureExecution(cfg, dial, head, idle, rules, template, overrides); e != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidConfig, e)
 		}
@@ -351,9 +367,6 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 			}) {
 				return fmt.Errorf("%w: credential scope mismatch", ErrInvalidConfig)
 			}
-		}
-		if c.Transport != "go" && c.Transport != "rust" {
-			return fmt.Errorf("%w: unknown transport", ErrInvalidConfig)
 		}
 		if c.Weight < 1 {
 			return fmt.Errorf("%w: invalid channel limits", ErrInvalidConfig)
@@ -391,7 +404,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 const routeSQL = `SELECT r.id,r.operation,m.id,m.source_model_id,m.currency,m.price_unit_tokens,m.billing_mode,cast(m.flat_unit_price as text),
  cast(m.input_unit_price as text),cast(m.cached_input_unit_price as text),cast(m.cache_write_unit_price as text),cast(m.output_unit_price as text),m.price_effective_at,m.advanced_billing,
  t.priority,t.strategy,x.weight,x.upstream_model,c.id,c.request_compression,cast(c.billing_multiplier as text),ch.id,g.id,
- cast(ch.binding_revision as text)||':'||cast(c.revision as text)||':'||cast(a.revision as text)||':'||coalesce(cast(k.revision as text),''),a.base_url,a.provider_kind,a.transport_kind,ps.settings_value,
+ cast(ch.binding_revision as text)||':'||cast(c.revision as text)||':'||cast(a.revision as text)||':'||coalesce(cast(k.revision as text),''),a.base_url,a.provider_kind,coalesce(k.transport_kind,''),ps.settings_value,
  coalesce(cast(k.id as text),''),coalesce(k.kind,''),coalesce(k.header_name,''),coalesce(o.access_token,k.secret,''),k.allowed_base_urls,
  o.provider_data,o.access_token_expires_at,a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,k.proxy_id,ct.document,c.override_document,ch.allow_extra_credits,coalesce(k.quota_threshold_percent,0),coalesce(cast(k.revision as text),''),a.id,coalesce(o.account_id,''),coalesce(o.user_id,''),coalesce(o.refresh_generation,0),coalesce(k.session_identity_mapping_enabled,false)
  FROM model_operation_rules r JOIN model_routing_profiles p ON p.id=r.model_routing_profile_id JOIN models m ON m.id=p.model_id

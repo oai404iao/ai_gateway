@@ -24,6 +24,25 @@ FROM session_channel_bindings
 GROUP BY api_key_id;
 ```
 
+## 升级前检查传输方式
+
+从接入配置 Go/Rust 的版本升级时，先在旧库执行以下只读查询。它也检查已停用但未删除的渠道和接入。
+
+```sql
+SELECT c.credential_id, COUNT(*) AS channels
+FROM upstream_channels c
+JOIN upstream_accesses a ON a.id = c.access_id
+WHERE c.deleted_at IS NULL AND a.deleted_at IS NULL
+GROUP BY c.credential_id
+HAVING COUNT(DISTINCT a.transport_kind) > 1;
+```
+
+有结果时，迁移会报 `mixed Go/Rust transports`，不会替你选一种。对每个列出的凭证，在旧版 Console 统一引用它的接入的传输方式，或将需要不同传输的渠道改绑不同凭证。`credential_id` 为空的一行代表所有无凭证渠道，它们必须统一。仅停用渠道不能消除冲突。先在旧版处理完，再备份和升级。
+
+迁移保留已有渠道的转发方式。存在无凭证渠道时，它们的传输方式成为系统默认值；否则沿用原 `upstream.maintenance_transport`。已绑定的凭证按原转发方式配置，未绑定的凭证沿用原维护方式。与新默认值相同的凭证设为「系统默认」，其余明确指定 Go 或 Rust。未完成的 OAuth 授权使用新默认值。
+
+升级后不再单独配置维护传输。原来转发与维护不同的账号，维护请求也会改用转发方式。先检查 [Rust 套接字](connector-plugins.md#可选的-rust-传输)是否可用。自动化脚本请把系统设置字段换成 `upstream.default_transport`，在凭证而非接入上设置 `transport_kind`。
+
 ## Go 基线的增量升级
 
 1. 先在隔离副本演练升级和恢复。核对[实例预算与请求上限](production-configuration.md#升级前核对单次上限)、[图片暂存空间](production-configuration.md#图片临时目录)和完整策略。新增必填项由对应增量补齐，启动和保存无关分节不会补值。

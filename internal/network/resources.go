@@ -15,6 +15,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/transform"
+	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
 type common struct {
@@ -47,6 +48,7 @@ func (x change) credential(b []byte) error {
 		Header                        *string         `json:"header_name"`
 		Secret                        json.RawMessage `json:"secret"`
 		Proxy                         json.RawMessage `json:"proxy_id"`
+		Transport                     json.RawMessage `json:"transport_kind"`
 		Threshold                     *int            `json:"quota_threshold_percent"`
 		SessionIdentityMappingEnabled *bool           `json:"session_identity_mapping_enabled"`
 		Allowed                       []string        `json:"allowed_base_urls"`
@@ -93,10 +95,10 @@ func (x change) credential(b []byte) error {
 		seen[normalized] = true
 	}
 	var secret string
-	var proxyID *string
+	var proxyID, transportKind *string
 	if x.action == "update" {
 		var kind, provider string
-		if err := x.row(`SELECT provider_kind,kind,secret,proxy_id FROM upstream_credentials WHERE id=$1`, x.id).Scan(&provider, &kind, &secret, &proxyID); err != nil {
+		if err := x.row(`SELECT provider_kind,kind,secret,proxy_id,transport_kind FROM upstream_credentials WHERE id=$1`, x.id).Scan(&provider, &kind, &secret, &proxyID, &transportKind); err != nil {
 			return err
 		}
 		if kind != v.Kind || provider != *v.Provider {
@@ -119,6 +121,11 @@ func (x change) credential(b []byte) error {
 		}
 		if err = rows.Err(); err != nil {
 			return err
+		}
+	}
+	if v.Transport != nil {
+		if json.Unmarshal(v.Transport, &transportKind) != nil || transportKind != nil && !transport.ValidKind(*transportKind) {
+			return invalid
 		}
 	}
 	if v.Proxy != nil {
@@ -156,10 +163,14 @@ func (x change) credential(b []byte) error {
 		if v.SessionIdentityMappingEnabled != nil {
 			mappingEnabled = *v.SessionIdentityMappingEnabled
 		}
-		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10,95),$11,$12)`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), *v.Provider, v.Threshold, mappingEnabled, proxyID)
+		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,provider_kind,quota_threshold_percent,session_identity_mapping_enabled,proxy_id,transport_kind)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10,95),$11,$12,$13)`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), *v.Provider, v.Threshold, mappingEnabled, proxyID, transportKind)
 	}
-	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,proxy_id=$6,session_identity_mapping_enabled=coalesce($7,session_identity_mapping_enabled),revision=CASE WHEN header_name IS DISTINCT FROM $2 OR secret<>$3 OR allowed_base_urls<>$4 OR enabled<>$5 OR proxy_id IS DISTINCT FROM $6 OR ($7 IS NOT NULL AND session_identity_mapping_enabled<>$7) THEN $8 ELSE revision END,quota_threshold_percent=coalesce($9,quota_threshold_percent),updated_at=`+x.now+` WHERE id=$10`, v.Name, v.Header, secret, string(scope), *v.Enabled, proxyID, v.SessionIdentityMappingEnabled, uuid.NewString(), v.Threshold, x.id)
+	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,proxy_id=$6,transport_kind=$7,
+ session_identity_mapping_enabled=coalesce($8,session_identity_mapping_enabled),
+ revision=CASE WHEN header_name IS DISTINCT FROM $2 OR secret<>$3 OR allowed_base_urls<>$4 OR enabled<>$5 OR proxy_id IS DISTINCT FROM $6
+ OR ($8 IS NOT NULL AND session_identity_mapping_enabled<>$8) THEN $9 ELSE revision END,
+ quota_threshold_percent=coalesce($10,quota_threshold_percent),updated_at=`+x.now+` WHERE id=$11`, v.Name, v.Header, secret, string(scope), *v.Enabled, proxyID, transportKind, v.SessionIdentityMappingEnabled, uuid.NewString(), v.Threshold, x.id)
 }
 
 var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)

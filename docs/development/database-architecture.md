@@ -49,9 +49,9 @@
 
 - 静态凭证是认证材料与精确目标范围的唯一来源；OAuth Token 由 Codex 扩展持有。
   凭证不属于组或 pool，导入凭证不创建接入、渠道、能力或候选。
-- 接入拥有供应商 ID、传输方式、Base URL 和超时，凭证拥有出站代理；逻辑渠道绑定接入、nullable 凭证和管理组。
+- 接入拥有供应商 ID、Base URL 和超时。凭证拥有出站代理和可选的 `transport_kind`。逻辑渠道绑定接入、可选凭证和管理组。旧版 `upstream_accesses.transport_kind` 只供[升级迁移](../user/upgrades.md#升级前检查传输方式)读取，运行时不再使用。
 - 能力拥有操作、模型目录、独立健康、变换、压缩、探测、倍率及状态统计开关。
-  操作决定传输；能力不能改绑所属渠道或操作。
+  操作决定 HTTP、SSE 或 WebSocket 的可用范围；能力不能改绑所属渠道或操作。
 - 凭证、接入、渠道绑定和能力各有连接 revision。轮换、禁用、范围变更及
   A → B → A 改绑均不能恢复旧 WebSocket continuation。
 - `models.source_model_id` 标识客户端计价模型。每个模型至多关联一个路由 profile，关联后不能再修改 `source_model_id`。
@@ -73,7 +73,7 @@
 删除模型会停用操作规则、撤销候选并成对清空探测模型引用，不删除历史事实。
 用户匿名化、组成员迁移和秘密擦除见[控制面软删除](soft-deletion.md)。
 
-`system_settings.forwarding_policy` 保存超时、精确候选重试、被动健康、自动禁用、
+`system_settings.forwarding_policy` 保存默认传输、超时、精确候选重试、被动健康、自动禁用、
 定时测试、Session affinity、Responses WebSocket、公共请求上限、诊断策略和模型同步参数。
 供应商模块解释其设置和隐私策略，不作为 host 通用系统设置解释。
 空库在建库事务中写入 `internal/forwarding/defaults.json`。读取、替换分节和重置都校验完整策略，不补缺项。已有库缺行或策略无效时不能启动。新增必填字段要通过增量迁移补齐。

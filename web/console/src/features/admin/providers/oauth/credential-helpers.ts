@@ -1,4 +1,4 @@
-import type { OAuthCredentialView } from "@/api/types";
+import type { CredentialTransport, OAuthCredentialView, OAuthStartInput } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { translate } from "@/app/i18n";
 
@@ -30,6 +30,7 @@ export function errorMessage(error: unknown, provider: string): string {
 
 export interface CredentialSettingsState {
   label: string;
+  transport_kind: CredentialTransport;
   proxy_id: string;
   quota_threshold_percent: string;
 }
@@ -49,6 +50,7 @@ export interface EditState extends CredentialSettingsState {
 
 export const EMPTY_SETTINGS: CredentialSettingsState = {
   label: "",
+  transport_kind: null,
   proxy_id: "",
   quota_threshold_percent: "95",
 };
@@ -67,15 +69,14 @@ export function parsePositiveInteger(value: string): number | null {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-export function parseSettings(
-  state: CredentialSettingsState,
-): { label: string; proxy_id: string | null; quota_threshold_percent: number } | null {
+export function parseSettings(state: CredentialSettingsState): Required<OAuthStartInput> | null {
   const threshold = parsePositiveInteger(state.quota_threshold_percent);
   if (!state.label.trim() || threshold === null || threshold > 100) {
     return null;
   }
   return {
     label: state.label.trim(),
+    transport_kind: state.transport_kind,
     proxy_id: state.proxy_id || null,
     quota_threshold_percent: threshold,
   };

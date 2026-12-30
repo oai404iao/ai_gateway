@@ -1,4 +1,3 @@
-import { TransportField } from "@/features/admin/providers/transport-field";
 import { useCallback, useEffect, useRef } from "react";
 import { useParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
@@ -37,7 +36,6 @@ const timeout = z
 const schema = z.object({
   name: z.string().trim().min(1).max(100),
   provider_kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
-  transport_kind: z.enum(["go", "rust"]),
   base_url: z.string().trim().url(),
   connect_timeout_ms: timeout,
   response_header_timeout_ms: timeout,
@@ -48,7 +46,6 @@ type FormValues = z.infer<typeof schema>;
 const defaults: FormValues = {
   name: "",
   provider_kind: "",
-  transport_kind: "go",
   base_url: "",
   connect_timeout_ms: "",
   response_header_timeout_ms: "",
@@ -77,9 +74,9 @@ export function AccessDetailPage({
   const create = useCreateUpstreamAccess();
   const update = useUpdateUpstreamAccess(id);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
-  const [providerKind, transportKind, enabled] = useWatch({
+  const [providerKind, enabled] = useWatch({
     control: form.control,
-    name: ["provider_kind", "transport_kind", "enabled"],
+    name: ["provider_kind", "enabled"],
   });
   const access = query.data?.data;
   const provider = providers.data?.find((item) => item.id === providerKind);
@@ -100,7 +97,6 @@ export function AccessDetailPage({
       form.reset({
         name: loaded.name,
         provider_kind: loaded.provider_kind,
-        transport_kind: loaded.transport_kind,
         base_url: loaded.base_url,
         enabled: loaded.enabled,
         connect_timeout_ms: loaded.connect_timeout_ms?.toString() ?? "",
@@ -127,7 +123,6 @@ export function AccessDetailPage({
     const input = {
       name: values.name,
       provider_kind: values.provider_kind,
-      transport_kind: values.transport_kind,
       base_url: values.base_url,
       connect_timeout_ms: optionalTimeout(values.connect_timeout_ms),
       response_header_timeout_ms: optionalTimeout(values.response_header_timeout_ms),
@@ -235,13 +230,6 @@ export function AccessDetailPage({
                         : t("Provider registry unavailable.")}
                   </FieldDescription>
                 </Field>
-                <TransportField
-                  label={t("Transport")}
-                  value={transportKind}
-                  onChange={(value) =>
-                    form.setValue("transport_kind", value, { shouldDirty: true })
-                  }
-                />
                 <Field data-invalid={Boolean(form.formState.errors.base_url)}>
                   <FieldLabel htmlFor="access-url">Base URL</FieldLabel>
                   <Input

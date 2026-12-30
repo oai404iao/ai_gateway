@@ -1,6 +1,7 @@
 import { ChannelDecisions } from "./logical-channels/channel-decisions";
 import { ChannelPolicySummary } from "./logical-channels/channel-policy";
 import { useProviders } from "@/features/admin/providers/api";
+import { TransportLabel } from "@/features/admin/providers/transport-field";
 import { useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -381,6 +382,7 @@ export function TopologyOverviewPage() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("Chain")}</TableHead>
+                        <TableHead>{t("Transport")}</TableHead>
                         <TableHead>{t("Clients and sessions")}</TableHead>
                         <TableHead>{t("Capabilities")}</TableHead>
                         <TableHead>{t("Status")}</TableHead>
@@ -433,6 +435,9 @@ export function TopologyOverviewPage() {
                                 {channel.credential_name ?? t("No authentication")}
                               </span>
                             </div>
+                          </TableCell>
+                          <TableCell>
+                            <TransportLabel value={channel.transport_kind} />
                           </TableCell>
                           <TableCell>
                             <ChannelPolicySummary

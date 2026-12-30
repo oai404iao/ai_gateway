@@ -1,6 +1,6 @@
 export const settingsLabels = {
   api_hosts: "API hosts",
-  "upstream.maintenance_transport": "Maintenance transport",
+  "upstream.default_transport": "Default transport",
   "upstream.connect_timeout_seconds": "Connect timeout (seconds)",
   "upstream.response_header_timeout_seconds": "Response header timeout (seconds)",
   "upstream.images_response_header_timeout_seconds": "Images response header timeout (seconds)",

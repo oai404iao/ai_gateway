@@ -114,7 +114,7 @@ func testStaticQuota(t *testing.T, db *sql.DB, sqlite bool) {
 	if _, err = db.Exec(`INSERT INTO users(id,display_name,role) VALUES($1,'Owner','admin')`, actor); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,provider_kind,allowed_base_urls) VALUES($1,'static','header','x-api-key','fixture-key','metered_key',$2)`, id, `["`+srv.URL+`"]`); err != nil {
+	if _, err = db.Exec(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,provider_kind,allowed_base_urls,transport_kind) VALUES($1,'static','header','x-api-key','fixture-key','metered_key',$2,'go')`, id, `["`+srv.URL+`"]`); err != nil {
 		t.Fatal(err)
 	}
 	published := 0
@@ -223,10 +223,15 @@ func testStaticQuota(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal(err)
 	}
 	t.Run("reset_not_sent", func(t *testing.T) {
+		testutil.SetDefaultTransport(t, db, sqlite, transport.Rust)
+		defer testutil.SetDefaultTransport(t, db, sqlite, transport.Go)
 		work, stop := context.WithCancel(ctx)
 		defer stop()
 		worker := h
 		worker.network.Send = func(o transport.Options, r *http.Request) (*http.Response, error) {
+			if o.Kind != transport.Go {
+				t.Fatalf("static quota ignored credential transport: %s", o.Kind)
+			}
 			tr := transport.New(o)
 			defer tr.CloseIdleConnections()
 			resp, err := tr.RoundTrip(r.WithContext(transport.WithSendExpiry(r.Context(), time.Now().Add(-time.Minute))))

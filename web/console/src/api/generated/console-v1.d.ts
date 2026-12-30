@@ -1862,6 +1862,11 @@ export interface components {
         ProviderKind: string;
         /** @enum {string} */
         TransportKind: "go" | "rust";
+        /**
+         * @description Overrides upstream.default_transport for forwarding, probes and maintenance. Null inherits the system default.
+         * @enum {string|null}
+         */
+        CredentialTransport: "go" | "rust" | null;
         CredentialKinds: ("bearer" | "header" | "oauth")[];
         ProviderOperationSpec: {
             credential_kinds: components["schemas"]["CredentialKinds"];
@@ -2029,8 +2034,9 @@ export interface components {
             /** Format: uuid */
             correlation_id: string;
         };
+        /** @description default_transport applies to anonymous channels and credentials without an explicit override. It also applies before a credential is known, unless the OAuth flow or import specifies a transport. */
         SystemUpstreamSettings: {
-            maintenance_transport: components["schemas"]["TransportKind"];
+            default_transport: components["schemas"]["TransportKind"];
             /** Format: int64 */
             connect_timeout_seconds: number;
             /** Format: int64 */
@@ -2841,7 +2847,6 @@ export interface components {
             id: string;
             name: string;
             provider_kind: components["schemas"]["ProviderKind"];
-            transport_kind: components["schemas"]["TransportKind"];
             base_url: string;
             connect_timeout_ms: number | null;
             response_header_timeout_ms: number | null;
@@ -2854,7 +2859,7 @@ export interface components {
             /** Format: date-time */
             deleted_at: string | null;
         };
-        /** @description Omitting transport_kind selects go on creation and preserves the current transport on update. Null and unsupported values are rejected. */
+        /** @description Configure the transport on the credential or use the system default. */
         UpstreamAccessInput: {
             name: string;
             provider_kind: components["schemas"]["ProviderKind"];
@@ -2864,6 +2869,10 @@ export interface components {
              * @enum {string|null}
              */
             proxy_id?: null;
+            /**
+             * @deprecated
+             * @description Legacy clients may send the current system default only. This field is not stored on the access.
+             */
             transport_kind?: components["schemas"]["TransportKind"];
             base_url: string;
             connect_timeout_ms?: number | null;
@@ -3071,6 +3080,7 @@ export interface components {
             allowed_base_urls: string[];
             /** Format: uuid */
             proxy_id: string | null;
+            transport_kind: components["schemas"]["CredentialTransport"];
             enabled: boolean;
             provider_managed: boolean;
             channel_ids: string[];
@@ -3080,6 +3090,7 @@ export interface components {
         UpstreamCredentialDetail: components["schemas"]["UpstreamCredentialView"] & {
             secret: string | null;
         };
+        /** @description Omit transport_kind to inherit on creation or preserve the current choice on update. Send null to restore inheritance. */
         UpstreamCredentialInput: {
             quota_threshold_percent?: number;
             session_identity_mapping_enabled?: boolean;
@@ -3094,6 +3105,7 @@ export interface components {
             header_name?: string | null;
             /** Format: uuid */
             proxy_id?: string | null;
+            transport_kind?: components["schemas"]["CredentialTransport"];
             /** @description Omit to preserve the existing secret. Null and blank secrets are rejected. */
             secret?: string;
             /** @description Exact normalized HTTP(S) Base URL scopes, not origins or path prefixes. */
@@ -3236,6 +3248,7 @@ export interface components {
             last_error_summary: string | null;
             /** Format: uuid */
             proxy_id: string | null;
+            transport_kind: components["schemas"]["CredentialTransport"];
             enabled: boolean;
             /** @description Models exposed by the credential's Responses projection. */
             available_models: string[];
@@ -3270,6 +3283,7 @@ export interface components {
             /** Format: uuid */
             correlation_id: string;
         };
+        /** @description An explicit transport_kind applies to the initial exchange or import and the saved credential. Omitted or null uses the default for that request and preserves a matched credential's override. */
         OAuthCredentialSettings: {
             label: string;
             /**
@@ -3277,6 +3291,7 @@ export interface components {
              * @description Sets the credential proxy for maintenance and forwarding. Omitted or null preserves the proxy of a matched credential. Use the credential update endpoint to unbind it.
              */
             proxy_id?: string | null;
+            transport_kind?: components["schemas"]["CredentialTransport"];
             /** @default 95 */
             quota_threshold_percent: number;
         };
@@ -3361,6 +3376,7 @@ export interface components {
             no_proxy_hosts: string[];
             enabled: boolean;
         };
+        /** @description Version 4 includes transport_kind and session_identity_mapping_enabled. Version 3 omits both fields. */
         OAuthCredentialExportItem: {
             provider_kind: components["schemas"]["ProviderKind"];
             provider_data: {
@@ -3377,16 +3393,19 @@ export interface components {
             refresh_token: string;
             /** Format: uuid */
             proxy_key: string | null;
+            transport_kind?: components["schemas"]["CredentialTransport"];
             /** @description Included in version 4 bundles. */
             session_identity_mapping_enabled?: boolean;
             quota_threshold_percent: number;
             enabled: boolean;
         };
+        /** @description Omit transport_kind to preserve the current choice. Send null to restore inheritance. */
         OAuthCredentialUpdateInput: {
             label: string;
             enabled: boolean;
             /** Format: uuid */
             proxy_id: string | null;
+            transport_kind?: components["schemas"]["CredentialTransport"];
             quota_threshold_percent: number;
             session_identity_mapping_enabled?: boolean;
         };

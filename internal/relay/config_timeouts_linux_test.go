@@ -45,7 +45,7 @@ func TestConcurrentTimeoutWrites(t *testing.T) {
 			}
 			patch := func(seconds int) *httptest.ResponseRecorder {
 				tag := call("GET", "system/settings", "", "").Header().Get("ETag")
-				body := fmt.Sprintf(`{"maintenance_transport":"go","connect_timeout_seconds":%d,"response_header_timeout_seconds":30,"images_response_header_timeout_seconds":300,"standalone_web_search_response_header_timeout_seconds":300,"stream_idle_timeout_seconds":90}`, seconds)
+				body := fmt.Sprintf(`{"default_transport":"go","connect_timeout_seconds":%d,"response_header_timeout_seconds":30,"images_response_header_timeout_seconds":300,"standalone_web_search_response_header_timeout_seconds":300,"stream_idle_timeout_seconds":90}`, seconds)
 				return call("PATCH", "system/settings/upstream", tag, body)
 			}
 			if code := patch(3).Code; code != 200 {

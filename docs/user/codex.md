@@ -7,7 +7,7 @@
 ## 连接账号
 
 1. 在「上游凭证 → Codex」选择 **Connect account**，完成浏览器授权，将以 `http://localhost:1455/auth/callback` 开头的完整回调地址粘回 Console。已有凭证可选择 **Import tokens**；原生 Bundle、CLIProxyAPI 和 Sub2API 文件使用 **Advanced import**，见[导入格式](../reference/codex-credential-portability.md)。
-2. 创建 `codex` 上游接入，在渠道组内创建逻辑渠道并绑定这份凭证。凭证的出站代理同时用于维护请求和业务转发。修改它会影响所有共用该凭证的渠道。
+2. 创建 `codex` 上游接入，在渠道组内创建逻辑渠道并绑定这份凭证。凭证的出站代理和[传输方式](connector-plugins.md#选择-go-或-rust)同时用于维护请求和业务转发。修改它们会影响所有共用该凭证的渠道。
 3. 在渠道详情添加所需操作能力和模型目录，然后[配置模型候选和 Key 授权](routing.md)。Responses HTTP、Responses WebSocket、独立搜索、图片生成和编辑各用自己的规则。凭证导入或模型发现不会替你发布路由。
 4. 将客户端 provider 的 Base URL 指向 Gateway `/v1`，用已获渠道授权的有效 Key 发起请求。Codex 客户端请求 `GET /v1/models` 时若带 `client_version` 查询参数或 `originator: codex*` Header，网关会返回 Codex `models[]` 元数据并支持 `ETag` / `304`；可在 Console 模型编辑页通过 `client_capabilities` 与 `service_tiers` 覆盖对应能力声明和可用服务档位。需要独立搜索时，客户端还须打开 `supports_standalone_web_search`。
 
@@ -17,7 +17,9 @@
 
 达到额度阈值后不接新会话。已有亲和记录的请求仍须通过额度和权限检查。能否使用额外 Credits 取决于[渠道设置](routing.md#订阅额度和额外-credits)。
 
-重新授权或导入同一 workspace/member（个人账号为无 workspace 的同一 user ID）会更新原凭证，保留渠道、模型目录和路由。未指定代理时，身份核验走直连，匹配已有账号后保留原出站代理。要解除绑定，请编辑凭证并选择直连。多个凭证匹配同一身份时不能自动合并。
+重新授权或导入同一 workspace/member（个人账号为无 workspace 的同一 user ID）会更新原凭证，保留渠道和路由。多个凭证匹配同一身份时不能自动合并。
+
+换取令牌或导入核验时，网关还不知道是否已有这个账号。未指定传输时使用系统默认，未指定代理时直连。匹配已有账号后，未指定或为 `null` 的选项保留原设置。若这次核验也必须走特定传输或代理，请在连接或导入时明确指定。要恢复继承或解除代理绑定，请编辑已保存的凭证。
 
 ## 导入、导出与删除
 

@@ -75,8 +75,9 @@ func backgroundLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 	must(t, w.identity(ctx))
 	schedule := svc.Runtime.Current().Settings.Test
 	post()
+	wire := svc.Runtime.Current().Routes[[2]string{"responses", "wire"}].Candidates[0].Transport
 	for range 2 {
-		sender, err := (maintenance.Network{Socket: socket}).Open(ctx, db, nil, srv.URL)
+		sender, err := (maintenance.Network{Socket: socket}).Open(ctx, db, nil, srv.URL, wire)
 		must(t, err)
 		req, err := http.NewRequestWithContext(ctx, "GET", srv.URL+"/usage", nil)
 		must(t, err)
@@ -154,15 +155,12 @@ func backgroundRoute(t *testing.T, ctx context.Context, db *sql.DB, sqlite bool,
 	exec(`INSERT INTO users(id,display_name,role,balance_amount) VALUES('@id','owner','admin','10');
  INSERT INTO api_keys(id,user_id,name,secret_value,status,allowed_group_ids) VALUES('@id','@id','client','local-parity-only','active',` + groups + `);
  INSERT INTO model_rule_identity_registry(id,label,created_at,canonical_rule_id) VALUES('@id','wire',@now,'@id');
- UPDATE upstream_accesses SET base_url='@base',provider_kind='@provider',transport_kind='@wire',updated_at=@now;
- INSERT INTO upstream_credentials(id,name,provider_kind,kind,allowed_base_urls) VALUES('@cid','subscription','@provider','oauth','["@base"]');
+ UPDATE upstream_accesses SET base_url='@base',provider_kind='@provider',updated_at=@now;
+ INSERT INTO upstream_credentials(id,name,provider_kind,kind,allowed_base_urls,transport_kind) VALUES('@cid','subscription','@provider','oauth','["@base"]','@wire');
  UPDATE upstream_channels SET credential_id='@cid',updated_at=@now;
  INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,account_id,access_token,refresh_token,last_refreshed_at,available_models) VALUES('@provider','{"workspace_id":"A"}','@cid','test','A','old','refresh',@now,'["wire"]');
  UPDATE channel_capabilities SET test_model='wire',test_pricing_model_id='@id',updated_at=@now`)
 	setProbePolicy(t, db, sqlite, "global", nil)
-	if socket != "" {
-		exec(`UPDATE system_settings SET value=` + map[bool]string{true: `json_set(value,'$.upstream.maintenance_transport','rust')`, false: `jsonb_set(value,'{upstream,maintenance_transport}','"rust"')`}[sqlite] + `,updated_at=@now WHERE setting_key='forwarding_policy'`)
-	}
 	svc := &relay.Service{Runtime: new(routing.Runtime), DB: db, SQLite: sqlite, TransportSocket: socket}
 	observe := func() {
 		t.Helper()

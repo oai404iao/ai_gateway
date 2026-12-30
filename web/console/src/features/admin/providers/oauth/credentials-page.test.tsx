@@ -11,6 +11,7 @@ import type {
   RoutingGroupView,
   OAuthCredentialExportBundle,
   OAuthCredentialExportInput,
+  OAuthCredentialImportInput,
   OAuthCredentialUpdateInput,
   OAuthCredentialView,
   OAuthCompleteInput,
@@ -47,6 +48,7 @@ const CREDENTIAL: OAuthCredentialView = {
   last_error_code: null,
   last_error_summary: null,
   proxy_id: null,
+  transport_kind: "rust",
   enabled: true,
   available_models: ["gpt-5-codex"],
   created_at: "2026-07-29T12:00:00.000Z",
@@ -187,6 +189,8 @@ describe("OAuthPage", () => {
     server.use(...baseHandlers([{ ...CREDENTIAL, proxy_id: PROXY.id }]));
     renderPage();
     const row = within(await screen.findByRole("row", { name: /Personal Plus/ }));
+    expect(screen.getByRole("columnheader", { name: "Transport" })).toBeVisible();
+    expect(row.getByRole("cell", { name: "Rust" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "Outbound proxy" })).toBeVisible();
     expect(await row.findByText(PROXY.name)).toBeVisible();
     expect(row.getByText("Workspace account-123")).not.toBeVisible();
@@ -338,6 +342,10 @@ describe("OAuthPage", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByLabelText("Weight")).not.toBeInTheDocument();
     expect(await within(dialog).findByText(/Authentication valid/)).toBeVisible();
+    const transport = within(dialog).getByRole("combobox", { name: "Transport" });
+    expect(transport).toHaveTextContent("Rust");
+    await user.click(transport);
+    await user.click(await screen.findByRole("option", { name: "System default" }));
     const proxy = within(dialog).getByRole("combobox", { name: "Outbound proxy" });
     expect(proxy).toHaveAccessibleDescription(/all linked channels.*Direct removes the proxy/i);
     expect(proxy).toHaveTextContent(PROXY.name);
@@ -349,6 +357,7 @@ describe("OAuthPage", () => {
       expect(updateInput).toEqual({
         label: "Personal Plus",
         enabled: true,
+        transport_kind: null,
         proxy_id: null,
         quota_threshold_percent: 95,
         session_identity_mapping_enabled: true,
@@ -406,10 +415,16 @@ describe("OAuthPage", () => {
     expect(screen.getByRole("combobox", { name: "Outbound proxy" })).toHaveAccessibleDescription(
       /existing credentials keep their proxy/i,
     );
+    const transport = screen.getByRole("combobox", { name: "Transport" });
+    expect(transport).toHaveTextContent("System default");
+    expect(transport).toHaveAccessibleDescription(/existing credentials keep their transport/i);
+    await user.click(transport);
+    await user.click(await screen.findByRole("option", { name: "Go" }));
     await user.click(screen.getByRole("button", { name: "Start authorization" }));
 
     await waitFor(() => expect(startInput?.label).toBe("Personal Plus"));
     expect(startInput).toMatchObject({
+      transport_kind: "go",
       proxy_id: null,
       quota_threshold_percent: 95,
     });
@@ -424,6 +439,30 @@ describe("OAuthPage", () => {
     await user.click(screen.getByRole("button", { name: "Complete connection" }));
 
     await waitFor(() => expect(completeInput).toEqual({ callback_url: callbackUrl }));
+  });
+
+  it("uses the selected transport when validating and importing tokens", async () => {
+    seedAuthenticatedSession();
+    let input: OAuthCredentialImportInput | undefined;
+    server.use(
+      ...baseHandlers([]),
+      http.post("/console/v1/routing/upstream-credentials/oauth", async ({ request }) => {
+        input = (await request.json()) as OAuthCredentialImportInput;
+        return HttpResponse.json({ id: CREDENTIAL_ID }, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Import tokens" }));
+    const transport = screen.getByRole("combobox", { name: "Transport" });
+    expect(transport).toHaveTextContent("System default");
+    await user.click(transport);
+    await user.click(await screen.findByRole("option", { name: "Rust" }));
+    await user.type(screen.getByLabelText("Label"), "Imported");
+    await user.type(screen.getByLabelText("Access token"), "access");
+    await user.type(screen.getByLabelText("Refresh token"), "refresh");
+    await user.click(screen.getByRole("button", { name: "Validate and import" }));
+    await waitFor(() => expect(input?.transport_kind).toBe("rust"));
   });
 
   it.each(["selected", "all"] as const)(
@@ -480,6 +519,7 @@ describe("OAuthPage", () => {
                 access_token: "secret-access",
                 refresh_token: "secret-refresh",
                 proxy_key: null,
+                transport_kind: CREDENTIAL.transport_kind,
                 quota_threshold_percent: 95,
                 enabled: true,
               },
@@ -537,6 +577,7 @@ describe("OAuthPage", () => {
       ]);
       expect(roundTrip.credentials[0]).toMatchObject({
         provider_kind: "codex",
+        transport_kind: "rust",
         provider_data: { workspace: "primary" },
         label: "Personal Plus",
         selected: true,

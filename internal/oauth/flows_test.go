@@ -31,6 +31,7 @@ func response(data any) (*http.Response, error) {
 	b, err := json.Marshal(data)
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(b)))}, err
 }
+
 func TestFlowSQLite(t *testing.T) {
 	testFlow(t, testutil.SQLite(t), true)
 }
@@ -39,10 +40,11 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	admin := auth.Principal{UserID: uuid.NewString(), SessionID: uuid.NewString(), Role: "admin", AuthVersion: 1}
 	var exchanges atomic.Int32
 	var fail bool
+	wantTransport := transport.Rust
 	claims := `{"sub":"test-user","email":"user@example.test","https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
 	network := maintenance.Network{Send: func(o transport.Options, r *http.Request) (*http.Response, error) {
-		if o.Kind != "go" || o.Proxy != nil {
-			t.Error("expected independent Go maintenance")
+		if o.Kind != wantTransport || o.Proxy != nil {
+			t.Errorf("%s: expected direct %s, got %s (proxy=%t)", r.URL.Path, wantTransport, o.Kind, o.Proxy != nil)
 		}
 		switch r.URL.Path {
 		case "/oauth/token":
@@ -93,7 +95,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 		return result
 	}
 	const route = "/console/v1/routing/upstream-credentials/codex/oauth/flows"
-	label := `{"label":"test"}`
+	label := `{"label":"test","transport_kind":"rust"}`
 	start := func() (string, string) {
 		t.Helper()
 		r := expect(route, label, 201)
@@ -116,6 +118,8 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	principal = admin
 	expect(route, `{"label":"test","endpoints":{"issuer":"x"}}`, 422)
 	expect(route, `{"label":"test","quota_threshold_percent":101}`, 422)
+	expect(route, `{"label":"test","transport_kind":""}`, 422)
+	expect(route, `{"label":"test","transport_kind":"Rust"}`, 422)
 	path, body := start()
 	principal.UserID = uuid.NewString()
 	expect(path, body, 410)
@@ -132,7 +136,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal("mutation response")
 	}
 	var old string
-	if err := db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, created["id"]).Scan(&old); err != nil {
+	if err := db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1 AND transport_kind='rust'`, created["id"]).Scan(&old); err != nil {
 		t.Fatal(err)
 	}
 	proxyID := uuid.NewString()
@@ -143,6 +147,8 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal(err)
 	}
 	claims = `{"email":"user@example.test","https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
+	label = `{"label":"test"}`
+	wantTransport = transport.Go
 	stale, staleBody := start()
 	path, body = start()
 	updated := expect(path, body, 200)
@@ -155,7 +161,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	var enabled, mapping bool
 	var assigned *string
 	var raw []byte
-	if err := db.QueryRow(`SELECT c.refresh_generation,u.revision,c.access_token,c.user_id,c.provider_data,u.enabled,u.session_identity_mapping_enabled,u.proxy_id FROM upstream_credentials u JOIN oauth_credentials c ON c.credential_id=u.id WHERE u.id=$1`, created["id"]).Scan(&generation, &revision, &access, &user, &raw, &enabled, &mapping, &assigned); err != nil {
+	if err := db.QueryRow(`SELECT c.refresh_generation,u.revision,c.access_token,c.user_id,c.provider_data,u.enabled,u.session_identity_mapping_enabled,u.proxy_id FROM upstream_credentials u JOIN oauth_credentials c ON c.credential_id=u.id WHERE u.id=$1 AND u.transport_kind='rust'`, created["id"]).Scan(&generation, &revision, &access, &user, &raw, &enabled, &mapping, &assigned); err != nil {
 		t.Fatal(err)
 	}
 	var private struct {
@@ -175,7 +181,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	expect(path, body, 502)
 	expect(path, body, 410)
 	fail = false
-	label = `{"label":"test","proxy_id":null}`
+	label = `{"label":"test","proxy_id":null,"transport_kind":null}`
 	path, body = start()
 	statuses := make(chan int, 2)
 	for range 2 {
@@ -185,14 +191,29 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	if min(a, b) != 200 || max(a, b) != 410 || exchanges.Load() != 5 {
 		t.Fatalf("replay: %d %d %d", a, b, exchanges.Load())
 	}
-	if err := db.QueryRow(`SELECT proxy_id FROM upstream_credentials WHERE id=$1`, created["id"]).Scan(&assigned); err != nil || assigned == nil || *assigned != proxyID {
-		t.Fatalf("a default direct login cleared the existing proxy: %v", err)
+	if err := db.QueryRow(`SELECT proxy_id FROM upstream_credentials WHERE id=$1 AND transport_kind='rust'`, created["id"]).Scan(&assigned); err != nil || assigned == nil || *assigned != proxyID {
+		t.Fatalf("a default login cleared credential network settings: %v", err)
+	}
+	testutil.SetDefaultTransport(t, db, sqlite, transport.Rust)
+	label = `{"label":"test","transport_kind":"go"}`
+	path, body = start()
+	updated = expect(path, body, 200)
+	var before, after map[string]any
+	var prior, next []byte
+	if err := db.QueryRow(`SELECT before_redacted,after_redacted FROM audit_logs WHERE correlation_id=$1`, updated["correlation_id"]).Scan(&prior, &next); err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal(prior, &before) != nil || json.Unmarshal(next, &after) != nil || before["transport_kind"] != transport.Rust || after["transport_kind"] != transport.Go {
+		t.Fatal("missing reauthorization transport audit")
+	}
+	if err := db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1 AND transport_kind='go'`, created["id"]).Scan(&revision); err != nil {
+		t.Fatal(err)
 	}
 	claims = `{"https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
 	path, body = start()
 	expect(path, body, 409)
 	var count int
-	if err := db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_user_id=$1 AND object_type='oauth_credential' AND CAST(after_redacted AS TEXT) NOT LIKE '%secret%'`, admin.UserID).Scan(&count); err != nil || count != 3 {
+	if err := db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_user_id=$1 AND object_type='oauth_credential' AND CAST(after_redacted AS TEXT) NOT LIKE '%secret%'`, admin.UserID).Scan(&count); err != nil || count != 4 {
 		t.Fatalf("audit: %d %v", count, err)
 	}
 }

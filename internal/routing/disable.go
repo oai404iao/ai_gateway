@@ -35,6 +35,7 @@ type DisableBinding struct {
 	Policy                             DisablePolicy
 	Allowed, Disabled                  bool
 	TestModel, PricingModel, Operation string
+	Transport                          string
 	Threshold                          int
 }
 
@@ -48,7 +49,7 @@ func DisableBindings(ctx context.Context, tx *sql.Tx, sqlite bool, cfg *Settings
  ch.binding_revision,c.revision,a.revision,coalesce(cast(k.revision as text),''),ch.upstream_session_header,ch.upstream_user_agent,ch.filter_client_metadata,c.auto_disable_allowed,c.auto_disabled,
  coalesce(c.test_model,''),coalesce(cast(c.test_pricing_model_id as text),''),c.operation,coalesce(k.quota_threshold_percent,0),
  t.document,p.proxy_url,p.username,p.password,` + hosts + `,ps.revision,ps.settings_value,o.provider_data,
- a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,a.base_url,a.transport_kind,c.request_compression,c.override_document,o.access_token_expires_at
+ a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,a.base_url,coalesce(k.transport_kind,''),c.request_compression,c.override_document,o.access_token_expires_at
  FROM channel_capabilities c JOIN upstream_channels ch ON ch.id=c.channel_id JOIN routing_groups g ON g.id=ch.group_id JOIN upstream_accesses a ON a.id=ch.access_id
  LEFT JOIN config_templates t ON t.id=c.config_template_id AND t.enabled
  LEFT JOIN provider_settings ps ON ps.provider_kind=a.provider_kind AND ps.schema_version=1
@@ -87,6 +88,10 @@ func DisableBindings(ctx context.Context, tx *sql.Tx, sqlite bool, cfg *Settings
 		if err != nil {
 			return nil, err
 		}
+		b.Transport, err = resolveTransport(cfg, transport)
+		if err != nil {
+			return nil, err
+		}
 		v.Revision = ch + ":" + v.CapabilityRevision + ":" + a + ":" + k
 		timeout := func(ms *int64, seconds int) int64 {
 			if ms != nil {
@@ -101,7 +106,7 @@ func DisableBindings(ctx context.Context, tx *sql.Tx, sqlite bool, cfg *Settings
 		case "images_generation", "images_edit":
 			h = cfg.Upstream.Images
 		}
-		raw, err := json.Marshal([]any{b.Policy, base, transport, compression, override, template, proxy, user, password, hosts, providerRev, settings, data, timeout(connect, cfg.Upstream.Connect), timeout(head, h), timeout(idle, cfg.Upstream.Idle)})
+		raw, err := json.Marshal([]any{b.Policy, base, b.Transport, compression, override, template, proxy, user, password, hosts, providerRev, settings, data, timeout(connect, cfg.Upstream.Connect), timeout(head, h), timeout(idle, cfg.Upstream.Idle)})
 		if err != nil {
 			return nil, err
 		}

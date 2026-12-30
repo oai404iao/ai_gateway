@@ -75,27 +75,25 @@ func TestTopology(t *testing.T) {
 	call("PUT", "routing/groups/"+g, rename, strings.Replace(v, `Z"`, `000Z"`, 1), 200)
 	call("DELETE", "routing/groups/"+g, "", v, 409)
 	const accessBody = `{"name":"up","provider_kind":"general","base_url":"https://example.test/v1","enabled":true}`
-	a := post("accesses", accessBody)
-	assertAccess := func(want string) {
-		t.Helper()
-		var provider, transport string
-		check(db.QueryRow(`SELECT provider_kind,transport_kind FROM upstream_accesses WHERE id=$1`, a).Scan(&provider, &transport))
-		if provider != "general" || transport != want {
-			t.Fatalf("access: %s/%s", provider, transport)
-		}
+	withTransport := func(body, value string) string {
+		return strings.Replace(body, `{`, `{"transport_kind":`+value+`,`, 1)
 	}
-	assertAccess("go")
+	call("POST", "routing/accesses", withTransport(accessBody, `"rust"`), "", 422)
+	call("POST", "routing/accesses", withTransport(accessBody, `null`), "", 422)
+	a := post("accesses", accessBody)
 	put := func(value string, status int) {
 		t.Helper()
-		call("PUT", "routing/accesses/"+a, strings.Replace(accessBody, `"name"`, `"transport_kind":`+value+`,"name"`, 1), tag("accesses", a), status)
+		call("PUT", "routing/accesses/"+a, withTransport(accessBody, value), tag("accesses", a), status)
 	}
-	put(`"rust"`, 200)
+	put(`"go"`, 200)
+	put(`"rust"`, 422)
 	call("PUT", "routing/accesses/"+a, strings.Replace(accessBody, `"name"`, `"proxy_id":null,"name"`, 1), tag("accesses", a), 200)
 	call("PUT", "routing/accesses/"+a, strings.Replace(accessBody, `"name"`, `"proxy_id":"`+g+`","name"`, 1), tag("accesses", a), 422)
 	call("PUT", "routing/accesses/"+a, accessBody, tag("accesses", a), 200)
 	put(`"codex"`, 422)
+	put(`""`, 422)
+	put(`1`, 422)
 	put(`null`, 422)
-	assertAccess("rust")
 	ch := post("logical-channels", fmt.Sprintf(`{"name":"channel","enabled":true,"group_id":"%s","access_id":"%s","credential_id":null}`, g, a))
 	call("DELETE", "routing/groups/"+g, "", tag("groups", g), 409)
 	c := post("capabilities", fmt.Sprintf(`{"channel_id":"%s","settings":{"operation":"responses","enabled":true,"available_models":["wire"],"request_compression":"default","test_model":null,"test_pricing_model_id":null,"auto_disable_allowed":false},"billing_multiplier":"0.500"}`, ch))
@@ -129,10 +127,14 @@ func TestTopology(t *testing.T) {
 		t.Fatal(count, published)
 	}
 
+	_, e = db.Exec(`UPDATE system_settings SET value=json_set(value,'$.upstream.default_transport','rust'),updated_at=ag_now() WHERE setting_key='forwarding_policy'`)
+	check(e)
+	put(`"go"`, 422)
+	put(`"rust"`, 200)
 	sub := fmt.Sprintf(`{"name":"subscription","provider_kind":%q,"base_url":"https://subscription.test","enabled":true}`, providertest.Kind)
 	call("POST", "routing/accesses", sub, "", 422)
 	ctx = provider.WithRegistry(ctx, providertest.Registry())
-	access := post("accesses", sub)
+	access := post("accesses", withTransport(sub, `"rust"`))
 	group := post("groups", `{"name":"subscription","enabled":true}`)
 	channel := fmt.Sprintf(`{"name":"subscription","enabled":true,"group_id":"%s","access_id":"%s","credential_id":null}`, group, access)
 	call("POST", "routing/logical-channels", channel, "", 422)

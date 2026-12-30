@@ -1,6 +1,6 @@
 export const transportSections = [
   { id: "general", label: "API hosts" },
-  { id: "upstream", label: "Upstream timeouts" },
+  { id: "upstream", label: "Transport and timeouts" },
   { id: "websocket", label: "Responses WebSocket" },
   { id: "request-limits", label: "Request size limits" },
 ] as const;

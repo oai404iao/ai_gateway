@@ -11,7 +11,9 @@
     "migrations/sqlite/0004_billing_modes.sql": "ab3733b168fab00388e7778d26070d24338d3794047c9b8f9478a406adb063ae",
     "migrations/0005_anthropic_gemini_enum.sql": "e1517658dbd19c9fd91d62da73b6ca2d2dc58402684e223116a32592f43b3c24",
     "migrations/0006_anthropic_gemini_protocols.sql": "bbfcc4d6deb0eb8322e5163492bb84e993195c71d9a01e945840237dd65faccd",
-    "migrations/sqlite/0005_anthropic_gemini_protocols.sql": "a5134b47907f6d79fe5a901c1211343e6b87d531a8f853f56da7d2b49bdd2872"
+    "migrations/sqlite/0005_anthropic_gemini_protocols.sql": "a5134b47907f6d79fe5a901c1211343e6b87d531a8f853f56da7d2b49bdd2872",
+    "migrations/0007_unified_upstream_transport.sql": "0f15c7ba4d7f08b973878e818e2a9003dfe704a1c283d4c0eb63b31cf002e0f5",
+    "migrations/sqlite/0006_unified_upstream_transport.sql": "fc450609d24ff9f3318b0bb6451be2e2e4f19388362adb933a75d0290d2855e4"
   },
   "operations": {
     "login": "POST /console/v1/auth/login",

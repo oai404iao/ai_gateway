@@ -20,10 +20,11 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/provider/providertest"
 	"github.com/oai404iao/ai_gateway/internal/relay"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func TestSubscription(t *testing.T) {
-	t.Run("go", func(t *testing.T) { subscription(t, "go", "") })
+	t.Run("go", func(t *testing.T) { subscription(t, "go", filepath.Join(t.TempDir(), "missing.sock")) })
 	t.Run("rust", func(t *testing.T) {
 		bin := os.Getenv("GATEWAY_TRANSPORT_BIN")
 		if bin == "" {
@@ -81,8 +82,9 @@ func subscription(t *testing.T, transport, socket string) {
 	ctx := provider.WithRegistry(t.Context(), providertest.Registry(upstream.URL))
 	db, c := consoleConfig(t)
 	c.Transport.Socket = socket
-	_, err := db.Exec(`UPDATE system_settings SET updated_at=ag_now(),value=json_set(value,'$.upstream.maintenance_transport',?) WHERE setting_key='forwarding_policy'`, transport)
-	must(err)
+	if transport == "go" {
+		testutil.SetDefaultTransport(t, db, true, "rust")
+	}
 	must(auth.BootstrapAdmin(ctx, db, true, "owner@example.test", "Owner", "correct horse battery"))
 	s := &relay.Service{DB: db, SQLite: true, Runtime: new(routing.Runtime), TransportSocket: socket}
 	must(s.Runtime.Reload(ctx, db, true))
@@ -134,7 +136,7 @@ func subscription(t *testing.T, transport, socket string) {
 	}
 	const flows = "routing/upstream-credentials/" + providertest.Kind + "/oauth/flows"
 	var flow map[string]string
-	call("POST", flows, `{"label":"subscription"}`, 201, &flow)
+	call("POST", flows, fmt.Sprintf(`{"label":"subscription","transport_kind":%q}`, transport), 201, &flow)
 	link, err := url.Parse(flow["authorization_url"])
 	must(err)
 	var cred map[string]string
@@ -169,12 +171,15 @@ func subscription(t *testing.T, transport, socket string) {
 			must(err)
 		}
 	}
-	_, err = tx.Exec(`UPDATE upstream_accesses SET provider_kind=?,transport_kind=?`, providertest.Kind, transport)
+	_, err = tx.Exec(`UPDATE upstream_accesses SET provider_kind=?`, providertest.Kind)
 	must(err)
 	_, err = tx.Exec(`UPDATE upstream_channels SET credential_id=?`, cred["id"])
 	must(err)
 	must(tx.Commit())
 	must(s.Publish(ctx))
+	if got := s.Runtime.Current().Routes[[2]string{"responses", "parity-model"}].Candidates[0].Transport; got != transport {
+		t.Fatalf("relay transport=%s, want OAuth transport=%s", got, transport)
+	}
 	request := func(status int, dispatched int32) {
 		t.Helper()
 		r := httptest.NewRequestWithContext(ctx, "POST", "/v1/responses", strings.NewReader(`{"model":"parity-model","input":"hello"}`))
@@ -189,13 +194,19 @@ func subscription(t *testing.T, transport, socket string) {
 	request(503, 0)
 	path := "routing/upstream-credentials/oauth/" + cred["id"]
 	var view struct {
-		Status string `json:"auth_status"`
+		Status    string `json:"auth_status"`
+		Transport string `json:"transport_kind"`
 	}
 	tag := call("GET", path, "", 200, &view)
-	if view.Status != "valid" || tag == "" {
-		t.Fatalf("auth=%s ETag=%s", view.Status, tag)
+	if view.Status != "valid" || view.Transport != transport || tag == "" {
+		t.Fatalf("auth=%s transport=%s ETag=%s", view.Status, view.Transport, tag)
 	}
 	call("POST", "routing/upstream-credentials/"+cred["id"]+"/quota/refresh", "", 204, nil)
+	// Removing a pin or changing the transport must not invalidate the account's quota.
+	for _, choice := range []string{"null", `"` + transport + `"`} {
+		tag = call("GET", path, "", 200, &view)
+		call("PUT", path, `{"label":"subscription","enabled":true,"proxy_id":null,"quota_threshold_percent":95,"transport_kind":`+choice+`}`, 200, nil, tag)
+	}
 	request(200, 1)
 	must(s.Drain(ctx))
 	var id, balance string

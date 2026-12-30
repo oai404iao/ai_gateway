@@ -24,6 +24,8 @@ const (
 	DefaultSocket = "/run/ai-gateway/transport.sock"
 )
 
+func ValidKind(kind string) bool { return kind == Go || kind == Rust }
+
 type State int
 
 const (

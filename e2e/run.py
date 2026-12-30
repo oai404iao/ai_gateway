@@ -102,7 +102,7 @@ def exercise_providers(data):
     check({"general", "codex"} <= {p["id"] for p in providers if p["built_in"] and p["operations"]},
           "unexpected provider identity")
     system, _ = request(console, "/console/v1/system/settings", token=token)
-    check(system["upstream"]["maintenance_transport"] == "go", "unexpected maintenance transport")
+    check(system["upstream"]["default_transport"] == data["transport"], "unexpected default transport")
     path = "/console/v1/providers/codex/settings"
     settings, headers = request(console, path, token=token)
     check(settings["provider"] == "codex", "unexpected settings provider")
@@ -414,7 +414,8 @@ def seed(console, password, upstream, transport):
         return request(console, "/console/v1" + path, method, body, token, etag)
 
     settings, headers = api("/system/settings")
-    settings["upstream"].update(connect_timeout_seconds=5, response_header_timeout_seconds=15,
+    check(settings["upstream"]["default_transport"] == "go", "unexpected initial transport")
+    settings["upstream"].update(default_transport=transport, connect_timeout_seconds=5, response_header_timeout_seconds=15,
                                 stream_idle_timeout_seconds=15)
     api("/system/settings/upstream", "PATCH", settings["upstream"], headers["ETag"])
     settings, headers = api("/system/settings")
@@ -435,15 +436,15 @@ def seed(console, password, upstream, transport):
     upstream_secret = secrets.token_urlsafe(24)
     credential, _ = api("/routing/upstream-credentials", "POST", {
         "name": "System E2E shared identity", "kind": "bearer", "secret": upstream_secret,
-        "allowed_base_urls": [upstream], "enabled": True,
+        "allowed_base_urls": [upstream], "enabled": True, "transport_kind": transport,
     })
     access, _ = api("/routing/accesses", "POST", {
-        "name": "system-e2e", "provider_kind": "general", "transport_kind": transport,
+        "name": "system-e2e", "provider_kind": "general",
         "base_url": upstream, "enabled": True,
     })
     access, _ = api(f"/routing/accesses/{access['id']}")
-    check(access["provider_kind"] == "general" and access["transport_kind"] == transport,
-          "access provider or transport mismatch")
+    check(access["provider_kind"] == "general" and "transport_kind" not in access,
+          "unexpected access provider or transport setting")
     channel, _ = api("/routing/logical-channels", "POST", {
         "group_id": group["id"], "access_id": access["id"],
         "name": "system-e2e", "enabled": True, "credential_id": credential["id"],
@@ -530,6 +531,7 @@ def set_upstream(data, url):
 
     credential_path = f"/routing/upstream-credentials/{data['upstream_credential_id']}"
     credential, headers = api(credential_path)
+    check(credential["transport_kind"] == data["transport"], "credential lost its transport after rotation")
     api(credential_path, "PUT", {
         "name": credential["name"], "kind": credential["kind"], "enabled": credential["enabled"],
         "header_name": credential["header_name"],
@@ -539,7 +541,6 @@ def set_upstream(data, url):
     access, headers = api(path)
     api(path, "PUT", {
         "name": access["name"], "provider_kind": access["provider_kind"],
-        "transport_kind": access["transport_kind"],
         "base_url": url, "enabled": access["enabled"],
         "connect_timeout_ms": access["connect_timeout_ms"],
         "response_header_timeout_ms": access["response_header_timeout_ms"],

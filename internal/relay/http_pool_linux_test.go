@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/http/httptrace"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/provider/providertest"
 	"github.com/oai404iao/ai_gateway/internal/relay"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 type connectionID struct{}
@@ -146,6 +148,39 @@ func TestHTTPPoolLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPPoolDefaultTransport(t *testing.T) {
+	t.Parallel()
+	var u numberedUpstream
+	u.token.Store("local-mock-only")
+	s := poolService(t, u.server(t, &u).URL)
+	s.TransportSocket = filepath.Join(t.TempDir(), "missing.sock")
+	defer s.Close()
+	testutil.SetDefaultTransport(t, s.DB, s.SQLite, "go")
+	publishChange(t, s, `UPDATE upstream_credentials SET transport_kind='go',updated_at=ag_now()`)
+	h := s.Handler()
+	first := poolPost(t, s, h)
+	testutil.SetDefaultTransport(t, s.DB, s.SQLite, "rust")
+	check(t, s.Publish(t.Context()))
+	if got := poolPost(t, s, h); got != first {
+		t.Fatalf("default change retired explicit Go connection: %s -> %s", first, got)
+	}
+	publishChange(t, s, `UPDATE upstream_credentials SET transport_kind=NULL,updated_at=ag_now()`)
+	if stats := s.HTTPPoolStats(); stats.GoTransports != 0 || stats.Retired != 1 {
+		t.Fatalf("retained pool after inheriting Rust: %+v", stats)
+	}
+	for _, w := range []*httptest.ResponseRecorder{postPermit(h), inputPost(h, streamRequest(t.Context()))} {
+		if w.Code != 502 || u.calls.Load() != 2 {
+			t.Fatalf("missing Rust socket: status=%d calls=%d", w.Code, u.calls.Load())
+		}
+	}
+	testutil.SetDefaultTransport(t, s.DB, s.SQLite, "go")
+	check(t, s.Publish(t.Context()))
+	if got := poolPost(t, s, h); got == first {
+		t.Fatal("reused a retired connection after transport reset")
+	}
+}
+
 func TestHTTPPoolLatePlan(t *testing.T) {
 	t.Parallel()
 	var u numberedUpstream
@@ -185,7 +220,7 @@ func TestHTTPPoolOAuth(t *testing.T) {
 	s := fixtureService(t, ctx, a.URL, providertest.Kind, `{"workspace_id":"abc"}`, false, nil)
 	s.TransportSocket = os.Getenv("GATEWAY_TEST_TRANSPORT_SOCKET")
 	if s.TransportSocket != "" {
-		_, err := s.DB.Exec(`UPDATE upstream_accesses SET transport_kind='rust',updated_at=ag_now()`)
+		_, err := s.DB.Exec(`UPDATE upstream_credentials SET transport_kind='rust',updated_at=ag_now()`)
 		check(t, err)
 	}
 	check(t, s.Runtime.Reload(ctx, s.DB, true))
@@ -416,7 +451,7 @@ func TestHTTPPoolHeadersAndAnonymousAccess(t *testing.T) {
 	header.Store("")
 	publishChange(t, s, `UPDATE upstream_channels SET credential_id=NULL,updated_at=ag_now()`)
 	third := poolPost(t, s, h)
-	publishChange(t, s, `INSERT INTO upstream_accesses(id,name,provider_kind,base_url,enabled,transport_kind) SELECT '22222222-2222-4222-8222-222222222222','second','general',base_url,true,transport_kind FROM upstream_accesses;UPDATE upstream_channels SET access_id='22222222-2222-4222-8222-222222222222',updated_at=ag_now()`)
+	publishChange(t, s, `INSERT INTO upstream_accesses(id,name,provider_kind,base_url,enabled) SELECT '22222222-2222-4222-8222-222222222222','second','general',base_url,true FROM upstream_accesses;UPDATE upstream_channels SET access_id='22222222-2222-4222-8222-222222222222',updated_at=ag_now()`)
 	fourth := poolPost(t, s, h)
 	if first == second || second == third || third == fourth || poolPost(t, s, h) != fourth {
 		t.Fatalf("header/anonymous reuse: %s %s %s %s", first, second, third, fourth)

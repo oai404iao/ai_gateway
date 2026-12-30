@@ -24,6 +24,10 @@ WebSocket 通过 `Dialer.Dial` 建连。传输读写消息，供应商解释事�
 
 网关调度令牌刷新、额度操作和模型发现，向供应商注入 `http.RoundTripper`。供应商准备请求并解析结果。并发控制、凭证存储和[轮换结果不确定时的处理](sqlite-codex.md)留在网关。
 
+转发、探测和维护通过 `forwarding.Settings.TransportKind` 选择传输。优先使用凭证的 `transport_kind`，未设置或无凭证时读取 `upstream.default_transport`。后台任务不查找关联接入。首次授权或导入按本次提交的选项解析。连接池仍按用途隔离。探测版本和连接身份包含实际传输方式，切换系统默认值不会使显式指定传输的渠道失效。
+
+仅切换 Go/Rust 不改变凭证的认证材料或额度归属，因此不更新额度快照依赖的凭证 revision。模型发现用同一条查询读取令牌、代理绑定和传输选项。领取令牌刷新或额度重置任务时，网关在写事务内核对代理绑定和实际传输方式；准备好的发送器已过期时不派发。
+
 管理员通过 `GET /console/v1/system/providers` 查看供应商、操作限制和维护能力。读取 `/console/v1/providers/{provider}/settings` 时保留 ETag。保存前向 `/console/v1/providers/reauth` POST 管理员密码，再向设置地址 PUT 完整设置，携带 `If-Match` 和 `X-Provider-Authorization`。授权绑定当前会话，五分钟内仅可用一次。设置存入 `provider_settings`。请求格式见 [Console OpenAPI](../openapi/console-v1.yaml)。
 
 ## 传输失败

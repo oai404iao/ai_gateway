@@ -162,7 +162,6 @@ export const UPSTREAM_ACCESS: UpstreamAccessView = {
   id: "00000000-0000-0000-0000-000000001401",
   name: "Primary access",
   provider_kind: "general",
-  transport_kind: "go",
   base_url: "https://api.example.test",
   connect_timeout_ms: null,
   response_header_timeout_ms: 30000,
@@ -428,6 +427,7 @@ export const CHANNEL: LogicalChannelView = {
 
 export const UPSTREAM_CREDENTIAL = {
   quota_threshold_percent: 95,
+  transport_kind: null,
   session_identity_mapping_enabled: false,
   id: CHANNEL.credential_id!,
   name: "Shared upstream identity",
@@ -613,7 +613,7 @@ export const CONFIG_TEMPLATE_DETAIL: ConfigTemplateDetailView = {
 export const SYSTEM_SETTINGS: SystemSettings = {
   api_hosts: ["https://api.example.test/v1"],
   upstream: {
-    maintenance_transport: "go",
+    default_transport: "go",
     connect_timeout_seconds: 10,
     response_header_timeout_seconds: 30,
     images_response_header_timeout_seconds: 300,

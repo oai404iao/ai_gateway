@@ -113,7 +113,7 @@ credential_id=$(printf '%s' "$upstream_secret" | jq -Rs --arg base "$upstream_ba
   post_console routing/upstream-credentials | jq -er '.id')
 unset upstream_secret
 access_id=$(jq -n --arg base "$upstream_base" \
-  '{name:"quickstart",provider_kind:"general",transport_kind:"go",base_url:$base,enabled:true}' | \
+  '{name:"quickstart",provider_kind:"general",base_url:$base,enabled:true}' | \
   post_console routing/accesses | jq -er '.id')
 group_id=$(printf '%s' '{"name":"quickstart","enabled":true}' | \
   post_console routing/groups | jq -er '.id')
