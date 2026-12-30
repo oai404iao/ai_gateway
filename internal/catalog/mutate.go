@@ -137,8 +137,8 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 	if err != nil {
 		return errInvalid
 	}
-	p := billing.Price{Mode: in.Mode, FlatUnitPrice: in.FlatUnit.String(), Input: in.Input.String(), Cached: in.Cached.String(), CacheWrite: in.CacheWrite.String(), Output: in.Output.String(), Unit: in.Unit}
-	if err = policy.ValidatePrice(p, "1"); err != nil {
+	p, err := in.price(old)
+	if err != nil || policy.ValidatePrice(p, "1") != nil {
 		return errInvalid
 	}
 	if old.ID != "" {

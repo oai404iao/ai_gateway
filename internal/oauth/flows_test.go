@@ -93,7 +93,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 		return result
 	}
 	const route = "/console/v1/routing/upstream-credentials/codex/oauth/flows"
-	const label = `{"label":"test"}`
+	label := `{"label":"test"}`
 	start := func() (string, string) {
 		t.Helper()
 		r := expect(route, label, 201)
@@ -135,7 +135,11 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	if err := db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, created["id"]).Scan(&old); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`UPDATE upstream_credentials SET enabled=false,updated_at=`+h.now()+` WHERE id=$1`, created["id"]); err != nil {
+	proxyID := uuid.NewString()
+	if _, err := db.Exec(`INSERT INTO proxies(id,name,proxy_url) VALUES($1,'egress','http://proxy.test:8080')`, proxyID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE upstream_credentials SET enabled=false,session_identity_mapping_enabled=false,proxy_id=$1,updated_at=`+h.now()+` WHERE id=$2`, proxyID, created["id"]); err != nil {
 		t.Fatal(err)
 	}
 	claims = `{"email":"user@example.test","https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
@@ -148,9 +152,10 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	expect(stale, staleBody, 409)
 	var generation int
 	var revision, access, user string
-	var enabled bool
+	var enabled, mapping bool
+	var assigned *string
 	var raw []byte
-	if err := db.QueryRow(`SELECT c.refresh_generation,u.revision,c.access_token,c.user_id,c.provider_data,u.enabled FROM upstream_credentials u JOIN oauth_credentials c ON c.credential_id=u.id WHERE u.id=$1`, created["id"]).Scan(&generation, &revision, &access, &user, &raw, &enabled); err != nil {
+	if err := db.QueryRow(`SELECT c.refresh_generation,u.revision,c.access_token,c.user_id,c.provider_data,u.enabled,u.session_identity_mapping_enabled,u.proxy_id FROM upstream_credentials u JOIN oauth_credentials c ON c.credential_id=u.id WHERE u.id=$1`, created["id"]).Scan(&generation, &revision, &access, &user, &raw, &enabled, &mapping, &assigned); err != nil {
 		t.Fatal(err)
 	}
 	var private struct {
@@ -159,8 +164,8 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	if json.Unmarshal(raw, &private) != nil || private.User != "test-user" || user != private.User {
 		t.Fatal("partial reauthorization lost identity")
 	}
-	if enabled {
-		t.Fatal("reauthorization re-enabled a disabled credential")
+	if enabled || mapping || assigned == nil || *assigned != proxyID {
+		t.Fatal("reauthorization lost credential settings")
 	}
 	if generation != 1 || revision == old || access != jwt(`{"n":2}`) || reloaded.Load() != 2 {
 		t.Fatal("stale credential or reload")
@@ -170,6 +175,7 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	expect(path, body, 502)
 	expect(path, body, 410)
 	fail = false
+	label = `{"label":"test","proxy_id":null}`
 	path, body = start()
 	statuses := make(chan int, 2)
 	for range 2 {
@@ -178,6 +184,9 @@ func testFlow(t *testing.T, db *sql.DB, sqlite bool) {
 	a, b := <-statuses, <-statuses
 	if min(a, b) != 200 || max(a, b) != 410 || exchanges.Load() != 5 {
 		t.Fatalf("replay: %d %d %d", a, b, exchanges.Load())
+	}
+	if err := db.QueryRow(`SELECT proxy_id FROM upstream_credentials WHERE id=$1`, created["id"]).Scan(&assigned); err != nil || assigned == nil || *assigned != proxyID {
+		t.Fatalf("a default direct login cleared the existing proxy: %v", err)
 	}
 	claims = `{"https://api.openai.com/auth":{"chatgpt_account_id":"workspace"}}`
 	path, body = start()

@@ -25,11 +25,11 @@
 
 `upstream_credentials` 是公共凭证身份，`oauth_credentials` 是同 UUID 的 OAuth 扩展。
 扩展表以 `credential_id` 引用公共凭证。启用状态和额度阈值保存在公共凭证上。
-凭证拥有 Token、quota、维护代理和账号模型目录，没有组/pool 归属。
+凭证拥有 Token、quota、出站代理和账号模型目录，没有组/pool 归属。
 未绑定任何渠道的凭证也能导入、刷新、查询或删除。
 
 `routing_groups → upstream_channels → credential_id` 是所有供应商共用的组织关系。
-逻辑渠道另行引用 `upstream_accesses`，后者决定供应商、传输方式、目标和转发代理；
+逻辑渠道另行引用 `upstream_accesses`，后者决定供应商、传输方式、目标和超时；
 各 `channel_capabilities` 显式声明操作、启用状态、模型目录、变换及健康配置。
 同一凭证可由多个兼容渠道复用，但不共享授权、连接池、路由赋值或能力开关。
 通用渠道和能力 CRUD 同样管理 Codex，不存在 provider-managed 渠道写入例外。

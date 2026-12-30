@@ -10,14 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-)
 
-const (
-	chat      = "open_ai_chat_completions"
-	responses = "open_ai_responses"
-	images    = "open_ai_images"
-	anthropic = "anthropic_messages"
-	gemini    = "gemini_generate_content"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 )
 
 var (
@@ -29,7 +23,7 @@ var (
 type object = map[string]any
 
 type Plan struct {
-	format                          string
+	format                          protocol.Format
 	requestHeaders, responseHeaders []headerOp
 	request                         []patch
 	events                          map[string][]patch
@@ -66,32 +60,17 @@ func fields(o object, allowed ...string) bool {
 	return true
 }
 
-func operationFormat(operation string) string {
-	switch operation {
-	case "chat_completion":
-		return chat
-	case "images_generation", "images_edit":
-		return images
-	case "responses", "responses-ws", "web_search":
-		return responses
-	case "anthropic_messages":
-		return anthropic
-	case "gemini_generate_content":
-		return gemini
-	}
-	return ""
-}
-
 func CompileOperation(operation string, template, override []byte) (*Plan, error) {
-	return Compile(operationFormat(operation), operation, template, override)
+	return Compile(string(protocol.ForOperation(operation)), operation, template, override)
 }
 
 // Compile applies the template before the override. Empty operation denotes an unbound template.
 func Compile(format, operation string, template, override []byte) (*Plan, error) {
-	if format != chat && format != responses && format != images && format != anthropic && format != gemini || operation != "" && operationFormat(operation) != format {
+	f := protocol.Format(format)
+	if !f.Valid() || operation != "" && protocol.ForOperation(operation) != f {
 		return nil, errConfig
 	}
-	p := &Plan{format: format, events: make(map[string][]patch)}
+	p := &Plan{format: f, events: make(map[string][]patch)}
 	for _, b := range [][]byte{template, override} {
 		if len(b) == 0 {
 			continue
@@ -161,7 +140,7 @@ func (p *Plan) layer(doc object, v2 bool) error {
 			return errConfig
 		}
 		name, _ := o["event"].(string)
-		if seen[name] || !validEvent(p.format, name) {
+		if seen[name] || !p.format.SupportsEvent(name) {
 			return errConfig
 		}
 		seen[name] = true
@@ -176,20 +155,6 @@ func (p *Plan) layer(doc object, v2 bool) error {
 	return nil
 }
 
-func validEvent(format, name string) bool {
-	switch format {
-	case chat:
-		return name == "chat.completion.chunk"
-	case responses:
-		return slices.Contains([]string{"response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.output_text.done", "response.completed"}, name)
-	case anthropic:
-		return slices.Contains([]string{"message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"}, name)
-	case gemini:
-		return name == "generateContent.chunk"
-	}
-	return false
-}
-
 type patch struct {
 	op    string
 	path  []string
@@ -199,7 +164,7 @@ type patch struct {
 	v2    bool
 }
 
-func compilePatch(raw any, v2 bool, eventFormat string, prior []patch) ([]patch, error) {
+func compilePatch(raw any, v2 bool, eventFormat protocol.Format, prior []patch) ([]patch, error) {
 	list, ok := raw.([]any)
 	if !ok {
 		return nil, errConfig
@@ -287,7 +252,7 @@ func parsePath(s string) []string {
 	return path
 }
 
-func allowed(path []string, format string) bool {
+func allowed(path []string, format protocol.Format) bool {
 	if len(path) == 0 {
 		return false
 	}
@@ -310,17 +275,17 @@ func allowed(path []string, format string) bool {
 	blocked := []string{"id", "index", "item_id"}
 	array := "choices"
 	switch format {
-	case chat:
+	case protocol.Chat:
 		if slices.Contains([]string{"object", "created", "model"}, path[0]) {
 			return false
 		}
-	case anthropic:
+	case protocol.Anthropic:
 		if path[0] == "message" && (len(path) == 1 || slices.Contains([]string{"id", "type", "role", "model", "usage", "stop_reason"}, path[1])) {
 			return false
 		}
 		blocked = append(blocked, "type", "model", "role", "stop_reason", "stop_sequence")
 		array = "content"
-	case gemini:
+	case protocol.Gemini:
 		if slices.Contains([]string{"modelVersion", "model_version", "responseId", "response_id", "promptFeedback", "prompt_feedback"}, path[0]) {
 			return false
 		}

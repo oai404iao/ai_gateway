@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseOAuthImportDocuments } from "./import";
+import { PROXY } from "@/test/fixtures";
+import { matchExistingProxy, parseOAuthImportDocuments } from "./import";
 
 function jwt(payload: Record<string, unknown>): string {
   const encode = (value: Record<string, unknown>) =>
@@ -8,6 +9,20 @@ function jwt(payload: Record<string, unknown>): string {
 }
 
 describe("OAuth import parser", () => {
+  it("never picks a disabled proxy or guesses between proxies at the same URL", () => {
+    const [draft] = parseOAuthImportDocuments([
+      {
+        name: "account.json",
+        content: JSON.stringify({ access_token: "test", proxy_url: PROXY.proxy_url }),
+      },
+    ]).proxies;
+    if (!draft) throw new Error("missing proxy draft");
+    const other = { ...PROXY, id: "other", name: "Other" };
+    expect(matchExistingProxy(draft, [{ ...PROXY, enabled: false }])).toBeUndefined();
+    expect(matchExistingProxy(draft, [PROXY, other])).toBeUndefined();
+    expect(matchExistingProxy({ ...draft, name: other.name }, [PROXY, other])).toBe(other);
+  });
+
   it("normalizes an ai-gateway bundle with portable proxies", () => {
     const parsed = parseOAuthImportDocuments([
       {

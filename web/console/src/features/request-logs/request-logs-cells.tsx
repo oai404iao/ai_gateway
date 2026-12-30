@@ -15,14 +15,6 @@ import {
 } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
-function tokenRemainder(
-  total: number | null | undefined,
-  subset: number | null | undefined,
-): number | null {
-  if (total === null || total === undefined) return null;
-  return Math.max(0, total - (subset ?? 0));
-}
-
 export function requestProtocolLabel(
   protocol: RequestLogView["request_protocol"],
   t: (value: string) => string,
@@ -122,9 +114,16 @@ export function RequestSession({
 
 export function TokenUsage({ log }: { log: RequestLogView }) {
   const { t } = useI18n();
-  const uncachedInput = tokenRemainder(log.input_tokens, log.cached_input_tokens);
+  const uncachedInput =
+    log.input_tokens == null
+      ? null
+      : Math.max(
+          0,
+          log.input_tokens - (log.cached_input_tokens ?? 0) - (log.cache_write_tokens ?? 0),
+        );
   const uncachedInputLabel = `${t("Uncached input")}: ${formatExactTokens(uncachedInput)}`;
   const cachedInputLabel = `${t("Cached input")}: ${formatExactTokens(log.cached_input_tokens)}`;
+  const cacheWriteLabel = `${t("Cache write tokens")}: ${formatExactTokens(log.cache_write_tokens)}`;
   const outputLabel = `${t("Output tokens")}: ${formatExactTokens(log.output_tokens)}`;
   const reasoningLabel = `${t("Reasoning tokens")}: ${formatExactTokens(log.reasoning_tokens)}`;
 
@@ -147,6 +146,11 @@ export function TokenUsage({ log }: { log: RequestLogView }) {
             title={cachedInputLabel}
           >
             <span className="truncate">{formatTokens(log.cached_input_tokens)}</span>
+          </Badge>
+        ) : null}
+        {log.cache_write_tokens != null && log.cache_write_tokens > 0 ? (
+          <Badge variant="outline" aria-label={cacheWriteLabel} title={cacheWriteLabel}>
+            {t("Cache write")} {formatTokens(log.cache_write_tokens)}
           </Badge>
         ) : null}
       </span>

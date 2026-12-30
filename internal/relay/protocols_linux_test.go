@@ -110,12 +110,62 @@ func TestAnthropicMessagesRelayEndToEnd(t *testing.T) {
 	if got != "anthropic_messages/succeeded/final/17/5/2/8" {
 		t.Fatalf("unexpected metering facts: %s", got)
 	}
+	// 10 ordinary inputs, 5 cache hits, 2 writes and 8 outputs, each billed once.
+	check(t, s.DB.QueryRow(`SELECT cost_amount FROM request_settlements`).Scan(&got))
+	if got != "0.0305" {
+		t.Fatalf("settled %s", got)
+	}
+}
+
+func TestFlatRateSettlement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, mode, body, units, amount string }{
+		{"microseconds", "per_second", `{"duration":1.2345678}`, "1.234568", "0.04938272"},
+		{"exponent", "per_second", `{"duration":2e0}`, "2", "0.08"},
+		{"usage seconds", "per_second", `{"usage":{"seconds":12345665E-7}}`, "1.234566", "0.04938264"},
+		{"unrepresentable", "per_second", `{"duration":1e18}`, "", ""},
+		{"images", "per_image", `{"data":[{"b64_json":"YWJj"},{"b64_json":"YWJk"}]}`, "2", "0.08"},
+		{"gemini", "per_image", `{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"YWJj"}}]},"finishReason":"STOP"}]}`, "1", "0.04"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				io.WriteString(w, tc.body)
+			}))
+			defer mock.Close()
+			op, path, body := "images_generation", "/v1/images/generations", `{"model":"client-model","prompt":"draw"}`
+			if tc.name == "gemini" {
+				op, path, body = "gemini_generate_content", "/v1beta/models/client-model:generateContent", `{"contents":[{"parts":[{"text":"draw"}]}]}`
+			}
+			s := protocolFixtureService(t, t.Context(), mock.URL, op)
+			defer s.Close()
+			_, err := s.DB.Exec(`UPDATE models SET billing_mode=$1,flat_unit_price='0.04',updated_at=ag_now()`, tc.mode)
+			check(t, err)
+			check(t, s.Runtime.Reload(t.Context(), s.DB, true))
+			req := httptest.NewRequest("POST", path, strings.NewReader(body))
+			req.Header.Set("Authorization", "Bearer local-parity-only")
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, req)
+			check(t, s.Drain(t.Context()))
+			if w.Code != 200 || w.Body.String() != tc.body {
+				t.Fatalf("response %d %s", w.Code, w.Body)
+			}
+			var units, amount, receipt sql.NullString
+			var intents int
+			check(t, s.DB.QueryRow(`SELECT f.billable_units,f.cost_amount,r.cost_amount,(SELECT count(*) FROM request_intents)
+ FROM request_metering_facts f LEFT JOIN request_settlements r ON r.request_id=f.id WHERE f.outcome='succeeded'`).Scan(&units, &amount, &receipt, &intents))
+			if units.String != tc.units || amount.String != tc.amount || receipt != amount || intents != 0 {
+				t.Fatalf("units=%v amount=%v receipt=%v intents=%d", units, amount, receipt, intents)
+			}
+		})
+	}
 }
 
 func TestGeminiGenerateContentRelayEndToEnd(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, path, authMode, contentType, respBody, wantPath, wantQuery, wantFacts string
+		name, path, authMode, contentType, respBody, wantPath, wantQuery, wantFacts, wantCost string
 	}{
 		{
 			name:        "non-stream-header-auth",
@@ -126,6 +176,7 @@ func TestGeminiGenerateContentRelayEndToEnd(t *testing.T) {
 			wantPath:    "/v1beta/models/wire-model:generateContent",
 			wantQuery:   "",
 			wantFacts:   "gemini_generate_content/succeeded/final/20/4/13/3",
+			wantCost:    "0.044",
 		},
 		{
 			name:        "stream-query-auth",
@@ -136,6 +187,18 @@ func TestGeminiGenerateContentRelayEndToEnd(t *testing.T) {
 			wantPath:    "/v1beta/models/wire-model:streamGenerateContent",
 			wantQuery:   "alt=sse",
 			wantFacts:   "gemini_generate_content/succeeded/final/30/0/7/2",
+			wantCost:    "0.044",
+		},
+		{
+			name:        "stream-output-without-covering-usage",
+			path:        "/v1beta/models/client-model:streamGenerateContent?alt=sse",
+			authMode:    "header",
+			contentType: "text/event-stream",
+			respBody: `data: {"candidates":[{"content":{"parts":[{"text":"hello"}]}}],"usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":2}}` + "\n\n" +
+				`data: {"candidates":[{"content":{"parts":[{"text":" there"}]},"finishReason":"STOP"}],"usageMetadata":null}` + "\n\n",
+			wantPath:  "/v1beta/models/wire-model:streamGenerateContent",
+			wantQuery: "alt=sse",
+			wantFacts: "gemini_generate_content/succeeded/partial/100/0/2/0",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -180,6 +243,13 @@ func TestGeminiGenerateContentRelayEndToEnd(t *testing.T) {
 			check(t, s.DB.QueryRow(`SELECT api_format||'/'||outcome||'/'||usage_state||'/'||input_tokens||'/'||cached_input_tokens||'/'||output_tokens||'/'||reasoning_tokens FROM request_metering_facts`).Scan(&got))
 			if got != tc.wantFacts {
 				t.Fatalf("got=%s want=%s", got, tc.wantFacts)
+			}
+			var cost sql.NullString
+			var intents int
+			check(t, s.DB.QueryRow(`SELECT r.cost_amount,(SELECT count(*) FROM request_intents)
+ FROM request_metering_facts f LEFT JOIN request_settlements r ON r.request_id=f.id`).Scan(&cost, &intents))
+			if cost.String != tc.wantCost || intents != 0 {
+				t.Fatalf("cost=%v want=%q intents=%d", cost, tc.wantCost, intents)
 			}
 		})
 	}

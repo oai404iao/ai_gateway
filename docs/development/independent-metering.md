@@ -14,14 +14,18 @@
 
 [最终尝试](../../internal/relay/finish.go)提供请求时的渠道、凭证、上游结果和下游交付结果。凭证 UUID 写入事实的 `upstream_credential_id`，无凭证时为 `NULL`。改绑渠道不能转移历史费用。计量读取[显示变换前的用量](usage-normalization.md)，不因用量缺失或损坏而改写合法响应。
 
-[计价版本 2](../../internal/metering/pricing.go)使用请求计划中的基础价格和规则。按输入量选择长上下文档位，匹配变换后的请求体、服务档位、请求开始时段和最终候选倍率。有效响应档位优先于请求档位。[计费代码](../../internal/billing/billing.go)将有效 USD 单价按中点取偶保留 12 位小数，再计算总额：
+[计价版本 3](../../internal/metering/pricing.go)使用请求计划中的基础价格和规则。按总输入量选择长上下文档位，匹配变换后的请求体、服务档位、请求开始时段和最终候选倍率。有效响应档位优先于请求档位。[计费代码](../../internal/billing/billing.go)将有效 USD 单价按中点取偶保留 12 位小数，再计算总额：
 
 ```text
-总额 = ((输入量 - 缓存命中量) × 输入价 + 缓存命中量 × 命中价
+总额 = ((输入量 - 缓存命中量 - 缓存写入量) × 输入价 + 缓存命中量 × 命中价
         + 缓存写入量 × 写入价 + 输出量 × 输出价) / price_unit_tokens
 ```
 
-缓存写入是附加费。各项不单独舍入，总额按中点取偶保留 8 位小数。单价和金额的存储精度均为 24 位。[Event.Meter](../../internal/ledger/event.go)冻结终态和摘要。只有最终有效用量和可用价格才能算出 `calculated_amount`。它是网关计算值，不是供应商账单。事实的 `cost_amount` 是策略应扣金额，实际结算看回执。
+版本 3 对缓存写入只收写入单价。版本 2 曾同时计入普通输入价，历史事实和回执保留原版本，不重算。各项不单独舍入，总额按中点取偶保留 8 位小数。单价和金额的存储精度均为 24 位。
+
+非 Token 模式按 `billable_units × flat_unit_price` 计算，不要求 Token 快照完整。按次计 1，按张取[协议返回的图片数](usage-normalization.md#图片与流式结束)，按秒优先取 `duration`、`usage.seconds` 或 `usage.audio_duration_seconds`，未提供有效时长时允许回退到请求耗时。上游秒数支持 JSON 指数形式，先按中点取偶保留 6 位小数，再用同一数值计价和入库。超出可存范围时保留事实，金额未知。
+
+[Event.Meter](../../internal/ledger/event.go)冻结终态和摘要。`calculated_amount` 是网关计算值，不是供应商账单。事实的 `cost_amount` 是策略应扣金额，实际结算看回执。
 
 数据库根据事实生成 `amount_state`：
 

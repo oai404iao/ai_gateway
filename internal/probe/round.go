@@ -22,6 +22,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/billing"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
 	"github.com/oai404iao/ai_gateway/internal/metering"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/proxy"
@@ -249,28 +250,14 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	}
 	a.provider = p
 	a.streamRequired = spec.Stream == provider.Required
-	path, format := "/v1/responses", "open_ai_responses"
-	prompt := strings.TrimSpace(cfg.Prompt)
-	body := map[string]any{"model": a.model, "stream": a.streamRequired}
-	probeHeaders := http.Header{"Content-Type": {"application/json"}}
-	switch a.op {
-	case "responses":
-		body["input"] = prompt
-	case "chat_completion":
-		path, format = "/v1/chat/completions", "open_ai_chat_completions"
-		body["messages"] = []map[string]string{{"role": "user", "content": prompt}}
-	case "anthropic_messages":
-		path, format = "/v1/messages", "anthropic_messages"
-		body["max_tokens"] = 16
-		body["messages"] = []map[string]string{{"role": "user", "content": prompt}}
-		probeHeaders.Set("Anthropic-Version", "2023-06-01")
-	case "gemini_generate_content":
-		path, format = "/v1beta/models/"+a.model+":generateContent", "gemini_generate_content"
-		body = map[string]any{"contents": []map[string]any{{"role": "user", "parts": []map[string]string{{"text": prompt}}}}}
-	default:
+	format := protocol.ForOperation(a.op)
+	path, body := protocol.Probe(a.op, a.model, strings.TrimSpace(cfg.Prompt), a.streamRequired)
+	if path == "" {
 		return nil, unsafeTarget
 	}
-	plan, err := transform.Compile(format, a.op, template, override)
+	probeHeaders := http.Header{"Content-Type": {"application/json"}}
+	format.DefaultHeaders(probeHeaders)
+	plan, err := transform.Compile(string(format), a.op, template, override)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +298,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 		return nil, err
 	}
 	e.Source = "scheduled_test"
-	e.Format = format
+	e.Format = string(format)
 	e.Operation = a.op
 	e.Protocol = "non_stream"
 	e.ClientModel = a.model

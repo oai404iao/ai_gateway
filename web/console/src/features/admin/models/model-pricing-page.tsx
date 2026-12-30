@@ -41,7 +41,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DecimalField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
 import { ApiError } from "@/api/errors";
-import type { BillingWeekday, ControlPlaneModel, ModelInput } from "@/api/types";
+import type { BillingMode, BillingWeekday, ControlPlaneModel, ModelInput } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { safeAdminReturnPath } from "@/features/admin/model-setup/model-setup-navigation";
 import { useModel, useUpdateModel } from "@/features/admin/api";
@@ -50,7 +50,8 @@ import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { multiplyDecimal } from "@/lib/decimal";
 import { formatDateTime } from "@/lib/dates";
 import { formatPricingTokens } from "./pricing-tokens";
-import { BILLING_MODES, billingModeLabel, billingModeUnitLabel } from "./billing-mode";
+import { billingModeUnitLabel } from "@/lib/billing-mode";
+import { BillingModeField } from "./billing-mode-field";
 import { cn } from "@/lib/utils";
 import { ModelPriceComparison } from "./model-price-comparison";
 import { ServiceTiersCard } from "./service-tiers-card";
@@ -59,10 +60,12 @@ import { ServiceTierBadges } from "./service-tier-badges";
 
 import {
   ALL_WEEKDAYS,
+  basePricesForModel,
   calculatorFormForModel,
   calculatorSchema,
   empty,
   emptyCalculator,
+  formatUnitPrice,
   fromLocalInput,
   hasClientCapabilityOverrides,
   PRICE_FIELDS,
@@ -117,6 +120,7 @@ export function ModelPricingPage({
   } = form;
   const [
     billingMode,
+    flatUnitPrice,
     inputUnitPrice,
     cachedInputUnitPrice,
     cacheWriteUnitPrice,
@@ -129,6 +133,7 @@ export function ModelPricingPage({
     control: form.control,
     name: [
       "billing_mode",
+      "flat_unit_price",
       "input_unit_price",
       "cached_input_unit_price",
       "cache_write_unit_price",
@@ -154,7 +159,7 @@ export function ModelPricingPage({
     name: "service_tiers",
   });
   const pricingIsDirty = form.formState.isDirty;
-  const formIsDirty = pricingIsDirty || calculator.formState.isDirty;
+  const formIsDirty = pricingIsDirty || (billingMode === "token" && calculator.formState.isDirty);
   const { navigate, navigationGuard, markSaved } = useConfigurationDraft(isSubmitting, formIsDirty);
 
   if (
@@ -183,6 +188,17 @@ export function ModelPricingPage({
     resetForm(pricingFormForModel(syncedPricing.model));
     resetCalculator(calculatorFormForModel(syncedPricing.model));
   }, [syncedPricing, resetForm, resetCalculator]);
+
+  const changeBillingMode = (mode: BillingMode) => {
+    if (billingMode === "token") {
+      form.resetField("price_unit_tokens");
+      for (const { key } of PRICE_FIELDS) form.resetField(key);
+    }
+    const prices = basePricesForModel(syncedPricing?.model, mode);
+    form.setValue("billing_mode", mode, { shouldDirty: true });
+    form.setValue("flat_unit_price", prices.flat_unit_price, { shouldDirty: true });
+    form.clearErrors("flat_unit_price");
+  };
 
   const fillBasePrices = calculator.handleSubmit((values) => {
     for (const field of PRICE_FIELDS) {
@@ -355,6 +371,8 @@ export function ModelPricingPage({
             <ModelPriceComparison
               model={data.data}
               draft={{
+                billing_mode: billingMode,
+                flat_unit_price: flatUnitPrice,
                 input_unit_price: inputUnitPrice,
                 cached_input_unit_price: cachedInputUnitPrice,
                 cache_write_unit_price: cacheWriteUnitPrice,
@@ -374,42 +392,10 @@ export function ModelPricingPage({
                   <Card variant="section" className="min-w-0 lg:col-start-1 lg:row-start-1">
                     <CardHeader>
                       <CardTitle>{t("Base prices")}</CardTitle>
-                      <CardDescription>
-                        {billingMode === "token"
-                          ? t("Prices are in USD per token unit shown below.")
-                          : t("Flat unit price in {unit}. Multipliers still apply.", {
-                              unit: t(billingModeUnitLabel(billingMode)),
-                            })}
-                      </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <FieldGroup className="grid gap-5 md:grid-cols-2">
-                        <Field className="md:col-span-2">
-                          <FieldLabel>{t("Billing mode")}</FieldLabel>
-                          <div
-                            role="group"
-                            aria-label={t("Billing mode")}
-                            className="flex flex-wrap gap-2"
-                          >
-                            {BILLING_MODES.map((mode) => (
-                              <Button
-                                key={mode}
-                                type="button"
-                                size="sm"
-                                variant={billingMode === mode ? "default" : "outline"}
-                                aria-pressed={billingMode === mode}
-                                onClick={() =>
-                                  form.setValue("billing_mode", mode, {
-                                    shouldDirty: true,
-                                    shouldValidate: true,
-                                  })
-                                }
-                              >
-                                {t(billingModeLabel(mode))}
-                              </Button>
-                            ))}
-                          </div>
-                        </Field>
+                        <BillingModeField value={billingMode} onChange={changeBillingMode} />
                         {billingMode === "token" ? (
                           <Field data-invalid={Boolean(form.formState.errors.price_unit_tokens)}>
                             <FieldLabel htmlFor="pricing_price_unit_tokens">
@@ -725,9 +711,7 @@ export function ModelPricingPage({
                                   )}
                                 />
                                 <FieldDescription>
-                                  {t(
-                                    "This multiplier applies uniformly to input, cached input, cache write, and output prices.",
-                                  )}
+                                  {t("This multiplier applies to the entire base cost.")}
                                 </FieldDescription>
                               </CardContent>
                             </Card>
@@ -748,96 +732,100 @@ export function ModelPricingPage({
               </form>
 
               <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-span-4 lg:row-start-1">
-                <Card variant="section">
-                  <CardHeader>
-                    <CardTitle className="hidden lg:block">
-                      <h2>{t("Multiplier calculator")}</h2>
-                    </CardTitle>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="justify-between lg:hidden"
-                      aria-expanded={calculatorOpen}
-                      aria-controls={calculatorPanelId}
-                      onClick={() => setCalculatorOpen(!calculatorOpen)}
+                {billingMode === "token" && (
+                  <Card variant="section">
+                    <CardHeader>
+                      <CardTitle className="hidden lg:block">
+                        <h2>{t("Multiplier calculator")}</h2>
+                      </CardTitle>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="justify-between lg:hidden"
+                        aria-expanded={calculatorOpen}
+                        aria-controls={calculatorPanelId}
+                        onClick={() => setCalculatorOpen(!calculatorOpen)}
+                      >
+                        {t("Multiplier calculator")}
+                        <ChevronDown
+                          data-icon="inline-end"
+                          className="group-aria-expanded/button:rotate-180"
+                        />
+                      </Button>
+                    </CardHeader>
+                    <CardContent
+                      id={calculatorPanelId}
+                      className={cn(!calculatorOpen && "hidden lg:block")}
                     >
-                      {t("Multiplier calculator")}
-                      <ChevronDown
-                        data-icon="inline-end"
-                        className="group-aria-expanded/button:rotate-180"
-                      />
-                    </Button>
-                  </CardHeader>
-                  <CardContent
-                    id={calculatorPanelId}
-                    className={cn(!calculatorOpen && "hidden lg:block")}
-                  >
-                    <form onSubmit={fillBasePrices}>
-                      <fieldset className="flex min-w-0 flex-col gap-5" disabled={formDisabled}>
-                        <p className="text-sm text-muted-foreground">
-                          {t(
-                            "Multiply four reference prices and fill the base-price fields. Calculation changes stay local until you save.",
-                          )}
-                        </p>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="self-start"
-                          onClick={copyBaseToReference}
-                        >
-                          {t("Copy base prices")}
-                        </Button>
-                        <FieldGroup>
-                          {PRICE_FIELDS.map((field) => (
+                      <form onSubmit={fillBasePrices}>
+                        <fieldset className="flex min-w-0 flex-col gap-5" disabled={formDisabled}>
+                          <p className="text-sm text-muted-foreground">
+                            {t(
+                              "Multiply four reference prices and fill the base-price fields. Calculation changes stay local until you save.",
+                            )}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="self-start"
+                            onClick={copyBaseToReference}
+                          >
+                            {t("Copy base prices")}
+                          </Button>
+                          <FieldGroup>
+                            {PRICE_FIELDS.map((field) => (
+                              <Controller
+                                key={field.referenceKey}
+                                control={calculator.control}
+                                name={field.referenceKey}
+                                render={({ field: controlled, fieldState }) => (
+                                  <DecimalField
+                                    label={t(`Reference ${field.label.toLowerCase()}`)}
+                                    value={controlled.value}
+                                    onChange={controlled.onChange}
+                                    error={
+                                      fieldState.error
+                                        ? t(fieldState.error.message ?? "")
+                                        : undefined
+                                    }
+                                    required
+                                  />
+                                )}
+                              />
+                            ))}
                             <Controller
-                              key={field.referenceKey}
                               control={calculator.control}
-                              name={field.referenceKey}
-                              render={({ field: controlled, fieldState }) => (
+                              name="calculator_multiplier"
+                              render={({ field, fieldState }) => (
                                 <DecimalField
-                                  label={t(`Reference ${field.label.toLowerCase()}`)}
-                                  value={controlled.value}
-                                  onChange={controlled.onChange}
+                                  label={t("Calculator multiplier")}
+                                  value={field.value}
+                                  onChange={field.onChange}
                                   error={
                                     fieldState.error ? t(fieldState.error.message ?? "") : undefined
                                   }
+                                  description={t(
+                                    "For example, 1.2 adds a 20% markup and 0.5 halves prices.",
+                                  )}
                                   required
                                 />
                               )}
                             />
-                          ))}
-                          <Controller
-                            control={calculator.control}
-                            name="calculator_multiplier"
-                            render={({ field, fieldState }) => (
-                              <DecimalField
-                                label={t("Calculator multiplier")}
-                                value={field.value}
-                                onChange={field.onChange}
-                                error={
-                                  fieldState.error ? t(fieldState.error.message ?? "") : undefined
-                                }
-                                description={t(
-                                  "For example, 1.2 adds a 20% markup and 0.5 halves prices.",
-                                )}
-                                required
-                              />
-                            )}
-                          />
-                        </FieldGroup>
-                        <Button
-                          type="submit"
-                          variant="secondary"
-                          className="h-auto min-h-8 whitespace-normal"
-                        >
-                          <Calculator data-icon="inline-start" />
-                          {t("Calculate and fill base prices")}
-                        </Button>
-                      </fieldset>
-                    </form>
-                  </CardContent>
-                </Card>
+                          </FieldGroup>
+                          <Button
+                            type="submit"
+                            variant="secondary"
+                            className="h-auto min-h-8 whitespace-normal"
+                          >
+                            <Calculator data-icon="inline-start" />
+                            {t("Calculate and fill base prices")}
+                          </Button>
+                        </fieldset>
+                      </form>
+                    </CardContent>
+                  </Card>
+                )}
 
                 <Card variant="section">
                   <CardHeader>
@@ -846,10 +834,17 @@ export function ModelPricingPage({
                   <CardContent>
                     <dl className="grid grid-cols-2 gap-4">
                       <DetailField label={t("Model")} value={data.data.source_model_id} mono />
-                      <DetailField
-                        label={t("Price unit tokens")}
-                        value={formatPricingTokens(priceUnitTokens)}
-                      />
+                      {billingMode === "token" ? (
+                        <DetailField
+                          label={t("Price unit tokens")}
+                          value={formatPricingTokens(priceUnitTokens)}
+                        />
+                      ) : (
+                        <DetailField
+                          label={t(billingModeUnitLabel(billingMode))}
+                          value={formatUnitPrice(flatUnitPrice)}
+                        />
+                      )}
                       <DetailField label={t("Price windows")} value={watchedWindows.length} />
                       <DetailField label={t("Window start weekdays")} value={weekdaySummary} />
                       <DetailField

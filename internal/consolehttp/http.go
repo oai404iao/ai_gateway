@@ -3,13 +3,22 @@ package consolehttp
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 )
 
 const Micros = "2006-01-02T15:04:05.000000Z"
+
+func ValidLogEnums(q url.Values) bool {
+	return (!q.Has("api_format") || protocol.Format(q.Get("api_format")).Valid()) &&
+		(!q.Has("api_operation") || protocol.ForOperation(q.Get("api_operation")) != "") &&
+		(!q.Has("outcome") || slices.Contains([]string{"succeeded", "failed", "rejected", "cancelled"}, q.Get("outcome")))
+}
 
 func ValidID(id string) bool {
 	u, err := uuid.Parse(id)

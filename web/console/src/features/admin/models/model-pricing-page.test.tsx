@@ -15,6 +15,96 @@ function renderPricing() {
 describe("ModelPricingPage", () => {
   beforeEach(seedAuthenticatedSession);
 
+  it.each([
+    ["per_image", "Sample images", "3", "0.12", "0.75", "1.5"],
+    ["per_second", "Sample seconds", "1.25", "0.05", "0.3125", "1.1234567"],
+    ["per_request", "Sample requests", "2", "0.08", "0.5", "1.5"],
+  ])(
+    "compares saved and draft %s rates without using token prices",
+    async (mode, sample, count, saved, draft, invalid) => {
+      const user = userEvent.setup();
+      const model = { ...MODEL, billing_mode: mode, flat_unit_price: "0.04" };
+      server.use(
+        http.get("/console/v1/models/:id", () =>
+          HttpResponse.json(model, { headers: { ETag: `"${MODEL.updated_at}"` } }),
+        ),
+      );
+      renderPricing();
+      const quantity = await screen.findByLabelText(sample);
+      expect(screen.queryByLabelText("Uncached input tokens")).not.toBeInTheDocument();
+      expect(screen.queryByText("Price unit tokens")).not.toBeInTheDocument();
+      expect(screen.queryByText("Multiplier calculator")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Input unit price/)).not.toBeInTheDocument();
+      fireEvent.change(quantity, { target: { value: count } });
+      expect(screen.getByLabelText("Draft estimate")).toHaveTextContent(`${saved} USD`);
+      expect(screen.getByRole("button", { name: "Save model pricing" })).toBeDisabled();
+      const rate = screen.getByLabelText(/^Flat unit price/);
+      await user.clear(rate);
+      expect(screen.getByLabelText("Draft estimate")).toHaveTextContent("—");
+      await user.type(rate, "0.25");
+      expect(screen.getByLabelText("Draft estimate")).toHaveTextContent(`${draft} USD`);
+      expect(screen.getByLabelText("Comparison estimate")).toHaveTextContent(`${saved} USD`);
+      fireEvent.change(quantity, { target: { value: invalid } });
+      expect(quantity).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByLabelText("Draft estimate")).toHaveTextContent("—");
+      expect(screen.getByLabelText("Comparison estimate")).toHaveTextContent("—");
+    },
+  );
+
+  it("switches the comparison to compatible models and never saves hidden token edits", async () => {
+    const user = userEvent.setup();
+    const image = {
+      ...MODEL,
+      id: "image",
+      source_model_id: "image-1",
+      billing_mode: "per_image",
+      flat_unit_price: "0.04",
+    };
+    let submitted: ModelInput | undefined;
+    server.use(
+      http.get("/console/v1/models", () => HttpResponse.json([MODEL, image])),
+      http.put("/console/v1/models/:id", async ({ request }) => {
+        submitted = (await request.json()) as ModelInput;
+        return HttpResponse.json({ id: MODEL.id, correlation_id: MODEL.id });
+      }),
+    );
+    renderPricing();
+    await user.clear(await screen.findByLabelText("Price unit tokens"));
+    await user.clear(screen.getByLabelText(/^Input unit price/));
+    await user.click(screen.getByRole("button", { name: "Per second" }));
+    expect(await screen.findByText("No saved model uses this billing mode.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Comparison estimate")).toHaveTextContent("—");
+    await user.click(screen.getByRole("button", { name: "Per image" }));
+    await user.type(screen.getByLabelText(/^Flat unit price \(USD \/ image\)/), "0.25");
+    expect(screen.getByLabelText("Draft estimate")).toHaveTextContent("0.25 USD");
+    expect(screen.getByLabelText("Comparison estimate")).toHaveTextContent("0.04 USD");
+    await user.click(screen.getByRole("combobox", { name: "Comparison model" }));
+    expect(await screen.findByRole("option", { name: /image-1/ })).toBeVisible();
+    expect(screen.queryByRole("option", { name: /gpt-4o-mini/ })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Save model pricing" }));
+    await waitFor(() =>
+      expect(submitted).toMatchObject({
+        billing_mode: "per_image",
+        flat_unit_price: "0.25",
+        price_unit_tokens: MODEL.price_unit_tokens,
+        input_unit_price: MODEL.input_unit_price,
+      }),
+    );
+  });
+
+  it("counts cache-write tokens at the full standalone rate", async () => {
+    renderPricing();
+    const write = await screen.findByLabelText(/^Cache write unit price/);
+    expect(screen.getByText(/Count each input token once/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Uncached input tokens"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("Output tokens"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("Cache write tokens"), { target: { value: "10000" } });
+    fireEvent.change(screen.getByLabelText(/^Input unit price/), { target: { value: "3" } });
+    fireEvent.change(write, { target: { value: "3.75" } });
+    expect(screen.getByLabelText("Draft estimate")).toHaveTextContent("0.0375 USD");
+  });
+
   it("compares draft and saved base rates using their separate token units without saving", async () => {
     const user = userEvent.setup();
     const other = {

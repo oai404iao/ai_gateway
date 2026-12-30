@@ -63,6 +63,8 @@ func (p Pricing) Apply(e *ledger.Event, f upstream.Facts, body []byte) error {
 			e.BillableUnits = strconv.FormatInt(f.ImageCount, 10)
 		}
 	case billing.ModePerSecond:
+		// When the provider omits media duration, this mode intentionally bills
+		// elapsed request time, including upstream wait and transfer time.
 		if f.DurationSeconds != "" {
 			e.BillableUnits = f.DurationSeconds
 		} else if e.TotalDurationMS > 0 {

@@ -19,10 +19,15 @@ curl --fail-with-body http://127.0.0.1:3000/v1/models \
 | --- | --- | --- |
 | Chat Completions | `POST /v1/chat/completions` | JSON 或 SSE |
 | Responses | `POST /v1/responses` | JSON 或 SSE；[Codex](codex.md) 仅 SSE |
+| Anthropic Messages | `POST /v1/messages` | JSON 或 SSE |
+| Gemini GenerateContent | `POST /v1beta/models/{model}:generateContent` | JSON |
+| Gemini 流式生成 | `POST /v1beta/models/{model}:streamGenerateContent?alt=sse` | SSE |
 | Responses WebSocket | `GET /v1/responses` + Upgrade | 顺序发送 [`response.create`](websocket.md) |
 | 独立搜索 | `POST /v1/alpha/search` | 非流式 JSON，Codex 扩展 |
 | 生成图片 | `POST /v1/images/generations` | 非流式 JSON |
 | 编辑图片 | `POST /v1/images/edits` | multipart 输入，非流式 JSON 输出 |
+
+Gemini 同时接受 `/v1/models/{model}:…`，模型名写在路径中。除 Bearer 认证外，Messages 接受 `X-Api-Key`，Gemini 接受 `X-Goog-Api-Key`。请填 Gateway API Key，服务商密钥配置在上游凭证中。
 
 ## 请求字段与压缩
 

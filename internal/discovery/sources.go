@@ -1,10 +1,14 @@
 package discovery
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/oai404iao/ai_gateway/internal/billing"
@@ -47,50 +51,32 @@ func cleanDecimal(s string) string {
 	return s
 }
 
-func normalizeDecimal(raw any) (string, bool) {
-	if raw == nil {
-		return "", false
-	}
-	s := strings.TrimSpace(fmt.Sprint(raw))
-	if s == "" || strings.HasPrefix(s, "-") {
-		return "", false
-	}
-	r, ok := new(big.Rat).SetString(s)
-	if !ok || r.Sign() < 0 {
-		return "", false
-	}
-	out := cleanDecimal(r.FloatString(12))
-	if !number.MatchString(out) {
-		return "", false
-	}
-	return out, true
-}
+var sourceNumber = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?$`)
 
-func scalePerMillion(raw any) (string, bool) {
-	if raw == nil {
-		return "", false
-	}
+func scaledRate(raw any, numerator, denominator int64) (string, bool) {
 	s := strings.TrimSpace(fmt.Sprint(raw))
-	if s == "" || strings.HasPrefix(s, "-") {
+	if denominator <= 0 || len(s) > 64 || !sourceNumber.MatchString(s) {
 		return "", false
 	}
 	r, ok := new(big.Rat).SetString(s)
-	if !ok || r.Sign() < 0 {
+	if !ok {
 		return "", false
 	}
-	r.Mul(r, big.NewRat(1_000_000, 1))
+	r.Mul(r, big.NewRat(numerator, denominator))
 	out := cleanDecimal(r.FloatString(12))
-	if !number.MatchString(out) {
-		return "", false
-	}
-	return out, true
+	exact, ok := new(big.Rat).SetString(out)
+	return out, ok && number.MatchString(out) && exact.Cmp(r) == 0
 }
 
 func emptyAdvanced() object {
 	return object{"service_tiers": []object{}, "long_context_tiers": []object{}, "request_multipliers": []any{}, "time_multipliers": []any{}}
 }
 
-func flatOfferFields(mode, flatPrice string) object {
+func flatOfferFields(mode string, raw any) object {
+	flatPrice, ok := scaledRate(raw, 1, 1)
+	if !ok {
+		return nil
+	}
 	return object{
 		"billing_mode":            mode,
 		"flat_unit_price":         flatPrice,
@@ -101,20 +87,65 @@ func flatOfferFields(mode, flatPrice string) object {
 	}
 }
 
-func tokenOfferFields(in, cached, cacheWrite, out string) object {
-	return object{
-		"billing_mode":            billing.ModeToken,
-		"flat_unit_price":         "0",
-		"input_unit_price":        in,
-		"cached_input_unit_price": cached,
-		"cache_write_unit_price":  cacheWrite,
-		"output_unit_price":       out,
+func tokenOfferFields(in, cached, cacheWrite, out any) object {
+	fields := object{"billing_mode": billing.ModeToken, "flat_unit_price": "0"}
+	for i, raw := range []any{in, cached, cacheWrite, out} {
+		if (i == 1 || i == 2) && raw == nil {
+			fields[columns[i]] = "0"
+			continue
+		}
+		value, ok := scaledRate(raw, 1_000_000, 1)
+		if !ok {
+			return nil
+		}
+		fields[columns[i]] = value
 	}
+	return fields
+}
+
+// A source can change individual rates at different input lengths. Each gateway
+// tier instead carries the complete price in effect at its inclusive threshold.
+type contextRates map[int64]object
+
+func (r contextRates) set(threshold int64, column string, raw any) bool {
+	price, ok := scaledRate(raw, 1_000_000, 1)
+	if !ok || r[threshold][column] != nil {
+		return false
+	}
+	if r[threshold] == nil {
+		r[threshold] = object{}
+	}
+	r[threshold][column] = price
+	return true
+}
+
+func (r contextRates) advanced(base object) object {
+	current := object{}
+	for _, k := range columns {
+		current[k] = base[k]
+	}
+	tiers := []object{}
+	for _, threshold := range slices.Sorted(maps.Keys(r)) {
+		if threshold == 0 {
+			for k, v := range r[0] {
+				if current[k] != v {
+					return nil
+				}
+			}
+			continue
+		}
+		maps.Copy(current, r[threshold])
+		current["input_tokens_threshold"] = threshold
+		tiers = append(tiers, maps.Clone(current))
+	}
+	a := emptyAdvanced()
+	a["long_context_tiers"] = tiers
+	return a
 }
 
 func addOffer(c *catalog, source, provID, provLabel, modelID, display string, fields, adv, rawModel object, maxMeta int) {
 	k := key{provID, modelID}
-	if provID == "" || len(provID) > 200 || provLabel == "" || len(provLabel) > 200 || modelID == "" || len(modelID) > 300 || display == "" || len(display) > 300 || c.offers[k].fields != nil {
+	if fields == nil || adv == nil || provID == "" || len(provID) > 200 || provLabel == "" || len(provLabel) > 200 || modelID == "" || len(modelID) > 300 || display == "" || len(display) > 300 || c.offers[k].fields != nil {
 		c.invalid++
 		return
 	}
@@ -191,6 +222,37 @@ func (modelsDevAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, e
 
 type vercelAdapter struct{}
 
+func vercelAdvanced(pricing, base object) object {
+	rates := contextRates{}
+	for i, k := range []string{"input_tiers", "input_cache_read_tiers", "input_cache_write_tiers", "output_tiers"} {
+		raw, exists := pricing[k]
+		if !exists {
+			continue
+		}
+		var bands []struct {
+			Min  int64       `json:"min"`
+			Max  *int64      `json:"max"`
+			Cost json.Number `json:"cost"`
+		}
+		if !decode(encode(raw), &bands) {
+			return nil
+		}
+		for j, b := range bands {
+			if b.Min < 0 || !rates.set(b.Min, columns[i], b.Cost) {
+				return nil
+			}
+			if j+1 < len(bands) {
+				if b.Max == nil || *b.Max <= b.Min || *b.Max != bands[j+1].Min {
+					return nil
+				}
+			} else if b.Max != nil {
+				return nil
+			}
+		}
+	}
+	return rates.advanced(base)
+}
+
 func (vercelAdapter) id() string            { return SourceVercel }
 func (vercelAdapter) url(cfg config) string { return cfg.Sync.VercelURL }
 func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, error) {
@@ -230,40 +292,13 @@ func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, erro
 			continue
 		}
 		var fields object
+		adv := emptyAdvanced()
 		switch {
 		case pricing["input"] != nil && pricing["output"] != nil:
-			in, ok1 := scalePerMillion(pricing["input"])
-			out, ok2 := scalePerMillion(pricing["output"])
-			cached := "0"
-			if pricing["input_cache_read"] != nil {
-				var ok3 bool
-				cached, ok3 = scalePerMillion(pricing["input_cache_read"])
-				if !ok3 {
-					c.invalid++
-					continue
-				}
-			}
-			cacheWrite := "0"
-			if pricing["input_cache_write"] != nil {
-				var ok4 bool
-				cacheWrite, ok4 = scalePerMillion(pricing["input_cache_write"])
-				if !ok4 {
-					c.invalid++
-					continue
-				}
-			}
-			if !ok1 || !ok2 {
-				c.invalid++
-				continue
-			}
-			fields = tokenOfferFields(in, cached, cacheWrite, out)
+			fields = tokenOfferFields(pricing["input"], pricing["input_cache_read"], pricing["input_cache_write"], pricing["output"])
+			adv = vercelAdvanced(pricing, fields)
 		case pricing["image"] != nil:
-			flat, ok := normalizeDecimal(pricing["image"])
-			if !ok {
-				c.invalid++
-				continue
-			}
-			fields = flatOfferFields(billing.ModePerImage, flat)
+			fields = flatOfferFields(billing.ModePerImage, pricing["image"])
 		case pricing["realtime_session_duration_cost_per_second"] != nil || pricing["transcription_duration_cost_per_second"] != nil || pricing["video_cost_per_second"] != nil || pricing["cost_per_second"] != nil:
 			rawRate := pricing["realtime_session_duration_cost_per_second"]
 			if rawRate == nil {
@@ -275,24 +310,14 @@ func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, erro
 			if rawRate == nil {
 				rawRate = pricing["cost_per_second"]
 			}
-			flat, ok := normalizeDecimal(rawRate)
-			if !ok {
-				c.invalid++
-				continue
-			}
-			fields = flatOfferFields(billing.ModePerSecond, flat)
+			fields = flatOfferFields(billing.ModePerSecond, rawRate)
 		case pricing["request"] != nil:
-			flat, ok := normalizeDecimal(pricing["request"])
-			if !ok {
-				c.invalid++
-				continue
-			}
-			fields = flatOfferFields(billing.ModePerRequest, flat)
+			fields = flatOfferFields(billing.ModePerRequest, pricing["request"])
 		default:
 			c.missing++
 			continue
 		}
-		addOffer(&c, SourceVercel, provID, provLabel, modelID, display, fields, emptyAdvanced(), m, maxMeta)
+		addOffer(&c, SourceVercel, provID, provLabel, modelID, display, fields, adv, m, maxMeta)
 	}
 	return c, nil
 }
@@ -300,6 +325,64 @@ func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, erro
 // --- LiteLLM adapter ---
 
 type litellmAdapter struct{}
+
+var liteRates = []string{"input_cost_per_token", "cache_read_input_token_cost", "cache_creation_input_token_cost", "output_cost_per_token"}
+var liteThreshold = regexp.MustCompile(`^([0-9]+)(k?)_tokens$`)
+
+func liteAdvanced(m, base object, provider string) object {
+	rates := contextRates{}
+	for key, raw := range m {
+		field, suffix, found := strings.Cut(key, "_above_")
+		if !found || raw == nil {
+			continue
+		}
+		i := slices.Index(liteRates, field)
+		parts := liteThreshold.FindStringSubmatch(suffix)
+		if i < 0 || parts == nil {
+			continue
+		}
+		n, err := strconv.ParseInt(parts[1], 10, 64)
+		scale := int64(1)
+		if parts[2] == "k" {
+			scale = 1000
+		}
+		if err != nil || n <= 0 || n > (math.MaxInt64-1)/scale {
+			return nil
+		}
+		threshold := n * scale
+		if provider != "xai" {
+			threshold++ // LiteLLM's standard *_above_* threshold is exclusive.
+		}
+		if !rates.set(threshold, columns[i], raw) {
+			return nil
+		}
+	}
+	if raw := m["tiered_pricing"]; raw != nil {
+		bands, ok := raw.([]any)
+		if !ok || len(rates) != 0 {
+			return nil
+		}
+		var start int64
+		for _, item := range bands {
+			band, _ := item.(object)
+			var bounds []int64
+			if !decode(encode(band["range"]), &bounds) || len(bounds) != 2 || bounds[0] != start || bounds[1] <= start || band["input_cost_per_token"] == nil || band["output_cost_per_token"] == nil {
+				return nil
+			}
+			threshold := start
+			if start > 0 {
+				threshold++ // range_start < input_tokens <= range_end.
+			}
+			for i, k := range liteRates {
+				if band[k] != nil && !rates.set(threshold, columns[i], band[k]) {
+					return nil
+				}
+			}
+			start = bounds[1]
+		}
+	}
+	return rates.advanced(base)
+}
 
 func (litellmAdapter) id() string            { return SourceLiteLLM }
 func (litellmAdapter) url(cfg config) string { return cfg.Sync.LiteLLMURL }
@@ -342,33 +425,13 @@ func (litellmAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, err
 				if rawRate == nil {
 					rawRate = m["input_cost_per_image"]
 				}
-				flat, ok := normalizeDecimal(rawRate)
-				if !ok {
-					c.invalid++
-					continue
-				}
-				fields = flatOfferFields(billing.ModePerImage, flat)
+				fields = flatOfferFields(billing.ModePerImage, rawRate)
 			} else if m["input_cost_per_token"] != nil && (m["output_cost_per_image_token"] != nil || m["output_cost_per_token"] != nil) {
 				outRaw := m["output_cost_per_image_token"]
 				if outRaw == nil {
 					outRaw = m["output_cost_per_token"]
 				}
-				in, ok1 := scalePerMillion(m["input_cost_per_token"])
-				out, ok2 := scalePerMillion(outRaw)
-				cached := "0"
-				if m["cache_read_input_token_cost"] != nil {
-					var ok3 bool
-					cached, ok3 = scalePerMillion(m["cache_read_input_token_cost"])
-					if !ok3 {
-						c.invalid++
-						continue
-					}
-				}
-				if !ok1 || !ok2 {
-					c.invalid++
-					continue
-				}
-				fields = tokenOfferFields(in, cached, "0", out)
+				fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], outRaw)
 			} else {
 				c.missing++
 				continue
@@ -379,39 +442,18 @@ func (litellmAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, err
 				if rawRate == nil {
 					rawRate = m["input_cost_per_second"]
 				}
-				flat, ok := normalizeDecimal(rawRate)
-				if !ok {
-					c.invalid++
-					continue
-				}
-				fields = flatOfferFields(billing.ModePerSecond, flat)
+				fields = flatOfferFields(billing.ModePerSecond, rawRate)
 			} else if m["input_cost_per_token"] != nil && m["output_cost_per_token"] != nil {
-				in, ok1 := scalePerMillion(m["input_cost_per_token"])
-				out, ok2 := scalePerMillion(m["output_cost_per_token"])
-				if !ok1 || !ok2 {
-					c.invalid++
-					continue
-				}
-				fields = tokenOfferFields(in, "0", "0", out)
+				fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], m["output_cost_per_token"])
 			} else {
 				c.missing++
 				continue
 			}
 		case "embedding", "rerank":
 			if m["input_cost_per_token"] != nil {
-				in, ok := scalePerMillion(m["input_cost_per_token"])
-				if !ok {
-					c.invalid++
-					continue
-				}
-				fields = tokenOfferFields(in, "0", "0", "0")
+				fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], "0")
 			} else if m["input_cost_per_query"] != nil {
-				flat, ok := normalizeDecimal(m["input_cost_per_query"])
-				if !ok {
-					c.invalid++
-					continue
-				}
-				fields = flatOfferFields(billing.ModePerRequest, flat)
+				fields = flatOfferFields(billing.ModePerRequest, m["input_cost_per_query"])
 			} else {
 				c.missing++
 				continue
@@ -421,33 +463,13 @@ func (litellmAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, err
 				c.missing++
 				continue
 			}
-			in, ok1 := scalePerMillion(m["input_cost_per_token"])
-			out, ok2 := scalePerMillion(m["output_cost_per_token"])
-			cached := "0"
-			if m["cache_read_input_token_cost"] != nil {
-				var ok3 bool
-				cached, ok3 = scalePerMillion(m["cache_read_input_token_cost"])
-				if !ok3 {
-					c.invalid++
-					continue
-				}
-			}
-			cacheWrite := "0"
-			if m["cache_creation_input_token_cost"] != nil {
-				var ok4 bool
-				cacheWrite, ok4 = scalePerMillion(m["cache_creation_input_token_cost"])
-				if !ok4 {
-					c.invalid++
-					continue
-				}
-			}
-			if !ok1 || !ok2 {
-				c.invalid++
-				continue
-			}
-			fields = tokenOfferFields(in, cached, cacheWrite, out)
+			fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], m["output_cost_per_token"])
 		}
-		addOffer(&c, SourceLiteLLM, provID, provID, modelID, modelID, fields, emptyAdvanced(), m, maxMeta)
+		adv := emptyAdvanced()
+		if fields["billing_mode"] == billing.ModeToken {
+			adv = liteAdvanced(m, fields, provID)
+		}
+		addOffer(&c, SourceLiteLLM, provID, provID, modelID, modelID, fields, adv, m, maxMeta)
 	}
 	return c, nil
 }

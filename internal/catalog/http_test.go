@@ -162,6 +162,41 @@ func testCatalog(t *testing.T, db *sql.DB, sqlite bool) {
 	if count != 3 || reloads != 3 {
 		t.Fatal(count, reloads)
 	}
+
+	media := func(fields string) string {
+		return strings.Replace(create, `"source_model_id":"managed"`, fields+`"source_model_id":"photo"`, 1)
+	}
+	for _, fields := range []string{
+		`"billing_mode":"per_image",`,
+		`"billing_mode":"per_second","flat_unit_price":null,`,
+		`"billing_mode":"per_request","flat_unit_price":"",`,
+		`"billing_mode":null,`,
+	} {
+		call("POST", "models", media(fields), "", 422)
+	}
+	check(t, json.Unmarshal(call("POST", "models", media(`"billing_mode":"per_image","flat_unit_price":"0.04",`), "", 201).Body.Bytes(), &created))
+	path = "models/" + created.ID
+	checkPrice := func(mode, rate string) string {
+		t.Helper()
+		detail := call("GET", path, "", "", 200)
+		var price billing.Price
+		check(t, json.Unmarshal(detail.Body.Bytes(), &price))
+		if price.Mode != mode || price.FlatUnitPrice != rate {
+			t.Fatalf("got %s/%s, want %s/%s", price.Mode, price.FlatUnitPrice, mode, rate)
+		}
+		return detail.Header().Get("ETag")
+	}
+	etag = checkPrice(billing.ModePerImage, "0.040000000000")
+	call("PUT", path, strings.Replace(media(""), "Managed model", "Legacy edit", 1), etag, 200)
+	etag = checkPrice(billing.ModePerImage, "0.040000000000")
+	call("PUT", path, media(`"billing_mode":"per_second",`), etag, 422)
+	call("PUT", path, media(`"flat_unit_price":null,`), etag, 422)
+	call("PUT", path, media(`"flat_unit_price":"0",`), etag, 200)
+	etag = checkPrice(billing.ModePerImage, "0")
+	call("PUT", path, media(`"billing_mode":"per_second","flat_unit_price":"0.25",`), etag, 200)
+	etag = checkPrice(billing.ModePerSecond, "0.250000000000")
+	call("PUT", path, media(`"billing_mode":"token",`), etag, 200)
+	checkPrice(billing.ModeToken, "0")
 }
 func TestTierAliasChangesAuthorization(t *testing.T) {
 	for _, pair := range [][2]string{{"priority", "fast"}, {"fast", "priority"}} {

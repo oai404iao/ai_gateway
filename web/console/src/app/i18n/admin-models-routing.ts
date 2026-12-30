@@ -95,6 +95,8 @@ export const adminModelsRoutingZhCN = {
   "This capability belongs to another channel.": "此接口能力属于其他渠道。",
   "Cache hit price": "缓存命中价格",
   "Base prices · {currency} / {tokens} tokens": "基础价格 · {currency} / {tokens} Token",
+  "Base prices · {unit}": "基础价格 · {unit}",
+  "Uncached input / cache read / cache write / output": "未缓存输入 / 缓存读取 / 缓存写入 / 输出",
   "{currency} / {tokens} tokens": "{currency} / {tokens} Token",
   "No authentication": "不使用认证",
   "Channel saved": "渠道已保存",
@@ -198,8 +200,8 @@ export const adminModelsRoutingZhCN = {
     "转换仅作用于当前渠道的此项接口能力。先执行模板规则，再执行下方的覆盖规则。",
   "Probe test model": "探测测试模型",
   "Probe pricing model": "探测计价模型",
-  "Set or clear both probe fields together. Only Responses HTTP and Chat Completions support scheduled tests.":
-    "两个探测字段必须同时设置或清空。仅 Responses HTTP 和 Chat Completions 支持定时测活。",
+  "Set or clear both probe fields together. Scheduled tests support Responses HTTP, Chat Completions, Anthropic Messages, and Gemini generateContent.":
+    "两个探测字段必须同时设置或清空。Responses HTTP、Chat Completions、Anthropic Messages 和 Gemini generateContent 支持定时测活。",
   "Save capability": "保存接口能力",
   "Deleting this capability removes its routing candidates and disables rules left without candidates.":
     "删除接口能力会自动解绑对应路由候选，并停用已无候选的路由规则。",
@@ -406,8 +408,7 @@ export const adminModelsRoutingZhCN = {
   "Start time (UTC)": "开始时间（UTC）",
   "End time (UTC)": "结束时间（UTC）",
   "Window multiplier": "时段倍率",
-  "This multiplier applies uniformly to input, cached input, cache write, and output prices.":
-    "该倍率统一应用于输入、缓存输入、缓存写入和输出价格。",
+  "This multiplier applies to the entire base cost.": "该倍率应用于整笔基础费用。",
   "Save model pricing": "保存模型价格",
   "Review and save": "检查并保存",
   "Unsaved changes": "有未保存的更改",
@@ -450,17 +451,24 @@ export const adminModelsRoutingZhCN = {
   "Shares assume all candidates in the same tier are eligible.":
     "占比按同层候选均可用时的权重计算。",
   "Review the highlighted fields.": "请检查标记的字段。",
-  "Request cost comparison": "单次请求费用对比",
+  "Request cost comparison": "请求费用对比",
   "Comparison model": "对照模型",
   "Draft base rates": "当前草稿费率",
   "Saved base rates": "对照模型已存费率",
   "Draft estimate": "草稿预估费用",
   "Comparison estimate": "对照预估费用",
-  "Sample tokens": "试算用量",
+  "Sample usage": "试算用量",
+  "Sample images": "试算图片数（张）",
+  "Sample seconds": "试算时长（秒）",
+  "Sample requests": "试算请求数（次）",
   "{bucket} tokens": "{bucket} Token 数",
-  "Enter whole, non-negative token counts.": "Token 数须为非负整数。",
-  "Estimated USD at base rates, before context tiers, request multipliers, or time windows.":
-    "按基础费率预估美元费用，不含长上下文分层、请求倍率或分时计费。",
+  "Enter a whole, non-negative count.": "请输入非负整数。",
+  "Enter non-negative seconds with up to 6 decimal places.": "请输入非负秒数，最多 6 位小数。",
+  "Count each input token once: uncached input, cache read, or cache write.":
+    "每个输入 Token 只计入未缓存输入、缓存读取或缓存写入中的一项。",
+  "Estimated USD at base rates, before any tiers or multipliers.":
+    "按基础费率预估美元费用，不含分层定价和各项倍率。",
+  "No saved model uses this billing mode.": "暂无采用此计费模式的已保存模型。",
   "Comparison models could not be loaded.": "无法加载其他对照模型。",
   "Remove tier {number}": "删除路由层 {number}",
   "Selection strategy for tier {number}": "路由层 {number} 的选择策略",
@@ -483,7 +491,8 @@ export const adminModelsRoutingZhCN = {
   "Price unit tokens": "价格单位 Token 数",
   "Price effective at": "价格生效时间",
   "Source payload (JSON, optional)": "来源数据（JSON，可选）",
-  "Prices are in USD per token unit shown below.": "价格以美元计，按下方设置的 Token 数量为单位。",
+  "Enter USD rates per token unit. Uncached input excludes cache reads and writes. The cache write price is the full rate, not a surcharge.":
+    "按下方 Token 数量填写美元单价。未缓存输入不含缓存读写。缓存写入单价是全价，不是附加费。",
   Effective: "生效时间",
   "Cache write": "缓存写入",
   Group: "渠道组",

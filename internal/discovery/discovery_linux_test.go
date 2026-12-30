@@ -38,15 +38,22 @@ func checkDiscovery(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 	m := http.NewServeMux()
 	published := 0
-	doc := `{"p":{"models":{"m":{"cost":{"input":1.1,"output":2.2},"experimental":{"modes":{
+	doc := `{"p":{"models":{"m":{"cost":{"input":1.1,"output":2.2,"tiers":[{"tier":{"type":"context","size":200001},"input":6,"cache_read":0.6,"cache_write":7.5,"output":22.5}]},"experimental":{"modes":{
 		"fast":{"provider":{"body":{"service_tier":"priority"}},"cost":{"input":2.2,"output":4.4}},
 		"auto":{"provider":{"body":{"service_tier":"AUTO"}},"cost":{"input":3.3,"output":6.6}}
 	}}},"n":{"cost":{"input":1,"output":1}}}}}`
 	s := service{db: db, sqlite: sqlite, reload: func(ctx context.Context) error { published++; return nil }, transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		if r.URL.String() != "https://models.dev/api.json" {
+		body := doc
+		switch r.URL.String() {
+		case "https://models.dev/api.json":
+		case "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json":
+			body = `{"m":{"litellm_provider":"p","input_cost_per_token":3e-6,"cache_creation_input_token_cost":3.75e-6,"output_cost_per_token":15e-6}}`
+		case "https://ai-gateway.vercel.sh/v1/models":
+			body = `{"data":[{"id":"p/m","pricing":{"input":"0.000004","input_cache_write":"0.000005","output":"0.00002"}}]}`
+		default:
 			t.Fatal("unexpected destination")
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(doc))}, nil
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	s.register(m, func(*http.Request) (auth.Principal, error) { return p, nil })
 	call := func(path string, input object, want int) object {
@@ -96,6 +103,23 @@ func checkDiscovery(t *testing.T, db *sql.DB, sqlite bool) {
 	call(apply, get(), 200)
 	if published != 2 {
 		t.Fatal(published)
+	}
+	wantPolicy := first["advanced_billing"].(object)
+	if len(wantPolicy["long_context_tiers"].([]any)) != 1 {
+		t.Fatal(wantPolicy)
+	}
+	for _, src := range []struct{ name, write string }{{SourceLiteLLM, "3.75"}, {SourceVercel, "5"}} {
+		row := call(preview, object{"source": src.name}, 200)["models"].([]any)[0].(object)
+		if row["action"] != "price_update" || row["cache_write_unit_price"] != src.write || !bytes.Equal(encode(row["advanced_billing"]), encode(wantPolicy)) {
+			t.Fatalf("%s preview: %v", src.name, row)
+		}
+		selection := object{"provider_id": "p", "model_id": "m", "preview_token": row["preview_token"]}
+		call(apply, object{"source": src.name, "selections": []object{selection}}, 200)
+		var raw []byte
+		var policy object
+		if err := db.QueryRow(`SELECT advanced_billing FROM models WHERE source_model_id='m' AND cache_write_unit_price=$1`, src.write).Scan(&raw); err != nil || !decode(raw, &policy) || !bytes.Equal(encode(policy), encode(wantPolicy)) {
+			t.Fatalf("%s stored policy: %s (%v)", src.name, raw, err)
+		}
 	}
 	var seen atomic.Int32
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

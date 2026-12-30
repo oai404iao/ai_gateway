@@ -34,6 +34,36 @@ function renderAt(path: string) {
 }
 
 describe("channel capabilities", () => {
+  it.each([
+    ["anthropic_messages", true],
+    ["gemini_generate_content", true],
+    ["responses-ws", false],
+  ] as const)("describes scheduled test support for %s", async (operation, supported) => {
+    server.use(
+      http.get("/console/v1/routing/capabilities/:id", () =>
+        HttpResponse.json(
+          {
+            ...CHANNEL_CAPABILITY,
+            auto_disabled: true,
+            settings: {
+              ...CHANNEL_CAPABILITY.settings,
+              operation,
+              test_model: "wire",
+              test_pricing_model_id: MODEL.id,
+            },
+          },
+          { headers: { ETag: `"${CHANNEL_CAPABILITY.updated_at}"` } },
+        ),
+      ),
+    );
+    renderAt(`/admin/routing/capabilities/${CHANNEL_CAPABILITY.id}`);
+    expect(await screen.findByText("Automatically disabled")).toBeVisible();
+    expect(screen.getByText(/Scheduled tests support/)).toHaveTextContent(
+      "Anthropic Messages, and Gemini generateContent",
+    );
+    expect(Boolean(screen.queryByText(/Recover this capability manually/))).toBe(!supported);
+  });
+
   it("limits operation choices to the selected provider operation list", async () => {
     server.use(
       http.get("/console/v1/system/providers", () => HttpResponse.json([SUBSCRIPTION])),

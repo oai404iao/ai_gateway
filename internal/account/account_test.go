@@ -264,6 +264,23 @@ func TestInvitationScope(t *testing.T) {
 	}
 }
 
+func TestFlatPriceLogSnapshot(t *testing.T) {
+	t.Parallel()
+	c := logClient(t)
+	c.exec(t, `INSERT INTO request_logs(id,user_id,api_key_id,started_at,completed_at,api_format,client_model,peak_pricing,api_operation,outcome,billing_mode,flat_unit_price,billable_units)
+ VALUES($1,$2,$2,$3,$3,'open_ai_images','m',0,'images_generation','succeeded','per_image','0.04','2')`, first, owner, stamp)
+	for _, base := range []string{"me/request-logs", "request-logs"} {
+		for _, path := range []string{base, base + "/" + first} {
+			body := c.get(t, path, 200).Body.String()
+			for _, field := range []string{`"billing_mode":"per_image"`, `"flat_unit_price":"0.04"`, `"billable_units":"2"`, `"charged_amount":null`} {
+				if !strings.Contains(body, field) {
+					t.Fatalf("%s: missing %s in %s", path, field, body)
+				}
+			}
+		}
+	}
+}
+
 func TestChargeFollowsSettlementRetry(t *testing.T) {
 	t.Parallel()
 	c := logClient(t)

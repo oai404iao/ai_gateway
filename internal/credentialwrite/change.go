@@ -135,6 +135,9 @@ func (x mutation) apply(t target, op string, change *settings) error {
 		if err := x.one(`UPDATE upstream_credentials SET enabled=false,proxy_id=NULL,revision=$1,deleted_at=`+x.now+`,updated_at=`+x.now+` WHERE id=$2 AND deleted_at IS NULL`, uuid.NewString(), t.ID); err != nil {
 			return err
 		}
+		if _, err := x.tx.ExecContext(x.ctx, `DELETE FROM credential_identity_mappings WHERE credential_id=$1`, t.ID); err != nil {
+			return err
+		}
 		return x.audit(t.ID, "delete", before, struct{}{})
 	}
 	next := before

@@ -11,13 +11,14 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/sessionmap"
 	"github.com/oai404iao/ai_gateway/internal/transport"
 	facts "github.com/oai404iao/ai_gateway/internal/upstream"
 )
 
 type Route struct {
 	ID, Model, Provider, Credential, ClientModel string
-	MappedSessionID                              string
+	Mapping                                      sessionmap.Handshake
 	SessionDigest                                [32]byte
 	FormatWindow                                 int64
 }

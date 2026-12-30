@@ -179,7 +179,7 @@ func (x mutation) lookup(c *importData) (storedImport, error) {
 	if x.sqlite {
 		lock = ""
 	}
-	rows, err := x.tx.QueryContext(x.ctx, `SELECT c.credential_id,c.refresh_generation,u.enabled,c.user_id,u.allowed_base_urls,c.email,c.label,u.proxy_id,u.quota_threshold_percent`+liveRows+` AND c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2`+lock, identity.Account, c.Provider)
+	rows, err := x.tx.QueryContext(x.ctx, `SELECT c.credential_id,c.refresh_generation,u.enabled,c.user_id,u.allowed_base_urls,c.email,c.label,u.proxy_id,u.quota_threshold_percent,u.session_identity_mapping_enabled`+liveRows+` AND c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2`+lock, identity.Account, c.Provider)
 	if err != nil {
 		return storedImport{}, err
 	}
@@ -189,7 +189,7 @@ func (x mutation) lookup(c *importData) (storedImport, error) {
 	for rows.Next() {
 		var v storedImport
 		var candidate maintenance.IdentityCandidate
-		if err := rows.Scan(&v.id, &v.generation, &v.Enabled, &candidate.User, &v.scope, &candidate.Email, &v.Label, &v.Proxy, &v.Threshold); err != nil {
+		if err := rows.Scan(&v.id, &v.generation, &v.Enabled, &candidate.User, &v.scope, &candidate.Email, &v.Label, &v.Proxy, &v.Threshold, &v.SessionIdentityMappingEnabled); err != nil {
 			return storedImport{}, err
 		}
 		records = append(records, v)
@@ -245,6 +245,12 @@ func (x mutation) save(c *importData) (string, bool, error) {
 		id = uuid.NewString()
 	} else {
 		c.Enabled = old.Enabled
+		if c.Proxy == nil {
+			c.Proxy = old.Proxy
+		}
+		if c.SessionIdentityMappingEnabled == nil {
+			c.SessionIdentityMappingEnabled = old.SessionIdentityMappingEnabled
+		}
 	}
 	args := []any{c.Label, t.Identity.Email, t.Identity.Plan, t.ID, t.Access, t.Refresh, expiry, string(models), t.Identity.User, string(t.ProviderData), id}
 	action := "create"
@@ -261,11 +267,7 @@ func (x mutation) save(c *importData) (string, bool, error) {
 	} else {
 		before = old.settings
 		action = "update"
-		if c.SessionIdentityMappingEnabled != nil {
-			err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,session_identity_mapping_enabled=$4,revision=$5,updated_at=`+x.now+` WHERE id=$6 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, *c.SessionIdentityMappingEnabled, uuid.NewString(), id)
-		} else {
-			err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,revision=$4,updated_at=`+x.now+` WHERE id=$5 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, uuid.NewString(), id)
-		}
+		err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,proxy_id=$3,session_identity_mapping_enabled=$4,revision=$5,updated_at=`+x.now+` WHERE id=$6 AND deleted_at IS NULL`, c.Label, c.Threshold, c.Proxy, c.SessionIdentityMappingEnabled, uuid.NewString(), id)
 		if err == nil {
 			err = x.one(`UPDATE oauth_credentials SET label=$1,email=$2,plan_type=$3,id_token=coalesce($4,''),access_token=$5,refresh_token=$6,access_token_expires_at=$7,available_models=$8,user_id=$9,provider_data=$10,refresh_generation=refresh_generation+1,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,updated_at=`+x.now+`,last_refreshed_at=`+x.now+`,refresh_state='idle' WHERE credential_id=$11 AND refresh_generation=$12 AND last_refreshed_at <= $13 AND deleted_at IS NULL`, append(args, old.generation, x.stamp(c.start))...)
 		}

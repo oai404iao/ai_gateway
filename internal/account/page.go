@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 type cursor struct {
@@ -153,6 +154,7 @@ func (a account) logs(r *http.Request, user auth.Principal) (any, error) {
         x.response_model,x.model_rule_id,x.outcome,x.response_status_code,x.ttft_ms,x.total_duration_ms,
         CAST(x.output_tokens_per_second AS TEXT) AS output_tokens_per_second,
         x.input_tokens,x.cached_input_tokens,x.cache_write_tokens,x.output_tokens,x.reasoning_tokens,
+        x.billing_mode,CAST(x.flat_unit_price AS TEXT) AS flat_unit_price,CAST(x.billable_units AS TEXT) AS billable_units,
         CAST(x.cost_amount AS TEXT) AS cost_amount,x.peak_pricing,x.error_code,x.error_summary,
         CAST(receipt.cost_amount AS TEXT) AS charged_amount,receipt.settled_at AS billed_at`
 	const where = `FROM request_logs x
@@ -179,16 +181,12 @@ func (a account) logs(r *http.Request, user auth.Principal) (any, error) {
 		}
 		p.where += ` AND x.client_model=` + p.bind(m)
 	}
-	for name, valid := range map[string][]string{
-		"api_format":    {"open_ai_chat_completions", "open_ai_responses", "open_ai_images", "anthropic_messages", "gemini_generate_content"},
-		"api_operation": {"chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content"},
-		"outcome":       {"succeeded", "failed", "rejected", "cancelled"},
-	} {
+	if !consolehttp.ValidLogEnums(q) {
+		return nil, invalid
+	}
+	for _, name := range []string{"api_format", "api_operation", "outcome"} {
 		if q.Has(name) {
 			v := q.Get(name)
-			if !slices.Contains(valid, v) {
-				return nil, invalid
-			}
 			p.where += ` AND x.` + name + `=` + p.bind(v)
 		}
 	}

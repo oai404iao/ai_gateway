@@ -45,7 +45,7 @@ Go 候选版至少需要 `[database].url`。网关仅在空库建库时写入完
 - `[diagnostics]` 下的 `retention_days`。
 - `[request_logging]` 下的 `spool_directory`、`spool_max_bytes` 和 `spool_min_free_bytes`。请求意图写入数据库。请保留 `[request_limits].image_edit_spool_directory`，它用于暂存图片编辑请求。
 
-不要让两个实例同时使用同一凭证。启动后核实接入的显式超时、代理、传输方式和策略发布状态，再接入流量。
+不要让两个实例同时使用同一凭证。启动后核实接入的显式超时与传输方式、凭证的出站代理和策略发布状态，再接入流量。
 
 ## 监听器与请求体限制
 

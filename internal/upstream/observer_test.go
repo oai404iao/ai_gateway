@@ -42,7 +42,7 @@ func TestProjection(t *testing.T) {
 	o.Push(bytes.Repeat([]byte("x"), 10<<20))
 	o.Push([]byte(`"}],"response":{"model":"  Example\/\u0031 "},"service_tier":" Priority ","usage":{"input_tokens":9007199254740993,"output_tokens":1,"service_tier":"standard"}}`))
 	f := o.Finish()
-	if f.Model != "Example/1" || f.ServiceTier != "priority" || f.Usage == nil || f.Usage.InputTokens != 9007199254740993 {
+	if f.Model != "Example/1" || f.ServiceTier != "priority" || f.Usage == nil || f.Usage.InputTokens != 9007199254740993 || f.ImageCount != 1 {
 		t.Fatalf("%+v", f)
 	}
 	for _, invalid := range []string{`" "`, `null`, `"bad\n"`, `"` + strings.Repeat("界", 301) + `"`} {
@@ -253,6 +253,10 @@ func TestDisableEvidence(t *testing.T) {
 }
 
 func TestUnpriceableCounters(t *testing.T) {
+	conflict := fragmented("responses", false, `{"usage":{"input_tokens":4,"input_tokens_details":{"cached_tokens":3,"cache_write_tokens":2},"output_tokens":1}}`)
+	if conflict.UsageState != "partial" || !conflict.UsageClamped || conflict.Usage == nil || conflict.Usage.CacheWriteTokens != 1 {
+		t.Fatalf("overlapping cache counts: %+v", conflict)
+	}
 	for _, key := range []string{"cached_tokens", "cache_creation_tokens", "cache_write_tokens"} {
 		f := fragmented("responses", false, `{"usage":{"input_tokens":4,"input_tokens_details":{"`+key+`":40},"output_tokens":1}}`)
 		if f.Terminal != "completed" || f.UsageState != "partial" || !f.UsageClamped || f.Usage == nil || f.Usage.CachedInputTokens+f.Usage.CacheWriteTokens != 4 {

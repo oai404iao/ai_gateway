@@ -40,8 +40,9 @@ describe("RequestLogsView", () => {
           items: [
             {
               ...REQUEST_LOG,
-              input_tokens: 1_234_569,
+              input_tokens: 1_234_572,
               cached_input_tokens: 2,
+              cache_write_tokens: 3,
               charged_amount: "0.0000008",
             },
           ],
@@ -51,6 +52,7 @@ describe("RequestLogsView", () => {
     );
     await renderAppAt("/usage/request-logs");
     expect(await screen.findByLabelText("Uncached input: 1,234,567")).toHaveTextContent("1.23M");
+    expect(screen.getByLabelText("Cache write tokens: 3")).toHaveTextContent("Cache write 3");
     expect(screen.getByText("<0.00001 USD")).toBeVisible();
   });
 
@@ -480,6 +482,9 @@ describe("RequestLogsView", () => {
       session_id: "a".repeat(512),
       user_name: "unexpected-request-owner",
       channel_name: "unexpected-upstream-channel",
+      billing_mode: "per_image",
+      billable_units: "2.000000",
+      flat_unit_price: "0.040000000000",
     };
     server.use(
       http.get("/console/v1/me/request-logs", () =>
@@ -524,6 +529,7 @@ describe("RequestLogsView", () => {
       "Client / session",
       "Outcome",
       "Tokens",
+      "Per image",
       "Cost",
       "Duration",
       "HTTP",
@@ -536,6 +542,7 @@ describe("RequestLogsView", () => {
     expect(screen.queryByText("User", { selector: "dt" })).not.toBeInTheDocument();
     const detail = within(screen.getByRole("complementary", { name: "Request log" }));
     expect(detail.getByText(ownLog.session_id)).toBeVisible();
+    expect(detail.getByText("2 × 0.04 USD")).toBeVisible();
     expect(detail.getByRole("button", { name: "Copy session ID" })).toBeVisible();
     expect(detail.queryByText(ownLog.channel_name)).not.toBeInTheDocument();
     expect(detail.queryByText(ownLog.user_name)).not.toBeInTheDocument();

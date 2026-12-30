@@ -205,7 +205,7 @@ func advanced(m, base object) object {
 type offer struct{ fields, payload object }
 
 func (o offer) token(local string) string {
-	return fmt.Sprintf("%x", sha256.Sum256(encode([]any{"go-sync-v1", o.fields, local})))
+	return fmt.Sprintf("%x", sha256.Sum256(encode([]any{"go-sync-v2", o.fields, local})))
 }
 
 type key struct{ provider, model string }

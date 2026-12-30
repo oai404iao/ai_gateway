@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf16"
+
+	"github.com/oai404iao/ai_gateway/internal/transform"
 )
 
 const (
@@ -61,7 +63,21 @@ var clientMetaFieldTypes = map[string]Type{
 	"context_window_id":        TypeContextWindow,
 }
 
+// Handshake holds the mapping decisions that can depend on the first WS create.
+// Only gateway IDs are retained; an empty request ID means to keep the original.
+type Handshake struct {
+	SessionID        string
+	clientRequestIDs string
+}
+
+type RequestOptions struct {
+	SessionID string
+	Plan      *transform.Plan
+	Resume    *Handshake
+}
+
 type Mapping struct {
+	Handshake      Handshake
 	credentialID   string
 	store          *Store
 	forward        map[Key]string
@@ -199,6 +215,32 @@ func (c *collector) addClientMeta(m map[string]any) {
 	}
 }
 
+func (o RequestOptions) headerRole(name string) string {
+	if o.Plan != nil && o.Plan.RenamesRequestHeader(name, turnMetadataHeader) {
+		return turnMetadataHeader
+	}
+	return strings.ToLower(name)
+}
+
+func (m *Mapping) rewriteRequestIDs(values []string, resume *Handshake) []string {
+	next := make([]string, len(values))
+	if resume != nil {
+		copy(next, strings.Split(resume.clientRequestIDs, "\x00"))
+	} else {
+		for i, v := range values {
+			next[i] = m.Session(v)
+		}
+	}
+	// Gateway IDs cannot contain NUL. Keep the pool key comparable even for repeated headers.
+	m.Handshake.clientRequestIDs = strings.Join(next, "\x00")
+	for i, v := range values {
+		if next[i] == "" {
+			next[i] = v
+		}
+	}
+	return next
+}
+
 // RewriteRequest collects all client session/thread/turn/window/cache identities
 // present in headers and body, resolves them in one batched DB call scoped to
 // credentialID, and rewrites them in place without introducing omitted fields.
@@ -208,11 +250,11 @@ func RewriteRequest(
 	credentialID, operation string,
 	headers http.Header,
 	body []byte,
-	extraSessionID string,
+	opts RequestOptions,
 ) ([]byte, *Mapping, error) {
 	var col collector
-	if extraSessionID != "" {
-		col.add(TypeSession, extraSessionID)
+	if opts.SessionID != "" {
+		col.add(TypeSession, opts.SessionID)
 	}
 
 	// Collect from headers.
@@ -226,7 +268,7 @@ func RewriteRequest(
 		if len(vals) == 0 {
 			continue
 		}
-		lower := strings.ToLower(k)
+		lower := opts.headerRole(k)
 		if typ, ok := headerIdentityTypes[lower]; ok {
 			for _, v := range vals {
 				col.add(typ, v)
@@ -286,16 +328,6 @@ func RewriteRequest(
 		}
 	}
 
-	if len(col.keys) == 0 {
-		return body, &Mapping{
-			credentialID: credentialID,
-			store:        store,
-			forward:      map[Key]string{},
-			reverseTurn:  map[string]string{},
-			reverseMiss:  map[string]bool{},
-		}, nil
-	}
-
 	resolved, err := store.Resolve(ctx, credentialID, col.keys)
 	if err != nil {
 		return nil, nil, err
@@ -307,6 +339,10 @@ func RewriteRequest(
 		forward:      resolved,
 		reverseTurn:  make(map[string]string),
 		reverseMiss:  make(map[string]bool),
+	}
+	m.Handshake.SessionID = m.Session(opts.SessionID)
+	if opts.Resume != nil && opts.SessionID == "" {
+		m.Handshake.SessionID = opts.Resume.SessionID
 	}
 	for k, gid := range resolved {
 		if k.Type == TypeTurn {
@@ -320,7 +356,7 @@ func RewriteRequest(
 		if len(vals) == 0 {
 			continue
 		}
-		lower := strings.ToLower(k)
+		lower := opts.headerRole(k)
 		if typ, ok := headerIdentityTypes[lower]; ok {
 			next := make([]string, len(vals))
 			for i, v := range vals {
@@ -334,15 +370,7 @@ func RewriteRequest(
 			continue
 		}
 		if lower == clientRequestIDHeader {
-			next := make([]string, len(vals))
-			for i, v := range vals {
-				if mapped, ok := m.lookup(TypeSession, v); ok {
-					next[i] = mapped
-				} else {
-					next[i] = v
-				}
-			}
-			headers[k] = next
+			headers[k] = m.rewriteRequestIDs(vals, opts.Resume)
 			continue
 		}
 		if lower == windowIDHeader {

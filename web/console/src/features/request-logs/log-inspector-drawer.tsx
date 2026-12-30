@@ -13,7 +13,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useRequestLog, useRequestLogDiagnostics } from "@/features/request-logs/api";
 import { formatDateTime } from "@/lib/dates";
-import { formatBytes, formatDurationMs, formatInteger } from "@/lib/formatters";
+import { billingModeLabel } from "@/lib/billing-mode";
+import { formatBytes, formatDecimal, formatDurationMs, formatInteger } from "@/lib/formatters";
 import { apiOperationLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
 import { RequestLifecycle } from "./request-lifecycle";
@@ -525,6 +526,12 @@ export function LogInspectorDrawer({
                 }
               />
               <DetailField label={t("Tokens")} value={<TokenUsage log={detail.data} />} />
+              {detail.data.billing_mode && detail.data.billing_mode !== "token" ? (
+                <DetailField
+                  label={t(billingModeLabel(detail.data.billing_mode))}
+                  value={`${formatDecimal(detail.data.billable_units, { maximumFractionDigits: 6 })} × ${formatDecimal(detail.data.flat_unit_price, { maximumFractionDigits: 12 })} USD`}
+                />
+              ) : null}
               {isSystemView && (
                 <>
                   <DetailField

@@ -16,7 +16,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/store"
 )
 
-const billingVersion = 2
+const billingVersion = 3
 
 var ErrConflict = errors.New("ledger: conflicting immutable request")
 var errPendingConflict = fmt.Errorf("%w: different terminal pending", ErrConflict)

@@ -55,6 +55,7 @@ type Account struct {
 	Credential Credential
 	Settings   json.RawMessage
 	Base       string
+	Format     string
 	Headers    http.Header
 }
 type ModelDiscovery interface {

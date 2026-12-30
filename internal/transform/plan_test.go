@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/oai404iao/ai_gateway/internal/transform"
+	"github.com/oai404iao/ai_gateway/internal/upstream"
 )
 
 const format = "open_ai_responses"
@@ -164,6 +165,44 @@ func TestFormatScopeAndChatSelector(t *testing.T) {
 	}
 	if _, err := p.EventJSON([]byte(`{"object":"chat.completion.chunk","choices":[]}`)); err == nil {
 		t.Fatal("missing target ignored")
+	}
+}
+
+func TestGeminiChunkSelector(t *testing.T) {
+	p, err := transform.CompileOperation("gemini_generate_content", nil, []byte(`{
+		"version":2,"api_format":"gemini_generate_content","sse":[{"event":"generateContent.chunk","json":[
+			{"op":"replace","path":"/candidates/0/content/parts/0/text","value":"public","when":{"type":"string"}},
+			{"op":"add","path":"/gateway_trace","value":"proxied"}
+		]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const content = `{"candidates":[{"content":{"parts":[{"text":"old"}]},"finishReason":"STOP"}],"usageMetadata":{"totalTokenCount":17}}`
+	const header = ":keep\r\nid: 3\r\n"
+	const data = "data: " + content + "\r\n\r\n"
+	const tail = "data: {\"usageMetadata\":{\"totalTokenCount\":18}}\n\n"
+	var out bytes.Buffer
+	writer := upstream.NewPresentation(&out, true)
+	writer.Transform, writer.SkipStrip = p.SSEFrame, true
+	for _, b := range []byte(header + data + tail) {
+		if _, err := writer.Write([]byte{b}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.ReplaceAll(strings.Replace(header+data+tail, `"old"`, `"public"`, 1), `"usageMetadata":`, `"gateway_trace":"proxied","usageMetadata":`)
+	if out.String() != want {
+		t.Fatalf("rewritten stream %q, want %q", out.String(), want)
+	}
+	for _, frame := range []string{
+		"event: ping\r\n" + data, "data: {\"type\":\"error\",\"candidates\":[]}\n\n",
+		"data: {\"error\":{\"code\":429},\"usageMetadata\":{}}\n\n", "data: {\"ping\":true}\n\n", "data: [DONE]\n\n",
+	} {
+		if got, err := p.SSEFrame([]byte(frame)); err != nil || string(got) != frame {
+			t.Fatalf("unexpected change to %q: %q, %v", frame, got, err)
+		}
 	}
 }
 

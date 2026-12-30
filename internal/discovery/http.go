@@ -117,19 +117,21 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 	if apply {
 		return s.apply(ctx, p, c, in.Selections)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT source_model_id,CAST(id AS TEXT),updated_at FROM models WHERE deleted_at IS NULL`)
+	rows, err := s.db.QueryContext(ctx, `SELECT source_model_id,CAST(id AS TEXT),updated_at,price_unit_tokens,advanced_billing FROM models WHERE deleted_at IS NULL`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	versions := map[string]string{}
+	locals := map[string]localPrice{}
 	for rows.Next() {
 		var source, id string
 		var t any
-		if err = rows.Scan(&source, &id, &t); err != nil {
+		var local localPrice
+		if err = rows.Scan(&source, &id, &t, &local.unit, &local.advanced); err != nil {
 			return nil, err
 		}
-		versions[source] = version(id, t)
+		local.version = version(id, t)
+		locals[source] = local
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
@@ -142,13 +144,17 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 		return strings.Compare(a.provider, b.provider)
 	}) {
 		o := c.offers[k]
-		v := versions[k.model]
-		item := maps.Clone(o.fields)
+		local := locals[k.model]
+		item := o.syncFields(local)
+		if item == nil {
+			c.invalid++
+			continue
+		}
 		item["action"] = "import"
-		if v != "" {
+		if local.version != "" {
 			item["action"] = "price_update"
 		}
-		item["preview_token"] = o.token(v)
+		item["preview_token"] = o.token(local.version)
 		models = append(models, item)
 	}
 	return object{"source": source, "models": models, "fetched_at": time.Now().UTC(), "excluded_missing_prices": c.missing, "excluded_invalid_models": c.invalid, "excluded_oversized_metadata": c.large}, nil
@@ -161,10 +167,57 @@ func version(id string, t any) string {
 	return id + t.(string)
 }
 
-func merge(old object, new object) object {
-	old["long_context_tiers"] = new["long_context_tiers"]
+type localPrice struct {
+	version  string
+	unit     int64
+	advanced []byte
+}
+
+func (o offer) syncFields(local localPrice) object {
+	mode, _ := o.fields["billing_mode"].(string)
+	flat, _ := o.fields["flat_unit_price"].(string)
+	if !billing.ValidMode(mode) || !number.MatchString(flat) {
+		return nil
+	}
+	f := maps.Clone(o.fields)
+	if local.version == "" {
+		return f
+	}
+	var old object
+	if !decode(local.advanced, &old) || old == nil {
+		return nil
+	}
+	incoming := f["advanced_billing"].(object)
+	if local.unit != 1_000_000 && len(incoming["long_context_tiers"].([]object)) == 0 {
+		// Sync normalizes the model's price unit, including any retained local tiers.
+		tiers, _ := old["long_context_tiers"].([]any)
+		for _, raw := range tiers {
+			tier, _ := raw.(object)
+			for _, k := range columns {
+				if tier[k] == nil {
+					continue
+				}
+				price, ok := scaledRate(tier[k], 1_000_000, local.unit)
+				if !ok {
+					return nil
+				}
+				tier[k] = price
+			}
+		}
+	}
+	f["advanced_billing"] = merge(old, incoming)
+	return f
+}
+
+func merge(old, incoming object) object {
+	if tiers := incoming["long_context_tiers"].([]object); len(tiers) > 0 || old["long_context_tiers"] == nil {
+		old["long_context_tiers"] = tiers
+	}
+	if old["request_multipliers"] == nil {
+		old["request_multipliers"] = []any{}
+	}
 	existing, _ := old["service_tiers"].([]any)
-	for _, tier := range new["service_tiers"].([]object) {
+	for _, tier := range incoming["service_tiers"].([]object) {
 		found := false
 		for _, raw := range existing {
 			v, _ := raw.(object)
@@ -215,38 +268,35 @@ func (s service) apply(ctx context.Context, p auth.Principal, c catalog, selecti
 		if !exists {
 			return nil, ErrConflict
 		}
-		var id, local string
+		var id string
 		var t any
-		var old []byte
-		err = tx.QueryRowContext(ctx, `SELECT CAST(id AS TEXT),updated_at,advanced_billing FROM models WHERE source_model_id=$1 AND deleted_at IS NULL`+lock, v.Model).Scan(&id, &t, &old)
+		var local localPrice
+		err = tx.QueryRowContext(ctx, `SELECT CAST(id AS TEXT),updated_at,price_unit_tokens,advanced_billing FROM models WHERE source_model_id=$1 AND deleted_at IS NULL`+lock, v.Model).Scan(&id, &t, &local.unit, &local.advanced)
 		if err == nil {
-			local = version(id, t)
+			local.version = version(id, t)
 		} else if err != sql.ErrNoRows {
 			return nil, err
 		}
-		if o.token(local) != v.Token {
+		if o.token(local.version) != v.Token {
 			return nil, ErrConflict
 		}
-		f := o.fields
-		a := f["advanced_billing"].(object)
+		f := o.syncFields(local)
+		if f == nil {
+			return nil, ErrInvalid
+		}
+		mode := f["billing_mode"].(string)
+		flat := f["flat_unit_price"].(string)
 		action := "import"
 		before := object{}
 		if id != "" {
 			action = "price_sync"
-			var previous object
-			if !decode(old, &previous) || previous == nil {
-				return nil, ErrInvalid
-			}
-			before = object{"source_model_id": v.Model, "advanced_billing": json.RawMessage(old)}
-			a = merge(previous, a)
+			before = object{"source_model_id": v.Model, "advanced_billing": json.RawMessage(local.advanced)}
 		} else {
 			id = uuid.NewString()
 			added++
 		}
-		adv := encode(a)
+		adv := encode(f["advanced_billing"])
 		policy, err := billing.ParseAdvanced(adv)
-		mode := billing.NormalizeMode(text(f, "billing_mode", billing.ModeToken))
-		flat := text(f, "flat_unit_price", "0")
 		price := billing.Price{Mode: mode, FlatUnitPrice: flat, Input: f[columns[0]].(string), Cached: f[columns[1]].(string), CacheWrite: f[columns[2]].(string), Output: f[columns[3]].(string), Unit: 1000000}
 		if err != nil || policy.ValidatePrice(price, "1") != nil {
 			return nil, ErrInvalid

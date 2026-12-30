@@ -27,6 +27,7 @@ type exported struct {
 	Proxy     *string         `json:"proxy_key"`
 	Threshold int             `json:"quota_threshold_percent"`
 	Enabled   bool            `json:"enabled"`
+	Mapping   *bool           `json:"session_identity_mapping_enabled,omitempty"`
 }
 
 type proxy struct {
@@ -72,7 +73,7 @@ func (x mutation) export(raw []byte) (any, error) {
 		args = append(args, id)
 		marks = append(marks, fmt.Sprintf("$%d", i+2))
 	}
-	query := `SELECT c.provider_kind,c.provider_data,c.label,c.email,c.account_id,c.user_id,c.plan_type,c.is_fedramp,c.id_token,c.access_token,c.refresh_token,c.proxy_id,u.quota_threshold_percent,u.enabled` + liveRows + ` AND ($1='' OR c.provider_kind=$1)`
+	query := `SELECT c.provider_kind,c.provider_data,c.label,c.email,c.account_id,c.user_id,c.plan_type,c.is_fedramp,c.id_token,c.access_token,c.refresh_token,u.proxy_id,u.quota_threshold_percent,u.enabled,u.session_identity_mapping_enabled` + liveRows + ` AND ($1='' OR c.provider_kind=$1)`
 	if len(in.IDs) > 0 {
 		query += ` AND c.credential_id IN (` + strings.Join(marks, ",") + `)`
 	}
@@ -86,10 +87,13 @@ func (x mutation) export(raw []byte) (any, error) {
 	for rows.Next() {
 		var c exported
 		var data []byte
-		if err = rows.Scan(&c.Provider, &data, &c.Label, &c.Email, &c.Account, &c.User, &c.Plan, &c.Fedramp, &c.ID, &c.Access, &c.Refresh, &c.Proxy, &c.Threshold, &c.Enabled); err != nil {
+		if err = rows.Scan(&c.Provider, &data, &c.Label, &c.Email, &c.Account, &c.User, &c.Plan, &c.Fedramp, &c.ID, &c.Access, &c.Refresh, &c.Proxy, &c.Threshold, &c.Enabled, &c.Mapping); err != nil {
 			return nil, err
 		}
 		c.Data = data
+		if in.Version == 3 {
+			c.Mapping = nil
+		}
 		if !in.Proxies {
 			c.Proxy = nil
 		}

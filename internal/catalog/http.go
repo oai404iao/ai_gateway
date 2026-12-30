@@ -227,8 +227,8 @@ type modelInput struct {
 	Name       string          `json:"display_name"`
 	Provider   *string         `json:"provider_name"`
 	Enabled    *bool           `json:"enabled"`
-	Mode       string          `json:"billing_mode"`
-	FlatUnit   json.Number     `json:"flat_unit_price"`
+	Mode       json.RawMessage `json:"billing_mode"`
+	FlatUnit   json.RawMessage `json:"flat_unit_price"`
 	Unit       int64           `json:"price_unit_tokens"`
 	Input      json.Number     `json:"input_unit_price"`
 	Cached     json.Number     `json:"cached_input_unit_price"`
@@ -258,23 +258,40 @@ func (in *modelInput) decode(raw []byte) error {
 	if in.Payload != nil && in.Payload[0] != '{' {
 		return errInvalid
 	}
-	in.Mode = billing.NormalizeMode(in.Mode)
-	if !billing.ValidMode(in.Mode) {
-		return errInvalid
+	return nil
+}
+
+func (in modelInput) price(old model) (billing.Price, error) {
+	p := billing.Price{Input: in.Input.String(), Cached: in.Cached.String(), CacheWrite: in.CacheWrite.String(), Output: in.Output.String(), Unit: in.Unit}
+	if in.Mode == nil {
+		p.Mode = billing.NormalizeMode(old.Mode)
+	} else if json.Unmarshal(in.Mode, &p.Mode) != nil || !billing.ValidMode(p.Mode) {
+		return billing.Price{}, errInvalid
 	}
-	if in.FlatUnit == "" {
-		in.FlatUnit = "0"
+	switch {
+	case in.FlatUnit != nil:
+		var flat json.Number
+		if json.Unmarshal(in.FlatUnit, &flat) != nil || flat == "" {
+			return billing.Price{}, errInvalid
+		}
+		p.FlatUnitPrice = flat.String()
+	case p.Mode == old.Mode:
+		p.FlatUnitPrice = old.FlatUnitPrice
+	case p.Mode == billing.ModeToken:
+		p.FlatUnitPrice = "0"
+	default:
+		return billing.Price{}, errInvalid
 	}
-	for _, field := range []*json.Number{&in.FlatUnit, &in.Input, &in.Cached, &in.CacheWrite, &in.Output} {
-		s := field.String()
+	for _, field := range []*string{&p.FlatUnitPrice, &p.Input, &p.Cached, &p.CacheWrite, &p.Output} {
+		s := *field
 		if strings.Contains(s, ".") {
 			s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
 		}
 		whole, frac, _ := strings.Cut(s, ".")
 		if len(whole) > 12 || len(frac) > 12 {
-			return errInvalid
+			return billing.Price{}, errInvalid
 		}
-		*field = json.Number(s)
+		*field = s
 	}
-	return nil
+	return p, nil
 }

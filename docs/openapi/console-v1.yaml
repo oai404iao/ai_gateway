@@ -2045,10 +2045,10 @@ paths:
       operationId: discoverChannelModels
       description: >
         Fetches the selected credential's upstream model list without
-        persisting any channel changes. Ordinary credentials use an
-        OpenAI-compatible `GET /v1/models` request built from the unsaved
-        channel draft's base URL, proxy, timeout, request-header transforms,
-        and upstream authentication. Provider-managed OAuth credentials
+        persisting any channel changes. General uses `GET /v1beta/models`
+        for Gemini and `GET /v1/models` for Anthropic and OpenAI-compatible
+        channels, with the draft base URL, timeout, request-header transforms,
+        and credential authentication and proxy. Provider-managed OAuth credentials
         instead fetch the provider model catalog with the credential's
         OAuth token, proxy, and provider outbound identity.
       security: [{ bearerAuth: [] }]
@@ -2116,7 +2116,7 @@ paths:
       operationId: exportOAuthCredentials
       description: >
         Exports selected or all OAuth credentials, including raw OAuth tokens
-        and optionally their maintenance proxy definitions. The
+        and optionally their credential proxy definitions. The
         response is a sensitive portable backup and is never cached.
       security: [{ bearerAuth: [] }]
       requestBody:
@@ -4866,6 +4866,12 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         provider_kind: { $ref: "#/components/schemas/ProviderKind" }
+        proxy_id:
+          type: string
+          nullable: true
+          enum: [null]
+          deprecated: true
+          description: Legacy clients may send null. Configure the upstream proxy on the credential.
         transport_kind: { $ref: "#/components/schemas/TransportKind" }
         base_url: { type: string, minLength: 1 }
         connect_timeout_ms: { type: integer, minimum: 1, nullable: true }
@@ -5387,7 +5393,11 @@ components:
       required: [label]
       properties:
         label: { type: string, minLength: 1, maxLength: 100 }
-        proxy_id: { type: string, format: uuid, nullable: true }
+        proxy_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Sets the credential proxy for maintenance and forwarding. Omitted or null preserves the proxy of a matched credential. Use the credential update endpoint to unbind it.
         quota_threshold_percent:
           type: integer
           minimum: 1
@@ -5542,6 +5552,7 @@ components:
         access_token: { type: string }
         refresh_token: { type: string }
         proxy_key: { type: string, format: uuid, nullable: true }
+        session_identity_mapping_enabled: { type: boolean, description: Included in version 4 bundles. }
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         enabled: { type: boolean }
 
@@ -5751,6 +5762,17 @@ components:
         upstream_outcome: { type: string, nullable: true, enum: [not_started, completed, interrupted, failed, incomplete, unknown, null] }
         delivery_outcome: { type: string, nullable: true, enum: [not_committed, delivered, disconnected, write_failed, transform_failed, null] }
         usage_state: { type: string, nullable: true, enum: [final, partial, missing, invalid, null] }
+        billing_mode:
+          type: string
+          nullable: true
+          enum: [token, per_image, per_second, per_request, null]
+          description: Price snapshot mode. Null without a snapshot or on legacy records.
+        flat_unit_price:
+          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
+          description: Effective USD rate for each image, second or request. Not used for token billing.
+        billable_units:
+          allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
+          description: Observed images, seconds or requests used for pricing. Null for token billing or unknown quantity. Does not imply settlement.
         upstream_status_code: { type: integer, nullable: true }
         calculated_amount:
           allOf: [{ $ref: "#/components/schemas/DecimalNullable" }]
@@ -6528,6 +6550,11 @@ components:
 
     ModelInput:
       type: object
+      description: >
+        The default mode on creation is token. Updating a model without a billing_mode
+        preserves its current mode. A new flat mode requires an explicit flat_unit_price,
+        including zero; omission in the same mode preserves the existing rate.
+        cache_write_unit_price is the full unit price of cache writes, not a surcharge.
       required:
         [source_model_id, display_name, enabled, price_unit_tokens,
          input_unit_price, cached_input_unit_price, cache_write_unit_price,
@@ -6832,11 +6859,16 @@ components:
               additionalProperties: false
               required: [catalog]
               properties:
-                catalog: { $ref: "#/components/schemas/ModelSyncSelection" }
+                catalog:
+                  allOf:
+                    - $ref: "#/components/schemas/ModelSyncSelection"
+                    - type: object
+                      properties:
+                        source: { $ref: "#/components/schemas/ModelSyncSource" }
         operations:
           type: array
           minItems: 1
-          maxItems: 6
+          maxItems: 8
           description: Each operation occurs once; at most 100 candidate additions in total.
           items: { $ref: "#/components/schemas/OnboardingOperationInput" }
 

@@ -1,14 +1,18 @@
 package sessionmap
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 type Type string
@@ -89,9 +93,22 @@ func (s *Store) Resolve(ctx context.Context, credentialID string, keys []Key) (m
 		return map[Key]string{}, nil
 	}
 
+	for attempt := 1; ; attempt++ {
+		ids, err := s.resolve(ctx, credentialID, byType, seen)
+		if err == nil {
+			return ids, nil
+		}
+		var pg *pgconn.PgError
+		if attempt >= 4 || ctx.Err() != nil || !errors.As(err, &pg) || pg.Code != "40001" && pg.Code != "40P01" {
+			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+	}
+}
+
+func (s *Store) resolve(ctx context.Context, credentialID string, byType map[Type][]string, seen map[Key]bool) (map[Key]string, error) {
 	resolved := make(map[Key]string, len(seen))
 	if err := s.selectExisting(ctx, s.db, credentialID, byType, resolved); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return nil, err
 	}
 
 	var missing []Key
@@ -103,12 +120,25 @@ func (s *Store) Resolve(ctx context.Context, credentialID string, keys []Key) (m
 	if len(missing) == 0 {
 		return resolved, nil
 	}
+	// Every writer must acquire overlapping unique-index entries in the same order.
+	slices.SortFunc(missing, func(a, b Key) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), strings.Compare(a.ClientID, b.ClientID))
+	})
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	// Match the serializable soft-delete transaction even when its snapshot predates this insert.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return nil, err
 	}
 	defer tx.Rollback()
+	live := `SELECT 1 FROM upstream_credentials WHERE id=$1 AND deleted_at IS NULL`
+	if _, pg := s.db.Driver().(*stdlib.Driver); pg {
+		live += ` FOR SHARE`
+	}
+	var one int
+	if err := tx.QueryRowContext(ctx, live, credentialID).Scan(&one); err != nil {
+		return nil, err
+	}
 
 	conflicts := make(map[Type][]string)
 	for _, k := range missing {
@@ -121,7 +151,7 @@ func (s *Store) Resolve(ctx context.Context, credentialID string, keys []Key) (m
 			credentialID, string(k.Type), k.ClientID, gid,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+			return nil, err
 		}
 		n, err := res.RowsAffected()
 		if err != nil || n == 0 {
@@ -132,15 +162,15 @@ func (s *Store) Resolve(ctx context.Context, credentialID string, keys []Key) (m
 	}
 	if len(conflicts) > 0 {
 		if err := s.selectExisting(ctx, tx, credentialID, conflicts, resolved); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+			return nil, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return nil, err
 	}
 	for k := range seen {
 		if resolved[k] == "" {
-			return nil, ErrUnavailable
+			return nil, sql.ErrNoRows
 		}
 	}
 	return resolved, nil

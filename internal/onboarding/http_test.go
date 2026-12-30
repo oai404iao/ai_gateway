@@ -11,12 +11,28 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
+
+func TestAllProtocolOperationsInOneOnboarding(t *testing.T) {
+	var in request
+	in.Model.Create = json.RawMessage(`{}`)
+	for _, op := range []string{"chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content"} {
+		in.Operations = append(in.Operations, operation{Name: op, Version: json.RawMessage(`null`), Candidates: []candidate{{ID: uuid.NewString(), Updated: time.Now(), Model: "test", Priority: new(int32), Register: new(bool)}}})
+	}
+	if !in.valid() {
+		t.Fatal("all eight distinct operations should be accepted")
+	}
+	in.Operations = append(in.Operations, in.Operations[0])
+	if in.valid() {
+		t.Fatal("accepted a duplicate operation")
+	}
+}
 
 func check(t *testing.T, err error) {
 	t.Helper()

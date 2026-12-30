@@ -43,13 +43,27 @@ export function CredentialEditorDialog({
         {credential ? (
           <FieldGroup>
             <Field orientation="horizontal">
-              <FieldLabel htmlFor="oauth-import-enabled">{t("Enabled after import")}</FieldLabel>
+              <FieldLabel htmlFor="oauth-import-enabled">{t("Enable new credential")}</FieldLabel>
               <Switch
                 id="oauth-import-enabled"
                 checked={credential.enabled}
                 onCheckedChange={(enabled) => onChange({ enabled: Boolean(enabled) })}
               />
             </Field>
+            {credential.session_identity_mapping_enabled !== undefined && (
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="oauth-import-mapping">
+                  {t("Enable session identity mapping")}
+                </FieldLabel>
+                <Switch
+                  id="oauth-import-mapping"
+                  checked={credential.session_identity_mapping_enabled}
+                  onCheckedChange={(session_identity_mapping_enabled) =>
+                    onChange({ session_identity_mapping_enabled })
+                  }
+                />
+              </Field>
+            )}
             <Field>
               <FieldLabel htmlFor="oauth-import-account-id">
                 {t("Account ID override (optional)")}

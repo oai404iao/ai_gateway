@@ -1089,7 +1089,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Fetches the selected credential's upstream model list without persisting any channel changes. Ordinary credentials use an OpenAI-compatible `GET /v1/models` request built from the unsaved channel draft's base URL, proxy, timeout, request-header transforms, and upstream authentication. Provider-managed OAuth credentials instead fetch the provider model catalog with the credential's OAuth token, proxy, and provider outbound identity. */
+        /** @description Fetches the selected credential's upstream model list without persisting any channel changes. General uses `GET /v1beta/models` for Gemini and `GET /v1/models` for Anthropic and OpenAI-compatible channels, with the draft base URL, timeout, request-header transforms, and credential authentication and proxy. Provider-managed OAuth credentials instead fetch the provider model catalog with the credential's OAuth token, proxy, and provider outbound identity. */
         post: operations["discoverChannelModels"];
         delete?: never;
         options?: never;
@@ -1122,7 +1122,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Exports selected or all OAuth credentials, including raw OAuth tokens and optionally their maintenance proxy definitions. The response is a sensitive portable backup and is never cached. */
+        /** @description Exports selected or all OAuth credentials, including raw OAuth tokens and optionally their credential proxy definitions. The response is a sensitive portable backup and is never cached. */
         post: operations["exportOAuthCredentials"];
         delete?: never;
         options?: never;
@@ -2858,6 +2858,12 @@ export interface components {
         UpstreamAccessInput: {
             name: string;
             provider_kind: components["schemas"]["ProviderKind"];
+            /**
+             * @deprecated
+             * @description Legacy clients may send null. Configure the upstream proxy on the credential.
+             * @enum {string|null}
+             */
+            proxy_id?: null;
             transport_kind?: components["schemas"]["TransportKind"];
             base_url: string;
             connect_timeout_ms?: number | null;
@@ -3266,7 +3272,10 @@ export interface components {
         };
         OAuthCredentialSettings: {
             label: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description Sets the credential proxy for maintenance and forwarding. Omitted or null preserves the proxy of a matched credential. Use the credential update endpoint to unbind it.
+             */
             proxy_id?: string | null;
             /** @default 95 */
             quota_threshold_percent: number;
@@ -3368,6 +3377,8 @@ export interface components {
             refresh_token: string;
             /** Format: uuid */
             proxy_key: string | null;
+            /** @description Included in version 4 bundles. */
+            session_identity_mapping_enabled?: boolean;
             quota_threshold_percent: number;
             enabled: boolean;
         };
@@ -3529,6 +3540,15 @@ export interface components {
             delivery_outcome?: "not_committed" | "delivered" | "disconnected" | "write_failed" | "transform_failed" | null;
             /** @enum {string|null} */
             usage_state?: "final" | "partial" | "missing" | "invalid" | null;
+            /**
+             * @description Price snapshot mode. Null without a snapshot or on legacy records.
+             * @enum {string|null}
+             */
+            billing_mode?: "token" | "per_image" | "per_second" | "per_request" | null;
+            /** @description Effective USD rate for each image, second or request. Not used for token billing. */
+            flat_unit_price?: components["schemas"]["DecimalNullable"];
+            /** @description Observed images, seconds or requests used for pricing. Null for token billing or unknown quantity. Does not imply settlement. */
+            billable_units?: components["schemas"]["DecimalNullable"];
             upstream_status_code?: number | null;
             /** @description Estimate in USD at Gateway model prices, not an upstream charge. Null if unknown. */
             calculated_amount?: components["schemas"]["DecimalNullable"];
@@ -4010,6 +4030,7 @@ export interface components {
             max_concurrent_requests?: number | null;
             quota_limit_amount?: components["schemas"]["DecimalNullable"];
         };
+        /** @description The default mode on creation is token. Updating a model without a billing_mode preserves its current mode. A new flat mode requires an explicit flat_unit_price, including zero; omission in the same mode preserves the existing rate. cache_write_unit_price is the full unit price of cache writes, not a surcharge. */
         ModelInput: {
             source_model_id: string;
             display_name: string;
@@ -4162,7 +4183,9 @@ export interface components {
             } | {
                 create: components["schemas"]["ModelInput"];
             } | {
-                catalog: components["schemas"]["ModelSyncSelection"];
+                catalog: components["schemas"]["ModelSyncSelection"] & {
+                    source?: components["schemas"]["ModelSyncSource"];
+                };
             };
             /** @description Each operation occurs once; at most 100 candidate additions in total. */
             operations: components["schemas"]["OnboardingOperationInput"][];

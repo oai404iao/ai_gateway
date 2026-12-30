@@ -2,11 +2,11 @@ package general
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/upstream"
@@ -63,15 +63,63 @@ func (Provider) Prepare(ctx context.Context, in provider.Input) (*http.Request, 
 	in.Headers = h
 	return in.Request(ctx)
 }
+
 func (Provider) Models(ctx context.Context, s http.RoundTripper, a provider.Account) ([]string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.Base+"/v1/models", nil)
-	if err != nil {
-		return nil, err
+	f := protocol.Format(a.Format)
+	if f == "" {
+		f = protocol.Responses
 	}
-	req.Header, err = headers(a.Headers, a.Credential)
-	if err != nil {
-		return nil, err
+	if !f.Valid() {
+		return nil, provider.ErrInvalid
 	}
+	models := []string{}
+	seen, cursors := map[string]bool{}, map[string]bool{}
+	cursor := ""
+	const maxPages = 64
+	remaining, count := 2<<20, 0
+	for range maxPages {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.Base+f.ModelsPath(cursor), nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header, err = headers(a.Headers, a.Credential)
+		if err != nil {
+			return nil, err
+		}
+		f.DefaultHeaders(req.Header)
+		body, err := readModels(s, req, remaining)
+		if err != nil {
+			return nil, err
+		}
+		remaining -= len(body)
+		page, ok := f.DecodeModels(body)
+		count += len(page.IDs)
+		if !ok || count > 10000 {
+			return nil, provider.ErrUnavailable
+		}
+		for _, name := range page.IDs {
+			id := strings.TrimSpace(name)
+			if id == "" || len(id) > 1024 {
+				return nil, provider.ErrUnavailable
+			}
+			if !seen[id] {
+				models = append(models, id)
+				seen[id] = true
+			}
+		}
+		cursor = page.Next
+		if cursor == "" {
+			return models, nil
+		}
+		if len(cursor) > 4096 || cursors[cursor] {
+			return nil, provider.ErrUnavailable
+		}
+		cursors[cursor] = true
+	}
+	return nil, provider.ErrUnavailable
+}
+
+func readModels(s http.RoundTripper, req *http.Request, limit int) ([]byte, error) {
 	res, err := s.RoundTrip(req)
 	if err != nil {
 		return nil, err
@@ -85,27 +133,9 @@ func (Provider) Models(ctx context.Context, s http.RoundTripper, a provider.Acco
 	if err != nil {
 		return nil, err
 	}
-	const limit = 2 << 20
-	body, err := io.ReadAll(io.LimitReader(src, limit+1))
-	var envelope struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err != nil || len(body) > limit || json.Unmarshal(body, &envelope) != nil || envelope.Data == nil || len(envelope.Data) > 10000 {
+	body, err := io.ReadAll(io.LimitReader(src, int64(limit)+1))
+	if err != nil || len(body) > limit {
 		return nil, provider.ErrUnavailable
 	}
-	models := []string{}
-	seen := map[string]bool{}
-	for _, m := range envelope.Data {
-		id := strings.TrimSpace(m.ID)
-		if id == "" || len(id) > 1024 {
-			return nil, provider.ErrUnavailable
-		}
-		if !seen[id] {
-			models = append(models, id)
-			seen[id] = true
-		}
-	}
-	return models, nil
+	return body, nil
 }

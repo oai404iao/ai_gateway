@@ -1,7 +1,10 @@
 package general
 
 import (
+	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/oai404iao/ai_gateway/internal/provider"
@@ -34,5 +37,67 @@ func TestCredentialOwnsAuthHeaders(t *testing.T) {
 	in.Credential.Header = "OpenAI-Service-Tier"
 	if _, err = (Provider{}).Prepare(t.Context(), in); err != provider.ErrInvalid {
 		t.Fatal(err)
+	}
+}
+
+type modelSender func(*http.Request) (*http.Response, error)
+
+func (s modelSender) RoundTrip(r *http.Request) (*http.Response, error) { return s(r) }
+
+func TestModelsKeepFormatSpecificHeadersAndPaging(t *testing.T) {
+	for _, format := range []string{"", "open_ai_images", "open_ai_responses", "open_ai_chat_completions", "anthropic_messages"} {
+		a := provider.Account{Base: "https://example.test", Format: format, Credential: provider.Credential{Kind: "bearer", Token: "configured"}}
+		version := ""
+		if format == "anthropic_messages" {
+			version = "2026-10-21"
+			a.Headers = http.Header{"Anthropic-Version": {version}}
+		}
+		send := modelSender(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() != a.Base+"/v1/models" || r.Header.Get("Anthropic-Version") != version || r.Header.Get("Authorization") != "Bearer configured" {
+				t.Fatalf("%s: unexpected request %s", format, r.URL)
+			}
+			body := `{"data":[{"id":" m "},{"id":"m"}],"has_more":true,"last_id":"m"}`
+			if format == "anthropic_messages" {
+				body = `{"data":[{"id":"m"}],"has_more":false,"last_id":"m"}`
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		if got, err := (Provider{}).Models(t.Context(), send, a); err != nil || !slices.Equal(got, []string{"m"}) {
+			t.Fatalf("%s: got %v, %v", format, got, err)
+		}
+	}
+}
+
+func TestModelsRejectIncompleteCatalog(t *testing.T) {
+	const more = `{"models":[{"name":"models/one"}],"nextPageToken":"next"}`
+	for _, tc := range []struct {
+		name, format string
+		pages        []string
+	}{
+		{"wrong envelope", "gemini_generate_content", []string{`{"data":[{"id":"one"}]}`}},
+		{"missing resource", "gemini_generate_content", []string{`{"models":[null]}`}},
+		{"invalid resource", "gemini_generate_content", []string{`{"models":[{"name":"models/one?alt=json"}]}`}},
+		{"duplicate cursor", "gemini_generate_content", []string{more, more}},
+		{"invalid second page", "gemini_generate_content", []string{more, `{}`}},
+		{"aggregate size", "gemini_generate_content", []string{more, strings.Repeat(" ", (2<<20)-20) + `{"models":[]}`}},
+		{"missing cursor", "anthropic_messages", []string{`{"data":[{"id":"one"}],"has_more":true}`}},
+		{"too many rows", "open_ai_responses", []string{`{"data":[` + strings.Repeat(`{"id":"m"},`, 10000) + `{"id":"m"}]}`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := 0
+			send := modelSender(func(*http.Request) (*http.Response, error) {
+				if requests >= len(tc.pages) {
+					t.Fatal("unexpected extra request")
+				}
+				body := tc.pages[requests]
+				requests++
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			a := provider.Account{Base: "https://example.test", Format: tc.format}
+			got, err := (Provider{}).Models(t.Context(), send, a)
+			if got != nil || err != provider.ErrUnavailable || requests != len(tc.pages) {
+				t.Fatalf("got %v, %v after %d requests", got, err, requests)
+			}
+		})
 	}
 }

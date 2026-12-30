@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -115,6 +116,18 @@ func TestResolveConcurrentFirstCreateConverges(t *testing.T) {
 	}
 }
 
+func TestResolveRejectsSoftDeletedCredential(t *testing.T) {
+	t.Parallel()
+	db, _, id, _ := openTestDB(t)
+	if _, err := db.ExecContext(t.Context(), `UPDATE upstream_credentials SET deleted_at=ag_now(), enabled=false, secret=NULL WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, err := sessionmap.NewStore(db).Resolve(t.Context(), id, []sessionmap.Key{{Type: sessionmap.TypeSession, ClientID: "stale"}})
+	if !errors.Is(err, sessionmap.ErrUnavailable) {
+		t.Fatalf("stale Resolve returned %v", err)
+	}
+}
+
 func TestRewritePiAndOpenCodeRelationships(t *testing.T) {
 	t.Parallel()
 	db, _, credA, _ := openTestDB(t)
@@ -128,7 +141,7 @@ func TestRewritePiAndOpenCodeRelationships(t *testing.T) {
 		"X-Client-Request-Id": {piSession},
 	}
 	piBody := []byte(`{"model":"gpt-5","prompt_cache_key":"` + piSession + `"}`)
-	outBody, mapping, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", piHeaders, piBody, "")
+	outBody, mapping, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", piHeaders, piBody, sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +171,7 @@ func TestRewritePiAndOpenCodeRelationships(t *testing.T) {
 		"X-Session-Affinity":           {"parent-AAA"},
 	}
 	ocBody := []byte(`{"model":"gpt-5","prompt_cache_key":"parent-AAA"}`)
-	ocOut, _, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", ocHeaders, ocBody, "")
+	ocOut, _, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", ocHeaders, ocBody, sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +229,7 @@ func TestRewriteCodexHierarchyHistoryAndRestore(t *testing.T) {
 		},
 	})
 
-	out1, m1, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", h1, b1, "")
+	out1, m1, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", h1, b1, sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +290,7 @@ func TestRewriteCodexHierarchyHistoryAndRestore(t *testing.T) {
 			map[string]any{"role": "user", "internal_chat_message_metadata_passthrough": map[string]any{"turn_id": "R2"}},
 		},
 	})
-	out2, m2, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", h2, b2, "")
+	out2, m2, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", h2, b2, sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +349,7 @@ func TestRewriteWebSearchAndFailClosed(t *testing.T) {
 	ctx := t.Context()
 
 	wsBody := []byte(`{"id":"AAA","input":[{"role":"user","internal_chat_message_metadata_passthrough":{"turn_id":"R1"}}]}`)
-	out, _, err := sessionmap.RewriteRequest(ctx, s, credA, "web_search", http.Header{}, wsBody, "")
+	out, _, err := sessionmap.RewriteRequest(ctx, s, credA, "web_search", http.Header{}, wsBody, sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +361,7 @@ func TestRewriteWebSearchAndFailClosed(t *testing.T) {
 
 	// Fail closed when DB is closed.
 	_ = db.Close()
-	_, _, err = sessionmap.RewriteRequest(ctx, s, credA, "responses", http.Header{"Session-Id": {"NEW-ID"}}, []byte(`{"model":"gpt-5"}`), "")
+	_, _, err = sessionmap.RewriteRequest(ctx, s, credA, "responses", http.Header{"Session-Id": {"NEW-ID"}}, []byte(`{"model":"gpt-5"}`), sessionmap.RequestOptions{})
 	if !errors.Is(err, sessionmap.ErrUnavailable) {
 		t.Fatalf("expected ErrUnavailable when DB closed, got %v", err)
 	}
@@ -365,7 +378,7 @@ func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) 
 	h := http.Header{
 		"X-Codex-Turn-Metadata": {rawTurn, rawTurn},
 	}
-	_, m, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", h, []byte(`{"model":"gpt-5"}`), "")
+	_, m, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", h, []byte(`{"model":"gpt-5"}`), sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +400,7 @@ func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) 
 
 	// Standalone X-Client-Request-Id without any session must not persist a mapping row.
 	reqOnlyHeaders := http.Header{"X-Client-Request-Id": {"req-ephemeral-1"}}
-	_, _, err = sessionmap.RewriteRequest(ctx, s, credA, "responses", reqOnlyHeaders, []byte(`{"model":"gpt-5"}`), "")
+	_, _, err = sessionmap.RewriteRequest(ctx, s, credA, "responses", reqOnlyHeaders, []byte(`{"model":"gpt-5"}`), sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +417,7 @@ func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) 
 
 	// prompt_cache_key without Session-Id must set MappedCacheKey=true.
 	cacheOnlyBody := []byte(`{"model":"gpt-5","prompt_cache_key":"cache-only-1"}`)
-	outCache, cacheMap, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", http.Header{}, cacheOnlyBody, "")
+	outCache, cacheMap, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", http.Header{}, cacheOnlyBody, sessionmap.RequestOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,5 +426,28 @@ func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) 
 	}
 	if strings.Contains(string(outCache), "cache-only-1") {
 		t.Fatalf("prompt_cache_key was not rewritten: %s", outCache)
+	}
+}
+
+func TestRewriteWSRepeatedRequestIDs(t *testing.T) {
+	t.Parallel()
+	db, _, id, _ := openTestDB(t)
+	s := sessionmap.NewStore(db)
+	const name = "X-Client-Request-Id"
+	h := http.Header{name: {"S", "opaque", "other", "S"}}
+	resume := h.Clone()
+	_, first, err := sessionmap.RewriteRequest(t.Context(), s, id, "responses-ws", h,
+		[]byte(`{"client_metadata":{"session_id":"S","thread_id":"other"}}`), sessionmap.RequestOptions{SessionID: "S"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{first.Session("S"), "opaque", first.Session("other"), first.Session("S")}
+	_, next, err := sessionmap.RewriteRequest(t.Context(), s, id, "responses-ws", resume,
+		[]byte(`{"previous_response_id":"r","prompt_cache_key":"opaque"}`), sessionmap.RequestOptions{Resume: &first.Handshake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(h.Values(name), want) || !slices.Equal(resume.Values(name), want) || next.Handshake != first.Handshake {
+		t.Fatalf("handshake changed: first=%v next=%v want=%v", h.Values(name), resume.Values(name), want)
 	}
 }

@@ -93,7 +93,12 @@ export const adminProvidersOAuthZhCN = {
   token: "Token",
   ratio: "比例",
 
-  "Maintenance proxy": "维护代理",
+  "No proxy selected": "不指定代理",
+  "This proxy handles model requests on all linked channels, token refreshes, and quota checks.":
+    "所有绑定此凭证的渠道都通过该代理转发模型请求。刷新 Token 和查询额度也使用该代理。",
+  "Direct removes the proxy from this credential.": "选择直连会解除此凭证的代理绑定。",
+  "With no proxy selected, verification runs directly. New credentials connect directly. Existing credentials keep their proxy.":
+    "不指定代理时，验证过程和新凭证使用直连。已有凭证保留原代理。",
   "Available models: {count}": "可用模型：{count}",
   "Proxy URL is required.": "代理 URL 不能为空。",
   "Select all": "全选",
@@ -117,8 +122,8 @@ export const adminProvidersOAuthZhCN = {
   "Save proxy": "保存代理",
   "Delete proxy": "删除代理",
   "Delete proxy?": "确认删除代理？",
-  "The proxy can be deleted only when no channel or pending OAuth authorization uses it.":
-    "仅当没有渠道或待完成的 OAuth 授权使用该代理时，才能删除。",
+  "The proxy can be deleted only when no credential or OAuth flow uses it.":
+    "仅当没有凭证或 OAuth 授权流程使用该代理时，才能删除。",
   "Test proxy": "测试代理",
   "Leave credential fields blank to keep current values.": "留空凭据字段以保留当前值。",
   "Review imported proxy details before saving.": "保存前请检查导入的代理配置。",
@@ -307,7 +312,7 @@ export const adminProvidersOAuthZhCN = {
   "Edit credential secrets": "编辑凭证密钥",
   "Review or replace imported tokens and identity fields. Values remain in memory until import.":
     "检查或替换导入的 Token 和身份字段；这些值在导入前仅保存在内存中。",
-  "Enabled after import": "导入后启用",
+  "Enable new credential": "启用新凭证",
   "ID token (optional)": "ID Token（可选）",
   "When omitted, the gateway reads identity claims from the access token.":
     "留空时，网关会从 Access Token 读取身份声明。",
@@ -319,8 +324,8 @@ export const adminProvidersOAuthZhCN = {
   "Refresh token is required.": "Refresh Token 不能为空。",
   "Quota threshold must be from 1 to 100.": "额度阈值必须在 1 至 100 之间。",
   "The assigned proxy is missing or disabled.": "已分配的代理不存在或已禁用。",
-  "The source proxy is not mapped; this credential will use a direct connection.":
-    "源代理尚未映射；该凭证将使用直连。",
+  "The source proxy is not mapped. Validation will connect directly.":
+    "源代理尚未映射，验证时将使用直连。",
   "The supplied workspace or user ID does not match the token.":
     "提供的工作区或 User ID 与 Token 不匹配。",
   "The refresh token is no longer valid.": "Refresh Token 已失效。",

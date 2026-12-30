@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/maintenance"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
 	"github.com/oai404iao/ai_gateway/internal/routing"
@@ -111,11 +112,13 @@ func models(ctx context.Context, discovery provider.ModelDiscovery, sender http.
 	return object{"models": list}, nil
 }
 func allows(desc provider.Descriptor, format, kind string) bool {
+	f := protocol.Format(format)
+	if !f.Valid() {
+		return false
+	}
 	for operation, spec := range desc.Operations {
-		if spec.Allows(kind) {
-			if _, err := transform.Compile(format, operation, nil, nil); err == nil {
-				return true
-			}
+		if spec.Allows(kind) && protocol.ForOperation(operation) == f {
+			return true
 		}
 	}
 	return false
@@ -237,7 +240,7 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, (time.Duration(connect)+time.Duration(head)+time.Duration(idle))*time.Millisecond)
 	defer cancel()
-	return models(ctx, discovery, tr, provider.Account{Base: base, Headers: h, Credential: cred, Settings: settings})
+	return models(ctx, discovery, tr, provider.Account{Base: base, Format: d.Format, Headers: h, Credential: cred, Settings: settings})
 }
 
 func reference(err error) error {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 )
 
 type Facts struct {
@@ -65,16 +67,14 @@ func modelError(fields object) bool {
 	return strings.EqualFold(strings.TrimSpace(param), "model") || modelRejection(fields["code"]) || modelRejection(fields["type"])
 }
 
-type format uint8
-
 const (
-	responses format = iota
-	chat
-	images
-	anthropic
-	gemini
-	maxFrame = 8 << 20
-	maxError = 16 << 10
+	responses = protocol.Responses
+	chat      = protocol.Chat
+	images    = protocol.Images
+	anthropic = protocol.Anthropic
+	gemini    = protocol.Gemini
+	maxFrame  = 8 << 20
+	maxError  = 16 << 10
 )
 
 type Disposition int
@@ -105,10 +105,9 @@ type Observer struct {
 	Classify                            func(map[string]any) Disposition
 	MetadataControl                     func(string) bool
 	CompareUsageSources                 bool
-	format                              format
+	format                              protocol.Format
 	sse, success, finished, summarySeen bool
-	geminiFinished                      bool
-	geminiUsageRaw                      any
+	streamComplete, usageReady          bool
 	capture                             bool
 	expectedChoices                     int64
 	finishedChoices                     map[int64]bool
@@ -122,20 +121,25 @@ type Observer struct {
 }
 
 func NewObserver(operation string, sse bool) *Observer {
-	o := &Observer{facts: Facts{UsageState: "missing"}, success: true, sse: sse, cumulative: Usage{InputTokens: -1, OutputTokens: -1}}
+	o := &Observer{format: protocol.ForOperation(operation), facts: Facts{UsageState: "missing"}, success: true, sse: sse, cumulative: Usage{InputTokens: -1, OutputTokens: -1}}
 	switch operation {
 	case "responses-ws":
 		o.Classify = webSocketDisposition
-	case "chat_completion", "chat_completions", "open_ai_chat_completions", "chat", "/v1/chat/completions":
+	case "chat_completions", "open_ai_chat_completions", "chat", "/v1/chat/completions":
 		o.format = chat
+	case "open_ai_images", "images", "/v1/images/generations", "/v1/images/edits":
+		o.format = images
+	case "messages", "/v1/messages":
+		o.format = anthropic
+	case "gemini":
+		o.format = gemini
+	}
+	if o.format == "" {
+		o.format = responses
+	}
+	if o.format == chat {
 		o.expectedChoices = 1
 		o.json.chat = true
-	case "images_generation", "images_edit", "open_ai_images", "images", "/v1/images/generations", "/v1/images/edits":
-		o.format = images
-	case "anthropic_messages", "messages", "/v1/messages":
-		o.format = anthropic
-	case "gemini_generate_content", "gemini":
-		o.format = gemini
 	}
 	return o
 }
@@ -270,10 +274,10 @@ func (o *Observer) Finish() Facts {
 		if o.facts.ChatFinished && o.facts.Terminal == "" && !o.facts.Malformed {
 			o.facts.Terminal = "completed"
 		}
-		if o.format == gemini && o.geminiFinished && o.facts.Terminal == "" && !o.facts.Malformed {
+		if o.streamComplete && o.facts.Terminal == "" && !o.facts.Malformed {
 			o.facts.Terminal = "completed"
-			if o.geminiUsageRaw != nil {
-				o.recordUsage(o.geminiUsageRaw, true)
+			if o.usageReady {
+				o.facts.UsageState = "final"
 			}
 		}
 	} else if o.json.bad || !o.json.done {
@@ -287,9 +291,6 @@ func (o *Observer) Finish() Facts {
 		}
 	} else {
 		o.facts.Events++
-		if o.format == images && o.json.dataCount > 0 {
-			o.facts.ImageCount = o.json.dataCount
-		}
 		o.observe(o.json.root, "", false, false)
 	}
 	if !o.success {
@@ -475,9 +476,30 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		return
 	}
 	o.facts.ProtocolEvent = true
-	output := generated(m, cmp.Or(kind, eventName))
-	o.facts.Output = o.facts.Output || output
 	disposition := o.disposition(m, response, kind, eventName)
+	output := generated(m, cmp.Or(kind, eventName))
+	switch o.format {
+	case gemini:
+		candidates := mediaFrom(m, "candidates")
+		output = candidates.output
+		o.facts.ImageCount += candidates.images
+		o.streamComplete = o.streamComplete || candidates.finished || geminiBlocked(m)
+	case images:
+		if !o.sse {
+			o.facts.ImageCount = mediaFrom(m, "data").images
+		}
+	case responses:
+		// Only the terminal output contains the results. Partial previews and
+		// output_item.done can refer to the same image.
+		if disposition == Complete {
+			if response != nil {
+				o.facts.ImageCount = mediaFrom(response, "output").images
+			} else {
+				o.facts.ImageCount = mediaFrom(m, "output").images
+			}
+		}
+	}
+	o.facts.Output = o.facts.Output || output
 	if o.sse && o.Classify != nil && disposition == Ignore && !output {
 		return
 	}
@@ -498,9 +520,6 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		return
 	}
 	o.observeTier(m, response, message)
-	if o.format == images && (kind == "image_generation.completed" || kind == "image_edit.completed") {
-		o.facts.ImageCount++
-	}
 	for _, src := range []object{m, response, message} {
 		if d := parseDurationSeconds(src["duration"]); d != "" {
 			o.facts.DurationSeconds = d
@@ -522,9 +541,6 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		if disposition == Complete && !o.chatComplete() {
 			disposition = Ignore
 		}
-	}
-	if o.format == gemini && geminiFinished(m) {
-		o.geminiFinished = true
 	}
 	switch disposition {
 	case Metadata:
@@ -579,13 +595,24 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		if !ok {
 			value, ok = m["usage_metadata"]
 		}
-		if ok {
+		if ok && value != nil {
 			o.captureUsage(value)
-			if value != nil {
-				o.geminiUsageRaw = value
+			o.recordUsage(value, terminal)
+		} else if output {
+			// Metadata is cumulative, not a delta. A later output chunk needs
+			// a covering snapshot; a metadata-free stop marker does not.
+			o.usageReady = false
+		}
+		return
+	}
+	if o.format == images && o.sse {
+		if (kind == "image_generation.completed" || kind == "image_edit.completed") && hasText(m["b64_json"]) {
+			o.facts.ImageCount++
+			o.streamComplete = true
+			o.usageReady = false
+			if value := m["usage"]; value != nil {
+				o.captureUsage(value)
 				o.recordUsage(value, terminal)
-			} else {
-				o.recordUsage(nil, terminal)
 			}
 		}
 		return

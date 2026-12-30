@@ -1,8 +1,9 @@
 import { NO_PROXY } from "./credential-helpers";
+import { ProxyImpact } from "./credential-fields";
 import { useProviders } from "../api";
 import type { ProviderView } from "@/api/types";
 import { useParams } from "react-router";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { FileJson, Pencil, RotateCcw, Trash2, Upload, WandSparkles } from "lucide-react";
 import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
@@ -93,6 +94,8 @@ function ImportForm({
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [bulkProxyId, setBulkProxyId] = useState(NO_PROXY);
+  const bulkProxyFieldId = useId();
+  const proxyImpactId = useId();
   const [importing, setImporting] = useState(false);
   const [sourceDirty, setSourceDirty] = useState(false);
   const { navigationGuard } = useConfigurationDraft(
@@ -105,14 +108,14 @@ function ImportForm({
     () => (proxiesQuery.data ?? []).filter((proxy) => proxy.enabled),
     [proxiesQuery.data],
   );
-  const mappedImportedProxyIds = useMemo(
-    () => new Set(importedProxies.map((proxy) => proxy.existing_proxy_id).filter(Boolean)),
-    [importedProxies],
-  );
-  const validProxyIds = useMemo(
-    () => new Set([...enabledProxies.map((proxy) => proxy.id), ...mappedImportedProxyIds]),
-    [enabledProxies, mappedImportedProxyIds],
-  );
+  const validProxyIds = useMemo(() => {
+    const ids = new Set(importedProxies.map((proxy) => proxy.existing_proxy_id).filter(Boolean));
+    for (const proxy of proxiesQuery.data ?? []) {
+      if (proxy.enabled) ids.add(proxy.id);
+      else ids.delete(proxy.id);
+    }
+    return ids;
+  }, [importedProxies, proxiesQuery.data]);
   const selected = credentials.filter((credential) => credential.selected);
   const ready = selected.filter(
     (credential) => credentialErrors(credential, validProxyIds).length === 0,
@@ -276,6 +279,7 @@ function ImportForm({
         provider_data: target.provider_data,
         label: target.label.trim(),
         enabled: target.enabled,
+        session_identity_mapping_enabled: target.session_identity_mapping_enabled,
         proxy_id: target.proxy_id || null,
         quota_threshold_percent: Number(target.quota_threshold_percent),
         access_token: target.access_token.trim(),
@@ -493,18 +497,21 @@ function ImportForm({
           <Card>
             <CardHeader>
               <CardTitle>{t("2. Review credentials")}</CardTitle>
+              <CardDescription id={proxyImpactId}>
+                <ProxyImpact />
+              </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               <div className="flex flex-wrap items-end gap-3">
                 <Field className="min-w-56">
-                  <FieldLabel>{t("Bulk proxy assignment")}</FieldLabel>
+                  <FieldLabel htmlFor={bulkProxyFieldId}>{t("Bulk proxy assignment")}</FieldLabel>
                   <Select value={bulkProxyId} onValueChange={setBulkProxyId}>
-                    <SelectTrigger>
+                    <SelectTrigger id={bulkProxyFieldId} aria-describedby={proxyImpactId}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectGroup>
-                        <SelectItem value={NO_PROXY}>{t("Direct")}</SelectItem>
+                        <SelectItem value={NO_PROXY}>{t("No proxy selected")}</SelectItem>
                         {enabledProxies.map((proxy) => (
                           <SelectItem key={proxy.id} value={proxy.id}>
                             {proxy.name}
@@ -611,7 +618,7 @@ function ImportForm({
                     },
                     {
                       key: "proxy",
-                      header: t("Proxy"),
+                      header: t("Outbound proxy"),
                       className: "min-w-56 align-top",
                       render: (credential) => (
                         <Select
@@ -623,6 +630,7 @@ function ImportForm({
                           }
                         >
                           <SelectTrigger
+                            aria-describedby={proxyImpactId}
                             aria-label={t("Proxy for {label}", {
                               label: credential.label,
                             })}
@@ -631,7 +639,7 @@ function ImportForm({
                           </SelectTrigger>
                           <SelectContent>
                             <SelectGroup>
-                              <SelectItem value={NO_PROXY}>{t("Direct")}</SelectItem>
+                              <SelectItem value={NO_PROXY}>{t("No proxy selected")}</SelectItem>
                               {enabledProxies.map((proxy) => (
                                 <SelectItem key={proxy.id} value={proxy.id}>
                                   {proxy.name}
