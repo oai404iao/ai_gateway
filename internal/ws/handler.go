@@ -17,6 +17,7 @@ import (
 
 type Route struct {
 	ID, Model, Provider, Credential, ClientModel string
+	MappedSessionID                              string
 	SessionDigest                                [32]byte
 	FormatWindow                                 int64
 }

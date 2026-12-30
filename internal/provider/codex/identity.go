@@ -32,6 +32,7 @@ func (Provider) UsesSessionSeed(client clientinfo.Client) bool {
 type identity struct {
 	derived                                     bool
 	mapped                                      bool
+	mappedCacheKey                              bool
 	installation, session, thread, turn, window string
 	settings                                    Settings
 }
@@ -67,6 +68,7 @@ func newIdentity(in provider.Input, s Settings) (identity, error) {
 	i.installation = opaque("ai-gateway-codex-installation", cred[:])
 	i.derived = (Provider{}).UsesSessionSeed(in.Client)
 	i.mapped = in.MappedSessionID != ""
+	i.mappedCacheKey = in.MappedCacheKey
 	if i.derived {
 		if i.mapped {
 			i.session = in.MappedSessionID
@@ -86,12 +88,17 @@ func newIdentity(in provider.Input, s Settings) (identity, error) {
 	i.thread = bounded(in.Headers.Get("Thread-Id"))
 	switch {
 	case i.session == "" && i.thread == "":
-		seed := append(turn[:], turn[:]...)
-		if in.Affinity != nil && !strings.HasPrefix(in.Operation, "images_") {
-			seed = in.Affinity[:]
+		if i.mapped {
+			i.session = in.MappedSessionID
+			i.thread = in.MappedSessionID
+		} else {
+			seed := append(turn[:], turn[:]...)
+			if in.Affinity != nil && !strings.HasPrefix(in.Operation, "images_") {
+				seed = in.Affinity[:]
+			}
+			i.session = opaque("codex-session", seed)
+			i.thread = opaque("codex-thread", seed)
 		}
-		i.session = opaque("codex-session", seed)
-		i.thread = opaque("codex-thread", seed)
 	case i.session == "":
 		i.session = i.thread
 	case i.thread == "":
@@ -164,7 +171,7 @@ func (i identity) normalize(m, header map[string]any, ws bool) error {
 		return provider.ErrInvalid
 	}
 	nested := parseTurn(text(client, turnHeader))
-	if !i.mapped || text(m, "prompt_cache_key") == "" {
+	if !i.mappedCacheKey || text(m, "prompt_cache_key") == "" {
 		i.set(m, "prompt_cache_key", i.session)
 	}
 	if i.derived {

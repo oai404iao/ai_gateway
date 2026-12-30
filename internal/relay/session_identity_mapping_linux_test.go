@@ -14,7 +14,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/billing"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/transform"
 )
 
 func TestCodexSessionIdentityMappingHTTPAndWS(t *testing.T) {
@@ -355,5 +357,349 @@ func TestSessionIdentityMappingFailClosedOnDBError(t *testing.T) {
 	}
 	if hitUpstream {
 		t.Fatal("upstream was contacted despite session identity mapping DB error")
+	}
+
+	// Verify P3-1: logged error_code must be session_identity_mapping_unavailable, not upstream_http_error.
+	var errCode, errSummary string
+	err = svc.DB.QueryRowContext(ctx, `SELECT coalesce(error_code,''), coalesce(error_summary,'') FROM request_logs ORDER BY started_at DESC LIMIT 1`).Scan(&errCode, &errSummary)
+	check(t, err)
+	if errCode != "session_identity_mapping_unavailable" {
+		t.Fatalf("logged error_code = %q, want session_identity_mapping_unavailable (summary=%q)", errCode, errSummary)
+	}
+	if strings.Contains(errSummary, "upstream returned HTTP") {
+		t.Fatalf("logged error_summary misleadingly blames upstream: %q", errSummary)
+	}
+}
+
+func TestSessionIdentityMappingDoesNotChangePricing(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		ev, _ := json.Marshal(map[string]any{
+			"type": "response.completed",
+			"response": map[string]any{
+				"id":     "resp_price_1",
+				"status": "completed",
+				"usage":  map[string]any{"input_tokens": 1000, "output_tokens": 1000, "total_tokens": 2000},
+			},
+		})
+		_, _ = w.Write([]byte("event: response.completed\ndata: " + string(ev) + "\n\n"))
+	}))
+	defer mock.Close()
+
+	run := func(mappingEnabled bool) string {
+		svc, url := oauthRelayFixture(t, ctx, mock.URL+"/api", "codex", `{"account_id":"mock-account"}`, false, func(snap *routing.Snapshot) {
+			pol, err := billing.ParseAdvanced([]byte(`{
+				"request_multipliers": [{
+					"json_pointer": "/prompt_cache_key",
+					"value": "shared",
+					"multiplier": 0.5
+				}]
+			}`))
+			check(t, err)
+			for _, r := range snap.Routes {
+				r.Policy = pol
+				for _, c := range r.Candidates {
+					c.SessionIdentityMappingEnabled = mappingEnabled
+				}
+			}
+		})
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"model":"client-model","stream":true,"prompt_cache_key":"shared","input":[]}`))
+		check(t, err)
+		req.Header.Set("Authorization", "Bearer local-parity-only")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Session-Id", "shared")
+		resp, err := http.DefaultClient.Do(req)
+		check(t, err)
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("mapping=%v status=%d", mappingEnabled, resp.StatusCode)
+		}
+		svc.Close()
+		var cost string
+		err = svc.DB.QueryRowContext(ctx, `SELECT coalesce(cost_amount,'') FROM request_settlements LIMIT 1`).Scan(&cost)
+		check(t, err)
+		return cost
+	}
+
+	costOff := run(false)
+	costOn := run(true)
+	if costOff == "" || costOff != costOn {
+		t.Fatalf("identity mapping changed billed cost: off=%q on=%q", costOff, costOn)
+	}
+}
+
+func TestCodexPreservesMappedCacheKeyWithoutSessionAndBodyOnlyNativeCodex(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	var mu sync.Mutex
+	var gotHeaders []http.Header
+	var gotBodies []map[string]any
+
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var b map[string]any
+		_ = json.Unmarshal(raw, &b)
+		mu.Lock()
+		gotHeaders = append(gotHeaders, r.Header.Clone())
+		gotBodies = append(gotBodies, b)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"))
+	}))
+	defer mock.Close()
+
+	_, url := oauthRelayFixture(t, ctx, mock.URL+"/api", "codex", `{"account_id":"mock-account"}`, false, func(snap *routing.Snapshot) {
+		for _, r := range snap.Routes {
+			for _, c := range r.Candidates {
+				c.SessionIdentityMappingEnabled = true
+			}
+		}
+	})
+
+	// P1-2: Pi without Session-Id, distinct prompt_cache_key values must remain distinct upstream.
+	for _, key := range []string{"cache-A", "cache-B"} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"model":"client-model","stream":true,"prompt_cache_key":"`+key+`","input":[]}`))
+		check(t, err)
+		req.Header.Set("Authorization", "Bearer local-parity-only")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "pi/1.0")
+		resp, err := http.DefaultClient.Do(req)
+		check(t, err)
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("Pi cache %s status=%d", key, resp.StatusCode)
+		}
+	}
+
+	mu.Lock()
+	pckA, _ := gotBodies[0]["prompt_cache_key"].(string)
+	pckB, _ := gotBodies[1]["prompt_cache_key"].(string)
+	mu.Unlock()
+	if pckA == "" || pckB == "" || pckA == "cache-A" || pckB == "cache-B" || pckA == pckB {
+		t.Fatalf("expected distinct mapped prompt_cache_key values, got A=%q B=%q", pckA, pckB)
+	}
+
+	// Boundary 2: native Codex with body-only client_metadata.session_id must get stable Session-Id/Thread-Id across requests.
+	for range 2 {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"model":"client-model","stream":true,"client_metadata":{"session_id":"body-only-sess"},"input":[]}`))
+		check(t, err)
+		req.Header.Set("Authorization", "Bearer local-parity-only")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "codex_cli_rs/0.118.0")
+		req.Header.Set("Originator", "codex_cli_rs")
+		resp, err := http.DefaultClient.Do(req)
+		check(t, err)
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("native body-only status=%d", resp.StatusCode)
+		}
+	}
+
+	mu.Lock()
+	h2, h3 := gotHeaders[2], gotHeaders[3]
+	mu.Unlock()
+	if h2.Get("Session-Id") == "" || h2.Get("Session-Id") == "body-only-sess" || h2.Get("Session-Id") != h3.Get("Session-Id") {
+		t.Fatalf("expected stable mapped Session-Id for body-only native Codex, got %q vs %q", h2.Get("Session-Id"), h3.Get("Session-Id"))
+	}
+	if h2.Get("Thread-Id") != h2.Get("Session-Id") || h3.Get("Thread-Id") != h3.Get("Session-Id") {
+		t.Fatalf("expected Thread-Id to match Session-Id, got %q/%q and %q/%q", h2.Get("Thread-Id"), h2.Get("Session-Id"), h3.Get("Thread-Id"), h3.Get("Session-Id"))
+	}
+}
+
+func TestGeneralHeaderRenameAndHistoryRestoreAndWSResume(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+
+	var mu sync.Mutex
+	var gotHTTPHeaders http.Header
+	var wsTurn int
+
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			for {
+				_, data, err := c.Read(r.Context())
+				if err != nil {
+					return
+				}
+				var reqObj map[string]any
+				_ = json.Unmarshal(data, &reqObj)
+				mu.Lock()
+				wsTurn++
+				respID := "resp_gen_" + string(rune('0'+wsTurn))
+				mu.Unlock()
+				for _, f := range []map[string]any{
+					{"type": "response.created", "response": map[string]any{"id": respID}},
+					{"type": "response.completed", "response": map[string]any{"id": respID, "status": "completed", "usage": map[string]any{"input_tokens": 1, "output_tokens": 1}}},
+				} {
+					b, _ := json.Marshal(f)
+					if err := c.Write(r.Context(), websocket.MessageText, b); err != nil {
+						return
+					}
+				}
+			}
+		}
+
+		raw, _ := io.ReadAll(r.Body)
+		var reqObj map[string]any
+		_ = json.Unmarshal(raw, &reqObj)
+		mu.Lock()
+		gotHTTPHeaders = r.Header.Clone()
+		mu.Unlock()
+
+		cm, _ := reqObj["client_metadata"].(map[string]any)
+		mappedTurn, _ := cm["turn_id"].(string)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		ev, _ := json.Marshal(map[string]any{
+			"type": "response.completed",
+			"response": map[string]any{
+				"id":     "resp_gen_http",
+				"status": "completed",
+				"usage":  map[string]any{"input_tokens": 2, "output_tokens": 2},
+				"output": []any{
+					map[string]any{
+						"id": "msg_1",
+						"internal_chat_message_metadata_passthrough": map[string]any{
+							"turn_id": mappedTurn,
+						},
+					},
+				},
+			},
+		})
+		_, _ = w.Write([]byte("event: response.completed\ndata: " + string(ev) + "\n\n"))
+	}))
+	defer mock.Close()
+
+	plan, err := transform.CompileOperation("responses", []byte(`{
+		"version": 1,
+		"api_format": "open_ai_responses",
+		"request_headers": {"rename": {"Session-Id": "X-Partner-Session"}}
+	}`), nil)
+	check(t, err)
+
+	svc, url := oauthRelayFixture(t, ctx, mock.URL+"/api", "codex", `{"account_id":"mock-account"}`, true, func(snap *routing.Snapshot) {
+		for _, r := range snap.Routes {
+			for _, c := range r.Candidates {
+				c.Provider = "general"
+				c.Auth = "bearer"
+				c.Secret = "sk-general-test"
+				c.SessionIdentityMappingEnabled = true
+				if r.Operation == "responses" {
+					c.Plan = plan
+				} else {
+					c.UpstreamSessionHeader = "Session-Id"
+				}
+			}
+		}
+	})
+
+	// P1-3 Case 1 + P2-3: General header rename maps before rename, and SSE restores turn_id.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"model":"client-model","stream":true,"prompt_cache_key":"shared","client_metadata":{"turn_id":"orig-turn-1"},"input":[]}`))
+	check(t, err)
+	req.Header.Set("Authorization", "Bearer local-parity-only")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Session-Id", "shared")
+	req.Header.Set("X-Client-Request-Id", "shared")
+	resp, err := http.DefaultClient.Do(req)
+	check(t, err)
+	respBytes, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("general HTTP status=%d body=%s", resp.StatusCode, respBytes)
+	}
+	mu.Lock()
+	partner := gotHTTPHeaders.Get("X-Partner-Session")
+	clientReq := gotHTTPHeaders.Get("X-Client-Request-Id")
+	mu.Unlock()
+	if partner == "" || partner == "shared" || partner != clientReq {
+		t.Fatalf("renamed header leaked or mismatched: X-Partner-Session=%q X-Client-Request-Id=%q", partner, clientReq)
+	}
+	if !strings.Contains(string(respBytes), `"turn_id":"orig-turn-1"`) {
+		t.Fatalf("General SSE response did not restore turn_id: %s", respBytes)
+	}
+
+	// P2-1 + P2-2: General WS resume with UpstreamSessionHeader + transient DB failure preserves continuation.
+	wsURL := "ws" + strings.TrimPrefix(url, "http")
+	wsConn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{
+			"Authorization": {"Bearer local-parity-only"},
+			"User-Agent":    {"codex_cli_rs/0.118.0"},
+			"Originator":    {"codex_cli_rs"},
+		},
+	})
+	check(t, err)
+	defer wsConn.CloseNow()
+
+	// Turn 1: session only in body.
+	check(t, wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"client-model","client_metadata":{"session_id":"ws-body-sess"},"input":[]}`)))
+	var respID1 string
+	for {
+		_, data, err := wsConn.Read(ctx)
+		check(t, err)
+		var ev map[string]any
+		_ = json.Unmarshal(data, &ev)
+		if ev["type"] == "response.completed" {
+			respID1, _ = ev["response"].(map[string]any)["id"].(string)
+			break
+		}
+	}
+	if respID1 == "" {
+		t.Fatal("missing respID1")
+	}
+
+	// P2-2: Simulate temporary DB failure on turn 2, expect 503 session_identity_mapping_unavailable and preserved continuation.
+	_, err = svc.DB.ExecContext(ctx, `ALTER TABLE credential_identity_mappings RENAME TO credential_identity_mappings_bak`)
+	check(t, err)
+	check(t, wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"client-model","previous_response_id":"`+respID1+`","prompt_cache_key":"new-key-trigger-db","input":[]}`)))
+	_, errFrame, err := wsConn.Read(ctx)
+	check(t, err)
+	if !strings.Contains(string(errFrame), "session_identity_mapping_unavailable") {
+		t.Fatalf("expected session_identity_mapping_unavailable, got %s", errFrame)
+	}
+
+	// Recover DB and reconnect to retry turn 2 without repeating session_id -> P2-1 + P2-2 must succeed (not 404).
+	_, err = svc.DB.ExecContext(ctx, `ALTER TABLE credential_identity_mappings_bak RENAME TO credential_identity_mappings`)
+	check(t, err)
+	wsConn2, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{
+			"Authorization": {"Bearer local-parity-only"},
+			"User-Agent":    {"codex_cli_rs/0.118.0"},
+			"Originator":    {"codex_cli_rs"},
+		},
+	})
+	check(t, err)
+	defer wsConn2.CloseNow()
+	check(t, wsConn2.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"client-model","previous_response_id":"`+respID1+`","input":[]}`)))
+	var completed2 bool
+	for {
+		_, data, err := wsConn2.Read(ctx)
+		check(t, err)
+		if strings.Contains(string(data), `"response.completed"`) {
+			completed2 = true
+			break
+		}
+		if strings.Contains(string(data), `"error"`) {
+			t.Fatalf("WS resume failed after DB recovery: %s", data)
+		}
+	}
+	if !completed2 {
+		t.Fatal("turn 2 did not complete")
 	}
 }

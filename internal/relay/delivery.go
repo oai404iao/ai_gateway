@@ -336,7 +336,7 @@ func (q *attempt) responsePresentation(ctx context.Context, writer streamWriter,
 	jsonLike := writer.sse || media == "application/json" || strings.HasSuffix(media, "+json")
 	strip := success && (q.ev.Operation == "responses" || q.ev.Operation == "web_search") && jsonLike
 	transform := writer.sse && q.candidate.Plan.HasEvents()
-	restore := success && q.identityMap != nil && q.candidate.Provider == "codex" && jsonLike
+	restore := success && q.identityMap != nil && q.ev.Operation == "responses" && jsonLike
 	if !strip && !transform && !restore {
 		return nil
 	}
