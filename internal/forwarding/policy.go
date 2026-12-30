@@ -13,11 +13,13 @@ import (
 type Settings struct {
 	Hosts []string `json:"api_hosts"`
 	Sync  struct {
-		URL      string `json:"api_url"`
-		Timeout  int    `json:"request_timeout_seconds"`
-		Size     int    `json:"max_response_bytes"`
-		Metadata int    `json:"max_model_metadata_bytes"`
-		Limit    int    `json:"max_selections"`
+		URL        string `json:"api_url"`
+		VercelURL  string `json:"vercel_api_url"`
+		LiteLLMURL string `json:"litellm_api_url"`
+		Timeout    int    `json:"request_timeout_seconds"`
+		Size       int    `json:"max_response_bytes"`
+		Metadata   int    `json:"max_model_metadata_bytes"`
+		Limit      int    `json:"max_selections"`
 	} `json:"models_sync"`
 	Test        ProbeSchedule   `json:"scheduled_testing"`
 	Disable     DisablePolicy   `json:"automatic_disable"`
@@ -84,10 +86,31 @@ func (s ProbeSchedule) Enabled() bool { return s.Mode == "global" || s.Mode == "
 
 func Defaults() string { return defaults }
 
+func backfillSyncURLs(v object) {
+	sync, ok := v["models_sync"].(object)
+	if !ok {
+		return
+	}
+	dSync, _ := shape["models_sync"].(object)
+	for _, k := range []string{"vercel_api_url", "litellm_api_url"} {
+		if _, exists := sync[k]; !exists {
+			sync[k] = dSync[k]
+		}
+	}
+}
+
 func Parse(raw []byte) (Settings, object, error) {
 	var cfg Settings
 	var v object
-	if !utf8.Valid(raw) || json.Unmarshal(raw, &v) != nil || !valid(v) || json.Unmarshal(raw, &cfg) != nil || !cfg.Test.Valid() {
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &v) != nil {
+		return Settings{}, nil, errors.New("invalid forwarding policy")
+	}
+	backfillSyncURLs(v)
+	if !valid(v) {
+		return Settings{}, nil, errors.New("invalid forwarding policy")
+	}
+	marshaled, mErr := json.Marshal(v)
+	if mErr != nil || json.Unmarshal(marshaled, &cfg) != nil || !cfg.Test.Valid() {
 		return Settings{}, nil, errors.New("invalid forwarding policy")
 	}
 	var err error

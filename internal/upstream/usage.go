@@ -131,3 +131,18 @@ func (o *Observer) recordUsage(value any, terminal bool) {
 		f.UsageState = "final"
 	}
 }
+
+func parseDurationSeconds(v any) string {
+	n, ok := v.(json.Number)
+	if !ok {
+		return ""
+	}
+	s := n.String()
+	if s == "" || s[0] == '-' {
+		return ""
+	}
+	if f, err := n.Float64(); err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+		return ""
+	}
+	return s
+}

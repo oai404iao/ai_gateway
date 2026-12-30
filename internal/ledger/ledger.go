@@ -44,11 +44,11 @@ func (e Event) FactColumns() (string, []any) {
 	} else {
 		r.args = append(r.args, nil, nil, nil, nil, nil)
 	}
-	r.columns += ",currency,price_unit_tokens,price_effective_at,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price"
+	r.columns += ",currency,price_unit_tokens,price_effective_at,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,billing_mode,flat_unit_price,billable_units"
 	if p := e.Price; p != nil {
-		r.args = append(r.args, p.Currency, p.UnitTokens, timestamp(p.EffectiveAt), p.InputUnitPrice, p.CachedInputUnitPrice, p.CacheWriteUnitPrice, p.OutputUnitPrice)
+		r.args = append(r.args, p.Currency, p.UnitTokens, timestamp(p.EffectiveAt), p.InputUnitPrice, p.CachedInputUnitPrice, p.CacheWriteUnitPrice, p.OutputUnitPrice, p.BillingMode, p.FlatUnitPrice, nullable(e.BillableUnits))
 	} else {
-		r.args = append(r.args, nil, nil, nil, nil, nil, nil, nil)
+		r.args = append(r.args, nil, nil, nil, nil, nil, nil, nil, nil, nil, nullable(e.BillableUnits))
 	}
 	r.columns += ",upstream_credential_id"
 	r.args = append(r.args, nullable(e.UpstreamCredentialID))

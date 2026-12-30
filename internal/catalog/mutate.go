@@ -137,7 +137,7 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 	if err != nil {
 		return errInvalid
 	}
-	p := billing.Price{Input: in.Input.String(), Cached: in.Cached.String(), CacheWrite: in.CacheWrite.String(), Output: in.Output.String(), Unit: in.Unit}
+	p := billing.Price{Mode: in.Mode, FlatUnitPrice: in.FlatUnit.String(), Input: in.Input.String(), Cached: in.Cached.String(), CacheWrite: in.CacheWrite.String(), Output: in.Output.String(), Unit: in.Unit}
 	if err = policy.ValidatePrice(p, "1"); err != nil {
 		return errInvalid
 	}
@@ -158,11 +158,11 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 	} else if old.ID == "" {
 		payload = "{}"
 	}
-	args := []any{in.Source, in.Name, in.Provider, *in.Enabled, p.Unit, p.Input, p.Cached, p.CacheWrite, p.Output, effective, string(in.Advanced), payload, id}
-	q := `INSERT INTO models(source_model_id,display_name,provider_name,enabled,price_unit_tokens,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,price_effective_at,advanced_billing,source_payload,id)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
+	args := []any{in.Source, in.Name, in.Provider, *in.Enabled, p.Mode, p.FlatUnitPrice, p.Unit, p.Input, p.Cached, p.CacheWrite, p.Output, effective, string(in.Advanced), payload, id}
+	q := `INSERT INTO models(source_model_id,display_name,provider_name,enabled,billing_mode,flat_unit_price,price_unit_tokens,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,price_effective_at,advanced_billing,source_payload,id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`
 	if old.ID != "" {
-		q = `UPDATE models SET source_model_id=$1,display_name=$2,provider_name=$3,enabled=$4,price_unit_tokens=$5,input_unit_price=$6,cached_input_unit_price=$7,cache_write_unit_price=$8,output_unit_price=$9,price_effective_at=$10,advanced_billing=$11,source_payload=COALESCE($12,source_payload),updated_at=` + now + ` WHERE id=$13 AND deleted_at IS NULL`
+		q = `UPDATE models SET source_model_id=$1,display_name=$2,provider_name=$3,enabled=$4,billing_mode=$5,flat_unit_price=$6,price_unit_tokens=$7,input_unit_price=$8,cached_input_unit_price=$9,cache_write_unit_price=$10,output_unit_price=$11,price_effective_at=$12,advanced_billing=$13,source_payload=COALESCE($14,source_payload),updated_at=` + now + ` WHERE id=$15 AND deleted_at IS NULL`
 	}
 	_, err = tx.ExecContext(ctx, q, args...)
 	return err

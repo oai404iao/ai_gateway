@@ -23,6 +23,8 @@ type Facts struct {
 	TerminalFrame     string          `json:"terminal_frame,omitempty"`
 	RawUsage          json.RawMessage `json:"raw_usage,omitempty"`
 	Usage             *Usage          `json:"usage,omitempty"`
+	ImageCount        int64           `json:"image_count,omitempty"`
+	DurationSeconds   string          `json:"duration_seconds,omitempty"`
 	Model             string          `json:"model,omitempty"`
 	ServiceTier       string          `json:"service_tier,omitempty"`
 	Terminal          string          `json:"terminal,omitempty"`
@@ -274,6 +276,9 @@ func (o *Observer) Finish() Facts {
 		}
 	} else {
 		o.facts.Events++
+		if o.format == images && o.json.dataCount > 0 {
+			o.facts.ImageCount = o.json.dataCount
+		}
 		o.observe(o.json.root, "", false, false)
 	}
 	if !o.success {
@@ -467,6 +472,25 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		return
 	}
 	o.observeTier(m, response, message)
+	if o.format == images && (kind == "image_generation.completed" || kind == "image_edit.completed") {
+		o.facts.ImageCount++
+	}
+	for _, src := range []object{m, response, message} {
+		if d := parseDurationSeconds(src["duration"]); d != "" {
+			o.facts.DurationSeconds = d
+			break
+		}
+		if u, ok := src["usage"].(object); ok {
+			if d := parseDurationSeconds(u["seconds"]); d != "" {
+				o.facts.DurationSeconds = d
+				break
+			}
+			if d := parseDurationSeconds(u["audio_duration_seconds"]); d != "" {
+				o.facts.DurationSeconds = d
+				break
+			}
+		}
+	}
 	if o.format == chat && (disposition == Complete || o.sse && disposition == Ignore) {
 		o.observeChoices(m)
 		if disposition == Complete && !o.chatComplete() {

@@ -155,14 +155,14 @@ type model struct {
 	DeletedBy *string         `json:"deleted_by,omitempty"`
 }
 
-const selectModel = `SELECT id,source_model_id,display_name,provider_name,enabled,price_unit_tokens,
+const selectModel = `SELECT id,source_model_id,display_name,provider_name,enabled,price_unit_tokens,billing_mode,CAST(flat_unit_price AS TEXT),
  CAST(input_unit_price AS TEXT),CAST(cached_input_unit_price AS TEXT),CAST(cache_write_unit_price AS TEXT),CAST(output_unit_price AS TEXT),
  price_effective_at,advanced_billing,last_synced_at,created_at,updated_at,deleted_at,deleted_by FROM models`
 
 func scan(row interface{ Scan(...any) error }) (model, error) {
 	var m model
 	var raw []byte
-	err := row.Scan(&m.ID, &m.Source, &m.Name, &m.Provider, &m.Enabled, &m.Unit, &m.Input, &m.Cached, &m.CacheWrite, &m.Output, &m.Effective, &raw, &m.Synced, &m.Created, &m.Updated, &m.Deleted, &m.DeletedBy)
+	err := row.Scan(&m.ID, &m.Source, &m.Name, &m.Provider, &m.Enabled, &m.Unit, &m.Mode, &m.FlatUnitPrice, &m.Input, &m.Cached, &m.CacheWrite, &m.Output, &m.Effective, &raw, &m.Synced, &m.Created, &m.Updated, &m.Deleted, &m.DeletedBy)
 	if err != nil {
 		return model{}, err
 	}
@@ -171,7 +171,7 @@ func scan(row interface{ Scan(...any) error }) (model, error) {
 	if err != nil {
 		return model{}, err
 	}
-	for _, p := range []*string{&m.Input, &m.Cached, &m.CacheWrite, &m.Output} {
+	for _, p := range []*string{&m.FlatUnitPrice, &m.Input, &m.Cached, &m.CacheWrite, &m.Output} {
 		if *p == "0.000000000000" {
 			*p = "0"
 		}
@@ -227,6 +227,8 @@ type modelInput struct {
 	Name       string          `json:"display_name"`
 	Provider   *string         `json:"provider_name"`
 	Enabled    *bool           `json:"enabled"`
+	Mode       string          `json:"billing_mode"`
+	FlatUnit   json.Number     `json:"flat_unit_price"`
 	Unit       int64           `json:"price_unit_tokens"`
 	Input      json.Number     `json:"input_unit_price"`
 	Cached     json.Number     `json:"cached_input_unit_price"`
@@ -256,7 +258,14 @@ func (in *modelInput) decode(raw []byte) error {
 	if in.Payload != nil && in.Payload[0] != '{' {
 		return errInvalid
 	}
-	for _, field := range []*json.Number{&in.Input, &in.Cached, &in.CacheWrite, &in.Output} {
+	in.Mode = billing.NormalizeMode(in.Mode)
+	if !billing.ValidMode(in.Mode) {
+		return errInvalid
+	}
+	if in.FlatUnit == "" {
+		in.FlatUnit = "0"
+	}
+	for _, field := range []*json.Number{&in.FlatUnit, &in.Input, &in.Cached, &in.CacheWrite, &in.Output} {
 		s := field.String()
 		if strings.Contains(s, ".") {
 			s = strings.TrimRight(strings.TrimRight(s, "0"), ".")

@@ -2175,12 +2175,26 @@ export interface components {
             image_edit_body_bytes: number;
             image_edit_file_bytes: number;
         };
+        /** @enum {string} */
+        BillingMode: "token" | "per_image" | "per_second" | "per_request";
+        /** @enum {string} */
+        ModelSyncSource: "models.dev" | "vercel" | "litellm";
         SystemModelsSyncSettings: {
             /**
              * Format: uri
-             * @description HTTPS catalog URL without credentials, fragments or surrounding whitespace.
+             * @description HTTPS models.dev catalog URL without credentials, fragments or surrounding whitespace.
              */
             api_url: string;
+            /**
+             * Format: uri
+             * @description HTTPS Vercel AI Gateway catalog URL without credentials, fragments or surrounding whitespace.
+             */
+            vercel_api_url: string;
+            /**
+             * Format: uri
+             * @description HTTPS LiteLLM catalog URL without credentials, fragments or surrounding whitespace.
+             */
+            litellm_api_url: string;
             request_timeout_seconds: number;
             max_response_bytes: number;
             max_model_metadata_bytes: number;
@@ -2809,6 +2823,8 @@ export interface components {
             display_name: string;
             provider_name: string | null;
             enabled: boolean;
+            billing_mode?: components["schemas"]["BillingMode"];
+            flat_unit_price?: components["schemas"]["Decimal"];
             price_unit_tokens: number;
             input_unit_price: components["schemas"]["Decimal"];
             cached_input_unit_price: components["schemas"]["Decimal"];
@@ -3769,6 +3785,7 @@ export interface components {
             reason: string | null;
         };
         ModelSyncPreview: {
+            source?: components["schemas"]["ModelSyncSource"];
             fetched_at: components["schemas"]["DateTime"];
             models: components["schemas"]["ModelSyncPreviewModel"][];
             excluded_missing_prices: number;
@@ -3778,10 +3795,13 @@ export interface components {
         /** @description Opaque version token. Return the token from the selected preview row unchanged. */
         ModelSyncPreviewToken: string;
         ModelSyncPreviewModel: {
+            source?: components["schemas"]["ModelSyncSource"];
             provider_id: string;
             provider_name: string;
             model_id: string;
             display_name: string;
+            billing_mode?: components["schemas"]["BillingMode"];
+            flat_unit_price?: components["schemas"]["Decimal"];
             input_unit_price: components["schemas"]["Decimal"];
             cached_input_unit_price: components["schemas"]["Decimal"];
             cache_write_unit_price: components["schemas"]["Decimal"];
@@ -3995,6 +4015,8 @@ export interface components {
             display_name: string;
             provider_name?: string | null;
             enabled: boolean;
+            billing_mode?: components["schemas"]["BillingMode"];
+            flat_unit_price?: components["schemas"]["Decimal"];
             price_unit_tokens: number;
             input_unit_price: components["schemas"]["Decimal"];
             cached_input_unit_price: components["schemas"]["Decimal"];
@@ -4230,9 +4252,11 @@ export interface components {
             enabled: boolean;
         };
         ModelSyncPreviewRequest: {
+            source?: components["schemas"]["ModelSyncSource"];
             provider_ids?: string[];
         };
         ModelImportRequest: {
+            source?: components["schemas"]["ModelSyncSource"];
             selections: components["schemas"]["ModelSyncSelection"][];
         };
         ModelSyncSelection: {

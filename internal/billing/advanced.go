@@ -389,13 +389,15 @@ func (a Advanced) Effective(p Price, input int64, at time.Time, body []byte, exe
 	if input < 0 {
 		return Price{}, false, errPolicy
 	}
-	for i := len(a.tiers) - 1; i >= 0; i-- {
-		t := a.tiers[i]
-		if t.Threshold > input {
-			continue
+	if NormalizeMode(p.Mode) == ModeToken {
+		for i := len(a.tiers) - 1; i >= 0; i-- {
+			t := a.tiers[i]
+			if t.Threshold > input {
+				continue
+			}
+			p = t.apply(p)
+			break
 		}
-		p = t.apply(p)
-		break
 	}
 	channel, err := parse(channelMultiplier)
 	if err != nil {

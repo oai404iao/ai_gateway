@@ -93,6 +93,7 @@ describe("CatalogPage", () => {
 
     await waitFor(() => {
       expect(applied).toEqual({
+        source: "models.dev",
         selections: [
           { provider_id: "openai", model_id: model.model_id, preview_token: model.preview_token },
         ],
@@ -153,6 +154,7 @@ describe("CatalogPage", () => {
     await waitFor(() =>
       expect(applied).toEqual(
         [model, changed].map((row) => ({
+          source: "models.dev",
           selections: [
             {
               provider_id: row.provider_id,
@@ -163,5 +165,47 @@ describe("CatalogPage", () => {
         })),
       ),
     );
+  });
+
+  it("switches sync source and displays non-token billing modes", async () => {
+    seedAuthenticatedSession();
+    const previewRequests: unknown[] = [];
+    const imageModel: ModelSyncPreviewModel = {
+      ...model,
+      source: "litellm",
+      provider_id: "openai",
+      provider_name: "OpenAI",
+      model_id: "openai/gpt-image-1",
+      display_name: "GPT Image 1",
+      billing_mode: "per_image",
+      flat_unit_price: "0.04",
+      input_unit_price: "0",
+      cached_input_unit_price: "0",
+      cache_write_unit_price: "0",
+      output_unit_price: "0",
+      action: "import",
+      preview_token: "c".repeat(64),
+    };
+    server.use(
+      http.post("/console/v1/catalog/models/sync/preview", async ({ request }) => {
+        previewRequests.push(await request.json());
+        return previewResponse(imageModel);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <AppProviders>
+        <CatalogPage />
+      </AppProviders>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "LiteLLM" }));
+    await user.click(screen.getByRole("button", { name: "Fetch preview" }));
+
+    expect(await screen.findByText("GPT Image 1")).toBeInTheDocument();
+    expect(screen.getByText("Per image")).toBeInTheDocument();
+    expect(screen.getByText("USD / image")).toBeInTheDocument();
+    expect(previewRequests).toEqual([{ source: "litellm", provider_ids: [] }]);
   });
 });

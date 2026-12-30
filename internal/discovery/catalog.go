@@ -28,6 +28,7 @@ var ErrUpstream = errors.New("model request failed")
 
 type object = map[string]any
 type selection struct {
+	Source   string `json:"source"`
 	Provider string `json:"provider_id"`
 	Model    string `json:"model_id"`
 	Token    string `json:"preview_token"`
@@ -213,65 +214,18 @@ type catalog struct {
 	missing, invalid, large int
 }
 
-func fetch(ctx context.Context, cfg config, ids []string, tr http.RoundTripper) (catalog, error) {
-	c := catalog{offers: map[key]offer{}}
+func fetch(ctx context.Context, cfg config, source string, ids []string, tr http.RoundTripper) (catalog, error) {
+	adapter, ok := resolveAdapter(source)
+	if !ok {
+		return catalog{}, ErrInvalid
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Sync.Timeout)*time.Second)
 	defer cancel()
-	raw, err := get(ctx, tr, cfg.Sync.URL, http.Header{"Accept": {"application/json"}}, cfg.Sync.Size)
-	var doc object
-	if err != nil || !decode(raw, &doc) || doc == nil {
-		return c, ErrUpstream
+	raw, err := get(ctx, tr, adapter.url(cfg), http.Header{"Accept": {"application/json"}}, cfg.Sync.Size)
+	if err != nil {
+		return catalog{}, ErrUpstream
 	}
-	selected := map[string]bool{}
-	for _, id := range ids {
-		selected[id] = true
-	}
-	for _, name := range slices.Sorted(maps.Keys(doc)) {
-		provider := nested(doc, name)
-		id := text(provider, "id", name)
-		if len(ids) > 0 && !selected[id] {
-			continue
-		}
-		label := text(provider, "name", id)
-		models := nested(provider, "models")
-		for _, k := range slices.Sorted(maps.Keys(models)) {
-			m := nested(models, k)
-			model := text(m, "id", k)
-			display := text(m, "name", model)
-			key := key{id, model}
-			if id == "" || len(id) > 200 || label == "" || len(label) > 200 || model == "" || len(model) > 300 || display == "" || len(display) > 300 || m == nil || c.offers[key].fields != nil {
-				c.invalid++
-				continue
-			}
-			cost := nested(m, "cost")
-			if cost["input"] == nil || cost["output"] == nil {
-				c.missing++
-				continue
-			}
-			p := prices(cost)
-			if p == nil {
-				c.invalid++
-				continue
-			}
-			a := advanced(m, p)
-			if a == nil {
-				c.invalid++
-				continue
-			}
-			payload := object{"source": "models.dev", "provider_id": id, "provider_name": label, "model": m}
-			if len(encode(payload)) > cfg.Sync.Metadata {
-				c.large++
-				continue
-			}
-			p["model_id"] = model
-			p["display_name"] = display
-			p["provider_id"] = id
-			p["provider_name"] = label
-			p["advanced_billing"] = a
-			c.offers[key] = offer{p, payload}
-		}
-	}
-	return c, nil
+	return adapter.parse(raw, ids, cfg.Sync.Metadata)
 }
 
 func ResolveNew(ctx context.Context, db *sql.DB, raw json.RawMessage) (json.RawMessage, error) {
@@ -283,7 +237,7 @@ func ResolveNew(ctx context.Context, db *sql.DB, raw json.RawMessage) (json.RawM
 	if err != nil {
 		return nil, err
 	}
-	c, err := fetch(ctx, cfg, []string{v.Provider}, catalogTransport)
+	c, err := fetch(ctx, cfg, v.Source, []string{v.Provider}, catalogTransport)
 	if err != nil {
 		return nil, err
 	}
@@ -294,6 +248,7 @@ func ResolveNew(ctx context.Context, db *sql.DB, raw json.RawMessage) (json.RawM
 	p := o.fields
 	delete(p, "model_id")
 	delete(p, "provider_id")
+	delete(p, "source")
 	p["source_model_id"] = v.Model
 	p["enabled"] = true
 	p["price_unit_tokens"] = 1000000

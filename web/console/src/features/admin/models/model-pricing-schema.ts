@@ -234,6 +234,8 @@ export function serializeClientCapabilities(
 
 export function pricingFormForModel(model: ControlPlaneModel): PricingForm {
   return {
+    billing_mode: model.billing_mode ?? "token",
+    flat_unit_price: model.flat_unit_price ?? "0",
     price_unit_tokens: model.price_unit_tokens,
     input_unit_price: model.input_unit_price,
     cached_input_unit_price: model.cached_input_unit_price,
@@ -348,6 +350,8 @@ const timeWindowSchema = z.object({
 
 export const schema = z
   .object({
+    billing_mode: z.enum(["token", "per_image", "per_second", "per_request"]),
+    flat_unit_price: decimalSchema,
     price_unit_tokens: z
       .number({ error: "Price unit tokens must be a positive integer." })
       .int("Price unit tokens must be a positive integer.")
@@ -450,6 +454,8 @@ export const emptyClientCapabilities: ClientCapabilitiesForm = {
 };
 
 export const empty: PricingForm = {
+  billing_mode: "token",
+  flat_unit_price: "0",
   price_unit_tokens: 1_000_000,
   input_unit_price: "0",
   cached_input_unit_price: "0",

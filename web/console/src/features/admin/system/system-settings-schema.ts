@@ -226,15 +226,15 @@ const diagnosticsSchema = z.object({
     .max(3_650, "Retention days must be between 1 and 3650 days."),
 });
 
-const modelsSyncSchema = z.object({
-  api_url: z
+function catalogApiUrlSchema(name: string) {
+  return z
     .string()
     .refine(
       (value) => value === value.trim(),
-      "Catalog API URL cannot have leading or trailing whitespace.",
+      `${name} cannot have leading or trailing whitespace.`,
     )
-    .min(1, "Catalog API URL is required.")
-    .max(2048, "Catalog API URL must be at most 2048 characters.")
+    .min(1, `${name} is required.`)
+    .max(2048, `${name} must be at most 2048 characters.`)
     .refine((value) => {
       try {
         const url = new URL(value);
@@ -249,7 +249,13 @@ const modelsSyncSchema = z.object({
       } catch {
         return false;
       }
-    }, "Catalog API URL must be a valid HTTPS URL without credentials or fragments."),
+    }, `${name} must be a valid HTTPS URL without credentials or fragments.`);
+}
+
+const modelsSyncSchema = z.object({
+  api_url: catalogApiUrlSchema("Catalog API URL"),
+  vercel_api_url: catalogApiUrlSchema("Vercel AI Gateway API URL"),
+  litellm_api_url: catalogApiUrlSchema("LiteLLM API URL"),
   request_timeout_seconds: requiredPositiveInteger()
     .min(1, "Request timeout must be between 1 and 300 seconds.")
     .max(300, "Request timeout must be between 1 and 300 seconds."),

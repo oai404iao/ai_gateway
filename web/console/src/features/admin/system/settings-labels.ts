@@ -37,6 +37,8 @@ export const settingsLabels = {
   "diagnostics.stream_tail_bytes": "Stream tail buffer size (bytes)",
   "diagnostics.retention_days": "Retention days",
   "models_sync.api_url": "Catalog API URL",
+  "models_sync.vercel_api_url": "Vercel AI Gateway API URL",
+  "models_sync.litellm_api_url": "LiteLLM API URL",
   "models_sync.request_timeout_seconds": "Request timeout (seconds)",
   "models_sync.max_response_bytes": "Max response size (bytes)",
   "models_sync.max_model_metadata_bytes": "Max model metadata size (bytes)",

@@ -667,6 +667,9 @@ export const SYSTEM_SETTINGS: SystemSettings = {
   },
   models_sync: {
     api_url: "https://models.dev/api.json",
+    vercel_api_url: "https://ai-gateway.vercel.sh/v1/models",
+    litellm_api_url:
+      "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
     request_timeout_seconds: 15,
     max_response_bytes: 10_485_760,
     max_model_metadata_bytes: 65_536,

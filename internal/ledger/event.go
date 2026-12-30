@@ -26,6 +26,7 @@ type Event struct {
 	Usage                                                                 *Usage
 	Price                                                                 *Price
 	PeakPricing                                                           bool
+	BillableUnits                                                         string `json:",omitempty"`
 	BillableAmount                                                        string
 	UpstreamOutcome                                                       string `json:",omitempty"`
 	DeliveryOutcome                                                       string `json:",omitempty"`
@@ -48,6 +49,7 @@ type Usage struct {
 
 type Price struct {
 	Currency, InputUnitPrice, CachedInputUnitPrice, CacheWriteUnitPrice, OutputUnitPrice string
+	BillingMode, FlatUnitPrice                                                           string
 	UnitTokens                                                                           int64
 	EffectiveAt                                                                          time.Time
 }
@@ -120,12 +122,26 @@ func (e *Event) normalize() error {
 	if e.BillingVersion != billingVersion {
 		return errors.New("unsupported billing version")
 	}
+	if e.BillableUnits != "" {
+		n, err := decimal(e.BillableUnits, 6)
+		if err != nil || strings.HasPrefix(n, "-") {
+			return errors.New("ledger: invalid billable units")
+		}
+		e.BillableUnits = n
+	}
 	if e.Price != nil {
 		p := *e.Price
 		if p.EffectiveAt.IsZero() {
 			return errors.New("ledger: missing price effective time")
 		}
-		for _, v := range []*string{&p.InputUnitPrice, &p.CachedInputUnitPrice, &p.CacheWriteUnitPrice, &p.OutputUnitPrice} {
+		p.BillingMode = billing.NormalizeMode(p.BillingMode)
+		if !billing.ValidMode(p.BillingMode) {
+			return errors.New("ledger: invalid billing mode")
+		}
+		if p.FlatUnitPrice == "" {
+			p.FlatUnitPrice = "0"
+		}
+		for _, v := range []*string{&p.FlatUnitPrice, &p.InputUnitPrice, &p.CachedInputUnitPrice, &p.CacheWriteUnitPrice, &p.OutputUnitPrice} {
 			n, err := decimal(*v, 12)
 			if err != nil {
 				return err
@@ -169,29 +185,45 @@ func (e *Event) measure() error {
 	default:
 		return errors.New("ledger: invalid outcome")
 	}
+	var usage billing.Usage
 	switch e.UsageState {
 	case "missing", "invalid":
 		e.Usage = nil
-		return nil
 	case "final", "partial":
+		u := e.Usage
+		if u == nil {
+			return errors.New("ledger: missing usage counters")
+		}
+		usage = billing.Usage{Input: u.InputTokens, Cached: u.CachedInputTokens, CacheWrite: u.CacheWriteTokens, Output: u.OutputTokens, Reasoning: u.ReasoningTokens}
+		if usage.Validate() != nil {
+			e.Usage = nil
+			e.UsageState = "invalid"
+		}
 	default:
 		return errors.New("ledger: invalid usage state")
 	}
-	u := e.Usage
-	if u == nil {
-		return errors.New("ledger: missing usage counters")
-	}
-	usage := billing.Usage{Input: u.InputTokens, Cached: u.CachedInputTokens, CacheWrite: u.CacheWriteTokens, Output: u.OutputTokens, Reasoning: u.ReasoningTokens}
-	if usage.Validate() != nil {
-		e.Usage = nil
-		e.UsageState = "invalid"
-		return nil
-	}
 	p := e.Price
-	if e.UsageState != "final" || p == nil || e.ModelID == "" || e.Outcome == "rejected" {
+	if p == nil || e.ModelID == "" || e.Outcome == "rejected" {
 		return nil
+	}
+	mode := billing.NormalizeMode(p.BillingMode)
+	if mode == billing.ModeToken {
+		if e.UsageState != "final" {
+			return nil
+		}
+	} else {
+		units := e.BillableUnits
+		if mode == billing.ModePerRequest && units == "" {
+			units = "1"
+			e.BillableUnits = "1"
+		}
+		if units == "" {
+			return nil
+		}
+		usage.BillableUnits = units
 	}
 	price := billing.Price{
+		Mode: mode, FlatUnitPrice: p.FlatUnitPrice,
 		Input: p.InputUnitPrice, Cached: p.CachedInputUnitPrice, CacheWrite: p.CacheWriteUnitPrice,
 		Output: p.OutputUnitPrice, Unit: p.UnitTokens,
 	}
