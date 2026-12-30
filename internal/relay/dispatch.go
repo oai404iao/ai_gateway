@@ -142,8 +142,11 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 	if provider.UsesSessionSeed(p, in.Client) {
 		in.SessionSeed = new(scope.Seed(uuid.MustParse(c.Channel)))
 	}
-	if in.Transform(p, c.Plan, c.UpstreamUserAgent) != nil {
+	if in.PrepareTransform(p, c.Plan) != nil {
 		return nil, invalid
+	}
+	if q.in.edit == nil {
+		q.out = in.Body
 	}
 	if c.Credential != "" && c.SessionIdentityMappingEnabled {
 		rewritten, mapping, err := sessionmap.RewriteRequest(ctx, sessionmap.NewStore(s.DB), c.Credential, in.Operation, in.Headers, in.Body, q.in.client.SessionID)
@@ -152,10 +155,19 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		}
 		in.Body = rewritten
 		q.identityMap = mapping
-		if mapped := mapping.Session(q.in.client.SessionID); mapped != "" {
+		in.MappedCacheKey = mapping.MappedCacheKey()
+		mapped := mapping.Session(q.in.client.SessionID)
+		if mapped == "" {
+			mapped = q.resumedMappedSessionID
+		}
+		if mapped != "" {
 			in.MappedSessionID = mapped
 			scope.MappedSessionID = mapped
+			q.mappedSessionID = mapped
 		}
+	}
+	if in.ApplyRequestHeaders(c.Plan, c.UpstreamUserAgent) != nil {
+		return nil, invalid
 	}
 	if in.Operation == "responses-ws" {
 		in.Affinity = ws.SessionSeed(ctx)
@@ -171,8 +183,7 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		in.NewEditFile = q.in.edit.NewOutput
 		h.Set("Content-Type", t)
 	} else {
-		q.out = in.Body
-		checked, err := policy.Parse(in.Operation, q.out, h)
+		checked, err := policy.Parse(in.Operation, in.Body, h)
 		modelOK := checked.Model == c.Model || (in.Operation == "gemini_generate_content" && checked.Model == "")
 		streamOK := checked.Stream == q.in.Stream || in.Operation == "gemini_generate_content"
 		if err != nil || !modelOK || !streamOK || checked.Tier != q.in.Tier || checked.Previous != q.in.Previous {

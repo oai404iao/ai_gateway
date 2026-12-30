@@ -5393,7 +5393,6 @@ components:
           minimum: 1
           maximum: 100
           default: 95
-        session_identity_mapping_enabled: { type: boolean }
 
     OAuthStartInput:
       allOf:
@@ -5435,6 +5434,7 @@ components:
             enabled:
               type: boolean
               default: true
+            session_identity_mapping_enabled: { type: boolean }
             id_token:
               type: string
               minLength: 1

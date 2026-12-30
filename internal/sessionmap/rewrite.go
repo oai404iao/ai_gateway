@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	turnMetadataHeader = "x-codex-turn-metadata"
-	windowIDHeader     = "x-codex-window-id"
-	passthroughKey     = "internal_chat_message_metadata_passthrough"
-	guardianPrefix     = "guardian:"
+	turnMetadataHeader    = "x-codex-turn-metadata"
+	windowIDHeader        = "x-codex-window-id"
+	clientRequestIDHeader = "x-client-request-id"
+	passthroughKey        = "internal_chat_message_metadata_passthrough"
+	guardianPrefix        = "guardian:"
 )
 
 var headerIdentityTypes = map[string]Type{
@@ -24,7 +25,6 @@ var headerIdentityTypes = map[string]Type{
 	"x-session-id":                  TypeSession,
 	"thread-id":                     TypeSession,
 	"thread_id":                     TypeSession,
-	"x-client-request-id":           TypeSession,
 	"x-session-affinity":            TypeSession,
 	"x-claude-code-session-id":      TypeSession,
 	"x-opencode-session-id":         TypeSession,
@@ -62,14 +62,19 @@ var clientMetaFieldTypes = map[string]Type{
 }
 
 type Mapping struct {
-	credentialID string
-	store        *Store
-	forward      map[Key]string
+	credentialID   string
+	store          *Store
+	forward        map[Key]string
+	mappedCacheKey bool
 
 	mu           sync.RWMutex
 	reverseTurn  map[string]string
 	reverseMiss  map[string]bool
 	hasTurnCount int
+}
+
+func (m *Mapping) MappedCacheKey() bool {
+	return m != nil && m.mappedCacheKey
 }
 
 func (m *Mapping) Session(clientID string) string {
@@ -213,6 +218,7 @@ func RewriteRequest(
 	// Collect from headers.
 	type parsedTurnHeader struct {
 		key string
+		idx int
 		obj map[string]any
 	}
 	var turnHeaders []parsedTurnHeader
@@ -233,10 +239,10 @@ func RewriteRequest(
 				col.addWindow(v)
 			}
 		case turnMetadataHeader:
-			if len(vals) == 1 {
-				if obj, valid := parseJSONObject(vals[0]); valid {
+			for i, v := range vals {
+				if obj, valid := parseJSONObject(v); valid {
 					col.addTurnMeta(obj)
-					turnHeaders = append(turnHeaders, parsedTurnHeader{key: k, obj: obj})
+					turnHeaders = append(turnHeaders, parsedTurnHeader{key: k, idx: i, obj: obj})
 				}
 			}
 		}
@@ -327,6 +333,18 @@ func RewriteRequest(
 			headers[k] = next
 			continue
 		}
+		if lower == clientRequestIDHeader {
+			next := make([]string, len(vals))
+			for i, v := range vals {
+				if mapped, ok := m.lookup(TypeSession, v); ok {
+					next[i] = mapped
+				} else {
+					next[i] = v
+				}
+			}
+			headers[k] = next
+			continue
+		}
 		if lower == windowIDHeader {
 			next := make([]string, len(vals))
 			for i, v := range vals {
@@ -337,7 +355,7 @@ func RewriteRequest(
 	}
 	for _, th := range turnHeaders {
 		if m.rewriteTurnMeta(th.obj) {
-			headers.Set(th.key, asciiJSON(th.obj))
+			headers[th.key][th.idx] = asciiJSON(th.obj)
 		}
 	}
 
@@ -345,9 +363,12 @@ func RewriteRequest(
 	if bodyObj != nil {
 		changed := false
 		if pck, ok := bodyObj["prompt_cache_key"].(string); ok {
-			if next := m.rewriteCacheKey(pck); next != pck {
-				bodyObj["prompt_cache_key"] = next
-				changed = true
+			if next, mapped := m.rewriteCacheKey(pck); mapped {
+				m.mappedCacheKey = true
+				if next != pck {
+					bodyObj["prompt_cache_key"] = next
+					changed = true
+				}
 			}
 		}
 		if operation == "web_search" {
@@ -405,18 +426,18 @@ func (m *Mapping) rewriteWindow(raw string) string {
 	return mapped
 }
 
-func (m *Mapping) rewriteCacheKey(raw string) string {
+func (m *Mapping) rewriteCacheKey(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if after, ok := strings.CutPrefix(trimmed, guardianPrefix); ok {
 		if mapped, ok := m.lookup(TypeSession, after); ok {
-			return guardianPrefix + mapped
+			return guardianPrefix + mapped, true
 		}
-		return raw
+		return raw, false
 	}
 	if mapped, ok := m.lookup(TypeSession, trimmed); ok {
-		return mapped
+		return mapped, true
 	}
-	return raw
+	return raw, false
 }
 
 func (m *Mapping) rewriteTurnMeta(obj map[string]any) bool {

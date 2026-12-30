@@ -353,3 +353,65 @@ func TestRewriteWebSearchAndFailClosed(t *testing.T) {
 		t.Fatalf("expected ErrUnavailable when DB closed, got %v", err)
 	}
 }
+
+func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) {
+	t.Parallel()
+	db, _, credA, _ := openTestDB(t)
+	s := sessionmap.NewStore(db)
+	ctx := t.Context()
+
+	// Duplicate X-Codex-Turn-Metadata headers must all be rewritten without leaking raw IDs.
+	rawTurn := `{"session_id":"sess-dup","thread_id":"sess-dup","turn_id":"turn-dup"}`
+	h := http.Header{
+		"X-Codex-Turn-Metadata": {rawTurn, rawTurn},
+	}
+	_, m, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", h, []byte(`{"model":"gpt-5"}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.MappedCacheKey() {
+		t.Fatal("MappedCacheKey should be false when prompt_cache_key is absent")
+	}
+	vals := h.Values("X-Codex-Turn-Metadata")
+	if len(vals) != 2 {
+		t.Fatalf("expected 2 turn metadata headers, got %d", len(vals))
+	}
+	for i, v := range vals {
+		if strings.Contains(v, "sess-dup") || strings.Contains(v, "turn-dup") {
+			t.Fatalf("header[%d] leaked raw identity: %s", i, v)
+		}
+	}
+	if vals[0] != vals[1] {
+		t.Fatalf("duplicate turn metadata headers diverged: %s vs %s", vals[0], vals[1])
+	}
+
+	// Standalone X-Client-Request-Id without any session must not persist a mapping row.
+	reqOnlyHeaders := http.Header{"X-Client-Request-Id": {"req-ephemeral-1"}}
+	_, _, err = sessionmap.RewriteRequest(ctx, s, credA, "responses", reqOnlyHeaders, []byte(`{"model":"gpt-5"}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reqOnlyHeaders.Get("X-Client-Request-Id") != "req-ephemeral-1" {
+		t.Fatalf("standalone X-Client-Request-Id should remain unchanged, got %q", reqOnlyHeaders.Get("X-Client-Request-Id"))
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM credential_identity_mappings WHERE client_identity='req-ephemeral-1'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("expected 0 DB rows for standalone X-Client-Request-Id, got %d", count)
+	}
+
+	// prompt_cache_key without Session-Id must set MappedCacheKey=true.
+	cacheOnlyBody := []byte(`{"model":"gpt-5","prompt_cache_key":"cache-only-1"}`)
+	outCache, cacheMap, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", http.Header{}, cacheOnlyBody, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cacheMap.MappedCacheKey() {
+		t.Fatal("MappedCacheKey should be true when prompt_cache_key is mapped")
+	}
+	if strings.Contains(string(outCache), "cache-only-1") {
+		t.Fatalf("prompt_cache_key was not rewritten: %s", outCache)
+	}
+}

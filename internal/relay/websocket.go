@@ -85,10 +85,15 @@ func (s *Service) websocket(snap *routing.Snapshot, req *request, r *http.Reques
 		*createSeed = req.session.digest
 	}
 	a, e := s.prepareWS(ctx, retry)
-	if e != nil && retry.denial == nil {
-		s.finish(retry.current, r)
-		req.release()
-		return a, e
+	if e != nil {
+		if preferred.ClientModel == req.in.Model && preferred.SessionDigest == req.real.digest {
+			req.wsDenial(e)
+		}
+		if retry.denial == nil {
+			s.finish(retry.current, r)
+			req.release()
+			return a, e
+		}
 	}
 	// Finish belongs to this create, even if a later dial selects another attempt.
 	a.Finish = func(result ws.Result) {
@@ -181,7 +186,7 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 	a.FilterClientMetadata = c.FilterClientMetadata
 	a.URL = req.URL.String()
 	a.Transform = c.Plan.EventJSON
-	if q.identityMap != nil && c.Provider == "codex" {
+	if q.identityMap != nil {
 		a.PostProcess = func(payload []byte) []byte {
 			return q.identityMap.RestoreResponseJSON(ctx, payload)
 		}
@@ -191,7 +196,7 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 		a.Observer.CaptureDiagnostics()
 	}
 	a.Session = routing.SessionFor(q.key, c.Candidate)
-	a.Route = ws.Route{ID: c.ID, Model: c.Model, Provider: c.Provider, Credential: c.Credential, ClientModel: q.in.Model, SessionDigest: q.real.digest}
+	a.Route = ws.Route{ID: c.ID, Model: c.Model, Provider: c.Provider, Credential: c.Credential, ClientModel: q.in.Model, MappedSessionID: q.mappedSessionID, SessionDigest: q.real.digest}
 	if q.real.apiKey == "" && (c.UpstreamSessionHeader != "" || provider.UsesSessionSeed(q.provider, q.in.client.Client)) {
 		a.Route.FormatWindow = q.window
 	}

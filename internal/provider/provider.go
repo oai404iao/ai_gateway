@@ -50,6 +50,7 @@ type Input struct {
 	SessionSeed                      *[32]byte
 	Affinity                         *[32]byte
 	MappedSessionID                  string
+	MappedCacheKey                   bool
 	Headers                          http.Header
 	Body                             []byte
 	Upload                           io.ReadCloser
@@ -61,6 +62,13 @@ var ErrUnavailable = errors.New("provider configuration unavailable")
 var ErrInvalid = errors.New("invalid provider request")
 
 func (in *Input) Transform(p Provider, plan *transform.Plan, upstreamUserAgent string) error {
+	if err := in.PrepareTransform(p, plan); err != nil {
+		return err
+	}
+	return in.ApplyRequestHeaders(plan, upstreamUserAgent)
+}
+
+func (in *Input) PrepareTransform(p Provider, plan *transform.Plan) error {
 	rules, ok := p.(MetadataPolicy)
 	if !ok && in.FilterClientMetadata {
 		return ErrInvalid
@@ -70,22 +78,28 @@ func (in *Input) Transform(p Provider, plan *transform.Plan, upstreamUserAgent s
 			return err
 		}
 	}
-	if err := plan.RequestHeaders(in.Headers); err != nil {
-		return err
-	}
-	if upstreamUserAgent != "" {
-		in.Headers.Set("User-Agent", upstreamUserAgent)
-	}
 	if in.Operation == "images_edit" {
 		return nil
 	}
-	in.Headers.Set("Content-Type", "application/json")
 	var err error
 	in.Body, err = plan.RequestJSON(in.Body)
 	if err == nil && ok {
 		in.Body, err = rules.FilterJSON(*in)
 	}
 	return err
+}
+
+func (in *Input) ApplyRequestHeaders(plan *transform.Plan, upstreamUserAgent string) error {
+	if err := plan.RequestHeaders(in.Headers); err != nil {
+		return err
+	}
+	if upstreamUserAgent != "" {
+		in.Headers.Set("User-Agent", upstreamUserAgent)
+	}
+	if in.Operation != "images_edit" {
+		in.Headers.Set("Content-Type", "application/json")
+	}
+	return nil
 }
 
 func (in Input) Request(ctx context.Context) (*http.Request, error) {

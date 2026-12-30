@@ -3270,7 +3270,6 @@ export interface components {
             proxy_id?: string | null;
             /** @default 95 */
             quota_threshold_percent: number;
-            session_identity_mapping_enabled?: boolean;
         };
         OAuthStartInput: components["schemas"]["OAuthCredentialSettings"];
         OAuthStartResponse: {
@@ -3297,6 +3296,7 @@ export interface components {
             };
             /** @default true */
             enabled: boolean;
+            session_identity_mapping_enabled?: boolean;
             /** @description Optional ID token. When omitted, identity claims are read from the access token. */
             id_token?: string;
             access_token: string;
