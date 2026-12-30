@@ -28,6 +28,8 @@ type projection struct {
 	scalar, counters         bool
 	errorFields              bool
 	chat, inChoices          bool
+	inData                   bool
+	dataCount                int64
 	overflowFields           *projection
 }
 
@@ -184,6 +186,9 @@ func (p *projection) push(b byte) {
 		}
 		p.expect = append(p.expect[:p.depth+1], b)
 	}
+	if p.inData && p.depth == 2 && (state == '[' || state == 'a') {
+		p.dataCount++
+	}
 	if p.inChoices && p.depth == 2 && (state == '[' || state == 'a') {
 		choices, _ := p.root["choices"].([]any)
 		if b != '{' || len(choices) >= maxChoices {
@@ -196,6 +201,12 @@ func (p *projection) push(b byte) {
 	}
 	if state == 'v' && p.current() != nil && p.captureDepth == 0 {
 		m := p.current()
+		if p.depth == 1 && p.field == "data" && b == '[' {
+			p.inData = true
+			p.dataCount = 0
+			p.depth++
+			return
+		}
 		if p.chat && p.depth == 1 && p.field == "choices" && b == '[' {
 			p.inChoices = true
 			m[p.field] = []any{}
@@ -239,14 +250,14 @@ func (p *projection) push(b byte) {
 			}
 		} else if p.counters {
 			switch p.field {
-			case "input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "cache_write_tokens", "cache_creation_tokens", "reasoning_tokens", "codex_rollout_budget_units", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "service_tier", "input_tokens_details", "output_tokens_details", "prompt_tokens_details", "completion_tokens_details":
+			case "input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "cache_write_tokens", "cache_creation_tokens", "reasoning_tokens", "codex_rollout_budget_units", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "service_tier", "seconds", "audio_duration_seconds", "input_tokens_details", "output_tokens_details", "prompt_tokens_details", "completion_tokens_details":
 				limit = 128
 			}
 		} else {
 			switch p.field {
 			case "usage":
 				limit = maxUsage
-			case "model", "service_tier", "type", "object", "status", "code", "message", "delta", "id", "incomplete_details", "usage_metadata", "end_turn":
+			case "model", "service_tier", "type", "object", "status", "code", "message", "delta", "id", "incomplete_details", "usage_metadata", "end_turn", "duration":
 				limit = 3602
 			case "error", "choices":
 				limit = 16384
@@ -290,6 +301,7 @@ func (p *projection) close() {
 	if p.depth == 1 {
 		p.envelope = nil
 		p.inChoices = false
+		p.inData = false
 	}
 }
 

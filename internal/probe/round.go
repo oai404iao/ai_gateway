@@ -151,7 +151,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
  g.id,a.base_url,coalesce(CAST(k.id AS TEXT),''),coalesce(k.kind,''),coalesce(k.header_name,''),coalesce(o.access_token,k.secret,''),k.allowed_base_urls,
  a.provider_kind,a.transport_kind,o.provider_data,ps.settings_value,coalesce(o.account_id,''),coalesce(o.user_id,''),coalesce(o.refresh_generation,0),
  p.id IS NOT NULL,coalesce(p.proxy_url,''),p.username,p.password,`+hosts+`,
- a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,m.id,m.price_unit_tokens,CAST(m.input_unit_price AS TEXT),CAST(m.cached_input_unit_price AS TEXT),CAST(m.cache_write_unit_price AS TEXT),CAST(m.output_unit_price AS TEXT),m.price_effective_at,m.advanced_billing,ch.allow_extra_credits,coalesce(k.quota_threshold_percent,0),coalesce(cast(k.revision as text),'')
+ a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,m.id,m.price_unit_tokens,m.billing_mode,CAST(m.flat_unit_price AS TEXT),CAST(m.input_unit_price AS TEXT),CAST(m.cached_input_unit_price AS TEXT),CAST(m.cache_write_unit_price AS TEXT),CAST(m.output_unit_price AS TEXT),m.price_effective_at,m.advanced_billing,ch.allow_extra_credits,coalesce(k.quota_threshold_percent,0),coalesce(cast(k.revision as text),'')
  FROM channel_capabilities c JOIN upstream_channels ch ON ch.id=c.channel_id JOIN routing_groups g ON g.id=ch.group_id JOIN upstream_accesses a ON a.id=ch.access_id JOIN models m ON m.id=c.test_pricing_model_id
  JOIN channel_identity_registry ci ON ci.id=c.id AND ci.capability_id=c.id JOIN group_identity_registry gi ON gi.id=g.id
  LEFT JOIN config_templates t ON t.id=c.config_template_id AND t.enabled LEFT JOIN upstream_credentials k ON k.id=ch.credential_id AND k.provider_kind=a.provider_kind AND k.enabled AND k.deleted_at IS NULL
@@ -165,7 +165,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 		&a.model, &a.op, &a.disabled, &compression, &a.multiplier, &override, &template,
 		&e.ChannelGroupID, &base, &e.UpstreamCredentialID, &kind, &header, &secret, &scope,
 		&source, &wire, &rawData, &settings, &account, &user, &generation, &proxied, &via.URL, &via.Username, &via.Password, &bypass,
-		&connect, &head, &idle, &e.ModelID, &a.price.Unit, &a.price.Input, &a.price.Cached,
+		&connect, &head, &idle, &e.ModelID, &a.price.Unit, &a.price.Mode, &a.price.FlatUnitPrice, &a.price.Input, &a.price.Cached,
 		&a.price.CacheWrite, &a.price.Output, &effective, &policy, &allow, &threshold, &revision,
 	)
 	if err != nil {

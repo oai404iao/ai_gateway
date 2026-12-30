@@ -276,7 +276,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		var proxy *string
 		var template []byte
 		var dial, head, idle sql.NullInt64
-		if e := row.Scan(&r.Rule, &r.Operation, &r.ModelID, &r.Model, &r.Currency, &r.Price.Unit, &r.Price.Input, &r.Price.Cached, &r.Price.CacheWrite, &r.Price.Output, &effective, &advanced, &c.Priority, &c.Strategy, &c.Weight, &c.Model, &c.ID, &c.Compression, &c.Multiplier, &c.Channel, &c.Group, &c.Revision, &c.Base, &c.Provider, &c.Transport, &settings, &c.Credential, &c.Auth, &c.Header, &c.Secret, &scope, &rawData, &expiry, &dial, &head, &idle, &proxy, &template, &overrides, &c.AllowExtraCredits, &c.quotaThreshold, &c.CredentialRevision, &c.Access, &c.OAuthAccount, &c.OAuthUser, &c.RefreshGeneration, &c.SessionIdentityMappingEnabled); e != nil {
+		if e := row.Scan(&r.Rule, &r.Operation, &r.ModelID, &r.Model, &r.Currency, &r.Price.Unit, &r.Price.Mode, &r.Price.FlatUnitPrice, &r.Price.Input, &r.Price.Cached, &r.Price.CacheWrite, &r.Price.Output, &effective, &advanced, &c.Priority, &c.Strategy, &c.Weight, &c.Model, &c.ID, &c.Compression, &c.Multiplier, &c.Channel, &c.Group, &c.Revision, &c.Base, &c.Provider, &c.Transport, &settings, &c.Credential, &c.Auth, &c.Header, &c.Secret, &scope, &rawData, &expiry, &dial, &head, &idle, &proxy, &template, &overrides, &c.AllowExtraCredits, &c.quotaThreshold, &c.CredentialRevision, &c.Access, &c.OAuthAccount, &c.OAuthUser, &c.RefreshGeneration, &c.SessionIdentityMappingEnabled); e != nil {
 			return e
 		}
 		c.ChannelPolicy = policies[c.Channel]
@@ -388,7 +388,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 	return nil
 }
 
-const routeSQL = `SELECT r.id,r.operation,m.id,m.source_model_id,m.currency,m.price_unit_tokens,
+const routeSQL = `SELECT r.id,r.operation,m.id,m.source_model_id,m.currency,m.price_unit_tokens,m.billing_mode,cast(m.flat_unit_price as text),
  cast(m.input_unit_price as text),cast(m.cached_input_unit_price as text),cast(m.cache_write_unit_price as text),cast(m.output_unit_price as text),m.price_effective_at,m.advanced_billing,
  t.priority,t.strategy,x.weight,x.upstream_model,c.id,c.request_compression,cast(c.billing_multiplier as text),ch.id,g.id,
  cast(ch.binding_revision as text)||':'||cast(c.revision as text)||':'||cast(a.revision as text)||':'||coalesce(cast(k.revision as text),''),a.base_url,a.provider_kind,a.transport_kind,ps.settings_value,
