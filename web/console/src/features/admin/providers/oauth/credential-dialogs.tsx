@@ -2,7 +2,7 @@ import { CredentialQuotaPanel } from "../quota/credential-quota";
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
-import type { ProviderView, OAuthCredentialUpdateInput } from "@/api/types";
+import type { ProviderView, OAuthCredentialUpdateInput, ProxyView } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
@@ -43,7 +43,7 @@ export interface ConnectOAuthDialogProps {
   onCallbackUrlChange: (value: string) => void;
   oauthSettings: CredentialSettingsState;
   onOauthSettingsChange: (patch: Partial<CredentialSettingsState>) => void;
-  proxies: Array<{ id: string; name: string }>;
+  proxies: ProxyView[];
   isPending: boolean;
   onBegin: () => void;
   onFinish: () => void;
@@ -143,7 +143,7 @@ export interface ImportTokensDialogProps {
   onOpenChange: (open: boolean) => void;
   importState: ImportState;
   onImportStateChange: (patch: Partial<ImportState>) => void;
-  proxies: Array<{ id: string; name: string }>;
+  proxies: ProxyView[];
   isPending: boolean;
   onImport: () => void;
 }
@@ -257,7 +257,7 @@ export function EditCredentialDialog({
   quota: boolean;
   credentialId: string | null;
   canReset: boolean;
-  proxies: Array<{ id: string; name: string }>;
+  proxies: ProxyView[];
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -387,6 +387,7 @@ export function EditCredentialDialog({
             </Field>
 
             <SettingsFields
+              editing
               quota={quota}
               state={state}
               onChange={(patch) => {

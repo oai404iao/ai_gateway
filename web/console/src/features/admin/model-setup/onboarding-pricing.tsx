@@ -1,5 +1,10 @@
 import { useState } from "react";
-import type { ControlPlaneModel, ModelInput, ModelSyncPreviewModel } from "@/api/types";
+import type {
+  ControlPlaneModel,
+  ModelInput,
+  ModelSyncPreviewModel,
+  ModelSyncSource,
+} from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { DecimalField } from "@/components/shared/decimal-field";
 import { ErrorAlert } from "@/components/shared/async-resource";
@@ -17,39 +22,50 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useModelSyncPreview } from "@/features/admin/api";
+import { CatalogSource } from "@/features/admin/catalog/catalog-source";
+import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
+import { BillingModeField } from "@/features/admin/models/billing-mode-field";
 import { modelLabel } from "@/features/admin/models/model-label";
-import { copyAdvancedBilling } from "@/features/admin/models/model-pricing-schema";
-import { formatPricingTokens } from "@/features/admin/models/pricing-tokens";
-import { isNonNegativeRustDecimal } from "@/lib/decimal";
-import { formatUsdAmount } from "@/lib/formatters";
-
 import {
-  existingSelection,
-  priceFields as rates,
-  type PricedSelection,
-  type Quote,
-  type Rates,
-} from "./onboarding-price";
+  basePriceSchema,
+  basePricesForModel,
+  copyAdvancedBilling,
+  formatUnitPrice,
+  isStoredPrice,
+  PRICE_FIELDS,
+} from "@/features/admin/models/model-pricing-schema";
+import { formatPricingTokens } from "@/features/admin/models/pricing-tokens";
+
+import { existingSelection, type PricedSelection, type Quote } from "./onboarding-price";
 
 export function PriceSummary({ quote }: { quote: Quote }) {
   const { t } = useI18n();
   const advanced = quote.advanced_billing;
+  const mode = normalizeBillingMode(quote.billing_mode);
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p className="text-sm font-medium">
-        {t("Base prices · {currency} / {tokens} tokens", {
-          currency: "USD",
-          tokens: formatPricingTokens(quote.price_unit_tokens),
-        })}
+        {mode === "token"
+          ? t("Base prices · {currency} / {tokens} tokens", {
+              currency: "USD",
+              tokens: formatPricingTokens(quote.price_unit_tokens),
+            })
+          : t("Base prices · {unit}", { unit: t(billingModeUnitLabel(mode)) })}
       </p>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {rates.map(([key, label]) => (
-          <div className="min-w-0" key={key}>
-            <dt className="text-xs text-muted-foreground">{t(label)}</dt>
-            <dd className="wrap-anywhere text-sm tabular-nums">{formatUsdAmount(quote[key])}</dd>
-          </div>
-        ))}
-      </dl>
+      {mode === "token" ? (
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {PRICE_FIELDS.map(({ key, label }) => (
+            <div className="min-w-0" key={key}>
+              <dt className="text-xs text-muted-foreground">{t(label)}</dt>
+              <dd className="wrap-anywhere text-sm tabular-nums">{formatUnitPrice(quote[key])}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="wrap-anywhere text-sm tabular-nums">
+          {formatUnitPrice(quote.flat_unit_price)}
+        </p>
+      )}
       {advanced &&
       (advanced.long_context_tiers.length ||
         advanced.service_tiers?.length ||
@@ -82,14 +98,29 @@ export function OnboardingPricing({
   const [catalog, setCatalog] = useState<{ row: ModelSyncPreviewModel; revision: number } | null>(
     null,
   );
-  const [values, setValues] = useState<Rates>({
+  const [values, setValues] = useState({
+    ...basePricesForModel(),
     input_unit_price: "",
     output_unit_price: "",
-    cached_input_unit_price: "0",
-    cache_write_unit_price: "0",
+    price_unit_tokens: "1000000",
   });
-  const [unit, setUnit] = useState("1000000");
   const [submitted, setSubmitted] = useState(false);
+  const manual =
+    values.billing_mode === "token"
+      ? { ...values, price_unit_tokens: Number(values.price_unit_tokens), flat_unit_price: "0" }
+      : {
+          ...basePricesForModel(undefined, values.billing_mode),
+          flat_unit_price: values.flat_unit_price,
+        };
+  function editPrices(change: Partial<typeof values>) {
+    setValues({ ...values, ...change });
+    onEdit();
+  }
+  function priceError(value: string) {
+    return submitted && !isStoredPrice(value)
+      ? t("Enter a non-negative decimal with at most 12 decimal places.")
+      : undefined;
+  }
   const id = name.trim();
   const local = models.find((model) => model.source_model_id === id);
   const catalogRow =
@@ -102,23 +133,18 @@ export function OnboardingPricing({
         ? catalogRow && { ...catalogRow, price_unit_tokens: 1000000 }
         : null);
   const complete =
-    id &&
-    (quote ||
-      (method === "manual" &&
-        rates.every(([key]) => isNonNegativeRustDecimal(values[key])) &&
-        Number.isSafeInteger(Number(unit)) &&
-        Number(unit) > 0));
+    id && (quote || (method === "manual" && basePriceSchema.safeParse(manual).success));
   function review() {
     setSubmitted(true);
     if (!complete) return;
     if (local) return onReview(existingSelection(local));
     if (method === "catalog" && catalogRow && quote) {
-      const { model_id, provider_id, preview_token } = catalogRow;
+      const { model_id, provider_id, preview_token, source } = catalogRow;
       return onReview({
         name: id,
         source: `${catalogRow.provider_name} · ${provider_id}`,
         quote,
-        model: { catalog: { model_id, provider_id, preview_token } },
+        model: { catalog: { model_id, provider_id, preview_token, source } },
       });
     }
     const template = method === "copy" ? copy : null;
@@ -127,13 +153,9 @@ export function OnboardingPricing({
       display_name: id,
       enabled: true,
       provider_name: template?.provider_name ?? null,
-      price_unit_tokens: template?.price_unit_tokens ?? Number(unit),
+      ...(template ? basePricesForModel(template) : manual),
       price_effective_at: new Date().toISOString(),
       advanced_billing: template?.advanced_billing,
-      input_unit_price: template?.input_unit_price ?? values.input_unit_price,
-      output_unit_price: template?.output_unit_price ?? values.output_unit_price,
-      cache_write_unit_price: template?.cache_write_unit_price ?? values.cache_write_unit_price,
-      cached_input_unit_price: template?.cached_input_unit_price ?? values.cached_input_unit_price,
     };
     onReview({
       name: id,
@@ -202,38 +224,49 @@ export function OnboardingPricing({
               </Field>
               {method === "manual" && (
                 <FieldGroup className="grid gap-4 sm:grid-cols-2">
-                  <Field className="sm:col-span-2">
-                    <FieldLabel htmlFor="onboard-unit">{t("Price unit tokens")}</FieldLabel>
-                    <Input
-                      id="onboard-unit"
-                      type="number"
-                      min="1"
-                      step="1"
-                      required
-                      value={unit}
-                      onChange={(e) => {
-                        setUnit(e.target.value);
-                        onEdit();
-                      }}
-                    />
-                  </Field>
-                  {rates.map(([key, label]) => (
+                  <BillingModeField
+                    value={values.billing_mode}
+                    onChange={(mode) => {
+                      setSubmitted(false);
+                      editPrices({ billing_mode: mode, flat_unit_price: "" });
+                    }}
+                  />
+                  {values.billing_mode === "token" ? (
+                    <>
+                      <Field className="sm:col-span-2">
+                        <FieldLabel htmlFor="onboard-unit">{t("Price unit tokens")}</FieldLabel>
+                        <Input
+                          id="onboard-unit"
+                          type="number"
+                          min="1"
+                          step="1"
+                          required
+                          value={values.price_unit_tokens}
+                          onChange={(e) => editPrices({ price_unit_tokens: e.target.value })}
+                        />
+                      </Field>
+                      {PRICE_FIELDS.map(({ key, label }) => (
+                        <DecimalField
+                          key={key}
+                          label={`${t(label)} (USD)`}
+                          value={values[key]}
+                          required
+                          error={priceError(values[key])}
+                          onChange={(value) => editPrices({ [key]: value })}
+                        />
+                      ))}
+                    </>
+                  ) : (
                     <DecimalField
-                      key={key}
-                      label={`${t(label)} (USD)`}
-                      value={values[key]}
+                      label={t("Flat unit price ({unit})", {
+                        unit: t(billingModeUnitLabel(values.billing_mode)),
+                      })}
+                      value={values.flat_unit_price}
                       required
-                      error={
-                        submitted && !isNonNegativeRustDecimal(values[key])
-                          ? t("Enter a non-negative decimal.")
-                          : undefined
-                      }
-                      onChange={(value) => {
-                        setValues({ ...values, [key]: value });
-                        onEdit();
-                      }}
+                      onChange={(value) => editPrices({ flat_unit_price: value })}
+                      error={priceError(values.flat_unit_price)}
                     />
-                  ))}
+                  )}
                 </FieldGroup>
               )}
               {method === "copy" && (
@@ -306,17 +339,27 @@ function CatalogChoice({
 }) {
   const { t } = useI18n();
   const preview = useModelSyncPreview();
+  const [source, setSource] = useState<ModelSyncSource>(selected?.source ?? "models.dev");
   const rows =
     preview.data?.models.filter((row) => row.model_id === name && row.action === "import") ?? [];
   return (
     <div className="flex flex-col items-start gap-3">
+      <CatalogSource
+        value={source}
+        disabled={preview.isPending}
+        onChange={(next) => {
+          setSource(next);
+          preview.reset();
+          onSelect(null);
+        }}
+      />
       <Button
         type="button"
         variant="outline"
         disabled={!name || preview.isPending}
         onClick={() => {
           onSelect(null);
-          preview.mutate({ provider_ids: [] });
+          preview.mutate({ source, provider_ids: [] });
         }}
       >
         {t("Find exact catalog model")}

@@ -149,22 +149,17 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		q.out = in.Body
 	}
 	if c.Credential != "" && c.SessionIdentityMappingEnabled {
-		rewritten, mapping, err := sessionmap.RewriteRequest(ctx, sessionmap.NewStore(s.DB), c.Credential, in.Operation, in.Headers, in.Body, q.in.client.SessionID)
+		rewritten, mapping, err := sessionmap.RewriteRequest(ctx, sessionmap.NewStore(s.DB), c.Credential, in.Operation, in.Headers, in.Body, sessionmap.RequestOptions{
+			SessionID: q.in.client.SessionID, Plan: c.Plan, Resume: q.resumed,
+		})
 		if err != nil {
 			return nil, problem("session_identity_mapping_unavailable")
 		}
 		in.Body = rewritten
 		q.identityMap = mapping
 		in.MappedCacheKey = mapping.MappedCacheKey()
-		mapped := mapping.Session(q.in.client.SessionID)
-		if mapped == "" {
-			mapped = q.resumedMappedSessionID
-		}
-		if mapped != "" {
-			in.MappedSessionID = mapped
-			scope.MappedSessionID = mapped
-			q.mappedSessionID = mapped
-		}
+		in.MappedSessionID = mapping.Handshake.SessionID
+		scope.MappedSessionID = mapping.Handshake.SessionID
 	}
 	if in.ApplyRequestHeaders(c.Plan, c.UpstreamUserAgent) != nil {
 		return nil, invalid

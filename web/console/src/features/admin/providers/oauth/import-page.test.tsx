@@ -64,6 +64,8 @@ describe("OAuthImportPage", () => {
     const credentials = ["codex", SUBSCRIPTION.id].map((provider_kind) => ({
       provider_kind,
       provider_data: { tenant: provider_kind },
+      proxy_key: "source-proxy",
+      session_identity_mapping_enabled: version === 4 ? provider_kind !== "codex" : undefined,
       account_id: null,
       user_id: null,
       id_token: `header.${btoa(JSON.stringify({ sub: "unverified-user", "https://api.openai.com/auth": { chatgpt_account_id: "unverified-account" } }))}.signature`,
@@ -71,12 +73,17 @@ describe("OAuthImportPage", () => {
       access_token: "access",
       refresh_token: "refresh",
     }));
+    const proxies = [{ proxy_key: "source-proxy", name: PROXY.name, proxy_url: PROXY.proxy_url }];
     fireEvent.change(await screen.findByLabelText("Credential JSON"), {
-      target: { value: JSON.stringify({ type, version, credentials }) },
+      target: { value: JSON.stringify({ type, version, credentials, proxies }) },
     });
     await user.click(screen.getByRole("button", { name: "Parse into drafts" }));
+    expect(
+      screen.getByRole("combobox", { name: "Bulk proxy assignment" }),
+    ).toHaveAccessibleDescription(/all linked channels.*existing credentials keep their proxy/i);
     await user.click(screen.getByRole("button", { name: "Validate and import selected" }));
     await waitFor(() => expect(submitted).toHaveLength(2));
+    expect(submitted.map((item) => item.proxy_id)).toEqual([PROXY.id, PROXY.id]);
     expect(
       submitted.map((item) => [
         item.provider_kind,
@@ -84,6 +91,7 @@ describe("OAuthImportPage", () => {
         item.label,
         item.account_id,
         item.user_id,
+        item.session_identity_mapping_enabled,
       ]),
     ).toEqual(
       credentials.map((item) => [
@@ -92,6 +100,7 @@ describe("OAuthImportPage", () => {
         item.label,
         item.account_id,
         item.user_id,
+        item.session_identity_mapping_enabled,
       ]),
     );
   });

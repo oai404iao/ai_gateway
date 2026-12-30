@@ -34,6 +34,7 @@ describe("ModelsPage", () => {
             price_unit_tokens: tokens,
             input_unit_price: "0.123",
             cached_input_unit_price: "0.000005",
+            cache_write_unit_price: "0.375",
             output_unit_price: "0.456",
           },
         ]),
@@ -44,6 +45,8 @@ describe("ModelsPage", () => {
     const row = await screen.findByRole("row", { name: /GPT-4o mini/ });
     expect(within(row).getByText(`USD / ${unit} tokens`)).toBeInTheDocument();
     expect(within(row).getByText(/0\.123/)).toBeInTheDocument();
+    expect(within(row).getByText(/cache read \/ cache write/)).toBeInTheDocument();
+    expect(within(row).getByText(/0\.375 \/ 0\.456/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: `Edit ${MODEL.display_name}` }));
     const drawer = await screen.findByRole("complementary", { name: MODEL.display_name });
     expect(within(drawer).getByRole("tab", { name: "Edit model", selected: true })).toBeVisible();

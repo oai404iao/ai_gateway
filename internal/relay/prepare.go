@@ -95,18 +95,18 @@ type inbound struct {
 }
 
 type request struct {
-	life                   diagnostics.Lifecycle
-	key                    *routing.Key
-	release                func()
-	route                  *routing.Route
-	session                *binding
-	real                   sessionKey
-	resumedMappedSessionID string
-	bound                  channelBinding
-	window                 int64
-	in                     inbound
-	intent                 ledger.Event
-	phase                  phase
+	life    diagnostics.Lifecycle
+	key     *routing.Key
+	release func()
+	route   *routing.Route
+	session *binding
+	real    sessionKey
+	resumed *sessionmap.Handshake
+	bound   channelBinding
+	window  int64
+	in      inbound
+	intent  ledger.Event
+	phase   phase
 }
 
 type attempt struct {
@@ -121,7 +121,6 @@ type attempt struct {
 	leaveSession        func()
 	provider            provider.Provider
 	identityMap         *sessionmap.Mapping
-	mappedSessionID     string
 	out                 []byte
 	upstreamHeaders     http.Header
 	capture             *diagnostics.Capture
@@ -204,7 +203,6 @@ func (s *Service) prepare(snap *routing.Snapshot, req *request, op string, r *ht
 		req.real = sessionKey{key.ID, sessionDigest(uuid.MustParse(key.ID), in.client.SessionID)}
 	} else if preferred.ID != "" && preferred.ClientModel == in.Model && preferred.SessionDigest != [32]byte{} {
 		req.real = sessionKey{key.ID, preferred.SessionDigest}
-		req.resumedMappedSessionID = preferred.MappedSessionID
 		req.life.SessionSource = "ws_resume"
 	} else {
 		req.life.BindingDecision = "no_session"
@@ -227,6 +225,9 @@ func (s *Service) prepare(snap *routing.Snapshot, req *request, op string, r *ht
 	if failure != nil {
 		req.life.RoutingStop = cmp.Or(denied, "no_candidate")
 		return nil, s.undispatched(event, req, failure)
+	}
+	if op == "responses-ws" && in.Previous != "" {
+		req.resumed = &preferred.Mapping
 	}
 	if req.real.apiKey == "" {
 		req.window = s.formatWindow(start)

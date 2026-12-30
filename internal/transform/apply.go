@@ -32,16 +32,7 @@ func (p *Plan) eventJSON(b []byte, envelope *string) ([]byte, error) {
 	if err != nil || !ok {
 		return b, nil
 	}
-	selector, _ := o["type"].(string)
-	if p.format == chat {
-		selector, _ = o["object"].(string)
-		if envelope != nil && *envelope != "" {
-			return b, nil
-		}
-	} else if envelope != nil && *envelope != selector {
-		return b, nil
-	}
-	ops := p.events[selector]
+	ops := p.events[p.format.EventSelector(o, envelope)]
 	if len(ops) == 0 {
 		return b, nil
 	}

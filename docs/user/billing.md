@@ -12,7 +12,16 @@ Key 的额度是软上限：只检查已结算金额，不为在途请求预留�
 
 ## 在 Console 编辑价格
 
-在「模型配置」选择客户端模型，打开「配置价格」，填写输入、缓存命中、缓存写入和输出的 USD 基础单价。各价均按模型的 `price_unit_tokens` 计量。计算器可按十进制倍率把参考报价填入草稿，须保存才生效。
+在「模型配置」选择客户端模型，打开「配置价格」，选择一种计费模式。草稿只与相同计费模式的模型比价，须保存才生效。
+
+| 模式 | 如何填写 USD 单价 |
+| --- | --- |
+| 按 Token | 填写每 `price_unit_tokens` 个普通输入、缓存命中、缓存写入和输出 Token 的单价。同一个输入 Token 只计一次。 |
+| 按张 | 每张最终输出图片的价格。参考图和中间预览不计。 |
+| 按秒 | 每秒价格。优先用上游时长，缺少时按请求耗时计，包括等待和传输。 |
+| 按次 | 每个成功请求的价格。 |
+
+升级后请检查曾手动配置的缓存写入价。它应为**完整单价**，不是相对输入价的差额。例如每百万普通输入 3 USD、写入 3.75 USD 时，写入 10,000 个 Token 只收 0.0375 USD。历史费用不变。
 
 按需要设置以下规则：
 
@@ -30,16 +39,18 @@ Key 的额度是软上限：只检查已结算金额，不为在途请求预留�
 
 请求体中的 `auto` 仍会发往上游。它不是独立档位，不能在 `service_tiers` 中配置。旧配置中的 `auto` 条目不参与授权、定价或模型发现。编辑时请删除该条目，不要把它的倍率或开关复制到 `default`。禁用 `default` 会同时拒绝 `auto` 和未指定档位的请求。
 
-选定长上下文档位后，将服务档位、请求、时段和能力倍率相乘，应用到四类单价。日志保留最终价格快照，之后改价不重算历史。时段倍率大于 `1` 的请求会标记 `Peak`。
+长上下文档位只参与 Token 计价。服务档位、请求、时段和能力倍率相乘，应用到当前模式的单价。日志保留最终价格快照，之后改价不重算历史。时段倍率大于 `1` 的请求会标记 `Peak`。
 
 使用 [DeepSeek 峰谷预设](../reference/deepseek-peak-pricing.md)时，先填谷价，再核对预设填写的高峰时段和倍率。保存前对照服务商报价。
 
 ## 导入目录价格
 
-1. 在模型价格同步页取得 models.dev 报价预览，选择要导入或更新的模型。
+1. 在模型价格同步页选择 models.dev、Vercel AI Gateway 或 LiteLLM，获取预览。核对计费单位和上下文档位。来源没有提供可用档位时，保留本地档位并换算到每百万 Token。不能精确换算的模型不列入预览。
 2. 确认批量应用。API 调用须带回每个条目的 `provider_id`、`model_id` 和 `preview_token`。所选目录项或其预览字段变化，或本地模型在预览后被创建、修改、删除，均返回 `409`，整批不写入。重新预览、核对后再提交。
 3. 检查可选服务档位。若目录中 `experimental.modes.*.provider.body.service_tier` 具有合法档位 ID 且对输入、缓存和输出使用统一正倍率，导入会生成 `advanced_billing.service_tiers` 条目。导入会跳过 `auto`，不额外插入未声明的 `default`。无法表达档位时仍可导入基础价格。更新只刷新同名档位的倍率，保留已有档位的启停与说明、其他本地档位、本地请求倍率及管理员设置的 UTC 时段。
 
+同步将 [Vercel 目录](https://ai-gateway.vercel.sh/v1/models)和 LiteLLM 的[阈值](https://github.com/BerriAI/litellm/blob/main/litellm/cost/shared/rate_keys.py)与[分段规则](https://github.com/BerriAI/litellm/blob/main/litellm/cost/shared/tiered_pricing.py)换算成网关的「达到即生效」。LiteLLM 的生成和编辑模型优先取 `output_cost_per_image`，缺少时才取其[按张计价器](https://github.com/BerriAI/litellm/blob/main/litellm/cost/shared/image_pricing.py)也按张数计算的 `input_cost_per_image`。网关不自动叠加分辨率、输入媒体或缓存有效期的附加规则。以上目录口径核对于 2026-12-30。
+
 ## 核对结果
 
-个人请求日志可查当次计价结果、`Peak` 标记以及 `service_tier` / `requested_service_tier`（直观核对最终计费档位与入口校验后的请求档位是否一致）；全局花费可按用户、Key 或逻辑渠道筛选。详见[统计范围与时间口径](observability.md#查询花费)。
+在个人或管理员请求日志详情中，按张、按秒和按次的请求会显示计费数量和当次有效单价。`billing_mode` 表示模式，`billable_units` 是数量，`flat_unit_price` 是单价。实际扣款看回执 `charged_amount`，不要用试算代替回执。详见[统计范围与时间口径](observability.md#查询花费)。

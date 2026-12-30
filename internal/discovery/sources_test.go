@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/oai404iao/ai_gateway/internal/billing"
@@ -64,5 +65,120 @@ func TestLiteLLMAdapter(t *testing.T) {
 	emb := c.offers[key{"openai", "text-embedding-3-small"}].fields
 	if emb["billing_mode"] != billing.ModeToken || emb["input_unit_price"] != "0.02" || emb["output_unit_price"] != "0" {
 		t.Fatalf("unexpected embedding: %+v", emb)
+	}
+}
+
+func TestLiteLLMImageUnitPrices(t *testing.T) {
+	raw := []byte(`{
+		"low/1024-x-1024/gpt-image-1.5":{"litellm_provider":"openai","mode":"image_generation","input_cost_per_image":0.009},
+		"gemini-3-pro-image":{"litellm_provider":"vertex_ai-language-models","mode":"image_generation","input_cost_per_image":0.0011,"output_cost_per_image":0.134}
+	}`)
+	c, err := (litellmAdapter{}).parse(raw, nil, 65536)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[key]string{
+		{"openai", "low/1024-x-1024/gpt-image-1.5"}:         "0.009",
+		{"vertex_ai-language-models", "gemini-3-pro-image"}: "0.134",
+	} {
+		if f := c.offers[k].fields; f["billing_mode"] != billing.ModePerImage || f["flat_unit_price"] != want {
+			t.Fatalf("%v: got %+v, want %s per image", k, f, want)
+		}
+	}
+}
+
+func TestSourceContextPrices(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, raw string
+	}{
+		{"vercel", SourceVercel, `{"data":[{"id":"p/m","pricing":{
+			"input":"0.000003","output":"0.000015","input_cache_read":"0.0000003","input_cache_write":"0.00000375",
+			"input_tiers":[{"cost":"0.000003","min":0,"max":200001},{"cost":"0.000006","min":200001}],
+			"output_tiers":[{"cost":"0.000015","max":200001},{"cost":"0.0000225","min":200001}],
+			"input_cache_read_tiers":[{"cost":"0.0000006","min":200001}],
+			"input_cache_write_tiers":[{"cost":"0.00000375","min":0,"max":200001},{"cost":"0.0000075","min":200001}]
+		}}]}`},
+		{"litellm-thresholds", SourceLiteLLM, `{"m":{"litellm_provider":"p",
+			"input_cost_per_token":3e-6,"output_cost_per_token":15e-6,"cache_read_input_token_cost":3e-7,"cache_creation_input_token_cost":3.75e-6,
+			"input_cost_per_token_above_200k_tokens":6e-6,"output_cost_per_token_above_200k_tokens":22.5e-6,
+			"cache_read_input_token_cost_above_200k_tokens":6e-7,"cache_creation_input_token_cost_above_200k_tokens":7.5e-6,
+			"input_cost_per_token_above_200k_tokens_priority":9e-6,"cache_creation_input_token_cost_above_1hr_above_200k_tokens":12e-6
+		}}`},
+		{"litellm-ranges", SourceLiteLLM, `{"m":{"litellm_provider":"p",
+			"input_cost_per_token":3e-6,"output_cost_per_token":15e-6,"cache_read_input_token_cost":3e-7,"cache_creation_input_token_cost":3.75e-6,
+			"tiered_pricing":[
+				{"range":[0,200000],"input_cost_per_token":3e-6,"output_cost_per_token":15e-6,"cache_read_input_token_cost":3e-7,"cache_creation_input_token_cost":3.75e-6},
+				{"range":[200000,500000],"input_cost_per_token":6e-6,"output_cost_per_token":22.5e-6,"cache_read_input_token_cost":6e-7,"cache_creation_input_token_cost":7.5e-6}]
+		}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := adapters[tc.source].parse([]byte(tc.raw), nil, 65536)
+			if err != nil || len(c.offers) != 1 {
+				t.Fatal(c, err)
+			}
+			f := c.offers[key{"p", "m"}].fields
+			if f["input_unit_price"] != "3" || f["cache_write_unit_price"] != "3.75" {
+				t.Fatal(f)
+			}
+			tiers := f["advanced_billing"].(object)["long_context_tiers"].([]object)
+			want := object{"input_tokens_threshold": int64(200001), "input_unit_price": "6", "cached_input_unit_price": "0.6", "cache_write_unit_price": "7.5", "output_unit_price": "22.5"}
+			if len(tiers) != 1 || !maps.Equal(tiers[0], want) {
+				t.Fatal(tiers)
+			}
+		})
+	}
+}
+
+func TestLiteLLMSparseContextPrices(t *testing.T) {
+	raw := []byte(`{"m":{"litellm_provider":"xai","input_cost_per_token":3e-6,"output_cost_per_token":15e-6,"cache_read_input_token_cost":3e-7,
+		"output_cost_per_token_above_256k_tokens":22.5e-6,"input_cost_per_token_above_128k_tokens":6e-6}}`)
+	c, err := (litellmAdapter{}).parse(raw, nil, 65536)
+	if err != nil || len(c.offers) != 1 {
+		t.Fatal(c, err)
+	}
+	tiers := c.offers[key{"xai", "m"}].fields["advanced_billing"].(object)["long_context_tiers"].([]object)
+	if len(tiers) != 2 || tiers[0]["input_tokens_threshold"] != int64(128000) || tiers[0]["output_unit_price"] != "15" || tiers[1]["input_tokens_threshold"] != int64(256000) || tiers[1]["input_unit_price"] != "6" || tiers[1]["cached_input_unit_price"] != "0.3" || tiers[1]["output_unit_price"] != "22.5" {
+		t.Fatal(tiers)
+	}
+}
+
+func TestRejectAmbiguousSourceRates(t *testing.T) {
+	for _, tc := range []struct{ source, raw string }{
+		{SourceVercel, `{"data":[{"id":"p/m","pricing":{"input":"0.000001","output":"0.000002","input_tiers":[{"min":0,"max":100,"cost":"0.000001"},{"min":99,"cost":"0.000002"}]}}]}`},
+		{SourceVercel, `{"data":[{"id":"p/m","pricing":{"image":"0.00000000000001"}}]}`},
+		{SourceLiteLLM, `{"m":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"input_cost_per_token_above_200k_tokens":-1}}`},
+		{SourceLiteLLM, `{"m":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"input_cost_per_token_above_200k_tokens":3e-6,"input_cost_per_token_above_200000_tokens":4e-6}}`},
+	} {
+		c, err := adapters[tc.source].parse([]byte(tc.raw), nil, 65536)
+		if err != nil || len(c.offers) != 0 || c.invalid != 1 {
+			t.Fatal(c, err)
+		}
+	}
+}
+
+func TestSyncRebasesOnlyRetainedContextPrices(t *testing.T) {
+	local := localPrice{version: "v", unit: 1000, advanced: []byte(`{
+		"long_context_tiers":[{"input_tokens_threshold":100,"input_unit_price":"0.004","cached_input_unit_price":"0.001","cache_write_unit_price":"0.005"}],
+		"service_tiers":[{"id":"priority","multiplier":"1.5","enabled":false}],
+		"request_multipliers":[{"json_pointer":"/batch","value":true,"multiplier":"0.5"}]
+	}`)}
+	adv := emptyAdvanced()
+	o := offer{fields: tokenOfferFields("3e-6", nil, nil, "15e-6")}
+	o.fields["advanced_billing"] = adv
+	p := o.syncFields(local)["advanced_billing"].(object)
+	tier := p["long_context_tiers"].([]any)[0].(object)
+	if tier["input_unit_price"] != "4" || tier["cached_input_unit_price"] != "1" || tier["cache_write_unit_price"] != "5" || tier["output_unit_price"] != nil {
+		t.Fatal(tier)
+	}
+	local.unit = 3
+	if o.syncFields(local) != nil {
+		t.Fatal("inexact local tier conversion")
+	}
+	adv["long_context_tiers"] = []object{{"input_tokens_threshold": int64(200), "input_unit_price": "6", "cached_input_unit_price": "1", "cache_write_unit_price": "7.5"}}
+	adv["service_tiers"] = []object{{"id": "priority", "multiplier": "2"}}
+	p = o.syncFields(local)["advanced_billing"].(object)
+	service := p["service_tiers"].([]any)[0].(object)
+	if p["long_context_tiers"].([]object)[0]["input_unit_price"] != "6" || service["enabled"] != false || service["multiplier"] != "2" || len(p["request_multipliers"].([]any)) != 1 {
+		t.Fatal(p)
 	}
 }

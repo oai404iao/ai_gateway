@@ -12,7 +12,7 @@
 
 ## 先导入草稿，再绑定渠道
 
-Console 高级导入页先在浏览器解析草稿（最多 20 个文件，每个 5 MiB）。检查账号、Token 和维护代理映射后再提交。文件和导出 Bundle 含明文 OAuth 或代理凭据，请按密钥保管。账号绑定、路由与授权见[连接账号](../user/codex.md#连接账号)。
+Console 高级导入页先在浏览器解析草稿（最多 20 个文件，每个 5 MiB）。检查账号、Token 和出站代理映射后再提交。文件和导出 Bundle 含明文 OAuth 或代理凭据，请按密钥保管。账号绑定、路由与授权见[连接账号](../user/codex.md#连接账号)。
 
 ## 外部格式关键语义
 
@@ -29,7 +29,7 @@ Header helper 只在 account ID 非空时发送 chatgpt-account-id。
 
 ## 原生 Bundle
 
-默认导出 `ai-gateway-oauth-credentials` v4。仅备份 Codex 时，可在 `POST /console/v1/routing/upstream-credentials/oauth/export` 指定 `version: 3`，导出 `ai-gateway-codex-credentials`。导入仍支持 v3。版本不符时不创建凭证或代理草稿。Bundle 包含凭证和可选维护代理；渠道绑定、模型和路由权重由管理员在导入后配置。
+默认导出 `ai-gateway-oauth-credentials` v4。仅备份 Codex 时，可在 `POST /console/v1/routing/upstream-credentials/oauth/export` 指定 `version: 3`，导出 `ai-gateway-codex-credentials`。导入仍支持 v3。版本不符时不创建凭证或代理草稿。Bundle 包含凭证和可选出站代理。v4 还包含会话身份映射开关，不含映射记录。渠道绑定、模型和路由权重由管理员在导入后配置。
 
 ## 身份、去重与验证
 
@@ -50,4 +50,4 @@ personal user ID，最后才用相同 Token 检测重复草稿。同一 Business
 - CLIProxyAPI last refresh、expired 和未知扩展不直接成为控制面字段。
 - 代理必须显式检查映射，不通过导入绕过目标范围或凭证校验。
 - 网关只导出自身 Bundle，不生成 CLIProxyAPI/Sub2API 文件，也不承诺无损往返外部产品。
-- 维护代理和数据面接入代理不同；导入代理不自动替换已有逻辑渠道的转发网络策略。
+- 重新导入已匹配的凭证时，省略代理或提交 `null` 会保留原代理。指定其他代理会同时改变维护请求与所有关联渠道的出口。

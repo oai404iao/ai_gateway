@@ -24,12 +24,13 @@ type group struct {
 
 type access struct {
 	group
-	Provider  string  `json:"provider_kind"`
-	Transport *string `json:"transport_kind"`
-	Base      string  `json:"base_url"`
-	Connect   *int32  `json:"connect_timeout_ms"`
-	Head      *int32  `json:"response_header_timeout_ms"`
-	Idle      *int32  `json:"stream_idle_timeout_ms"`
+	LegacyProxy *string `json:"proxy_id"`
+	Provider    string  `json:"provider_kind"`
+	Transport   *string `json:"transport_kind"`
+	Base        string  `json:"base_url"`
+	Connect     *int32  `json:"connect_timeout_ms"`
+	Head        *int32  `json:"response_header_timeout_ms"`
+	Idle        *int32  `json:"stream_idle_timeout_ms"`
 }
 
 type channel struct {
@@ -78,7 +79,9 @@ func (x *mutation) write(b []byte) error {
 			}
 		}
 		a := access{Transport: &transport}
-		if !consolehttp.Decode(b, &a) || a.Enabled == nil || a.Transport == nil || (*a.Transport != "go" && *a.Transport != "rust") {
+		// Older Consoles always send proxy_id:null. A real binding must be
+		// edited on the credential, never silently discarded here.
+		if !consolehttp.Decode(b, &a) || a.LegacyProxy != nil || a.Enabled == nil || a.Transport == nil || (*a.Transport != "go" && *a.Transport != "rust") {
 			return invalid
 		}
 		if _, ok := builtin.From(x.ctx).Lookup(a.Provider); !ok {

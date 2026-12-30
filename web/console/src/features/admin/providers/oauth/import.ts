@@ -44,6 +44,7 @@ export interface OAuthCredentialImportDraft {
   proxy_id: string;
   quota_threshold_percent: string;
   enabled: boolean;
+  session_identity_mapping_enabled?: boolean;
   warnings: string[];
   errors: string[];
   status: OAuthImportStatus;
@@ -180,16 +181,18 @@ function parseNativeBundle(
     }
     const rawProxyKey = stringValue(value.proxy_key);
     const sourceProxyKey = rawProxyKey ? (proxyKeyMap.get(rawProxyKey) ?? "") : "";
-    result.credentials.push(
-      normalizeCredential({
-        value,
-        source: "ai_gateway",
-        sourceName,
-        itemKey: `${documentKey}-credential-${index + 1}`,
-        sourceProxyKey,
-        defaultLabel: `OAuth credential ${index + 1}`,
-      }),
-    );
+    const draft = normalizeCredential({
+      value,
+      source: "ai_gateway",
+      sourceName,
+      itemKey: `${documentKey}-credential-${index + 1}`,
+      sourceProxyKey,
+      defaultLabel: `OAuth credential ${index + 1}`,
+    });
+    if (payload.version === 4 && typeof value.session_identity_mapping_enabled === "boolean") {
+      draft.session_identity_mapping_enabled = value.session_identity_mapping_enabled;
+    }
+    result.credentials.push(draft);
   });
 }
 
@@ -652,7 +655,7 @@ export function credentialWarnings(
     !credential.proxy_id &&
     importedProxies.some((proxy) => proxy.source_key === credential.source_proxy_key)
   ) {
-    warnings.push("The source proxy is not mapped; this credential will use a direct connection.");
+    warnings.push("The source proxy is not mapped. Validation will connect directly.");
   }
   return [...new Set(warnings)];
 }
@@ -661,11 +664,9 @@ export function matchExistingProxy(
   imported: ImportedProxyDraft,
   existing: ProxyView[],
 ): ProxyView | undefined {
-  return (
-    existing.find(
-      (proxy) => proxy.name === imported.name && proxy.proxy_url === imported.proxy_url,
-    ) ?? existing.find((proxy) => proxy.proxy_url === imported.proxy_url)
-  );
+  const matches = existing.filter((proxy) => proxy.proxy_url === imported.proxy_url);
+  const match = matches.length === 1 ? matches[0] : matches.find((p) => p.name === imported.name);
+  return match?.enabled ? match : undefined;
 }
 
 export function oauthImportError(

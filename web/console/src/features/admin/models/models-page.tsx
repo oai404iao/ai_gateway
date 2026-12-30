@@ -16,7 +16,8 @@ import { CatalogPage } from "@/features/admin/catalog/catalog-page";
 import type { ControlPlaneModel } from "@/api/types";
 import { formatUsdAmount } from "@/lib/formatters";
 import { formatPricingTokens } from "./pricing-tokens";
-import { billingModeUnitLabel, normalizeBillingMode } from "./billing-mode";
+import { PRICE_FIELDS } from "./model-pricing-schema";
+import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
 import { ServiceTierBadges } from "./service-tier-badges";
 import { ModelWorkspaceEditor } from "./model-workspace-drawer";
 
@@ -88,7 +89,7 @@ export function ModelsPage() {
           return (
             <div className="flex flex-col gap-0.5 text-xs">
               <span className="text-muted-foreground">{t(billingModeUnitLabel(mode))}</span>
-              <span>{formatUsdAmount(model.flat_unit_price ?? "0")}</span>
+              <span>{formatUsdAmount(model.flat_unit_price)}</span>
             </div>
           );
         }
@@ -98,10 +99,11 @@ export function ModelsPage() {
             <span className="text-muted-foreground">
               {t("{currency} / {tokens} tokens", { currency: "USD", tokens })}
             </span>
-            <span>
-              {formatUsdAmount(model.input_unit_price)} /{" "}
-              {formatUsdAmount(model.cached_input_unit_price)} /{" "}
-              {formatUsdAmount(model.output_unit_price)}
+            <span className="text-muted-foreground">
+              {t("Uncached input / cache read / cache write / output")}
+            </span>
+            <span className="wrap-anywhere">
+              {PRICE_FIELDS.map(({ key }) => formatUsdAmount(model[key])).join(" / ")}
             </span>
           </div>
         );

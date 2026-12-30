@@ -3,6 +3,7 @@ package upstream
 import (
 	"encoding/json"
 	"math"
+	"strings"
 )
 
 type Usage struct {
@@ -118,8 +119,7 @@ func geminiUsage(m object) (Usage, bool) {
 	candidates := pick("candidatesTokenCount", "candidates_token_count", 0)
 	toolUse := pick("toolUsePromptTokenCount", "tool_use_prompt_token_count", 0)
 	thoughts := pick("thoughtsTokenCount", "thoughts_token_count", 0)
-	total := pick("totalTokenCount", "total_token_count", 0)
-	valid := prompt >= 0 && cached >= 0 && candidates >= 0 && toolUse >= 0 && thoughts >= 0 && total >= 0
+	valid := prompt >= 0 && cached >= 0 && cached <= prompt && candidates >= 0 && toolUse >= 0 && thoughts >= 0
 	input := prompt
 	if input >= 0 && toolUse >= 0 {
 		if input > math.MaxInt64-toolUse {
@@ -137,6 +137,12 @@ func geminiUsage(m object) (Usage, bool) {
 		} else {
 			output += thoughts
 		}
+	}
+	// Gemini includes cached tokens in promptTokenCount. Total includes both
+	// tool-use prompts and thoughts. ProtoJSON may omit zero-valued counters.
+	if m["totalTokenCount"] != nil || m["total_token_count"] != nil {
+		total := pick("totalTokenCount", "total_token_count", -1)
+		valid = valid && total >= input && total-input == output
 	}
 	return Usage{
 		InputTokens:       input,
@@ -156,16 +162,26 @@ func (o *Observer) recordUsage(value any, terminal bool) {
 		u = o.anthropicUsage(m)
 	case gemini:
 		u, valid = geminiUsage(m)
+		// A cumulative snapshot must cover both the observed content and all
+		// previously confirmed counts, including those in usage-only frames.
+		valid = valid && (!o.facts.Output || u.OutputTokens > 0) &&
+			u.InputTokens >= o.cumulative.InputTokens && u.OutputTokens >= o.cumulative.OutputTokens &&
+			u.CachedInputTokens >= o.cumulative.CachedInputTokens
+		if valid {
+			o.cumulative = u
+		}
 	default:
-		u, valid = openAIUsage(m, o.format == chat)
+		chatCounters := o.format == chat || o.format == images && m["input_tokens"] == nil && m["prompt_tokens"] != nil
+		u, valid = openAIUsage(m, chatCounters)
 	}
 	valid = valid && u.InputTokens >= 0 && u.OutputTokens >= 0 && u.CachedInputTokens >= 0 && u.CacheWriteTokens >= 0 && u.ReasoningTokens >= 0
-	cacheClamped := u.CachedInputTokens > max(0, u.InputTokens) || u.CacheWriteTokens > max(0, u.InputTokens)
+	cacheClamped := u.CachedInputTokens > max(0, u.InputTokens) || u.CacheWriteTokens > max(0, u.InputTokens)-max(0, u.CachedInputTokens)
 	if o.summarySeen && !terminal && valid && !cacheClamped {
 		return
 	}
 	o.summarySeen = o.summarySeen || terminal
 	f := &o.facts
+	o.usageReady = valid && !cacheClamped
 	f.UsageClamped = false
 	f.UsageInvalid = u.InputTokens < 0 && u.OutputTokens < 0
 	if f.UsageInvalid {
@@ -178,11 +194,11 @@ func (o *Observer) recordUsage(value any, terminal bool) {
 	u.OutputTokens = max(0, u.OutputTokens)
 	f.UsageClamped = cacheClamped || u.ReasoningTokens > u.OutputTokens
 	u.CachedInputTokens = min(max(0, u.CachedInputTokens), u.InputTokens)
-	u.CacheWriteTokens = min(max(0, u.CacheWriteTokens), u.InputTokens)
+	u.CacheWriteTokens = min(max(0, u.CacheWriteTokens), u.InputTokens-u.CachedInputTokens)
 	u.ReasoningTokens = min(max(0, u.ReasoningTokens), u.OutputTokens)
 	f.Usage = &u
 	f.UsageState = "partial"
-	if terminal && valid && !cacheClamped {
+	if terminal && o.usageReady {
 		f.UsageState = "final"
 	}
 }
@@ -196,8 +212,11 @@ func parseDurationSeconds(v any) string {
 	if s == "" || s[0] == '-' {
 		return ""
 	}
-	if f, err := n.Float64(); err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		s = s[:i]
+	}
+	if strings.Trim(s, "0.") == "" {
 		return ""
 	}
-	return s
+	return n.String()
 }

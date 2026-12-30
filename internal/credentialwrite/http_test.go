@@ -4,6 +4,7 @@ package credentialwrite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -54,6 +55,14 @@ func (p accountImporter) Import(ctx context.Context, sender http.RoundTripper, i
 }
 
 func TestCredentialLifecycle(t *testing.T) {
+	testCredentialLifecycle(t, testutil.SQLite(t), true)
+}
+
+func TestCredentialLifecyclePostgres(t *testing.T) {
+	testCredentialLifecycle(t, testutil.Postgres(t), false)
+}
+
+func testCredentialLifecycle(t *testing.T, db *sql.DB, sqlite bool) {
 	check := func(e error) {
 		t.Helper()
 		if e != nil {
@@ -61,10 +70,9 @@ func TestCredentialLifecycle(t *testing.T) {
 		}
 	}
 	ctx := t.Context()
-	db := testutil.SQLite(t)
-	check(auth.BootstrapAdmin(ctx, db, true, "owner@example.test", "Owner", "correct horse battery"))
+	check(auth.BootstrapAdmin(ctx, db, sqlite, "owner@example.test", "Owner", "correct horse battery"))
 	cfg := testutil.AuthConfig(t)
-	svc := testutil.Auth(t, db, true, cfg)
+	svc := testutil.Auth(t, db, sqlite, cfg)
 	m := http.NewServeMux()
 	svc.Register(m)
 	published := 0
@@ -82,7 +90,7 @@ func TestCredentialLifecycle(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[{"slug":"m"}]}`))}, nil
 	}}
-	handler{db: db, sqlite: true, svc: svc, reload: func(context.Context) error { published++; return nil }, network: network}.register(m)
+	handler{db: db, sqlite: sqlite, svc: svc, reload: func(context.Context) error { published++; return nil }, network: network}.register(m)
 	token := ""
 	call := func(method, path, body, tag string, status int) map[string]any {
 		t.Helper()
@@ -140,24 +148,35 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Fatalf("Codex models=%q calls=%d", models, modelCalls)
 	}
 	first := tag(a)
-	call("PUT", path+"/"+a, `{"enabled":false,"label":"renamed","proxy_id":null,"quota_threshold_percent":80}`, first, 200)
+	proxyID := uuid.NewString()
+	_, err := db.Exec(`INSERT INTO proxies(id,name,proxy_url) VALUES($1,'egress','http://proxy.test:8080')`, proxyID)
+	check(err)
+	call("PUT", path+"/"+a, fmt.Sprintf(`{"enabled":false,"label":"renamed","proxy_id":%q,"quota_threshold_percent":80,"session_identity_mapping_enabled":false}`, proxyID), first, 200)
 	call("DELETE", path+"/"+a, "", first, 409)
-	if id := call("POST", path, input, "", 200)["id"].(string); id != a {
-		t.Fatal("identity changed")
+	for _, body := range []string{input, strings.Replace(input, `{`, `{"proxy_id":null,`, 1)} {
+		if id := call("POST", path, body, "", 200)["id"].(string); id != a {
+			t.Fatal("identity changed")
+		}
+		var preserved bool
+		check(db.QueryRow(`SELECT proxy_id IS NOT DISTINCT FROM $1 AND NOT enabled AND NOT session_identity_mapping_enabled FROM upstream_credentials WHERE id=$2`, proxyID, a).Scan(&preserved))
+		if !preserved {
+			t.Fatal("reimport lost credential settings")
+		}
 	}
 
-	b := call("POST", path, strings.Replace(input, "eyJzdWIiOiJ1MSJ9", "eyJzdWIiOiJ1MiJ9", 1), "", 201)["id"].(string)
-	batch := func(stamp string) string {
-		return fmt.Sprintf(`{"operation":"enable","items":[{"id":"%s","updated_at":%s},{"id":"%s","updated_at":%s}]}`, a, tag(a), b, stamp)
+	secondInput := strings.Replace(input, "eyJzdWIiOiJ1MSJ9", "eyJzdWIiOiJ1MiJ9", 1)
+	b := call("POST", path, secondInput, "", 201)["id"].(string)
+	batch := func(op, stamp string) string {
+		return fmt.Sprintf(`{"operation":%q,"items":[{"id":"%s","updated_at":%s},{"id":"%s","updated_at":%s}]}`, op, a, tag(a), b, stamp)
 	}
-	call("POST", path+"/batch", batch(first), "", 409)
+	call("POST", path+"/batch", batch("enable", first), "", 409)
 	var active bool
 	var generation int
 	check(db.QueryRow(`SELECT u.enabled,c.refresh_generation FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id WHERE c.credential_id=$1`, a).Scan(&active, &generation))
-	if active || generation != 1 {
+	if active || generation != 2 {
 		t.Fatal("batch escaped rollback or reimport re-enabled")
 	}
-	call("POST", path+"/batch", batch(tag(b)), "", 200)
+	call("POST", path+"/batch", batch("enable", tag(b)), "", 200)
 	call("POST", path+"/export", `{"provider_kind":""}`, "", 422)
 	call("POST", path+"/export", `{"version":3,"provider_kind":"absent"}`, "", 422)
 	call("POST", path+"/export", fmt.Sprintf(`{"provider_kind":"absent","credential_ids":[%q]}`, a), "", 404)
@@ -179,6 +198,22 @@ func TestCredentialLifecycle(t *testing.T) {
 	if old["type"] != "ai-gateway-codex-credentials" || old["version"] != 3.0 || len(old["credentials"].([]any)) != 2 {
 		t.Fatal("legacy export must remain Codex-only v3")
 	}
+	for _, export := range []map[string]any{old, bundle} {
+		proxies := export["proxies"].([]any)
+		if len(proxies) != 1 || proxies[0].(map[string]any)["proxy_key"] != proxyID {
+			t.Fatalf("v%.0f export lost the credential proxy", export["version"])
+		}
+		for _, raw := range export["credentials"].([]any) {
+			row := raw.(map[string]any)
+			mapping, hasMapping := row["session_identity_mapping_enabled"]
+			if hasMapping != (export["version"] == 4.0) {
+				t.Fatal("mapping flag should only appear in v4")
+			}
+			if row["user_id"] == "u1" && (row["proxy_key"] != proxyID || hasMapping && mapping != false) {
+				t.Fatal("incorrect exported proxy or mapping setting")
+			}
+		}
+	}
 	call("POST", path+"/export", fmt.Sprintf(`{"credential_ids":["%s"]}`, uuid.NewString()), "", 404)
 	out := call("POST", path+"/export", fmt.Sprintf(`{"credential_ids":["%s"],"include_proxies":false}`, a), "", 200)
 	items := out["credentials"].([]any)
@@ -186,19 +221,47 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Fatal("incorrect export")
 	}
 	item := items[0].(map[string]any)
+	if item["proxy_key"] != nil || len(out["proxies"].([]any)) != 0 {
+		t.Fatal("export included excluded proxy")
+	}
 	if item["provider_kind"] != "codex" || item["provider_data"].(map[string]any)["user_id"] != "u1" {
 		t.Fatal("missing provider identity in export")
 	}
+	_, e = db.Exec(`INSERT INTO credential_identity_mappings(credential_id,identity_type,client_identity,gateway_identity) VALUES($1,'session','first','a'),($2,'session','second','b')`, a, b)
+	check(e)
+	call("POST", path+"/batch", batch("delete", first), "", 409)
+	var count int
+	check(db.QueryRow(`SELECT count(*) FROM credential_identity_mappings`).Scan(&count))
+	if count != 2 {
+		t.Fatal("failed batch removed mappings")
+	}
 	call("DELETE", path+"/"+a, "", tag(a), 200)
+	var cleaned bool
+	check(db.QueryRow(`SELECT NOT EXISTS(SELECT 1 FROM credential_identity_mappings WHERE credential_id=$1) AND EXISTS(SELECT 1 FROM credential_identity_mappings WHERE credential_id=$2)`, a, b).Scan(&cleaned))
+	if !cleaned {
+		t.Fatal("delete must remove only the deleted credential's mappings")
+	}
 	var wiped bool
 	check(db.QueryRow(`SELECT c.access_token='deleted' AND c.id_token='deleted' AND c.refresh_token='deleted' AND u.deleted_at IS NOT NULL AND c.deleted_at IS NOT NULL FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id WHERE u.id=$1`, a).Scan(&wiped))
 	if !wiped {
 		t.Fatal("secret retained")
 	}
-	var count int
-	check(db.QueryRow(`SELECT count(*) FROM audit_logs WHERE before_redacted LIKE '%fake-%' OR after_redacted LIKE '%fake-%'`).Scan(&count))
-	if count != 0 || published != 7 {
+	check(db.QueryRow(`SELECT count(*) FROM audit_logs WHERE CAST(before_redacted AS TEXT) LIKE '%fake-%' OR CAST(after_redacted AS TEXT) LIKE '%fake-%'`).Scan(&count))
+	if count != 0 || published != 8 {
 		t.Fatalf("audit leaks=%d reload count=%d", count, published)
+	}
+	bound := strings.Replace(secondInput, `{`, fmt.Sprintf(`{"proxy_id":%q,`, proxyID), 1)
+	call("POST", path, bound, "", 200)
+	var assigned string
+	check(db.QueryRow(`SELECT proxy_id FROM upstream_credentials WHERE id=$1`, b).Scan(&assigned))
+	if assigned != proxyID {
+		t.Fatal("explicit proxy on reimport was ignored")
+	}
+	call("PUT", path+"/"+b, `{"enabled":true,"label":"fixture","proxy_id":null,"quota_threshold_percent":95}`, tag(b), 200)
+	var unbound bool
+	check(db.QueryRow(`SELECT proxy_id IS NULL FROM upstream_credentials WHERE id=$1`, b).Scan(&unbound))
+	if !unbound {
+		t.Fatal("explicit direct edit did not remove the proxy")
 	}
 	importAccount := func(account, claims string, status int) string {
 		t.Helper()

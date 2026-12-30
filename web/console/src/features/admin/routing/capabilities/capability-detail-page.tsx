@@ -55,6 +55,12 @@ import { modelLabel } from "@/features/admin/models/model-label";
 import { resourceLabels } from "@/lib/resource-labels";
 
 const NONE = "__none__";
+const SCHEDULED_TEST_OPERATIONS: readonly ApiOperation[] = [
+  "responses",
+  "chat_completion",
+  "anthropic_messages",
+  "gemini_generate_content",
+];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isJson(value: string): boolean {
@@ -389,9 +395,8 @@ export function CapabilityDetailPage({
                     {capability.auto_disable_reason && <p>{capability.auto_disable_reason}</p>}
                     {(!capability.settings.enabled ||
                       !capability.settings.test_model ||
-                      !["responses", "chat_completion"].includes(
-                        capability.settings.operation,
-                      )) && (
+                      !capability.settings.test_pricing_model_id ||
+                      !SCHEDULED_TEST_OPERATIONS.includes(capability.settings.operation)) && (
                       <p>
                         {t(
                           "Scheduled tests cannot run with these settings. Recover this capability manually.",
@@ -672,7 +677,7 @@ export function CapabilityDetailPage({
                     {pricingModels.error && <ErrorAlert error={pricingModels.error} />}
                     <FieldDescription>
                       {t(
-                        "Set or clear both probe fields together. Only Responses HTTP and Chat Completions support scheduled tests.",
+                        "Set or clear both probe fields together. Scheduled tests support Responses HTTP, Chat Completions, Anthropic Messages, and Gemini generateContent.",
                       )}
                     </FieldDescription>
                     <FieldError errors={[form.formState.errors.test_pricing_model_id]} />

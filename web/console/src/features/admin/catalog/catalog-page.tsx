@@ -18,13 +18,9 @@ import { ApiError } from "@/api/errors";
 import { formatDateTime } from "@/lib/dates";
 import { formatInteger, formatMultiplier, formatUsd, formatUsdAmount } from "@/lib/formatters";
 import { formatPricingTokens } from "@/features/admin/models/pricing-tokens";
-import {
-  billingModeLabel,
-  billingModeUnitLabel,
-  MODEL_SYNC_SOURCES,
-  normalizeBillingMode,
-} from "@/features/admin/models/billing-mode";
+import { billingModeLabel, billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
 import { useI18n } from "@/app/i18n";
+import { CatalogSource } from "./catalog-source";
 
 function actionVariant(action: ModelSyncPreviewModel["action"]) {
   if (action === "price_update") return "secondary";
@@ -291,21 +287,11 @@ export function CatalogPage({ embedded = false }: { embedded?: boolean } = {}) {
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4">
-            <div role="group" aria-label={t("Catalog source")} className="flex flex-wrap gap-2">
-              {MODEL_SYNC_SOURCES.map((option) => (
-                <Button
-                  key={option.id}
-                  type="button"
-                  size="sm"
-                  variant={source === option.id ? "default" : "outline"}
-                  aria-pressed={source === option.id}
-                  disabled={preview.isPending || applyCatalogModels.isPending}
-                  onClick={() => selectSource(option.id)}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
+            <CatalogSource
+              value={source}
+              disabled={preview.isPending || applyCatalogModels.isPending}
+              onChange={selectSource}
+            />
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="providers">{t("Provider ids (optional)")}</FieldLabel>

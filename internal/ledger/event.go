@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oai404iao/ai_gateway/internal/billing"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 )
 
 type Event struct {
@@ -110,18 +111,7 @@ func (e *Event) normalize() error {
 		}
 	}
 	if e.Format == "" {
-		switch e.Operation {
-		case "chat_completion":
-			e.Format = "open_ai_chat_completions"
-		case "responses", "responses-ws", "web_search":
-			e.Format = "open_ai_responses"
-		case "images_generation", "images_edit":
-			e.Format = "open_ai_images"
-		case "anthropic_messages":
-			e.Format = "anthropic_messages"
-		case "gemini_generate_content":
-			e.Format = "gemini_generate_content"
-		}
+		e.Format = string(protocol.ForOperation(e.Operation))
 	}
 	if e.BillingVersion != billingVersion {
 		return errors.New("unsupported billing version")
@@ -200,6 +190,7 @@ func (e *Event) measure() error {
 		}
 		usage = billing.Usage{Input: u.InputTokens, Cached: u.CachedInputTokens, CacheWrite: u.CacheWriteTokens, Output: u.OutputTokens, Reasoning: u.ReasoningTokens}
 		if usage.Validate() != nil {
+			usage = billing.Usage{}
 			e.Usage = nil
 			e.UsageState = "invalid"
 		}
@@ -216,15 +207,22 @@ func (e *Event) measure() error {
 			return nil
 		}
 	} else {
-		units := e.BillableUnits
-		if mode == billing.ModePerRequest && units == "" {
-			units = "1"
+		if mode == billing.ModePerRequest && e.BillableUnits == "" {
 			e.BillableUnits = "1"
 		}
-		if units == "" {
+		if e.BillableUnits == "" {
 			return nil
 		}
-		usage.BillableUnits = units
+		if mode == billing.ModePerSecond {
+			seconds, err := billing.NormalizeSeconds(e.BillableUnits)
+			if err != nil {
+				slog.Error("request_duration_invalid", "id", e.ID)
+				e.BillableUnits = ""
+				return nil
+			}
+			e.BillableUnits = seconds
+		}
+		usage.BillableUnits = e.BillableUnits
 	}
 	price := billing.Price{
 		Mode: mode, FlatUnitPrice: p.FlatUnitPrice,

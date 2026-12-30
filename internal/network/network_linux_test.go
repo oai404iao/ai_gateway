@@ -188,6 +188,7 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 		t.Fatal("conflicting credential change was not rolled back")
 	}
 	call("PUT", path, admin, tag(path), strings.Replace(update, "v1/", "v10/", 1), 422)
+	exec(`INSERT INTO credential_identity_mappings(credential_id,identity_type,client_identity,gateway_identity) VALUES($1,'turn','client','gateway')`, kid)
 	call("DELETE", path, admin, tag(path), "", 409)
 	call("DELETE", pp, admin, tag(pp), "", 409)
 	exec(`UPDATE upstream_channels SET credential_id=NULL,updated_at=`+now+` WHERE id=$1`, channel)
@@ -195,9 +196,9 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	call("DELETE", pp, admin, tag(pp), "", 200)
 	call("DELETE", path, admin, tag(path), "", 200)
 	call("GET", path, admin, "", "", 404)
-	must(t, db.QueryRow(`SELECT (secret IS NULL AND NOT enabled AND deleted_at IS NOT NULL) FROM upstream_credentials WHERE id=$1`, kid).Scan(&cleared))
+	must(t, db.QueryRow(`SELECT (secret IS NULL AND NOT enabled AND deleted_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM credential_identity_mappings WHERE credential_id=$1)) FROM upstream_credentials WHERE id=$1`, kid).Scan(&cleared))
 	if !cleared {
-		t.Fatal("credential retained after deletion")
+		t.Fatal("credential or identity mappings retained after deletion")
 	}
 	const doc = `{"name":"template","enabled":true,"document":{"version":1,"api_format":"open_ai_responses"}}`
 	call("POST", template, admin, "", strings.Replace(doc, "open_ai_responses", "unknown", 1), 422)

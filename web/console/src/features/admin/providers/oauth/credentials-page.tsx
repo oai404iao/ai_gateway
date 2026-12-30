@@ -76,14 +76,7 @@ export default function OAuthCredentialsPage({ provider }: { provider: ProviderV
   const [deleteTarget, setDeleteTarget] = useState<OAuthCredentialView | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
-  const proxies = useMemo(
-    () =>
-      (proxiesQuery.data ?? []).map((proxy) => ({
-        id: proxy.id,
-        name: proxy.name,
-      })),
-    [proxiesQuery.data],
-  );
+  const proxies = proxiesQuery.data ?? [];
   const selectedCredentials = useMemo(
     () => (credentials.data ?? []).filter((credential) => selected.has(credential.id)),
     [credentials.data, selected],

@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
-import { formatInteger, formatUsd } from "@/lib/formatters";
+import { formatInteger } from "@/lib/formatters";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DecimalField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
@@ -39,20 +39,23 @@ import {
   validResourceId,
 } from "@/features/admin/model-setup/model-setup-navigation";
 import { ServiceTierBadges } from "./service-tier-badges";
-import { AUTO_TIER_ERROR, copyAdvancedBilling } from "./model-pricing-schema";
+import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
+import { BillingModeField } from "./billing-mode-field";
+import { formatPricingTokens } from "./pricing-tokens";
+import {
+  AUTO_TIER_ERROR,
+  basePriceSchema,
+  basePricesForModel,
+  copyAdvancedBilling,
+  formatUnitPrice,
+  PRICE_FIELDS,
+} from "./model-pricing-schema";
 
-const schema = z.object({
+const schema = basePriceSchema.extend({
   source_model_id: z.string().min(1, "Client model id is required."),
   display_name: z.string().min(1, "Display name is required."),
   provider_name: z.string().nullable(),
   enabled: z.boolean(),
-  billing_mode: z.enum(["token", "per_image", "per_second", "per_request"]),
-  flat_unit_price: z.string().min(1),
-  price_unit_tokens: z.number().int().positive(),
-  input_unit_price: z.string().min(1),
-  cached_input_unit_price: z.string().min(1),
-  cache_write_unit_price: z.string().min(1),
-  output_unit_price: z.string().min(1),
   price_effective_at: z.string().min(1),
   advanced_billing: z.string().min(1, "Advanced billing configuration is required."),
   source_payload: z.string(),
@@ -65,13 +68,7 @@ const empty: FormState = {
   display_name: "",
   provider_name: null,
   enabled: true,
-  billing_mode: "token",
-  flat_unit_price: "0",
-  price_unit_tokens: 1_000_000,
-  input_unit_price: "0",
-  cached_input_unit_price: "0",
-  cache_write_unit_price: "0",
-  output_unit_price: "0",
+  ...basePricesForModel(),
   price_effective_at: new Date().toISOString(),
   advanced_billing: JSON.stringify(
     { long_context_tiers: [], request_multipliers: [], time_multipliers: [] },
@@ -168,6 +165,7 @@ function ModelEditor({
   const clientModelIdLocked =
     !isNew && modelRules.data?.some((rule) => rule.model_id === id) !== false;
   const copyInitialized = !copyFrom || initializedCopyFrom === copyFrom;
+  const savedMode = normalizeBillingMode(data?.data.billing_mode);
 
   const canSync = Boolean(data && !dirty && !conflict);
   if (canSync && data && (data !== prevSyncedData || !prevCanSync)) {
@@ -179,13 +177,7 @@ function ModelEditor({
       display_name: data.data.display_name,
       provider_name: data.data.provider_name,
       enabled: data.data.enabled,
-      billing_mode: data.data.billing_mode ?? "token",
-      flat_unit_price: data.data.flat_unit_price ?? "0",
-      price_unit_tokens: data.data.price_unit_tokens,
-      input_unit_price: data.data.input_unit_price,
-      cached_input_unit_price: data.data.cached_input_unit_price,
-      cache_write_unit_price: data.data.cache_write_unit_price,
-      output_unit_price: data.data.output_unit_price,
+      ...basePricesForModel(data.data),
       price_effective_at: data.data.price_effective_at,
       advanced_billing: JSON.stringify(data.data.advanced_billing, null, 2),
       source_payload: "",
@@ -201,13 +193,7 @@ function ModelEditor({
       display_name: `${source.display_name} ${t("copy")}`,
       provider_name: source.provider_name,
       enabled: source.enabled,
-      billing_mode: source.billing_mode ?? "token",
-      flat_unit_price: source.flat_unit_price ?? "0",
-      price_unit_tokens: source.price_unit_tokens,
-      input_unit_price: source.input_unit_price,
-      cached_input_unit_price: source.cached_input_unit_price,
-      cache_write_unit_price: source.cache_write_unit_price,
-      output_unit_price: source.output_unit_price,
+      ...basePricesForModel(source),
       price_effective_at: source.price_effective_at,
       advanced_billing: JSON.stringify(
         {
@@ -445,30 +431,45 @@ function ModelEditor({
                     value={<StatusBadge value={data.data.enabled} />}
                   />
                   <DetailField label={t("Provider")} value={data.data.provider_name ?? "—"} />
-                  <DetailField
-                    label={t("Input price")}
-                    value={
-                      <span className="tabular-nums">{formatUsd(data.data.input_unit_price)}</span>
-                    }
-                  />
-                  <DetailField
-                    label={t("Output price")}
-                    value={
-                      <span className="tabular-nums">{formatUsd(data.data.output_unit_price)}</span>
-                    }
-                  />
+                  {savedMode === "token" ? (
+                    <>
+                      <DetailField
+                        label={t("Base prices")}
+                        value={t("{currency} / {tokens} tokens", {
+                          currency: "USD",
+                          tokens: formatPricingTokens(data.data.price_unit_tokens),
+                        })}
+                      />
+                      {PRICE_FIELDS.map(({ key, label }) => (
+                        <DetailField
+                          key={key}
+                          label={t(label)}
+                          value={
+                            <span className="tabular-nums">{formatUnitPrice(data.data[key])}</span>
+                          }
+                        />
+                      ))}
+                    </>
+                  ) : (
+                    <DetailField
+                      label={t(billingModeUnitLabel(savedMode))}
+                      value={formatUnitPrice(data.data.flat_unit_price)}
+                    />
+                  )}
                   <DetailField
                     label={t("Effective")}
                     value={formatDateTime(data.data.price_effective_at)}
                   />
-                  <DetailField
-                    label={t("Long-context tiers")}
-                    value={
-                      <span className="tabular-nums">
-                        {formatInteger(data.data.advanced_billing.long_context_tiers.length)}
-                      </span>
-                    }
-                  />
+                  {savedMode === "token" && (
+                    <DetailField
+                      label={t("Long-context tiers")}
+                      value={
+                        <span className="tabular-nums">
+                          {formatInteger(data.data.advanced_billing.long_context_tiers.length)}
+                        </span>
+                      }
+                    />
+                  )}
                   <DetailField
                     label={t("Request multipliers")}
                     value={
@@ -504,9 +505,6 @@ function ModelEditor({
           <Card>
             <CardHeader>
               <CardTitle>{isNew ? t("Create client model") : t("Edit client model")}</CardTitle>
-              <CardDescription>
-                {t("Prices are in USD per token unit shown below.")}
-              </CardDescription>
             </CardHeader>
             <CardContent>
               <form
@@ -588,46 +586,57 @@ function ModelEditor({
                       onChange={(event) => patch({ provider_name: event.target.value || null })}
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="price_unit_tokens">{t("Price unit tokens")}</FieldLabel>
-                    <Input
-                      id="price_unit_tokens"
-                      type="number"
-                      min={1}
-                      value={state.price_unit_tokens}
-                      onChange={(event) =>
-                        patch({ price_unit_tokens: Math.max(1, Number(event.target.value) || 1) })
-                      }
+                  <BillingModeField
+                    value={state.billing_mode}
+                    onChange={(mode) => {
+                      setValidation(null);
+                      patch(basePricesForModel(copySource.data?.data ?? data?.data, mode));
+                    }}
+                  />
+                  {state.billing_mode === "token" ? (
+                    <>
+                      <Field data-invalid={Boolean(fieldError("price_unit_tokens"))}>
+                        <FieldLabel htmlFor="price_unit_tokens">
+                          {t("Price unit tokens")}
+                        </FieldLabel>
+                        <Input
+                          id="price_unit_tokens"
+                          type="number"
+                          min={1}
+                          value={state.price_unit_tokens}
+                          aria-invalid={Boolean(fieldError("price_unit_tokens"))}
+                          onChange={(event) =>
+                            patch({
+                              price_unit_tokens: Math.max(1, Number(event.target.value) || 1),
+                            })
+                          }
+                        />
+                        {fieldError("price_unit_tokens") && (
+                          <FieldError>{fieldError("price_unit_tokens")}</FieldError>
+                        )}
+                      </Field>
+                      {PRICE_FIELDS.map(({ key, label }) => (
+                        <DecimalField
+                          key={key}
+                          label={t(label)}
+                          value={state[key]}
+                          onChange={(value) => patch({ [key]: value })}
+                          error={fieldError(key)}
+                          required
+                        />
+                      ))}
+                    </>
+                  ) : (
+                    <DecimalField
+                      label={t("Flat unit price ({unit})", {
+                        unit: t(billingModeUnitLabel(state.billing_mode)),
+                      })}
+                      value={state.flat_unit_price}
+                      onChange={(value) => patch({ flat_unit_price: value })}
+                      error={fieldError("flat_unit_price")}
+                      required
                     />
-                  </Field>
-                  <DecimalField
-                    label={t("Input unit price")}
-                    value={state.input_unit_price}
-                    onChange={(value) => patch({ input_unit_price: value })}
-                    error={fieldError("input_unit_price")}
-                    required
-                  />
-                  <DecimalField
-                    label={t("Cached input unit price")}
-                    value={state.cached_input_unit_price}
-                    onChange={(value) => patch({ cached_input_unit_price: value })}
-                    error={fieldError("cached_input_unit_price")}
-                    required
-                  />
-                  <DecimalField
-                    label={t("Cache write unit price")}
-                    value={state.cache_write_unit_price}
-                    onChange={(value) => patch({ cache_write_unit_price: value })}
-                    error={fieldError("cache_write_unit_price")}
-                    required
-                  />
-                  <DecimalField
-                    label={t("Output unit price")}
-                    value={state.output_unit_price}
-                    onChange={(value) => patch({ output_unit_price: value })}
-                    error={fieldError("output_unit_price")}
-                    required
-                  />
+                  )}
                   <Field
                     className="xl:col-span-2"
                     data-invalid={Boolean(fieldError("advanced_billing"))}
@@ -641,11 +650,13 @@ function ModelEditor({
                       onChange={(event) => patch({ advanced_billing: event.target.value })}
                       aria-invalid={Boolean(fieldError("advanced_billing"))}
                     />
-                    <FieldDescription>
-                      {t(
-                        "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on channel JSON after transforms and metadata filtering, before provider rewrites; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
-                      )}
-                    </FieldDescription>
+                    {state.billing_mode === "token" && (
+                      <FieldDescription>
+                        {t(
+                          "Use long_context_tiers for whole-request input, cache, and optional output prices at token thresholds. Use request_multipliers for exact JSON Pointer matches on channel JSON after transforms and metadata filtering, before provider rewrites; all matches multiply the complete request cost. Use time_multipliers for non-overlapping weekly UTC windows selected at request start.",
+                        )}
+                      </FieldDescription>
+                    )}
                     {fieldError("advanced_billing") ? (
                       <FieldError>{fieldError("advanced_billing")}</FieldError>
                     ) : null}

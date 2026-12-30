@@ -3,6 +3,7 @@ package billing
 import (
 	"errors"
 	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -48,7 +49,7 @@ type Price struct {
 }
 
 func (u Usage) Validate() error {
-	if u.Input < 0 || u.Output < 0 || u.Cached < 0 || u.Cached > u.Input || u.CacheWrite < 0 || u.CacheWrite > u.Input || u.Reasoning < 0 || u.Reasoning > u.Output {
+	if u.Input < 0 || u.Output < 0 || u.Cached < 0 || u.Cached > u.Input || u.CacheWrite < 0 || u.CacheWrite > u.Input-u.Cached || u.Reasoning < 0 || u.Reasoning > u.Output {
 		return errors.New("invalid canonical usage")
 	}
 	if u.BillableUnits != "" {
@@ -119,6 +120,29 @@ func (x decimal) fixed(scale, precision int) (string, error) {
 	}
 	split := len(digits) - scale
 	return digits[:split] + "." + digits[split:], nil
+}
+
+// NormalizeSeconds rounds a provider's JSON number once, before pricing, so
+// the quantity on the receipt can reproduce the charge at NUMERIC(24,6).
+func NormalizeSeconds(s string) (string, error) {
+	if len(s) > 64 {
+		return "", errDecimal
+	}
+	var exponent int64
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		var err error
+		exponent, err = strconv.ParseInt(s[i+1:], 10, 8)
+		if err != nil {
+			return "", errDecimal
+		}
+		s = s[:i]
+	}
+	v, err := parse(s)
+	if err != nil {
+		return "", err
+	}
+	v.scale -= int(exponent)
+	return v.fixed(6, 24)
 }
 
 func product(multipliers []string) (decimal, error) {
@@ -196,7 +220,7 @@ func Calculate(p Price, u Usage, multipliers ...string) (string, error) {
 	for _, line := range [...]struct {
 		count int64
 		price string
-	}{{u.Input - u.Cached, p.Input}, {u.Cached, p.Cached}, {u.CacheWrite, p.CacheWrite}, {u.Output, p.Output}} {
+	}{{u.Input - u.Cached - u.CacheWrite, p.Input}, {u.Cached, p.Cached}, {u.CacheWrite, p.CacheWrite}, {u.Output, p.Output}} {
 		price, _ := parse(line.price)
 		total.Add(total, new(big.Int).Mul(price.n, big.NewInt(line.count)))
 	}

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 	"github.com/oai404iao/ai_gateway/internal/target"
 )
 
@@ -87,9 +88,7 @@ func validate(p Provider, d Descriptor) error {
 	}
 	oauth := false
 	for op, s := range d.Operations {
-		switch op {
-		case "responses", "responses-ws", "chat_completion", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content":
-		default:
+		if protocol.ForOperation(op) == "" {
 			return fmt.Errorf("unknown operation %q", op)
 		}
 		if s.Stream != Optional && s.Stream != Required && s.Stream != Forbidden || s.Retry > BeforeCommitOnly || s.Affinity > PreferredAffinity {

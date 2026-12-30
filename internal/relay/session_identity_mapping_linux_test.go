@@ -703,3 +703,74 @@ func TestGeneralHeaderRenameAndHistoryRestoreAndWSResume(t *testing.T) {
 		t.Fatal("turn 2 did not complete")
 	}
 }
+
+func TestMappedWSClientRequestIDContinuation(t *testing.T) {
+	t.Parallel()
+	for _, provider := range []string{"general", "codex"} {
+		for _, requestID := range []string{"session", "thread", "independent"} {
+			t.Run(provider+"/"+requestID, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				t.Cleanup(cancel)
+				f := &sessionFlow{wsReload: wsReload{ctx: ctx, seen: make(chan wsCreate, 1)}}
+				peer := httptest.NewServer(http.HandlerFunc(f.upstream))
+				t.Cleanup(peer.Close)
+				f.s = fixtureService(t, ctx, peer.URL, "codex", `{"account_id":"mock-account"}`, true, func(snap *routing.Snapshot) {
+					for _, c := range snap.Routes[[2]string{"responses-ws", "client-model"}].Candidates {
+						c.SessionIdentityMappingEnabled = true
+						if provider == "general" {
+							c.Provider, c.Auth = "general", "bearer"
+						}
+					}
+				})
+				f.h = f.s.Handler()
+				t.Cleanup(f.s.Close)
+				f.dial(t, http.Header{"Originator": {"codex_cli_rs"}, "X-Client-Request-Id": {requestID}})
+				create := `{"type":"response.create","model":"client-model","client_metadata":{"session_id":"session"}}`
+				if requestID == "thread" {
+					create = `{"type":"response.create","model":"client-model","client_metadata":{"session_id":"session","thread_id":"thread"}}`
+				}
+				first := f.completed(t, create, "wire-model", "", 1)
+				want := requestID
+				if requestID != "independent" {
+					check(t, f.s.DB.QueryRowContext(ctx, `SELECT gateway_identity FROM credential_identity_mappings WHERE identity_type='session' AND client_identity=$1`, requestID).Scan(&want))
+				}
+				if got := first.header.Get("X-Client-Request-Id"); got != want || first.Metadata.Session == "session" || first.Metadata.Session == "" {
+					t.Fatalf("request ID=%q want %q; session=%q", got, want, first.Metadata.Session)
+				}
+				f.completed(t, `{"type":"response.create","model":"client-model","previous_response_id":"resp1"}`, "wire-model", "resp1", 1)
+				f.completed(t, `{"type":"response.create","model":"client-model","previous_response_id":"resp2","prompt_cache_key":"independent"}`, "wire-model", "resp2", 1)
+				f.rejected(t, `{"type":"response.create","model":"client-model","previous_response_id":"resp3","client_metadata":{"session_id":"different"}}`, 404, "previous_response_not_found")
+				f.drain(t)
+			})
+		}
+	}
+}
+
+func TestMappedCodexTurnHeaderRename(t *testing.T) {
+	t.Parallel()
+	s, post := identityPeer(t)
+	publishChange(t, s, `UPDATE upstream_credentials SET session_identity_mapping_enabled=true,updated_at=ag_now();
+ UPDATE channel_capabilities SET updated_at=ag_now(),override_document='{"version":2,"api_format":"open_ai_responses","request_headers":{"rename":{"X-Codex-Turn-State":"X-Codex-Turn-Metadata"}}}' WHERE operation='responses'`)
+	h := http.Header{"Originator": {"codex_cli_rs"}, "X-Codex-Turn-State": {`{"turn_id":"T","root_turn_id":"T","context_window_id":"window"}`}}
+	const body = `"client_metadata":{"turn_id":"T","root_turn_id":"T","x-codex-turn-metadata":"{\"turn_id\":\"T\",\"root_turn_id\":\"T\"}"}`
+	for _, filtered := range []bool{false, true} {
+		if filtered {
+			publishChange(t, s, enableCodexFilter)
+		}
+		wire := post(h, body)
+		var out struct {
+			Client map[string]any `json:"client_metadata"`
+		}
+		check(t, json.Unmarshal([]byte(wire.body), &out))
+		var turn string
+		check(t, s.DB.QueryRow(`SELECT gateway_identity FROM credential_identity_mappings WHERE identity_type='turn' AND client_identity='T'`).Scan(&turn))
+		nested, _ := out.Client["x-codex-turn-metadata"].(string)
+		for _, raw := range []string{wire.header.Get("X-Codex-Turn-Metadata"), nested} {
+			var meta map[string]any
+			check(t, json.Unmarshal([]byte(raw), &meta))
+			if meta["turn_id"] != turn || meta["root_turn_id"] != turn || out.Client["turn_id"] != turn || out.Client["root_turn_id"] != turn || meta["context_window_id"] == "window" {
+				t.Fatalf("filter=%t: expected one mapping %q in header and body; got %v, %v", filtered, turn, meta, out.Client)
+			}
+		}
+	}
+}

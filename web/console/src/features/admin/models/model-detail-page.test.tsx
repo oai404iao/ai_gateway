@@ -21,6 +21,42 @@ function renderAppAt(path: string) {
 }
 
 describe("ModelDetailPage", () => {
+  it("shows the saved flat rate and validates a new billing unit before saving", async () => {
+    seedAuthenticatedSession();
+    const model = { ...MODEL, billing_mode: "per_image", flat_unit_price: "0.04" };
+    let submitted: ModelInput | undefined;
+    server.use(
+      http.get("/console/v1/models/:id", () =>
+        HttpResponse.json(model, { headers: { ETag: `"${MODEL.updated_at}"` } }),
+      ),
+      http.put("/console/v1/models/:id", async ({ request }) => {
+        submitted = (await request.json()) as ModelInput;
+        return HttpResponse.json({ id: MODEL.id, correlation_id: MODEL.id });
+      }),
+    );
+    const user = userEvent.setup();
+    renderAppAt(`/admin/models/${MODEL.id}`);
+    expect(await screen.findByLabelText(/^Flat unit price \(USD \/ image\)/)).toHaveValue("0.04");
+    expect(screen.getByText("USD / image")).toBeVisible();
+    expect(screen.queryByLabelText(/^Input unit price/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Price unit tokens")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Per request" }));
+    const rate = screen.getByLabelText(/^Flat unit price \(USD \/ request\)/);
+    const save = screen.getByRole("button", { name: "Save client model" });
+    await user.click(save);
+    expect(submitted).toBeUndefined();
+    expect(rate).toHaveAttribute("aria-invalid", "true");
+    await user.type(rate, "0.123456789012");
+    await user.click(save);
+    await waitFor(() =>
+      expect(submitted).toMatchObject({
+        billing_mode: "per_request",
+        flat_unit_price: "0.123456789012",
+        input_unit_price: MODEL.input_unit_price,
+      }),
+    );
+  });
+
   it("preserves numeric condition text from the model and pasted rules on save", async () => {
     seedAuthenticatedSession();
     const path = `/console/v1/models/${MODEL.id}`;

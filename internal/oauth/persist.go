@@ -22,7 +22,7 @@ type existing struct {
 	id, revision, label, scope string
 	generation                 int64
 	enabled                    bool
-	user                       *string
+	user, proxy                *string
 }
 
 func (h handler) lookup(ctx context.Context, tx *sql.Tx, c credential) (existing, error) {
@@ -33,7 +33,7 @@ func (h handler) lookup(ctx context.Context, tx *sql.Tx, c credential) (existing
 	if h.sqlite {
 		lock = ""
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.credential_id,u.revision,c.label,u.allowed_base_urls,c.refresh_generation,c.user_id,c.email,u.enabled
+	rows, err := tx.QueryContext(ctx, `SELECT c.credential_id,u.revision,c.label,u.allowed_base_urls,c.refresh_generation,c.user_id,c.email,u.enabled,u.proxy_id
  FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id
  WHERE c.account_id IS NOT DISTINCT FROM $1 AND c.provider_kind=$2 AND c.deleted_at IS NULL
  AND u.deleted_at IS NULL AND u.kind='oauth' AND u.provider_kind=c.provider_kind ORDER BY c.credential_id`+lock, c.Identity.Account, c.Kind)
@@ -46,7 +46,7 @@ func (h handler) lookup(ctx context.Context, tx *sql.Tx, c credential) (existing
 	for rows.Next() {
 		var row existing
 		var email *string
-		if err := rows.Scan(&row.id, &row.revision, &row.label, &row.scope, &row.generation, &row.user, &email, &row.enabled); err != nil {
+		if err := rows.Scan(&row.id, &row.revision, &row.label, &row.scope, &row.generation, &row.user, &email, &row.enabled, &row.proxy); err != nil {
 			return existing{}, err
 		}
 		records = append(records, row)
@@ -111,6 +111,9 @@ func (h handler) persist(ctx context.Context, p auth.Principal, flowID string, c
 			return "", "", "", errConflict
 		}
 	}
+	if c.Proxy == nil {
+		c.Proxy = before.proxy
+	}
 	if err = h.save(ctx, tx, c, before, id, flowID); err != nil {
 		return "", "", "", err
 	}
@@ -118,6 +121,7 @@ func (h handler) persist(ctx context.Context, p auth.Principal, flowID string, c
 	if action == "update" {
 		previous["label"] = before.label
 		previous["refresh_generation"] = before.generation
+		previous["proxy_id"] = before.proxy
 	}
 	old, _ := json.Marshal(previous)
 	after, _ := json.Marshal(map[string]any{"label": c.Label, "enabled": action == "create" || before.enabled, "provider_kind": c.Kind, "quota_threshold_percent": c.Threshold, "proxy_id": c.Proxy})

@@ -201,7 +201,11 @@ export function OAuthImportProxyManager({
                           <SelectGroup>
                             <SelectItem value={NO_MATCH}>{t("Not mapped")}</SelectItem>
                             {proxies.map((existing) => (
-                              <SelectItem key={existing.id} value={existing.id}>
+                              <SelectItem
+                                key={existing.id}
+                                value={existing.id}
+                                disabled={!existing.enabled}
+                              >
                                 {existing.name}
                                 {!existing.enabled ? ` · ${t("Disabled")}` : ""}
                               </SelectItem>
@@ -319,9 +323,7 @@ export function OAuthImportProxyManager({
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title={t("Delete proxy?")}
-        description={t(
-          "The proxy can be deleted only when no channel or pending OAuth authorization uses it.",
-        )}
+        description={t("The proxy can be deleted only when no credential or OAuth flow uses it.")}
         destructive
         confirmLabel={t("Delete proxy")}
         confirmDisabled={deleteDetail.isLoading || deleteProxy.isPending}
@@ -389,7 +391,7 @@ function ProxyEditorDialog({
           enabled: state.enabled,
         };
         const result = await create.mutateAsync(input);
-        onCreated(target.sourceKey, result.id);
+        if (state.enabled) onCreated(target.sourceKey, result.id);
         toast.success(t("Proxy created"));
       } else {
         if (!detail.etag) return;

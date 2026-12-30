@@ -43,7 +43,7 @@ DSL 内部顺序固定：
 Transform 可添加普通 upstream 字段，不能绕过供应商策略、恢复被过滤的客户端本地
 installation/workspace 指纹，或重新引入被公共 Header policy 禁止的转发元数据。
 
-所有请求体规则都不能修改 `model`、`stream`、`service_tier` 或 `previous_response_id`，也不能改写 WebSocket 请求的 `type`。
+所有请求体规则都不能修改 `model`、`stream`、`service_tier`、`serviceTier` 或 `previous_response_id`，也不能改写 WebSocket 请求的 `type`。
 请求 Header 规则不能改写 `OpenAI-Service-Tier`、认证凭据、目标地址或握手字段。请求侧 `content-encoding` 与 `accept-encoding` 由网关拥有，不能通过 DSL 修改；
 响应体规则只作用于受支持的 SSE JSON 事件，且禁止修改受保护的计量与档位路径：Chat Completions
 与 Responses 均不可修改 `service_tier` 与 `usage`（Responses 同步禁止修改 `/response/service_tier`
@@ -52,6 +52,8 @@ installation/workspace 指纹，或重新引入被公共 Header policy 禁止的
 | 操作 | 请求 JSON | Header | 响应事件 |
 | --- | --- | --- | --- |
 | Chat / HTTP Responses | 支持受限规则 | 请求与响应均受保护名称限制 | 受支持的同格式 SSE selector |
+| Anthropic Messages | 支持受限规则 | 支持 | 按消息或内容块事件的 `type` 匹配 |
+| Gemini GenerateContent | 支持受限规则 | 支持 | `generateContent.chunk` 匹配原生数据帧，包含仅有用量或拦截信息的帧，不匹配错误 |
 | Responses WebSocket | 每次 create 应用对应规则 | 握手与最终协议 Header 仍受 guard | 复用 Responses selector，不含 SSE envelope |
 | Standalone search | 禁止 | 支持 | 不使用 SSE 规则 |
 | Images generation | 支持 | 支持 | 禁止 SSE 规则 |

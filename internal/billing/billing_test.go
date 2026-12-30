@@ -14,7 +14,8 @@ func TestCostVectors(t *testing.T) {
 		mult []string
 		want string
 	}{
-		{"canonical cache", Price{Input: "1", Cached: "0", CacheWrite: "0.25", Output: "2", Unit: 1}, Usage{Input: 5, Cached: 3, CacheWrite: 1, Output: 2, Reasoning: 1}, nil, "6.25000000"},
+		{"canonical cache", Price{Input: "1", Cached: "0", CacheWrite: "0.25", Output: "2", Unit: 1}, Usage{Input: 5, Cached: 3, CacheWrite: 1, Output: 2, Reasoning: 1}, nil, "5.25000000"},
+		{"cache write only", Price{Input: "3", Cached: "0.3", CacheWrite: "3.75", Output: "15", Unit: 1_000_000}, Usage{Input: 10_000, CacheWrite: 10_000}, nil, "0.03750000"},
 		{"sum before rounding", Price{Input: "0.000000005", Cached: "0", CacheWrite: "0", Output: "0.000000005", Unit: 1}, Usage{Input: 1, Output: 1, Reasoning: 1}, nil, "0.00000001"},
 		{"unit price before cost", Price{Input: "0.000000000007", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, Usage{Input: 15000}, []string{"0.5"}, "0.00000006"},
 		{"four factors", Price{Input: "1", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, Usage{Input: 1}, []string{"2", "3", "4", "0.25"}, "6.00000000"},
@@ -52,7 +53,7 @@ func TestInvalidBilling(t *testing.T) {
 			t.Errorf("accepted %q", s)
 		}
 	}
-	for _, u := range []Usage{{Input: -1}, {Cached: 1}, {CacheWrite: 1}, {Reasoning: 1}, {Output: -1}, {Input: math.MaxInt64}} {
+	for _, u := range []Usage{{Input: -1}, {Cached: 1}, {CacheWrite: 1}, {Input: 5, Cached: 3, CacheWrite: 3}, {Input: math.MaxInt64, Cached: math.MaxInt64, CacheWrite: 1}, {Reasoning: 1}, {Output: -1}, {Input: math.MaxInt64}} {
 		if _, err := Calculate(p, u); err == nil {
 			t.Errorf("accepted %+v", u)
 		}

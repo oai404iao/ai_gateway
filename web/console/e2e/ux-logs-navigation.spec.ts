@@ -237,6 +237,8 @@ test("request log exports respect routing scope and escape CSV formulas without 
   expect(csv).toContain("client_model,upstream_model,response_model,");
   expect(csv).toContain(`gateway-e2e-model,upstream-e2e-model,"'=SUM(1,2)",`);
   expect(csv).toContain("client_kind,session_source,session_id");
+  expect(csv).toContain("cached_input_tokens,cache_write_tokens,output_tokens");
+  expect(csv).toContain("billing_mode,billable_units,flat_unit_price,cost_amount,charged_amount");
   expect(csv).toContain("codex,session-id,'=1+2");
   expect(csv).not.toContain("channel_group");
   const globalLog = JSON.parse(await exportLog("JSONL"));

@@ -1,18 +1,7 @@
-import type {
-  AdvancedBilling,
-  ControlPlaneModel,
-  ModelInput,
-  ModelOnboardingInput,
-} from "@/api/types";
+import type { AdvancedBilling, ControlPlaneModel, ModelOnboardingInput } from "@/api/types";
+import type { BaseRates } from "@/features/admin/models/model-pricing-schema";
 
-export const priceFields = [
-  ["input_unit_price", "Input unit price"],
-  ["cached_input_unit_price", "Cached input unit price"],
-  ["cache_write_unit_price", "Cache write unit price"],
-  ["output_unit_price", "Output unit price"],
-] as const;
-export type Rates = Pick<ModelInput, (typeof priceFields)[number][0]>;
-export type Quote = Rates & { price_unit_tokens: number; advanced_billing?: AdvancedBilling };
+export type Quote = BaseRates & { advanced_billing?: AdvancedBilling };
 export type PricedSelection = {
   name: string;
   source?: string;

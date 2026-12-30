@@ -135,7 +135,7 @@ export function buildOAuthCredentialColumns({
     },
     {
       key: "proxy",
-      header: t("Maintenance proxy"),
+      header: t("Outbound proxy"),
       className: "align-top text-sm",
       render: (credential) => (
         <p className="text-xs text-muted-foreground">

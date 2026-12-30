@@ -7,6 +7,7 @@ import (
 )
 
 const maxUsage = 2 << 20
+const presenceOnly = len(`""`)
 const maxJSONDepth = 10000 // Match encoding/json for frames decoded without projection.
 
 type projectedStringOverflow struct{}
@@ -28,8 +29,7 @@ type projection struct {
 	scalar, counters         bool
 	errorFields              bool
 	chat, inChoices          bool
-	inData                   bool
-	dataCount                int64
+	media                    [8]mediaNode
 	overflowFields           *projection
 }
 
@@ -47,6 +47,9 @@ func decode(b []byte) any {
 }
 
 func (p *projection) current() object {
+	if p.depth < len(p.media) && p.media[p.depth].key != "" {
+		return p.media[p.depth].fields
+	}
 	if p.depth == 1 {
 		return p.root
 	}
@@ -186,9 +189,7 @@ func (p *projection) push(b byte) {
 		}
 		p.expect = append(p.expect[:p.depth+1], b)
 	}
-	if p.inData && p.depth == 2 && (state == '[' || state == 'a') {
-		p.dataCount++
-	}
+	mediaLimit := p.mediaValue(state, b)
 	if p.inChoices && p.depth == 2 && (state == '[' || state == 'a') {
 		choices, _ := p.root["choices"].([]any)
 		if b != '{' || len(choices) >= maxChoices {
@@ -201,12 +202,6 @@ func (p *projection) push(b byte) {
 	}
 	if state == 'v' && p.current() != nil && p.captureDepth == 0 {
 		m := p.current()
-		if p.depth == 1 && p.field == "data" && b == '[' {
-			p.inData = true
-			p.dataCount = 0
-			p.depth++
-			return
-		}
 		if p.chat && p.depth == 1 && p.field == "choices" && b == '[' {
 			p.inChoices = true
 			m[p.field] = []any{}
@@ -230,7 +225,9 @@ func (p *projection) push(b byte) {
 			return
 		}
 		limit := 0
-		if p.errorFields {
+		if p.depth < len(p.media) && p.media[p.depth].key != "" {
+			limit = mediaLimit
+		} else if p.errorFields {
 			switch p.field {
 			case "code", "status", "type", "param":
 				limit = 3602
@@ -255,11 +252,13 @@ func (p *projection) push(b byte) {
 			}
 		} else {
 			switch p.field {
+			case "b64_json":
+				limit = presenceOnly
 			case "usage", "usageMetadata":
 				limit = maxUsage
 			case "model", "modelVersion", "model_version", "service_tier", "serviceTier", "type", "object", "status", "code", "message", "delta", "id", "responseId", "response_id", "incomplete_details", "usage_metadata", "promptFeedback", "prompt_feedback", "end_turn", "duration":
 				limit = 3602
-			case "error", "choices", "candidates":
+			case "error", "choices":
 				limit = 16384
 			}
 		}
@@ -288,6 +287,7 @@ func (p *projection) push(b byte) {
 
 func (p *projection) close() {
 	p.depth--
+	p.closeMedia()
 	if p.depth == 0 {
 		p.done = true
 		return
@@ -301,7 +301,6 @@ func (p *projection) close() {
 	if p.depth == 1 {
 		p.envelope = nil
 		p.inChoices = false
-		p.inData = false
 	}
 }
 
@@ -357,7 +356,7 @@ func (p *projection) end() {
 		p.current()[p.field] = projectedStringOverflow{}
 	} else if p.counters || p.errorFields || p.field == "service_tier" || p.field == "amount" || p.field == "end_turn" || p.field == "usage_metadata" {
 		p.current()[p.field] = struct{}{}
-	} else if p.field == "delta" && p.buf[0] == '"' {
+	} else if (p.field == "delta" || p.limit == presenceOnly) && p.buf[0] == '"' {
 		p.current()[p.field] = "…"
 	} else if p.field == "error" {
 		p.current()[p.field] = true

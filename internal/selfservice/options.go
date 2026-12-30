@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/oai404iao/ai_gateway/internal/auth"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 )
 
 type options struct {
@@ -106,17 +107,7 @@ func (s *service) scope(ctx context.Context, tx *sql.Tx, owner string) (options,
 		}
 		ch := &o.Channels[len(o.Channels)-1]
 		ch.AutoDisabled = ch.AutoDisabled && *auto
-		format := "open_ai_responses"
-		switch *op {
-		case "chat_completion":
-			format = "open_ai_chat_completions"
-		case "images_generation", "images_edit":
-			format = "open_ai_images"
-		case "anthropic_messages":
-			format = "anthropic_messages"
-		case "gemini_generate_content":
-			format = "gemini_generate_content"
-		}
+		format := string(protocol.ForOperation(*op))
 		ch.Formats = addFormat(ch.Formats, format)
 		if selected {
 			target := &o.Groups[len(o.Groups)-1]

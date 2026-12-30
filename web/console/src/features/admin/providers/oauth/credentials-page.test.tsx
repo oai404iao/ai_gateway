@@ -181,12 +181,13 @@ describe("OAuthPage", () => {
     expect(screen.queryByText("Workspace account-123")).not.toBeInTheDocument();
   });
 
-  it("names the maintenance proxy and keeps workspace and member IDs in account details", async () => {
+  it("names the outbound proxy and keeps workspace and member IDs in account details", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
     server.use(...baseHandlers([{ ...CREDENTIAL, proxy_id: PROXY.id }]));
     renderPage();
     const row = within(await screen.findByRole("row", { name: /Personal Plus/ }));
+    expect(screen.getByRole("columnheader", { name: "Outbound proxy" })).toBeVisible();
     expect(await row.findByText(PROXY.name)).toBeVisible();
     expect(row.getByText("Workspace account-123")).not.toBeVisible();
     await user.click(row.getByText("Workspace account"));
@@ -314,10 +315,11 @@ describe("OAuthPage", () => {
   it("edits credential settings without displaying or submitting weight", async () => {
     seedAuthenticatedSession();
     let updateInput: OAuthCredentialUpdateInput | undefined;
+    const bound = { ...CREDENTIAL, proxy_id: PROXY.id };
     server.use(
-      ...baseHandlers([CREDENTIAL]),
+      ...baseHandlers([bound]),
       http.get("/console/v1/routing/upstream-credentials/oauth/:id", () =>
-        HttpResponse.json(CREDENTIAL, {
+        HttpResponse.json(bound, {
           headers: { ETag: `"${CREDENTIAL.updated_at}"` },
         }),
       ),
@@ -336,6 +338,11 @@ describe("OAuthPage", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByLabelText("Weight")).not.toBeInTheDocument();
     expect(await within(dialog).findByText(/Authentication valid/)).toBeVisible();
+    const proxy = within(dialog).getByRole("combobox", { name: "Outbound proxy" });
+    expect(proxy).toHaveAccessibleDescription(/all linked channels.*Direct removes the proxy/i);
+    expect(proxy).toHaveTextContent(PROXY.name);
+    await user.click(proxy);
+    await user.click(await screen.findByRole("option", { name: "Direct" }));
     await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
 
     await waitFor(() =>
@@ -396,6 +403,9 @@ describe("OAuthPage", () => {
     await user.click(await screen.findByRole("button", { name: "Connect account" }));
     await user.type(screen.getByLabelText("Label"), "Personal Plus");
     expect(screen.queryByLabelText("Weight")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Outbound proxy" })).toHaveAccessibleDescription(
+      /existing credentials keep their proxy/i,
+    );
     await user.click(screen.getByRole("button", { name: "Start authorization" }));
 
     await waitFor(() => expect(startInput?.label).toBe("Personal Plus"));

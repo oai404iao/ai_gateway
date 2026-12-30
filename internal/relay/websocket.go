@@ -186,7 +186,9 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 	a.FilterClientMetadata = c.FilterClientMetadata
 	a.URL = req.URL.String()
 	a.Transform = c.Plan.EventJSON
+	a.Route = ws.Route{ID: c.ID, Model: c.Model, Provider: c.Provider, Credential: c.Credential, ClientModel: q.in.Model, SessionDigest: q.real.digest}
 	if q.identityMap != nil {
+		a.Route.Mapping = q.identityMap.Handshake
 		a.PostProcess = func(payload []byte) []byte {
 			return q.identityMap.RestoreResponseJSON(ctx, payload)
 		}
@@ -196,7 +198,6 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 		a.Observer.CaptureDiagnostics()
 	}
 	a.Session = routing.SessionFor(q.key, c.Candidate)
-	a.Route = ws.Route{ID: c.ID, Model: c.Model, Provider: c.Provider, Credential: c.Credential, ClientModel: q.in.Model, MappedSessionID: q.mappedSessionID, SessionDigest: q.real.digest}
 	if q.real.apiKey == "" && (c.UpstreamSessionHeader != "" || provider.UsesSessionSeed(q.provider, q.in.client.Client)) {
 		a.Route.FormatWindow = q.window
 	}

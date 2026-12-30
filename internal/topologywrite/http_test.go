@@ -90,6 +90,8 @@ func TestTopology(t *testing.T) {
 		call("PUT", "routing/accesses/"+a, strings.Replace(accessBody, `"name"`, `"transport_kind":`+value+`,"name"`, 1), tag("accesses", a), status)
 	}
 	put(`"rust"`, 200)
+	call("PUT", "routing/accesses/"+a, strings.Replace(accessBody, `"name"`, `"proxy_id":null,"name"`, 1), tag("accesses", a), 200)
+	call("PUT", "routing/accesses/"+a, strings.Replace(accessBody, `"name"`, `"proxy_id":"`+g+`","name"`, 1), tag("accesses", a), 422)
 	call("PUT", "routing/accesses/"+a, accessBody, tag("accesses", a), 200)
 	put(`"codex"`, 422)
 	put(`null`, 422)
@@ -123,7 +125,7 @@ func TestTopology(t *testing.T) {
 	call("DELETE", "routing/logical-channels/"+ch, "", tag("logical-channels", ch), 200)
 	call("DELETE", "routing/groups/"+g, "", tag("groups", g), 200)
 	check(db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_type='user' AND object_type IN ('routing_group','logical_channel','channel_capability','upstream_access','operation_rule','model_routing_profile')`).Scan(&count))
-	if count != published || count != 15 {
+	if count != published || count != 16 {
 		t.Fatal(count, published)
 	}
 

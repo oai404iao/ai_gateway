@@ -10,7 +10,7 @@
 
 - [实体与所有权](#实体与所有权)
 - [凭证与目标范围](#凭证与目标范围)
-- [六种操作与显式路由](#六种操作与显式路由)
+- [操作与显式路由](#操作与显式路由)
 - [逻辑渠道授权与能力删除](#逻辑渠道授权与能力删除)
 - [统一凭证与逻辑渠道](#统一凭证与逻辑渠道)
 - [运行时与连接失效](#运行时与连接失效)
@@ -30,9 +30,9 @@
 
 | 实体 | 唯一配置来源 |
 | --- | --- |
-| 上游凭证 | 稳定 UUID、供应商 ID、认证类型、静态认证材料/精确目标范围及生命周期 |
-| OAuth 扩展 | OAuth Token、账号、维护代理、账号模型目录、generation 与刷新状态 |
-| 上游接入 | 供应商 ID、传输方式、Base URL、代理与超时 |
+| 上游凭证 | 稳定 UUID、供应商 ID、认证类型、出站代理、静态认证材料、精确目标范围及生命周期 |
+| OAuth 扩展 | OAuth Token、账号、账号模型目录、generation 与刷新状态 |
+| 上游接入 | 供应商 ID、传输方式、Base URL 和超时 |
 | 逻辑渠道 | 接入/nullable 凭证绑定、管理组、总开关与 binding revision |
 | 渠道能力 | 操作、模型目录、独立健康/开关、变换、压缩、探测、倍率及状态统计开关 |
 | 管理组 | 组织关系与管理开关，不拥有格式、供应商或认证 |
@@ -79,12 +79,14 @@ Bearer 或指定 Header 的 secret 只在凭证保存，不在渠道复制。
 删除渠道不顺带删除共享凭证。Codex 修改、导入、导出和删除只走专属流程，
 通用凭证接口不能改 Token 或伪装 OAuth 身份。
 
-## 六种操作与显式路由
+## 操作与显式路由
 
 | 操作 | 传输与约束 |
 | --- | --- |
 | `chat_completion` | Chat Completions HTTP JSON/SSE |
 | `responses` | Responses HTTP JSON/SSE |
+| `anthropic_messages` | Anthropic Messages HTTP JSON/SSE |
+| `gemini_generate_content` | Gemini GenerateContent HTTP JSON/SSE，模型名在路径中 |
 | `responses-ws` | Responses WebSocket，独立选路、健康和日志操作 |
 | `web_search` | 独立非流式搜索，仍使用候选 wire model 及目录门槛 |
 | `images_generation` | 非流式 JSON 图片生成 |
@@ -100,7 +102,8 @@ Codex 对 HTTP 非流式 Responses 的拒绝仍有效，操作存在不代表供
 相同模型名不证明操作兼容；搜索不能借“无需模型”改用空串/NULL。
 图片生成和编辑分别建规则，HTTP 与 WS 也分别建规则；不混池、不翻倍权重。
 
-定时探测目前仅支持 general 的 Chat Completions/Responses HTTP JSON。
+General 可探测 Chat Completions、Responses、Anthropic Messages 和 Gemini GenerateContent。
+[模型发现](../../internal/protocol/models.go)按协议分页。Gemini 用 `/v1beta/models` 和 `pageToken`，返回去掉 `models/` 前缀的生成模型名。Anthropic 用 `/v1/models` 和 `after_id`，默认版本为 `2023-06-01`。
 wire test_model 和 test_pricing_model_id 成对设置，不能按 wire 字符串猜价格身份。
 WS 不继承 HTTP 压缩和探测；能力表出现不代表 Codex、搜索或 Images 探测已实现。
 
@@ -138,7 +141,7 @@ Policy 只约束[自助签发及目标变更](console-auth.md#api-key-自助服�
   `bearer`、`header`、`oauth` 与供应商 ID 分开存储。每个操作按注册表声明决定可用的凭证类型和是否允许匿名。
 - OAuth 公共身份 UUID 保持稳定，Token 不复制到通用身份记录。
   `oauth_credentials.credential_id` 引用公共凭证。
-- OAuth 扩展拥有维护代理和账号目录；维护状态不覆盖渠道接入、能力目录或开关。
+- OAuth 扩展拥有账号目录，出站代理由公共凭证持有；维护状态不覆盖渠道接入、能力目录或开关。
   删除先解除全部未删除渠道引用，再走专属 Token 擦除和墓碑事务。
 - 额度窗口按凭证 UUID 延续。用户可见性经用户组授权的渠道组所引用凭证限定，并按凭证去重，
   不是重新引入 pool 所属。

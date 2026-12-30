@@ -15,6 +15,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/catalog"
 	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 	"github.com/oai404iao/ai_gateway/internal/discovery"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/store"
 	"github.com/oai404iao/ai_gateway/internal/topology"
@@ -62,16 +63,14 @@ func (in *request) valid() bool {
 			choices++
 		}
 	}
-	if choices != 1 || len(in.Operations) == 0 || len(in.Operations) > 6 {
+	if choices != 1 || len(in.Operations) == 0 {
 		return false
 	}
 	versions := map[string]time.Time{}
 	seen := map[string]bool{}
 	total := 0
 	for _, op := range in.Operations {
-		switch op.Name {
-		case "chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content":
-		default:
+		if protocol.ForOperation(op.Name) == "" {
 			return false
 		}
 		var version *time.Time

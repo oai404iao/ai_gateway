@@ -109,7 +109,7 @@ func checkAmounts(t *testing.T, db *sql.DB, sqlite bool) {
 	admit(t, db, sqlite, &edge)
 	faultCheck(t, p.Persist(ctx, db, sqlite, edge))
 	var exact bool
-	faultCheck(t, db.QueryRow(`SELECT f.billing_version=2 AND f.calculated_amount='0.00000001' AND r.cost_amount=f.calculated_amount AND k.quota_used_amount='0.20000003' AND u.balance_amount='9999999999999999.79999996' FROM request_metering_facts f JOIN request_settlements r ON r.request_id=f.id JOIN api_keys k ON k.id=f.api_key_id JOIN users u ON u.id=f.user_id WHERE f.id=$1`, edge.ID).Scan(&exact))
+	faultCheck(t, db.QueryRow(`SELECT f.billing_version=3 AND f.calculated_amount='0.00000001' AND r.cost_amount=f.calculated_amount AND k.quota_used_amount='0.20000003' AND u.balance_amount='9999999999999999.79999996' FROM request_metering_facts f JOIN request_settlements r ON r.request_id=f.id JOIN api_keys k ON k.id=f.api_key_id JOIN users u ON u.id=f.user_id WHERE f.id=$1`, edge.ID).Scan(&exact))
 	if !exact {
 		t.Fatal("lost fraction above half")
 	}

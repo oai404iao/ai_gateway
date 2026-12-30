@@ -1,13 +1,17 @@
 import { z } from "zod";
 import type {
   AdvancedBilling,
+  BillingMode,
   BillingWeekday,
   ControlPlaneModel,
   ModelClientCapabilities,
+  ModelInput,
   ServiceTierConfig,
   TimeBillingMultiplier,
 } from "@/api/types";
 import { isNonNegativeDecimal, isNonNegativeRustDecimal } from "@/lib/decimal";
+import { formatDecimal } from "@/lib/formatters";
+import { BILLING_MODES, normalizeBillingMode } from "@/lib/billing-mode";
 
 const UTC_TIME_PATTERN = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const SERVICE_TIER_ID_PATTERN = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -69,10 +73,14 @@ export const PRICE_FIELDS = [
   },
 ] as const;
 
-function isStoredPrice(value: string): boolean {
+export function isStoredPrice(value: string): boolean {
   if (!isNonNegativeDecimal(value)) return false;
   const [whole, fraction = ""] = value.split(".");
   return whole.length <= 12 && fraction.length <= 12;
+}
+
+export function formatUnitPrice(value?: string): string {
+  return value && isStoredPrice(value) ? formatDecimal(value, { maximumFractionDigits: 12 }) : "—";
 }
 
 function isPositiveRustDecimal(value: string): boolean {
@@ -232,15 +240,28 @@ export function serializeClientCapabilities(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
+export function basePricesForModel(
+  model?: ControlPlaneModel,
+  mode: BillingMode = normalizeBillingMode(model?.billing_mode),
+) {
+  const savedFlatPrice =
+    mode === "token" || mode === model?.billing_mode ? model?.flat_unit_price : undefined;
+  return {
+    billing_mode: mode,
+    flat_unit_price: savedFlatPrice ?? (mode === "token" ? "0" : ""),
+    price_unit_tokens: model?.price_unit_tokens ?? 1_000_000,
+    input_unit_price: model?.input_unit_price ?? "0",
+    cached_input_unit_price: model?.cached_input_unit_price ?? "0",
+    cache_write_unit_price: model?.cache_write_unit_price ?? "0",
+    output_unit_price: model?.output_unit_price ?? "0",
+  };
+}
+
+export type BaseRates = Pick<ModelInput, keyof ReturnType<typeof basePricesForModel>>;
+
 export function pricingFormForModel(model: ControlPlaneModel): PricingForm {
   return {
-    billing_mode: model.billing_mode ?? "token",
-    flat_unit_price: model.flat_unit_price ?? "0",
-    price_unit_tokens: model.price_unit_tokens,
-    input_unit_price: model.input_unit_price,
-    cached_input_unit_price: model.cached_input_unit_price,
-    cache_write_unit_price: model.cache_write_unit_price,
-    output_unit_price: model.output_unit_price,
+    ...basePricesForModel(model),
     price_effective_at: toLocalInput(model.price_effective_at),
     time_multipliers: (model.advanced_billing.time_multipliers ?? []).map(normalizeWindow),
     service_tiers: (model.advanced_billing.service_tiers ?? []).map((tier) => ({
@@ -348,18 +369,21 @@ const timeWindowSchema = z.object({
   multiplier: multiplierSchema,
 });
 
-export const schema = z
-  .object({
-    billing_mode: z.enum(["token", "per_image", "per_second", "per_request"]),
-    flat_unit_price: decimalSchema,
-    price_unit_tokens: z
-      .number({ error: "Price unit tokens must be a positive integer." })
-      .int("Price unit tokens must be a positive integer.")
-      .positive("Price unit tokens must be a positive integer."),
-    input_unit_price: decimalSchema,
-    cached_input_unit_price: decimalSchema,
-    cache_write_unit_price: decimalSchema,
-    output_unit_price: decimalSchema,
+export const basePriceSchema = z.object({
+  billing_mode: z.enum(BILLING_MODES),
+  flat_unit_price: decimalSchema,
+  price_unit_tokens: z
+    .number({ error: "Price unit tokens must be a positive integer." })
+    .int("Price unit tokens must be a positive integer.")
+    .positive("Price unit tokens must be a positive integer."),
+  input_unit_price: decimalSchema,
+  cached_input_unit_price: decimalSchema,
+  cache_write_unit_price: decimalSchema,
+  output_unit_price: decimalSchema,
+});
+
+export const schema = basePriceSchema
+  .extend({
     price_effective_at: z.string().min(1, "Price effective time is required."),
     time_multipliers: z
       .array(timeWindowSchema)
@@ -454,13 +478,7 @@ export const emptyClientCapabilities: ClientCapabilitiesForm = {
 };
 
 export const empty: PricingForm = {
-  billing_mode: "token",
-  flat_unit_price: "0",
-  price_unit_tokens: 1_000_000,
-  input_unit_price: "0",
-  cached_input_unit_price: "0",
-  cache_write_unit_price: "0",
-  output_unit_price: "0",
+  ...basePricesForModel(),
   price_effective_at: "",
   time_multipliers: [],
   service_tiers: [],

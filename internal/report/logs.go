@@ -6,12 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/oai404iao/ai_gateway/internal/consolehttp"
 )
 
 const listLogs = `SELECT
@@ -25,6 +25,7 @@ const listLogs = `SELECT
  CAST(l.channel_group_id AS TEXT) AS channel_group_id,g.label AS channel_group_name,
  CAST(l.channel_id AS TEXT) AS channel_id,c.label AS channel_name,l.outcome,l.response_status_code,l.ttft_ms,l.total_duration_ms,
  CAST(l.output_tokens_per_second AS TEXT) AS output_tokens_per_second,l.input_tokens,l.cached_input_tokens,l.cache_write_tokens,l.output_tokens,l.reasoning_tokens,
+ l.billing_mode,CAST(l.flat_unit_price AS TEXT) AS flat_unit_price,CAST(l.billable_units AS TEXT) AS billable_units,
  l.upstream_outcome,l.delivery_outcome,l.usage_state,l.upstream_status_code,
  CAST(l.calculated_amount AS TEXT) AS calculated_amount,CAST(b.cost_amount AS TEXT) AS charged_amount,
  CAST(l.cost_amount AS TEXT) AS cost_amount,l.peak_pricing,l.error_code,l.error_summary,b.settled_at AS billed_at
@@ -69,14 +70,8 @@ func (s service) logs(q query) (any, error) {
 			}
 			st.filter("l.id=", id)
 		}
-		for key, allowed := range map[string][]string{
-			"api_format":    {"open_ai_chat_completions", "open_ai_responses", "open_ai_images", "anthropic_messages", "gemini_generate_content"},
-			"api_operation": {"chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content"},
-			"outcome":       {"succeeded", "failed", "rejected", "cancelled"},
-		} {
-			if q.Has(key) && !slices.Contains(allowed, q.Get(key)) {
-				return nil, validation
-			}
+		if !consolehttp.ValidLogEnums(q.Values) {
+			return nil, validation
 		}
 		if q.Has("model") && (len(q.Get("model")) > 300 || strings.TrimSpace(q.Get("model")) == "") {
 			return nil, validation

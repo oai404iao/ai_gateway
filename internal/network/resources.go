@@ -35,7 +35,10 @@ func (x change) credential(b []byte) error {
 		if used {
 			return credentialInUse
 		}
-		return x.run(`UPDATE upstream_credentials SET secret=NULL,proxy_id=NULL,enabled=FALSE,deleted_at=`+x.now+`,updated_at=`+x.now+`,revision=$1 WHERE id=$2`, uuid.NewString(), x.id)
+		if err := x.run(`UPDATE upstream_credentials SET secret=NULL,proxy_id=NULL,enabled=FALSE,deleted_at=`+x.now+`,updated_at=`+x.now+`,revision=$1 WHERE id=$2`, uuid.NewString(), x.id); err != nil {
+			return err
+		}
+		return x.run(`DELETE FROM credential_identity_mappings WHERE credential_id=$1`, x.id)
 	}
 	var v struct {
 		common
