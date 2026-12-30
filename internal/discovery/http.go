@@ -81,10 +81,12 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 		return nil, err
 	}
 	var in struct {
+		Source     string      `json:"source"`
 		Selections []selection `json:"selections"`
 	}
 	var preview struct {
-		IDs []string `json:"provider_ids"`
+		Source string   `json:"source"`
+		IDs    []string `json:"provider_ids"`
 	}
 	if apply {
 		if !consolehttp.Decode(raw, &in) || len(in.Selections) == 0 || len(in.Selections) > cfg.Sync.Limit {
@@ -101,7 +103,14 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 	} else if !consolehttp.Decode(raw, &preview) {
 		return nil, ErrInvalid
 	}
-	c, err := fetch(ctx, cfg, preview.IDs, s.transport)
+	source := preview.Source
+	if apply {
+		source = in.Source
+	}
+	if source == "" {
+		source = SourceModelsDev
+	}
+	c, err := fetch(ctx, cfg, source, preview.IDs, s.transport)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +151,7 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 		item["preview_token"] = o.token(v)
 		models = append(models, item)
 	}
-	return object{"models": models, "fetched_at": time.Now().UTC(), "excluded_missing_prices": c.missing, "excluded_invalid_models": c.invalid, "excluded_oversized_metadata": c.large}, nil
+	return object{"source": source, "models": models, "fetched_at": time.Now().UTC(), "excluded_missing_prices": c.missing, "excluded_invalid_models": c.invalid, "excluded_oversized_metadata": c.large}, nil
 }
 
 func version(id string, t any) string {
@@ -236,7 +245,9 @@ func (s service) apply(ctx context.Context, p auth.Principal, c catalog, selecti
 		}
 		adv := encode(a)
 		policy, err := billing.ParseAdvanced(adv)
-		price := billing.Price{Input: f[columns[0]].(string), Cached: f[columns[1]].(string), CacheWrite: f[columns[2]].(string), Output: f[columns[3]].(string), Unit: 1000000}
+		mode := billing.NormalizeMode(text(f, "billing_mode", billing.ModeToken))
+		flat := text(f, "flat_unit_price", "0")
+		price := billing.Price{Mode: mode, FlatUnitPrice: flat, Input: f[columns[0]].(string), Cached: f[columns[1]].(string), CacheWrite: f[columns[2]].(string), Output: f[columns[3]].(string), Unit: 1000000}
 		if err != nil || policy.ValidatePrice(price, "1") != nil {
 			return nil, ErrInvalid
 		}
@@ -262,10 +273,10 @@ func (s service) apply(ctx context.Context, p auth.Principal, c catalog, selecti
 			}
 			rows.Close()
 		}
-		args := []any{id, v.Model, f[columns[0]], f[columns[1]], f[columns[2]], f[columns[3]], string(adv), string(encode(o.payload))}
-		q := `UPDATE models SET currency='USD',price_unit_tokens=1000000,input_unit_price=$3,cached_input_unit_price=$4,cache_write_unit_price=$5,output_unit_price=$6,advanced_billing=$7,source_payload=$8,price_effective_at=` + now + `,last_synced_at=` + now + `,updated_at=` + now + ` WHERE id=$1 AND source_model_id=$2 AND deleted_at IS NULL`
+		args := []any{id, v.Model, mode, flat, f[columns[0]], f[columns[1]], f[columns[2]], f[columns[3]], string(adv), string(encode(o.payload))}
+		q := `UPDATE models SET currency='USD',price_unit_tokens=1000000,billing_mode=$3,flat_unit_price=$4,input_unit_price=$5,cached_input_unit_price=$6,cache_write_unit_price=$7,output_unit_price=$8,advanced_billing=$9,source_payload=$10,price_effective_at=` + now + `,last_synced_at=` + now + `,updated_at=` + now + ` WHERE id=$1 AND source_model_id=$2 AND deleted_at IS NULL`
 		if action == "import" {
-			q = `INSERT INTO models(id,source_model_id,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,advanced_billing,source_payload,display_name,provider_name,price_unit_tokens,price_effective_at,last_synced_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1000000,` + now + `,` + now + `) ON CONFLICT DO NOTHING`
+			q = `INSERT INTO models(id,source_model_id,billing_mode,flat_unit_price,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,advanced_billing,source_payload,display_name,provider_name,price_unit_tokens,price_effective_at,last_synced_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1000000,` + now + `,` + now + `) ON CONFLICT DO NOTHING`
 			args = append(args, f["display_name"], f["provider_name"])
 		} else if s.sqlite {
 			q = strings.ReplaceAll(q, "$", "?")

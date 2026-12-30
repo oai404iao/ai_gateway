@@ -115,7 +115,7 @@ func valid(v object) bool {
 				}
 			}
 		case "models_sync":
-			if !validURL(m["api_url"].(string), true) || n("request_timeout_seconds") > 300 || n("max_response_bytes") > 1<<27 || n("max_model_metadata_bytes") > 1<<24 || n("max_selections") > 10000 {
+			if !validURL(m["api_url"].(string), true) || !validURL(m["vercel_api_url"].(string), true) || !validURL(m["litellm_api_url"].(string), true) || n("request_timeout_seconds") > 300 || n("max_response_bytes") > 1<<27 || n("max_model_metadata_bytes") > 1<<24 || n("max_selections") > 10000 {
 				return false
 			}
 		case "diagnostics":
