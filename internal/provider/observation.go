@@ -43,11 +43,11 @@ func ClassifyError(p Provider, status int, code string, headers ...http.Header) 
 		}
 	}
 	switch code {
-	case "invalid_api_key", "invalid_token", "token_expired", "authentication_error":
+	case "invalid_api_key", "invalid_token", "token_expired", "authentication_error", "UNAUTHENTICATED":
 		return "auth"
 	case "insufficient_quota", "usage_limit_reached":
 		return "quota"
-	case "rate_limit_exceeded", "rate_limit_error":
+	case "rate_limit_exceeded", "rate_limit_error", "RESOURCE_EXHAUSTED":
 		return "rate_limit"
 	}
 	switch status {

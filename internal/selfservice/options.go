@@ -112,6 +112,10 @@ func (s *service) scope(ctx context.Context, tx *sql.Tx, owner string) (options,
 			format = "open_ai_chat_completions"
 		case "images_generation", "images_edit":
 			format = "open_ai_images"
+		case "anthropic_messages":
+			format = "anthropic_messages"
+		case "gemini_generate_content":
+			format = "gemini_generate_content"
 		}
 		ch.Formats = addFormat(ch.Formats, format)
 		if selected {

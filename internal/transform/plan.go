@@ -16,6 +16,8 @@ const (
 	chat      = "open_ai_chat_completions"
 	responses = "open_ai_responses"
 	images    = "open_ai_images"
+	anthropic = "anthropic_messages"
+	gemini    = "gemini_generate_content"
 )
 
 var (
@@ -72,6 +74,10 @@ func operationFormat(operation string) string {
 		return images
 	case "responses", "responses-ws", "web_search":
 		return responses
+	case "anthropic_messages":
+		return anthropic
+	case "gemini_generate_content":
+		return gemini
 	}
 	return ""
 }
@@ -82,7 +88,7 @@ func CompileOperation(operation string, template, override []byte) (*Plan, error
 
 // Compile applies the template before the override. Empty operation denotes an unbound template.
 func Compile(format, operation string, template, override []byte) (*Plan, error) {
-	if format != chat && format != responses && format != images || operation != "" && operationFormat(operation) != format {
+	if format != chat && format != responses && format != images && format != anthropic && format != gemini || operation != "" && operationFormat(operation) != format {
 		return nil, errConfig
 	}
 	p := &Plan{format: format, events: make(map[string][]patch)}
@@ -171,10 +177,17 @@ func (p *Plan) layer(doc object, v2 bool) error {
 }
 
 func validEvent(format, name string) bool {
-	if format == chat {
+	switch format {
+	case chat:
 		return name == "chat.completion.chunk"
+	case responses:
+		return slices.Contains([]string{"response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.output_text.done", "response.completed"}, name)
+	case anthropic:
+		return slices.Contains([]string{"message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"}, name)
+	case gemini:
+		return name == "generateContent.chunk"
 	}
-	return format == responses && slices.Contains([]string{"response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.output_text.done", "response.completed"}, name)
+	return false
 }
 
 type patch struct {
@@ -283,7 +296,7 @@ func allowed(path []string, format string) bool {
 			return false
 		}
 		for _, token := range path {
-			for _, field := range []string{"model", "stream", "service_tier", "previous_response_id"} {
+			for _, field := range []string{"model", "stream", "service_tier", "serviceTier", "previous_response_id"} {
 				if strings.EqualFold(token, field) {
 					return false
 				}
@@ -291,16 +304,29 @@ func allowed(path []string, format string) bool {
 		}
 		return true
 	}
-	if path[0] == "usage" || path[0] == "service_tier" {
+	if path[0] == "usage" || path[0] == "service_tier" || path[0] == "serviceTier" || path[0] == "usageMetadata" || path[0] == "usage_metadata" {
 		return false
 	}
 	blocked := []string{"id", "index", "item_id"}
 	array := "choices"
-	if format == chat {
+	switch format {
+	case chat:
 		if slices.Contains([]string{"object", "created", "model"}, path[0]) {
 			return false
 		}
-	} else {
+	case anthropic:
+		if path[0] == "message" && (len(path) == 1 || slices.Contains([]string{"id", "type", "role", "model", "usage", "stop_reason"}, path[1])) {
+			return false
+		}
+		blocked = append(blocked, "type", "model", "role", "stop_reason", "stop_sequence")
+		array = "content"
+	case gemini:
+		if slices.Contains([]string{"modelVersion", "model_version", "responseId", "response_id", "promptFeedback", "prompt_feedback"}, path[0]) {
+			return false
+		}
+		blocked = append(blocked, "finishReason", "finish_reason")
+		array = "candidates"
+	default:
 		if path[0] == "response" && (len(path) == 1 || slices.Contains([]string{"status", "usage", "service_tier"}, path[1])) {
 			return false
 		}

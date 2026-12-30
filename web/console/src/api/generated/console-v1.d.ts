@@ -1854,9 +1854,9 @@ export interface components {
         /** @enum {string} */
         UserRole: "user" | "admin";
         /** @enum {string} */
-        ApiFormat: "open_ai_chat_completions" | "open_ai_responses" | "open_ai_images";
+        ApiFormat: "open_ai_chat_completions" | "open_ai_responses" | "open_ai_images" | "anthropic_messages" | "gemini_generate_content";
         /** @enum {string} */
-        ApiOperation: "chat_completion" | "responses" | "responses-ws" | "web_search" | "images_edit" | "images_generation";
+        ApiOperation: "chat_completion" | "responses" | "responses-ws" | "web_search" | "images_edit" | "images_generation" | "anthropic_messages" | "gemini_generate_content";
         /** @enum {string} */
         SelectionStrategy: "weighted_random" | "weighted_round_robin";
         ProviderKind: string;
@@ -2127,7 +2127,7 @@ export interface components {
         SystemSessionAffinityRule: {
             name: string;
             enabled: boolean;
-            api_formats: ("open_ai_chat_completions" | "open_ai_responses")[];
+            api_formats: ("open_ai_chat_completions" | "open_ai_responses" | "anthropic_messages" | "gemini_generate_content")[];
             /** @description Empty means every model in the selected API formats. */
             model_regex: string[];
             key_sources: components["schemas"]["SystemSessionAffinityKeySource"][];
@@ -3444,7 +3444,7 @@ export interface components {
             name: string;
             description: string | null;
             /** @enum {string|null} */
-            api_format: "open_ai_chat_completions" | "open_ai_responses" | "open_ai_images" | null;
+            api_format: "open_ai_chat_completions" | "open_ai_responses" | "open_ai_images" | "anthropic_messages" | "gemini_generate_content" | null;
             enabled: boolean;
             created_at: components["schemas"]["DateTime"];
             updated_at: components["schemas"]["DateTime"];

@@ -29,7 +29,7 @@ var contract struct {
 		} `json:"client_body"`
 	}
 }
-var names = map[string]string{"chat_completion": "chat_completions", "responses": "responses_http", "responses-ws": "responses_websocket", "web_search": "standalone_web_search", "images_edit": "images_edit", "images_generation": "images_generation"}
+var names = map[string]string{"chat_completion": "chat_completions", "responses": "responses_http", "responses-ws": "responses_websocket", "web_search": "standalone_web_search", "images_edit": "images_edit", "images_generation": "images_generation", "anthropic_messages": "anthropic_messages", "gemini_generate_content": "gemini_generate_content"}
 
 func init() {
 	if e := json.Unmarshal(reference.RequestAllowlists, &contract); e != nil {
@@ -56,7 +56,7 @@ func Header(h http.Header) http.Header {
 			out.Del(strings.TrimSpace(name))
 		}
 	}
-	for _, name := range []string{"Connection", "Authorization", "Content-Length", "Content-Encoding", "Accept-Encoding", "Content-Digest", "Content-Md5", "Digest", "ETag", "Repr-Digest", "Last-Modified"} {
+	for _, name := range []string{"Connection", "Authorization", "X-Api-Key", "X-Goog-Api-Key", "Content-Length", "Content-Encoding", "Accept-Encoding", "Content-Digest", "Content-Md5", "Digest", "ETag", "Repr-Digest", "Last-Modified"} {
 		out.Del(name)
 	}
 	return out
@@ -138,14 +138,25 @@ func ParseInbound(op string, b []byte, h http.Header, client *clientinfo.Info) (
 	if _, err := d.Token(); err != io.EOF {
 		return r, ErrBody
 	}
-	if json.Unmarshal(fields["model"], &r.Model) != nil || string(fields["model"]) == "null" || strings.ContainsRune(r.Model, 0) {
-		return r, ErrModel
-	}
-	if strings.TrimSpace(r.Model) == "" {
-		return r, ErrEmptyModel
-	}
-	if utf8.RuneCountInString(r.Model) > 300 {
-		return r, ErrLongModel
+	if op == "gemini_generate_content" {
+		if raw, ok := fields["model"]; ok && string(raw) != "null" {
+			if json.Unmarshal(raw, &r.Model) != nil || strings.ContainsRune(r.Model, 0) {
+				return r, ErrModel
+			}
+			if utf8.RuneCountInString(r.Model) > 300 {
+				return r, ErrLongModel
+			}
+		}
+	} else {
+		if json.Unmarshal(fields["model"], &r.Model) != nil || string(fields["model"]) == "null" || strings.ContainsRune(r.Model, 0) {
+			return r, ErrModel
+		}
+		if strings.TrimSpace(r.Model) == "" {
+			return r, ErrEmptyModel
+		}
+		if utf8.RuneCountInString(r.Model) > 300 {
+			return r, ErrLongModel
+		}
 	}
 	if op == "responses-ws" {
 		r.Model = strings.TrimSpace(r.Model)
@@ -163,17 +174,23 @@ func ParseInbound(op string, b []byte, h http.Header, client *clientinfo.Info) (
 			return r, ErrImageStream
 		}
 	}
-	if op == "responses" || op == "chat_completion" || op == "responses-ws" {
-		if v := fields["service_tier"]; v != nil && string(v) != "null" {
+	if op == "responses" || op == "chat_completion" || op == "responses-ws" || op == "anthropic_messages" || op == "gemini_generate_content" {
+		v := fields["service_tier"]
+		if (v == nil || string(v) == "null") && op == "gemini_generate_content" {
+			v = fields["serviceTier"]
+		}
+		if v != nil && string(v) != "null" {
 			if json.Unmarshal(v, &r.Tier) != nil || strings.TrimSpace(r.Tier) == "" {
 				return r, ErrTier
 			}
-		} else if values := h.Values("OpenAI-Service-Tier"); len(values) > 0 {
-			if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
-				return r, ErrTier
+		} else if op != "anthropic_messages" && op != "gemini_generate_content" {
+			if values := h.Values("OpenAI-Service-Tier"); len(values) > 0 {
+				if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
+					return r, ErrTier
+				}
+				r.TierFromHeader = strings.TrimSpace(values[0])
+				r.Tier = r.TierFromHeader
 			}
-			r.TierFromHeader = strings.TrimSpace(values[0])
-			r.Tier = r.TierFromHeader
 		}
 		r.Tier = strings.TrimSpace(r.Tier)
 	}
@@ -188,12 +205,15 @@ func ParseInbound(op string, b []byte, h http.Header, client *clientinfo.Info) (
 	return r, e
 }
 func (r Request) ForModel(model string) ([]byte, error) {
-	if r.Model == model {
+	if r.Model == model || r.Model == "" {
 		return r.Body, nil
 	}
 	var fields map[string]json.RawMessage
 	if e := json.Unmarshal(r.Body, &fields); e != nil {
 		return nil, e
+	}
+	if _, ok := fields["model"]; !ok {
+		return r.Body, nil
 	}
 	fields["model"], _ = json.Marshal(model)
 	return json.Marshal(fields)
@@ -207,13 +227,32 @@ func reasoningEffort(op string, fields map[string]json.RawMessage) string {
 	if strings.HasPrefix(op, "images_") {
 		return ""
 	}
-	var nested map[string]json.RawMessage
-	_ = json.Unmarshal(fields["reasoning"], &nested)
-	first, second := nested["effort"], fields["reasoning_effort"]
-	if op == "chat_completion" {
-		first, second = second, first
+	var candidates []json.RawMessage
+	switch op {
+	case "anthropic_messages":
+		var cfg map[string]json.RawMessage
+		_ = json.Unmarshal(fields["output_config"], &cfg)
+		candidates = []json.RawMessage{cfg["effort"]}
+	case "gemini_generate_content":
+		var gen map[string]json.RawMessage
+		if json.Unmarshal(fields["generationConfig"], &gen) != nil {
+			_ = json.Unmarshal(fields["generation_config"], &gen)
+		}
+		var think map[string]json.RawMessage
+		if json.Unmarshal(gen["thinkingConfig"], &think) != nil {
+			_ = json.Unmarshal(gen["thinking_config"], &think)
+		}
+		candidates = []json.RawMessage{think["thinkingLevel"], think["thinking_level"]}
+	default:
+		var nested map[string]json.RawMessage
+		_ = json.Unmarshal(fields["reasoning"], &nested)
+		first, second := nested["effort"], fields["reasoning_effort"]
+		if op == "chat_completion" {
+			first, second = second, first
+		}
+		candidates = []json.RawMessage{first, second}
 	}
-	for _, raw := range []json.RawMessage{first, second} {
+	for _, raw := range candidates {
 		var value string
 		if json.Unmarshal(raw, &value) != nil {
 			continue

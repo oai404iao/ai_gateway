@@ -86,9 +86,9 @@ func (p *projection) push(b byte) {
 		if len(p.buf) < p.limit {
 			p.buf = append(p.buf, b)
 		} else {
-			if !p.overflow && !p.key && !p.counters && !p.errorFields && (p.field == "usage" || p.field == "error" && p.buf[0] == '{') {
+			if !p.overflow && !p.key && !p.counters && !p.errorFields && (p.field == "usage" || p.field == "usageMetadata" || p.field == "error" && p.buf[0] == '{') {
 				// Retain short classification and billing fields even when auxiliary data is large.
-				p.overflowFields = &projection{counters: p.field == "usage", errorFields: p.field == "error"}
+				p.overflowFields = &projection{counters: p.field == "usage" || p.field == "usageMetadata", errorFields: p.field == "error"}
 				for _, c := range p.buf {
 					p.overflowFields.push(c)
 				}
@@ -232,7 +232,7 @@ func (p *projection) push(b byte) {
 		limit := 0
 		if p.errorFields {
 			switch p.field {
-			case "code", "type", "param":
+			case "code", "status", "type", "param":
 				limit = 3602
 			}
 		} else if p.inChoices {
@@ -250,16 +250,16 @@ func (p *projection) push(b byte) {
 			}
 		} else if p.counters {
 			switch p.field {
-			case "input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "cache_write_tokens", "cache_creation_tokens", "reasoning_tokens", "codex_rollout_budget_units", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "service_tier", "seconds", "audio_duration_seconds", "input_tokens_details", "output_tokens_details", "prompt_tokens_details", "completion_tokens_details":
+			case "input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "cache_write_tokens", "cache_creation_tokens", "reasoning_tokens", "codex_rollout_budget_units", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "service_tier", "serviceTier", "seconds", "audio_duration_seconds", "input_tokens_details", "output_tokens_details", "prompt_tokens_details", "completion_tokens_details", "promptTokenCount", "cachedContentTokenCount", "candidatesTokenCount", "toolUsePromptTokenCount", "thoughtsTokenCount", "totalTokenCount", "prompt_token_count", "cached_content_token_count", "candidates_token_count", "tool_use_prompt_token_count", "thoughts_token_count", "total_token_count":
 				limit = 128
 			}
 		} else {
 			switch p.field {
-			case "usage":
+			case "usage", "usageMetadata":
 				limit = maxUsage
-			case "model", "service_tier", "type", "object", "status", "code", "message", "delta", "id", "incomplete_details", "usage_metadata", "end_turn", "duration":
+			case "model", "modelVersion", "model_version", "service_tier", "serviceTier", "type", "object", "status", "code", "message", "delta", "id", "responseId", "response_id", "incomplete_details", "usage_metadata", "promptFeedback", "prompt_feedback", "end_turn", "duration":
 				limit = 3602
-			case "error", "choices":
+			case "error", "choices", "candidates":
 				limit = 16384
 			}
 		}

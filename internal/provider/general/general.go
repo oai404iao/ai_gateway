@@ -16,7 +16,7 @@ type Provider struct{}
 
 func (Provider) Descriptor() provider.Descriptor {
 	ops := make(map[string]provider.OperationSpec)
-	for _, name := range []string{"responses", "responses-ws", "chat_completion", "web_search", "images_generation", "images_edit"} {
+	for _, name := range []string{"responses", "responses-ws", "chat_completion", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content"} {
 		s := provider.OperationSpec{Credentials: []string{"bearer", "header"}, Anonymous: true, Stream: provider.Optional, Retry: provider.BeforeCommitOnly, Affinity: provider.PreferredAffinity}
 		if strings.HasPrefix(name, "images_") {
 			s.Retry = provider.NoReplay

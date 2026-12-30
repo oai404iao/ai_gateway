@@ -226,8 +226,12 @@ func registerCollations(c *sqlite.Conn) error {
 			return 1
 		case "open_ai_images":
 			return 2
+		case "anthropic_messages":
+			return 3
+		case "gemini_generate_content":
+			return 4
 		}
-		return 3
+		return 5
 	}
 	return c.CreateCollation("ag_api_format", func(a, b []byte) int {
 		if d := rank(string(a)) - rank(string(b)); d != 0 {

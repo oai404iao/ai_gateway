@@ -117,6 +117,10 @@ func (e *Event) normalize() error {
 			e.Format = "open_ai_responses"
 		case "images_generation", "images_edit":
 			e.Format = "open_ai_images"
+		case "anthropic_messages":
+			e.Format = "anthropic_messages"
+		case "gemini_generate_content":
+			e.Format = "gemini_generate_content"
 		}
 	}
 	if e.BillingVersion != billingVersion {

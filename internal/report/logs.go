@@ -70,8 +70,8 @@ func (s service) logs(q query) (any, error) {
 			st.filter("l.id=", id)
 		}
 		for key, allowed := range map[string][]string{
-			"api_format":    {"open_ai_chat_completions", "open_ai_responses", "open_ai_images"},
-			"api_operation": {"chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit"},
+			"api_format":    {"open_ai_chat_completions", "open_ai_responses", "open_ai_images", "anthropic_messages", "gemini_generate_content"},
+			"api_operation": {"chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content"},
 			"outcome":       {"succeeded", "failed", "rejected", "cancelled"},
 		} {
 			if q.Has(key) && !slices.Contains(allowed, q.Get(key)) {

@@ -97,7 +97,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 	if sse {
 		q.source = "sse"
 	}
-	canDrain := success && sse && s.CancelDrainTimeout > 0 && (q.ev.Operation == "responses" || q.ev.Operation == "chat_completion") && stopClient()
+	canDrain := success && sse && s.CancelDrainTimeout > 0 && (q.ev.Operation == "responses" || q.ev.Operation == "chat_completion" || q.ev.Operation == "anthropic_messages" || q.ev.Operation == "gemini_generate_content") && stopClient()
 	var startDrain func() time.Time
 	if canDrain {
 		var stop func()
@@ -343,7 +343,7 @@ func (q *attempt) responsePresentation(ctx context.Context, writer streamWriter,
 	presentation := upstream.NewPresentation(writer, writer.sse)
 	if transform {
 		presentation.Transform = q.candidate.Plan.SSEFrame
-		presentation.SkipStrip = q.ev.Operation == "chat_completion"
+		presentation.SkipStrip = q.ev.Operation == "chat_completion" || q.ev.Operation == "anthropic_messages" || q.ev.Operation == "gemini_generate_content"
 	} else if !strip {
 		presentation.SkipStrip = true
 	}

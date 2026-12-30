@@ -83,6 +83,8 @@ const schema = z
       "web_search",
       "images_generation",
       "images_edit",
+      "anthropic_messages",
+      "gemini_generate_content",
     ]),
     enabled: z.boolean(),
     routing_tiers: z.array(tierSchema),

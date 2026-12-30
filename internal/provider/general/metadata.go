@@ -15,7 +15,7 @@ func (Provider) FilterHeaders(in provider.Input, _ *transform.Plan) error {
 	h := in.Headers
 	for name := range h {
 		switch name {
-		case "Idempotency-Key", http.CanonicalHeaderKey("OpenAI-Beta"), http.CanonicalHeaderKey("X-OpenAI-Internal-Codex-Responses-Lite"):
+		case "Idempotency-Key", http.CanonicalHeaderKey("OpenAI-Beta"), http.CanonicalHeaderKey("X-OpenAI-Internal-Codex-Responses-Lite"), http.CanonicalHeaderKey("Anthropic-Version"), http.CanonicalHeaderKey("Anthropic-Beta"), http.CanonicalHeaderKey("Anthropic-Workspace-Id"), http.CanonicalHeaderKey("Api-Revision"):
 		default:
 			delete(h, name)
 		}

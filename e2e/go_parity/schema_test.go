@@ -222,7 +222,7 @@ func TestCanonicalSchema(t *testing.T) {
 		for _, email := range []string{"ASCII@example.test", "ÄÉΩ@example.test", "I@example.test", "straße@example.test", "İ@example.test", "ΟΣ@example.test"} {
 			checkSchema(t, email, schemaRows(t, sq, `SELECT ag_lower(?)`, email), schemaRows(t, pg, `SELECT lower($1::text)`, email))
 		}
-		checkSchema(t, "format order", schemaRows(t, sq, `SELECT value FROM (SELECT 'open_ai_images' AS value UNION ALL SELECT 'open_ai_responses' UNION ALL SELECT 'open_ai_chat_completions') ORDER BY value COLLATE ag_api_format`), schemaRows(t, pg, `SELECT v::text FROM unnest(enum_range(NULL::api_format)) v`))
+		checkSchema(t, "format order", schemaRows(t, sq, `SELECT value FROM (SELECT 'gemini_generate_content' AS value UNION ALL SELECT 'anthropic_messages' UNION ALL SELECT 'open_ai_images' UNION ALL SELECT 'open_ai_responses' UNION ALL SELECT 'open_ai_chat_completions') ORDER BY value COLLATE ag_api_format`), schemaRows(t, pg, `SELECT v::text FROM unnest(enum_range(NULL::api_format)) v`))
 	})
 	t.Run("SQLiteChecks", func(t *testing.T) { checkSQLiteConstraints(t, sq) })
 	t.Run("SQLiteSessionBindings", func(t *testing.T) { checkSessionBindings(t, sq) })

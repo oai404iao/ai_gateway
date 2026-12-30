@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/oai404iao/ai_gateway/internal/body"
@@ -70,6 +71,35 @@ func readJSON(r *http.Request, op, coding string, max int64, input *routing.Inpu
 func invalidEncoding() *ws.Error {
 	return failure(400, "request_content_encoding_invalid", "body", "The zstd-compressed Responses request body could not be decoded.")
 }
+func parseGeminiTarget(path string) (prefix, model, action string, ok bool) {
+	for _, p := range []string{"/v1beta/models/", "/v1/models/"} {
+		if rest, found := strings.CutPrefix(path, p); found {
+			idx := strings.LastIndexByte(rest, ':')
+			if idx <= 0 {
+				return "", "", "", false
+			}
+			model = rest[:idx]
+			action = rest[idx+1:]
+			if action != "generateContent" && action != "streamGenerateContent" {
+				return "", "", "", false
+			}
+			if strings.TrimSpace(model) == "" || strings.ContainsAny(model, "/\x00") || utf8.RuneCountInString(model) > 300 {
+				return "", "", "", false
+			}
+			return p, model, action, true
+		}
+	}
+	return "", "", "", false
+}
+
+func (s *Service) forwardGemini(w http.ResponseWriter, r *http.Request) {
+	if _, _, _, ok := parseGeminiTarget(r.URL.Path); !ok {
+		http.NotFound(w, r)
+		return
+	}
+	s.forward(w, r, "gemini_generate_content")
+}
+
 func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 	start := time.Now().UTC()
 	client, stop := context.WithTimeout(r.Context(), upstream.RequestLimit)
@@ -189,6 +219,15 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 		} else if err != nil {
 			reject(w, invalidRequest(err))
 			return
+		}
+		if op == "gemini_generate_content" {
+			_, pathModel, action, ok := parseGeminiTarget(r.URL.Path)
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			in.Model = pathModel
+			in.Stream = action == "streamGenerateContent"
 		}
 	}
 	endUpload()

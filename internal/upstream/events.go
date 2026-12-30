@@ -40,7 +40,7 @@ func generated(m object, kind string) bool {
 		return (item["type"] == "function_call" || item["type"] == "custom_tool_call") && hasText(item["name"])
 	case "content_block_delta":
 		delta, _ := m["delta"].(object)
-		return hasText(delta["text"]) || hasText(delta["partial_json"])
+		return hasText(delta["text"]) || hasText(delta["partial_json"]) || hasText(delta["thinking"])
 	}
 	choices, _ := m["choices"].([]any)
 	for _, v := range choices {
@@ -57,6 +57,38 @@ func generated(m object, kind string) bool {
 			if hasText(fn["arguments"]) || hasText(fn["name"]) {
 				return true
 			}
+		}
+	}
+	candidates, _ := m["candidates"].([]any)
+	for _, v := range candidates {
+		cand, _ := v.(object)
+		content, _ := cand["content"].(object)
+		parts, _ := content["parts"].([]any)
+		for _, pv := range parts {
+			part, _ := pv.(object)
+			if hasText(part["text"]) || part["functionCall"] != nil || part["function_call"] != nil || part["executableCode"] != nil || part["executable_code"] != nil || part["inlineData"] != nil || part["inline_data"] != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func geminiFinished(m object) bool {
+	if m == nil {
+		return false
+	}
+	if pf, _ := m["promptFeedback"].(object); hasText(pf["blockReason"]) || hasText(pf["block_reason"]) {
+		return true
+	}
+	if pf, _ := m["prompt_feedback"].(object); hasText(pf["blockReason"]) || hasText(pf["block_reason"]) {
+		return true
+	}
+	candidates, _ := m["candidates"].([]any)
+	for _, v := range candidates {
+		cand, _ := v.(object)
+		if hasText(cand["finishReason"]) || hasText(cand["finish_reason"]) {
+			return true
 		}
 	}
 	return false

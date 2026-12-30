@@ -11,6 +11,8 @@ export const API_FORMATS: readonly ApiFormat[] = [
   "open_ai_chat_completions",
   "open_ai_responses",
   "open_ai_images",
+  "anthropic_messages",
+  "gemini_generate_content",
 ];
 
 export const SELECTION_STRATEGIES: readonly SelectionStrategy[] = [
@@ -27,6 +29,8 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   "web_search",
   "images_generation",
   "images_edit",
+  "anthropic_messages",
+  "gemini_generate_content",
 ];
 
 export const ROLES: readonly UserRole[] = ["user", "admin"];
@@ -44,6 +48,10 @@ export function apiFormatLabel(value: ApiFormat): string {
       return "Responses";
     case "open_ai_images":
       return "Images";
+    case "anthropic_messages":
+      return "Anthropic Messages";
+    case "gemini_generate_content":
+      return "Gemini GenerateContent";
   }
 }
 
@@ -58,6 +66,10 @@ export function operationApiFormat(value: ApiOperation): ApiFormat {
     case "images_generation":
     case "images_edit":
       return "open_ai_images";
+    case "anthropic_messages":
+      return "anthropic_messages";
+    case "gemini_generate_content":
+      return "gemini_generate_content";
   }
 }
 
@@ -99,6 +111,10 @@ export function apiOperationLabel(value: ApiOperation): string {
       return "Images generation";
     case "images_edit":
       return "Images edit";
+    case "anthropic_messages":
+      return "Anthropic Messages";
+    case "gemini_generate_content":
+      return "Gemini GenerateContent";
   }
 }
 

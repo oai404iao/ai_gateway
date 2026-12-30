@@ -75,6 +75,15 @@ const RESPONSES_SSE_EVENTS = [
   "response.output_text.done",
   "response.completed",
 ] as const;
+const ANTHROPIC_SSE_EVENTS = [
+  "message_start",
+  "content_block_start",
+  "content_block_delta",
+  "content_block_stop",
+  "message_delta",
+  "message_stop",
+] as const;
+const GEMINI_SSE_EVENTS = ["generateContent.chunk"] as const;
 
 export const JSON_VALUE_TYPES: readonly JsonValueType[] = [
   "object",
@@ -139,6 +148,8 @@ export function newPatchRule(): PatchRule {
 
 export function sseEvents(apiFormat: ApiFormat): readonly string[] {
   if (apiFormat === "open_ai_chat_completions") return CHAT_SSE_EVENTS;
+  if (apiFormat === "anthropic_messages") return ANTHROPIC_SSE_EVENTS;
+  if (apiFormat === "gemini_generate_content") return GEMINI_SSE_EVENTS;
   return apiFormat === "open_ai_responses" ? RESPONSES_SSE_EVENTS : [];
 }
 
@@ -359,7 +370,9 @@ export function parseVisualDocument(
     (decoded.version !== 1 && decoded.version !== 2) ||
     (decoded.api_format !== "open_ai_chat_completions" &&
       decoded.api_format !== "open_ai_responses" &&
-      decoded.api_format !== "open_ai_images")
+      decoded.api_format !== "open_ai_images" &&
+      decoded.api_format !== "anthropic_messages" &&
+      decoded.api_format !== "gemini_generate_content")
   ) {
     return {
       error:
@@ -412,6 +425,9 @@ function isProtectedHeader(name: string, scope: HeaderScope): boolean {
       "proxy-authorization",
       "cookie",
       "accept-encoding",
+      "api-key",
+      "x-api-key",
+      "x-goog-api-key",
     ].includes(normalized);
   }
   return ["content-length", "content-type", "set-cookie", "content-encoding"].includes(normalized);
@@ -453,6 +469,49 @@ function protectedSsePointer(tokens: string[], apiFormat: ApiFormat): boolean {
     );
   }
   if (apiFormat === "open_ai_images") return true;
+  if (apiFormat === "anthropic_messages") {
+    return (
+      ["usage", "service_tier", "type", "model", "role", "stop_reason", "stop_sequence"].includes(
+        first,
+      ) ||
+      (first === "message" &&
+        (tokens.length === 1 ||
+          ["id", "type", "role", "model", "usage", "stop_reason"].includes(tokens[1] ?? ""))) ||
+      (tokens.includes("content") && tokens.length <= tokens.indexOf("content") + 2) ||
+      tokens.some((token) =>
+        [
+          "id",
+          "index",
+          "item_id",
+          "type",
+          "model",
+          "role",
+          "stop_reason",
+          "stop_sequence",
+        ].includes(token),
+      )
+    );
+  }
+  if (apiFormat === "gemini_generate_content") {
+    return (
+      [
+        "usageMetadata",
+        "usage_metadata",
+        "serviceTier",
+        "service_tier",
+        "modelVersion",
+        "model_version",
+        "responseId",
+        "response_id",
+        "promptFeedback",
+        "prompt_feedback",
+      ].includes(first) ||
+      (tokens.includes("candidates") && tokens.length <= tokens.indexOf("candidates") + 2) ||
+      tokens.some((token) =>
+        ["id", "index", "item_id", "finishReason", "finish_reason"].includes(token),
+      )
+    );
+  }
   const responseIndex = tokens.indexOf("response");
   const outputIndex = tokens.indexOf("output");
   return (

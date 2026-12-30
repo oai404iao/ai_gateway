@@ -39,3 +39,14 @@ Responses HTTP 和 WS 忽略客户端的 `request_country` 与 `access_programs`
 选定渠道后，网关按该渠道的[元数据过滤设置](../user/session-routing.md#过滤客户端元数据)和供应商规则选择客户端请求头，再应用模板默认值和能力覆盖。正文过滤在渠道变换之后。网关随后执行供应商协议适配，清理 hop-by-hop 和显式忽略的 Header，然后复核目标、认证和最终请求头。若配置了[上游会话头](../user/session-routing.md#配置上游会话头)，网关在发送 HTTP 或计算 WS 连接指纹前替换同名值。模型发现和定时探测也受出站检查约束。[内置 Codex 模块](../development/connector-plugins.md)维护服务商字段规则；公共字段兼容性不等于向每个上游透传。
 
 只有 HTTP Responses 接受客户端 `Content-Encoding: zstd`。网关先在大小限制内解码，再处理字段；该能力的出站压缩另行配置。multipart 编辑用专用限制并按需流式重建，见[图片请求](openai-images.md)。
+
+
+## Anthropic Messages (`POST /v1/messages`)
+
+- Allowed headers (in addition to common headers): `anthropic-beta`, `anthropic-user-profile-id`, `anthropic-version`, `anthropic-workspace-id`, `x-stainless-*` (prefix). `x-api-key` is authenticated at the gateway edge and stripped before forwarding.
+- Allowed body fields: `cache_control`, `container`, `context_management`, `diagnostics`, `inference_geo`, `max_tokens`, `mcp_servers`, `messages`, `metadata`, `model`, `output_config`, `service_tier`, `speed`, `stop_sequences`, `stream`, `system`, `temperature`, `thinking`, `tool_choice`, `tools`, `top_k`, `top_p`.
+
+## Gemini GenerateContent (`POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `/v1/models/{model}:...`)
+
+- Allowed headers (in addition to common headers): `x-goog-api-client`, `api-revision`. `x-goog-api-key` and the `?key=` query parameter are authenticated at the gateway edge and stripped before forwarding.
+- Allowed body fields (camelCase and snake_case): `cachedContent`, `cached_content`, `contents`, `generationConfig`, `generation_config`, `labels`, `model`, `safetySettings`, `safety_settings`, `serviceTier`, `service_tier`, `systemInstruction`, `system_instruction`, `toolConfig`, `tool_config`, `tools`.

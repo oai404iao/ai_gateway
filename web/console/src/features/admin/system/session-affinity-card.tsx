@@ -446,6 +446,10 @@ export function SessionAffinityCard({
                     {t("Chat Completions")}
                   </ToggleGroupItem>
                   <ToggleGroupItem value="open_ai_responses">{t("Responses")}</ToggleGroupItem>
+                  <ToggleGroupItem value="anthropic_messages">Anthropic Messages</ToggleGroupItem>
+                  <ToggleGroupItem value="gemini_generate_content">
+                    Gemini GenerateContent
+                  </ToggleGroupItem>
                 </ToggleGroup>
               </FieldSet>
 

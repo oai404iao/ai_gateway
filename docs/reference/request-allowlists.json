@@ -11,6 +11,11 @@
     "allow": [
       "accept",
       "accept-encoding",
+      "anthropic-beta",
+      "anthropic-user-profile-id",
+      "anthropic-version",
+      "anthropic-workspace-id",
+      "api-revision",
       "authorization",
       "baggage",
       "connection",
@@ -43,6 +48,7 @@
       "x-codex-turn-metadata",
       "x-codex-turn-state",
       "x-codex-window-id",
+      "x-goog-api-client",
       "x-openai-client-user-agent",
       "x-openai-internal-codex-responses-lite",
       "x-request-id",
@@ -281,6 +287,62 @@
             ]
           }
         },
+        "reject": []
+      }
+    },
+    "anthropic_messages": {
+      "endpoint": "POST /v1/messages",
+      "client_body": {
+        "allow": [
+          "cache_control",
+          "container",
+          "context_management",
+          "diagnostics",
+          "inference_geo",
+          "max_tokens",
+          "mcp_servers",
+          "messages",
+          "metadata",
+          "model",
+          "output_config",
+          "service_tier",
+          "speed",
+          "stop_sequences",
+          "stream",
+          "system",
+          "temperature",
+          "thinking",
+          "tool_choice",
+          "tools",
+          "top_k",
+          "top_p"
+        ],
+        "ignore": {},
+        "reject": []
+      }
+    },
+    "gemini_generate_content": {
+      "endpoint": "POST /v1beta/models/{model}:generateContent, POST /v1beta/models/{model}:streamGenerateContent, POST /v1/models/{model}:generateContent, POST /v1/models/{model}:streamGenerateContent",
+      "client_body": {
+        "allow": [
+          "cachedContent",
+          "cached_content",
+          "contents",
+          "generationConfig",
+          "generation_config",
+          "labels",
+          "model",
+          "safetySettings",
+          "safety_settings",
+          "serviceTier",
+          "service_tier",
+          "systemInstruction",
+          "system_instruction",
+          "toolConfig",
+          "tool_config",
+          "tools"
+        ],
+        "ignore": {},
         "reject": []
       }
     }

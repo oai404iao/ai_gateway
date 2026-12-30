@@ -125,7 +125,7 @@ describe("ModelsPage", () => {
     await user.click(within(drawer).getByRole("tab", { name: "Operation routing" }));
     await user.click(await within(drawer).findByRole("button", { name: "Add operation" }));
     await user.click(await within(drawer).findByRole("combobox", { name: "Operation" }));
-    expect(await screen.findAllByRole("option")).toHaveLength(5);
+    expect(await screen.findAllByRole("option")).toHaveLength(7);
     expect(screen.queryByRole("option", { name: "Responses" })).not.toBeInTheDocument();
   });
 
