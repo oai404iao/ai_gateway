@@ -14,12 +14,12 @@ func TestCostVectors(t *testing.T) {
 		mult []string
 		want string
 	}{
-		{"canonical cache", Price{"1", "0", "0.25", "2", 1}, Usage{5, 3, 1, 2, 1}, nil, "6.25000000"},
-		{"sum before rounding", Price{"0.000000005", "0", "0", "0.000000005", 1}, Usage{Input: 1, Output: 1, Reasoning: 1}, nil, "0.00000001"},
-		{"unit price before cost", Price{"0.000000000007", "0", "0", "0", 1}, Usage{Input: 15000}, []string{"0.5"}, "0.00000006"},
-		{"four factors", Price{"1", "0", "0", "0", 1}, Usage{Input: 1}, []string{"2", "3", "4", "0.25"}, "6.00000000"},
-		{"large count", Price{"1", "0", "0", "0", math.MaxInt64}, Usage{Input: math.MaxInt64}, nil, "1.00000000"},
-		{"max amount", Price{"999999999999.999999999999", "0", "0", "0", 1}, Usage{Input: 10000}, nil, "9999999999999999.99999999"},
+		{"canonical cache", Price{Input: "1", Cached: "0", CacheWrite: "0.25", Output: "2", Unit: 1}, Usage{Input: 5, Cached: 3, CacheWrite: 1, Output: 2, Reasoning: 1}, nil, "6.25000000"},
+		{"sum before rounding", Price{Input: "0.000000005", Cached: "0", CacheWrite: "0", Output: "0.000000005", Unit: 1}, Usage{Input: 1, Output: 1, Reasoning: 1}, nil, "0.00000001"},
+		{"unit price before cost", Price{Input: "0.000000000007", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, Usage{Input: 15000}, []string{"0.5"}, "0.00000006"},
+		{"four factors", Price{Input: "1", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, Usage{Input: 1}, []string{"2", "3", "4", "0.25"}, "6.00000000"},
+		{"large count", Price{Input: "1", Cached: "0", CacheWrite: "0", Output: "0", Unit: math.MaxInt64}, Usage{Input: math.MaxInt64}, nil, "1.00000000"},
+		{"max amount", Price{Input: "999999999999.999999999999", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, Usage{Input: 10000}, nil, "9999999999999999.99999999"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := Calculate(tc.p, tc.u, tc.mult...)
@@ -32,13 +32,13 @@ func TestCostVectors(t *testing.T) {
 
 func TestMidpoints(t *testing.T) {
 	for _, tc := range []struct{ base, want string }{{"0.000000000005", "0.000000000002"}, {"0.000000000015", "0.000000000008"}, {"0.000000000025", "0.000000000012"}, {"0.000000000035", "0.000000000018"}} {
-		got, err := EffectivePrice(Price{tc.base, "0", "0", "0", 1}, "0.5")
+		got, err := EffectivePrice(Price{Input: tc.base, Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, "0.5")
 		if err != nil || got.Input != tc.want {
 			t.Errorf("%s: %+v %v", tc.base, got, err)
 		}
 	}
 	for _, tc := range []struct{ base, want string }{{"0.005", "0.00000000"}, {"0.015", "0.00000002"}, {"0.025", "0.00000002"}, {"0.035", "0.00000004"}} {
-		got, err := Calculate(Price{tc.base, "0", "0", "0", 1000000}, Usage{Input: 1, Output: 1, Reasoning: 1})
+		got, err := Calculate(Price{Input: tc.base, Cached: "0", CacheWrite: "0", Output: "0", Unit: 1000000}, Usage{Input: 1, Output: 1, Reasoning: 1})
 		if err != nil || got != tc.want {
 			t.Errorf("%s: %s %v", tc.base, got, err)
 		}
@@ -46,7 +46,7 @@ func TestMidpoints(t *testing.T) {
 }
 
 func TestInvalidBilling(t *testing.T) {
-	p := Price{"1", "0", "0", "0", 1}
+	p := Price{Input: "1", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}
 	for _, s := range []string{"", ".5", "5.", "1e2", "1/2", "NaN", "-1", " 1", "+1", "79228162514264337593543950336"} {
 		if _, err := EffectivePrice(p, s); err == nil {
 			t.Errorf("accepted %q", s)
@@ -91,7 +91,7 @@ func TestAdvancedEffective(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := Price{"1", "1", "1", "9", 1000}
+	p := Price{Input: "1", Cached: "1", CacheWrite: "1", Output: "9", Unit: 1000}
 	body := []byte(`{"reasoning":{"effort":"high"},"background":true}`)
 	for _, tc := range []struct {
 		at      string
@@ -144,7 +144,7 @@ func TestStoredAutoTier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := Price{"0", "0", "0", "200000000000", 1}
+	p := Price{Input: "0", Cached: "0", CacheWrite: "0", Output: "200000000000", Unit: 1}
 	if err := a.ValidatePrice(p, "1"); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestJSONPointer(t *testing.T) {
 		t.Fatal(err)
 	}
 	for body, want := range map[string]string{`{"a/b":{"~":[null]}}`: "2.000000000000", `{"x":9007199254740992}`: "1.000000000000", `{"x":9007199254740993}`: "3.000000000000"} {
-		got, _, err := a.Effective(Price{"1", "0", "0", "0", 1}, 0, time.Time{}, []byte(body), "", "1")
+		got, _, err := a.Effective(Price{Input: "1", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, 0, time.Time{}, []byte(body), "", "1")
 		if err != nil || got.Input != want {
 			t.Errorf("%s: %+v %v", body, got, err)
 		}
@@ -193,7 +193,7 @@ func TestRequestMultiplierNumbers(t *testing.T) {
 		{`{"temperature":1e-7,"other":0.00000010}`, "2.500000000000"},
 		{`{"large":10e99999999999999999998}`, "4.000000000000"},
 	} {
-		got, _, err := a.Effective(Price{"1", "0", "0", "0", 1}, 0, time.Time{}, []byte(tc.body), "", "1")
+		got, _, err := a.Effective(Price{Input: "1", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, 0, time.Time{}, []byte(tc.body), "", "1")
 		if err != nil || got.Input != tc.want {
 			t.Errorf("%s: input price %s, %v; want %s", tc.body, got.Input, err, tc.want)
 		}
@@ -218,7 +218,7 @@ func TestEquivalentNumbersOnDifferentPointers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.ValidatePrice(Price{"100000000000", "0", "0", "0", 1}, "1"); err != ErrOverflow {
+	if err := a.ValidatePrice(Price{Input: "100000000000", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, "1"); err != ErrOverflow {
 		t.Fatalf("expected both pointers to count toward the price limit, got %v", err)
 	}
 }
@@ -236,7 +236,7 @@ func TestPolicyPriceBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := Price{"62500000000", "0", "0", "0", 1}
+	p := Price{Input: "62500000000", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}
 	if err := a.ValidatePrice(p, "1"); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestRequestPriceBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := Price{"0", "0", "0", "24999999999", 1}
+	p := Price{Input: "0", Cached: "0", CacheWrite: "0", Output: "24999999999", Unit: 1}
 	if err := a.ValidatePrice(p, "1"); err != nil {
 		t.Fatal(err)
 	}
@@ -277,18 +277,89 @@ func TestRequestPriceBounds(t *testing.T) {
 
 func TestExactBoundaries(t *testing.T) {
 	const unit = 1_000_000_000_000_000_000
-	p := Price{"0.000000005", "0", "0", "0.000000000001", unit}
+	p := Price{Input: "0.000000005", Cached: "0", CacheWrite: "0", Output: "0.000000000001", Unit: unit}
 	got, err := Calculate(p, Usage{Input: unit, Output: 1})
 	if err != nil || got != "0.00000001" {
 		t.Errorf("above half: %q %v", got, err)
 	}
-	p = Price{"999999999999.999999999999", "0", "0", "0", unit}
+	p = Price{Input: "999999999999.999999999999", Cached: "0", CacheWrite: "0", Output: "0", Unit: unit}
 	got, err = Calculate(p, Usage{Input: unit})
 	if err != nil || got != "1000000000000.00000000" {
 		t.Errorf("large intermediate: %q %v", got, err)
 	}
-	scaled, err := EffectivePrice(Price{"1", "0", "0", "0", 1}, "0.00000000000050000000000000001", "1")
+	scaled, err := EffectivePrice(Price{Input: "1", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1}, "0.00000000000050000000000000001", "1")
 	if err != nil || scaled.Input != "0.000000000001" {
 		t.Errorf("unit price above half: %+v %v", scaled, err)
+	}
+}
+
+
+func TestNonTokenBillingModes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    Price
+		u    Usage
+		mult []string
+		want string
+	}{
+		{
+			name: "per_image basic",
+			p:    Price{Mode: ModePerImage, FlatUnitPrice: "0.04", Input: "0", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1000000},
+			u:    Usage{BillableUnits: "3"},
+			want: "0.12000000",
+		},
+		{
+			name: "per_image with multiplier",
+			p:    Price{Mode: ModePerImage, FlatUnitPrice: "0.04", Input: "0", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1000000},
+			u:    Usage{BillableUnits: "2"},
+			mult: []string{"1.5"},
+			want: "0.12000000",
+		},
+		{
+			name: "per_second decimal duration",
+			p:    Price{Mode: ModePerSecond, FlatUnitPrice: "0.00025", Input: "0", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1000000},
+			u:    Usage{BillableUnits: "12.5"},
+			want: "0.00312500",
+		},
+		{
+			name: "per_request default unit 1",
+			p:    Price{Mode: ModePerRequest, FlatUnitPrice: "0.015", Input: "0", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1000000},
+			u:    Usage{},
+			mult: []string{"2"},
+			want: "0.03000000",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Calculate(tc.p, tc.u, tc.mult...)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+
+	// Missing billable_units must fail for per_image and per_second
+	for _, mode := range []string{ModePerImage, ModePerSecond} {
+		p := Price{Mode: mode, FlatUnitPrice: "0.04", Input: "0", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1000000}
+		if _, err := Calculate(p, Usage{}); err == nil {
+			t.Fatalf("expected error for missing billable_units in mode %s", mode)
+		}
+	}
+
+	// Request multiplier scales flat_unit_price for per_image
+	adv, err := ParseAdvanced([]byte(`{"request_multipliers":[{"json_pointer":"/quality","value":"hd","multiplier":"2"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := Price{Mode: ModePerImage, FlatUnitPrice: "0.04", Input: "0", Cached: "0", CacheWrite: "0", Output: "0", Unit: 1000000}
+	eff, _, err := adv.Effective(base, 0, time.Unix(0, 0).UTC(), []byte(`{"quality":"hd"}`), "default", "1.25")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if eff.FlatUnitPrice != "0.100000000000" {
+		t.Fatalf("expected scaled flat_unit_price 0.100000000000, got %s", eff.FlatUnitPrice)
+	}
+	got, err := Calculate(eff, Usage{BillableUnits: "2"})
+	if err != nil || got != "0.20000000" {
+		t.Fatalf("got %q, %v; want 0.20000000", got, err)
 	}
 }

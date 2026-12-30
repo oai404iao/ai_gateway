@@ -6,25 +6,55 @@ import (
 	"strings"
 )
 
+const (
+	ModeToken      = "token"
+	ModePerImage   = "per_image"
+	ModePerSecond  = "per_second"
+	ModePerRequest = "per_request"
+)
+
+func ValidMode(mode string) bool {
+	switch mode {
+	case ModeToken, ModePerImage, ModePerSecond, ModePerRequest:
+		return true
+	}
+	return false
+}
+
+func NormalizeMode(mode string) string {
+	if mode == "" {
+		return ModeToken
+	}
+	return mode
+}
+
 type Usage struct {
-	Input      int64 `json:"input_tokens"`
-	Cached     int64 `json:"cached_input_tokens"`
-	CacheWrite int64 `json:"cache_write_tokens"`
-	Output     int64 `json:"output_tokens"`
-	Reasoning  int64 `json:"reasoning_tokens"`
+	Input         int64  `json:"input_tokens"`
+	Cached        int64  `json:"cached_input_tokens"`
+	CacheWrite    int64  `json:"cache_write_tokens"`
+	Output        int64  `json:"output_tokens"`
+	Reasoning     int64  `json:"reasoning_tokens"`
+	BillableUnits string `json:"billable_units,omitempty"`
 }
 
 type Price struct {
-	Input      string `json:"input_unit_price"`
-	Cached     string `json:"cached_input_unit_price"`
-	CacheWrite string `json:"cache_write_unit_price"`
-	Output     string `json:"output_unit_price"`
-	Unit       int64  `json:"price_unit_tokens"`
+	Input         string `json:"input_unit_price"`
+	Cached        string `json:"cached_input_unit_price"`
+	CacheWrite    string `json:"cache_write_unit_price"`
+	Output        string `json:"output_unit_price"`
+	Unit          int64  `json:"price_unit_tokens"`
+	Mode          string `json:"billing_mode"`
+	FlatUnitPrice string `json:"flat_unit_price"`
 }
 
 func (u Usage) Validate() error {
 	if u.Input < 0 || u.Output < 0 || u.Cached < 0 || u.Cached > u.Input || u.CacheWrite < 0 || u.CacheWrite > u.Input || u.Reasoning < 0 || u.Reasoning > u.Output {
 		return errors.New("invalid canonical usage")
+	}
+	if u.BillableUnits != "" {
+		if _, err := parse(u.BillableUnits); err != nil {
+			return errors.New("invalid billable units")
+		}
 	}
 	return nil
 }
@@ -112,10 +142,17 @@ func EffectivePrice(p Price, multipliers ...string) (Price, error) {
 }
 
 func (p Price) scaled(factor decimal) (Price, error) {
+	p.Mode = NormalizeMode(p.Mode)
+	if !ValidMode(p.Mode) {
+		return Price{}, errors.New("invalid billing mode")
+	}
 	if p.Unit <= 0 {
 		return Price{}, errors.New("price unit must be positive")
 	}
-	for _, field := range []*string{&p.Input, &p.Cached, &p.CacheWrite, &p.Output} {
+	if p.FlatUnitPrice == "" {
+		p.FlatUnitPrice = "0"
+	}
+	for _, field := range []*string{&p.FlatUnitPrice, &p.Input, &p.Cached, &p.CacheWrite, &p.Output} {
 		value, err := parse(*field)
 		if err != nil {
 			return Price{}, err
@@ -136,6 +173,24 @@ func Calculate(p Price, u Usage, multipliers ...string) (string, error) {
 	p, err := EffectivePrice(p, multipliers...)
 	if err != nil {
 		return "", err
+	}
+	if p.Mode != ModeToken {
+		unitPrice, err := parse(p.FlatUnitPrice)
+		if err != nil {
+			return "", err
+		}
+		rawUnits := u.BillableUnits
+		if p.Mode == ModePerRequest && rawUnits == "" {
+			rawUnits = "1"
+		}
+		if rawUnits == "" {
+			return "", errors.New("missing billable units")
+		}
+		units, err := parse(rawUnits)
+		if err != nil {
+			return "", err
+		}
+		return unitPrice.mul(units).fixed(8, 24)
 	}
 	total := new(big.Int)
 	for _, line := range [...]struct {
