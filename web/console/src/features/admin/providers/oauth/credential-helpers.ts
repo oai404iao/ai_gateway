@@ -44,6 +44,7 @@ export interface ImportState extends CredentialSettingsState {
 
 export interface EditState extends CredentialSettingsState {
   enabled: boolean;
+  session_identity_mapping_enabled: boolean;
 }
 
 export const EMPTY_SETTINGS: CredentialSettingsState = {

@@ -156,7 +156,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 	writer := streamWriter{w, r.Context(), sse, q.candidate.Idle}
 	defer http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	var out io.Writer = writer
-	presentation := q.responsePresentation(writer, success, media)
+	presentation := q.responsePresentation(ctx, writer, success, media)
 	if presentation != nil {
 		out = presentation
 	}
@@ -332,17 +332,25 @@ func (q *attempt) prepareResponseHeaders(h http.Header) error {
 	return q.candidate.Plan.ResponseHeaders(h)
 }
 
-func (q *attempt) responsePresentation(writer streamWriter, success bool, media string) *upstream.Presentation {
-	strip := success && (q.ev.Operation == "responses" || q.ev.Operation == "web_search") &&
-		(writer.sse || media == "application/json" || strings.HasSuffix(media, "+json"))
+func (q *attempt) responsePresentation(ctx context.Context, writer streamWriter, success bool, media string) *upstream.Presentation {
+	jsonLike := writer.sse || media == "application/json" || strings.HasSuffix(media, "+json")
+	strip := success && (q.ev.Operation == "responses" || q.ev.Operation == "web_search") && jsonLike
 	transform := writer.sse && q.candidate.Plan.HasEvents()
-	if !strip && !transform {
+	restore := success && q.identityMap != nil && q.candidate.Provider == "codex" && jsonLike
+	if !strip && !transform && !restore {
 		return nil
 	}
 	presentation := upstream.NewPresentation(writer, writer.sse)
 	if transform {
 		presentation.Transform = q.candidate.Plan.SSEFrame
 		presentation.SkipStrip = q.ev.Operation == "chat_completion"
+	} else if !strip {
+		presentation.SkipStrip = true
+	}
+	if restore {
+		presentation.PostProcess = func(payload []byte) []byte {
+			return q.identityMap.RestoreResponseJSON(ctx, payload)
+		}
 	}
 	return presentation
 }

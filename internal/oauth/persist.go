@@ -143,7 +143,8 @@ func (h handler) save(ctx context.Context, tx *sql.Tx, c credential, before exis
 	args := []any{c.Label, c.Proxy, c.Identity.Email, c.Identity.Plan, c.Tokens.ID, c.Tokens.Access, c.Tokens.Refresh, expiry, string(models), c.Identity.User, string(c.ProviderData), id, c.Kind}
 	if before.id == "" {
 		scope, _ := json.Marshal([]string{c.Base})
-		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,quota_threshold_percent) VALUES($1,$2,'oauth',$3,$4,$5)`, id, c.Label, string(scope), c.Kind, c.Threshold); err != nil {
+		mappingEnabled := c.Kind == "codex"
+		if _, err := tx.ExecContext(ctx, `INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind,quota_threshold_percent,session_identity_mapping_enabled) VALUES($1,$2,'oauth',$3,$4,$5,$6)`, id, c.Label, string(scope), c.Kind, c.Threshold, mappingEnabled); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO oauth_credentials(label,proxy_id,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,provider_kind,account_id,last_refreshed_at)

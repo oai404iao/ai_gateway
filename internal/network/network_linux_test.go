@@ -125,8 +125,20 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	update := strings.Replace(key, `"secret":"SENSITIVE",`, "", 1)
 	call("PUT", path, admin, "", update, 422)
 	call("PUT", path, admin, old, strings.Replace(update, `{`, `{"quota_threshold_percent":85,`, 1), 200)
-	if !strings.Contains(call("GET", path, admin, "", "", 200).Body.String(), `"quota_threshold_percent":85`) {
-		t.Fatal("credential threshold not updated")
+	gotCred := call("GET", path, admin, "", "", 200).Body.String()
+	if !strings.Contains(gotCred, `"quota_threshold_percent":85`) || !strings.Contains(gotCred, `"session_identity_mapping_enabled":false`) {
+		t.Fatalf("credential threshold/default mapping unexpected: %s", gotCred)
+	}
+	var revBefore, revAfter string
+	must(t, db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, kid).Scan(&revBefore))
+	call("PUT", path, admin, tag(path), strings.Replace(update, `{`, `{"session_identity_mapping_enabled":true,`, 1), 200)
+	gotCred = call("GET", path, admin, "", "", 200).Body.String()
+	if !strings.Contains(gotCred, `"session_identity_mapping_enabled":true`) {
+		t.Fatalf("credential session_identity_mapping_enabled not updated: %s", gotCred)
+	}
+	must(t, db.QueryRow(`SELECT revision FROM upstream_credentials WHERE id=$1`, kid).Scan(&revAfter))
+	if revBefore == revAfter {
+		t.Fatal("credential revision did not change when toggling session_identity_mapping_enabled")
 	}
 	call("DELETE", path, admin, old, "", 409)
 	var secret, header string
@@ -162,6 +174,9 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	exec(`INSERT INTO routing_groups(id,name) VALUES($1,'Test')`, group)
 	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url,proxy_id) VALUES($1,'Test','general','https://example.test/v1',$2)`, access, pid)
 	exec(`INSERT INTO upstream_channels(id,group_id,access_id,name,credential_id,enabled,upstream_session_header) VALUES($1,$2,$3,'Test',$4,FALSE,'X-Session-Id')`, channel, group, access, kid)
+	if !strings.Contains(call("GET", "routing/logical-channels/"+channel, admin, "", "", 200).Body.String(), `"session_identity_mapping_enabled":true`) {
+		t.Fatal("logical channel did not reflect credential session_identity_mapping_enabled")
+	}
 	call("PUT", path, admin, tag(path), strings.Replace(update, "X-API-Key", "x-sESSion-ID", 1), 422)
 	must(t, db.QueryRow(`SELECT header_name FROM upstream_credentials WHERE id=$1`, kid).Scan(&header))
 	if header != "x-api-key" {
@@ -197,7 +212,7 @@ func testAdmin(t *testing.T, db *sql.DB, sqlite bool) {
 	call("PUT", tp, admin, tag(tp), `{"name":"other","enabled":true,"document":{}}`, 200)
 	var audits int
 	must(t, db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_role='admin' AND object_type IN ('proxy','upstream_credential','config_template') AND CAST(before_redacted AS TEXT) NOT LIKE '%SENSITIVE%' AND CAST(after_redacted AS TEXT) NOT LIKE '%SENSITIVE%'`).Scan(&audits))
-	if audits != 10 || reloads != 10 {
+	if audits != 11 || reloads != 11 {
 		t.Fatal(audits, reloads)
 	}
 }

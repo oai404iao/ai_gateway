@@ -62,7 +62,7 @@ func (req *request) wsDenial(e *ws.Error) *ws.Error {
 		return e
 	}
 	switch e.Code {
-	case "session_route_busy", "session_routing_unavailable", "configuration_unavailable":
+	case "session_route_busy", "session_routing_unavailable", "session_identity_mapping_unavailable", "configuration_unavailable":
 		e.PreserveContinuation = true
 	case "accounting_unavailable":
 		// Accounting may instead have failed while recording a permanent refusal before selection.
@@ -164,7 +164,7 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 	var err error
 	q := retry.current
 	c := q.candidate
-	req, err := q.prepareUpstream(ctx)
+	req, err := s.prepareUpstream(ctx, q)
 	if err != nil {
 		return a, err
 	}
@@ -181,6 +181,11 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 	a.FilterClientMetadata = c.FilterClientMetadata
 	a.URL = req.URL.String()
 	a.Transform = c.Plan.EventJSON
+	if q.identityMap != nil && c.Provider == "codex" {
+		a.PostProcess = func(payload []byte) []byte {
+			return q.identityMap.RestoreResponseJSON(ctx, payload)
+		}
+	}
 	a.Observer = q.provider.Observer("responses-ws", true)
 	if q.capture != nil {
 		a.Observer.CaptureDiagnostics()
@@ -190,7 +195,7 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 	if q.real.apiKey == "" && (c.UpstreamSessionHeader != "" || provider.UsesSessionSeed(q.provider, q.in.client.Client)) {
 		a.Route.FormatWindow = q.window
 	}
-	identity, _ := json.Marshal([]any{c.Provider, c.Transport, c.Credential, c.Secret, c.Auth, c.Header, c.DataHash, c.Proxy, c.Settings, c.Compression})
+	identity, _ := json.Marshal([]any{c.Provider, c.Transport, c.Credential, c.Secret, c.Auth, c.Header, c.DataHash, c.Proxy, c.Settings, c.Compression, c.SessionIdentityMappingEnabled})
 	a.Identity = fmt.Sprintf("%x", sha256.Sum256(identity))
 	a.StreamTimeout = c.Idle
 	a.OnDrain = func() { s.enterDrain(q) }

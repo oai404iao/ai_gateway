@@ -4918,7 +4918,7 @@ components:
 
     LogicalChannelView:
       type: object
-      required: [allow_extra_credits, allowed_clients, lock_session, upstream_session_header, filter_client_metadata, upstream_user_agent, route_decisions, id, group_id, access_id, credential_id, name, enabled, binding_revision, created_at, updated_at, deleted_at]
+      required: [allow_extra_credits, allowed_clients, lock_session, upstream_session_header, filter_client_metadata, upstream_user_agent, session_identity_mapping_enabled, route_decisions, id, group_id, access_id, credential_id, name, enabled, binding_revision, created_at, updated_at, deleted_at]
       properties:
         allow_extra_credits: { type: boolean }
         allowed_clients: { $ref: "#/components/schemas/AllowedClients" }
@@ -4926,6 +4926,10 @@ components:
         upstream_session_header: { $ref: "#/components/schemas/UpstreamSessionHeader" }
         filter_client_metadata: { $ref: "#/components/schemas/FilterClientMetadata" }
         upstream_user_agent: { $ref: "#/components/schemas/UpstreamUserAgent" }
+        session_identity_mapping_enabled:
+          type: boolean
+          readOnly: true
+          description: Effective session identity mapping status inherited from the bound upstream credential.
         route_decisions: { type: array, items: { $ref: "#/components/schemas/ChannelRouteDecision" } }
         id: { type: string, format: uuid }
         group_id: { type: string, format: uuid }
@@ -5078,9 +5082,10 @@ components:
 
     UpstreamCredentialView:
       type: object
-      required: [quota_threshold_percent, id, name, provider_kind, kind, header_name, allowed_base_urls, enabled, provider_managed, channel_ids, created_at, updated_at]
+      required: [quota_threshold_percent, session_identity_mapping_enabled, id, name, provider_kind, kind, header_name, allowed_base_urls, enabled, provider_managed, channel_ids, created_at, updated_at]
       properties:
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
+        session_identity_mapping_enabled: { type: boolean }
         id: { type: string, format: uuid }
         name: { type: string }
         provider_kind: { $ref: "#/components/schemas/ProviderKind" }
@@ -5107,6 +5112,7 @@ components:
       required: [name, kind, allowed_base_urls, enabled]
       properties:
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
+        session_identity_mapping_enabled: { type: boolean }
         name: { type: string, minLength: 1, maxLength: 100 }
         kind: { type: string, enum: [bearer, header] }
         provider_kind:
@@ -5276,7 +5282,7 @@ components:
       type: object
       required:
         [provider_kind, id, channel_ids, label, email, account_id, user_id, plan_type, is_fedramp,
-         access_token_expires_at, last_refreshed_at, quota_threshold_percent,
+         access_token_expires_at, last_refreshed_at, quota_threshold_percent, session_identity_mapping_enabled,
          auth_status, last_error_code,
          last_error_summary, proxy_id, enabled, available_models,
          created_at, updated_at]
@@ -5302,6 +5308,7 @@ components:
         access_token_expires_at: { $ref: "#/components/schemas/DateTimeNullable" }
         last_refreshed_at: { $ref: "#/components/schemas/DateTime" }
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
+        session_identity_mapping_enabled: { type: boolean }
         auth_status: { $ref: "#/components/schemas/OAuthCredentialStatus" }
         last_error_code: { type: string, nullable: true }
         last_error_summary: { type: string, nullable: true }
@@ -5364,6 +5371,7 @@ components:
           minimum: 1
           maximum: 100
           default: 95
+        session_identity_mapping_enabled: { type: boolean }
 
     OAuthStartInput:
       allOf:
@@ -5523,6 +5531,7 @@ components:
         enabled: { type: boolean }
         proxy_id: { type: string, format: uuid, nullable: true }
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
+        session_identity_mapping_enabled: { type: boolean }
 
     OAuthCredentialBatchOperation:
       type: string

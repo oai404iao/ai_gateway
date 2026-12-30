@@ -19,6 +19,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/policy"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/sessionmap"
 	"github.com/oai404iao/ai_gateway/internal/transport"
 	"github.com/oai404iao/ai_gateway/internal/upstream"
 	"github.com/oai404iao/ai_gateway/internal/ws"
@@ -77,6 +78,7 @@ type attempt struct {
 	candidate           *routing.Lease
 	leaveSession        func()
 	provider            provider.Provider
+	identityMap         *sessionmap.Mapping
 	out                 []byte
 	upstreamHeaders     http.Header
 	capture             *diagnostics.Capture

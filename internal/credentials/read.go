@@ -95,7 +95,7 @@ func read(ctx context.Context, db *sql.DB, sqlite bool, userID, id string, limit
 		args = append(args, userID)
 	} else {
 		fields += `c.label,c.email,c.account_id,c.user_id,c.is_fedramp,c.access_token_expires_at,c.last_refreshed_at,
- u.quota_threshold_percent,c.reauth_required,c.refresh_state,
+ u.quota_threshold_percent,u.session_identity_mapping_enabled,c.reauth_required,c.refresh_state,
  c.last_error_code,CASE WHEN c.last_error_summary IS NOT NULL THEN '[redacted]' END AS last_error_summary,
  c.proxy_id,u.enabled,c.available_models,c.created_at,c.updated_at,`
 	}
@@ -209,7 +209,7 @@ func query(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]object, er
 					return nil, err
 				}
 				v = list
-			case "enabled", "reauth_required", "is_fedramp":
+			case "enabled", "reauth_required", "is_fedramp", "session_identity_mapping_enabled":
 				if n, ok := v.(int64); ok {
 					v = n != 0
 				}

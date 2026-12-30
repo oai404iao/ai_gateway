@@ -50,6 +50,7 @@ const schema = z
     allowed_base_urls: z.array(z.string().url()).min(1),
     enabled: z.boolean(),
     quota_threshold_percent: z.number().int().min(1).max(100),
+    session_identity_mapping_enabled: z.boolean(),
   })
   .superRefine((value, context) => {
     if (value.kind === "header" && !value.header_name.trim()) {
@@ -71,6 +72,7 @@ const defaults: FormValues = {
   allowed_base_urls: [],
   enabled: true,
   quota_threshold_percent: 95,
+  session_identity_mapping_enabled: false,
 };
 
 export function CredentialDetailPage({
@@ -101,9 +103,15 @@ export function CredentialDetailPage({
         : defaults.provider_kind,
     },
   });
-  const [providerKind, kind, allowedBaseUrls, enabled] = useWatch({
+  const [providerKind, kind, allowedBaseUrls, enabled, sessionIdentityMappingEnabled] = useWatch({
     control: form.control,
-    name: ["provider_kind", "kind", "allowed_base_urls", "enabled"],
+    name: [
+      "provider_kind",
+      "kind",
+      "allowed_base_urls",
+      "enabled",
+      "session_identity_mapping_enabled",
+    ],
   });
   const credential = query.data?.data;
   const oauth = useOAuthCredential(credential?.kind === "oauth" ? credential.id : "");
@@ -165,6 +173,7 @@ export function CredentialDetailPage({
         allowed_base_urls: loaded.allowed_base_urls,
         enabled: loaded.enabled,
         quota_threshold_percent: loaded.quota_threshold_percent,
+        session_identity_mapping_enabled: loaded.session_identity_mapping_enabled,
       });
     }
   }, [query.data, form, form.formState.isDirty]);
@@ -193,6 +202,7 @@ export function CredentialDetailPage({
       header_name: values.kind === "header" ? values.header_name.trim() : null,
       allowed_base_urls: values.allowed_base_urls,
       enabled: values.enabled,
+      session_identity_mapping_enabled: values.session_identity_mapping_enabled,
       ...(provider.capabilities.quota_read
         ? { quota_threshold_percent: values.quota_threshold_percent }
         : {}),
@@ -447,6 +457,28 @@ export function CredentialDetailPage({
                       </FieldDescription>
                     </Field>
                   )}
+                  <Field>
+                    <div className="flex items-center justify-between gap-3">
+                      <FieldLabel htmlFor="credential-session-identity-mapping">
+                        {t("Enable session identity mapping")}
+                      </FieldLabel>
+                      <Switch
+                        id="credential-session-identity-mapping"
+                        aria-describedby="credential-session-identity-mapping-description"
+                        checked={sessionIdentityMappingEnabled}
+                        onCheckedChange={(value) =>
+                          form.setValue("session_identity_mapping_enabled", value, {
+                            shouldDirty: true,
+                          })
+                        }
+                      />
+                    </div>
+                    <FieldDescription id="credential-session-identity-mapping-description">
+                      {t(
+                        "Assign persistent upstream session identities for client session IDs. Requests sharing this credential always reuse the same mapped identity.",
+                      )}
+                    </FieldDescription>
+                  </Field>
                   <Field orientation="horizontal">
                     <FieldLabel htmlFor="credential-enabled">{t("Enabled")}</FieldLabel>
                     <Switch

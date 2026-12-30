@@ -49,6 +49,7 @@ type Input struct {
 	TierFromHeader                   string
 	SessionSeed                      *[32]byte
 	Affinity                         *[32]byte
+	MappedSessionID                  string
 	Headers                          http.Header
 	Body                             []byte
 	Upload                           io.ReadCloser

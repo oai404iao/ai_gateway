@@ -154,7 +154,7 @@ func TestWSRetryOwnsPreparedInputAndObserver(t *testing.T) {
 	plan.cfg.Retry.Enabled, plan.cfg.Retry.Max = true, 1
 	plan.start(q, svc.State.Pick(q.route, q.key, nil, routing.Preference{}), 1)
 	q.in.Tier = "priority"
-	if _, err := plan.current.prepareUpstream(t.Context()); err == nil {
+	if _, err := svc.prepareUpstream(t.Context(), plan.current); err == nil {
 		t.Fatal("inconsistent normalized service tier reached provider")
 	}
 	q.in.Tier = ""

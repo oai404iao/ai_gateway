@@ -39,12 +39,13 @@ func (x change) credential(b []byte) error {
 	}
 	var v struct {
 		common
-		Kind      string          `json:"kind"`
-		Provider  *string         `json:"provider_kind"`
-		Header    *string         `json:"header_name"`
-		Secret    json.RawMessage `json:"secret"`
-		Threshold *int            `json:"quota_threshold_percent"`
-		Allowed   []string        `json:"allowed_base_urls"`
+		Kind                          string          `json:"kind"`
+		Provider                      *string         `json:"provider_kind"`
+		Header                        *string         `json:"header_name"`
+		Secret                        json.RawMessage `json:"secret"`
+		Threshold                     *int            `json:"quota_threshold_percent"`
+		SessionIdentityMappingEnabled *bool           `json:"session_identity_mapping_enabled"`
+		Allowed                       []string        `json:"allowed_base_urls"`
 	}
 	kind := "general"
 	v.Provider = &kind
@@ -127,10 +128,14 @@ func (x change) credential(b []byte) error {
 	}
 	scope, _ := json.Marshal(v.Allowed)
 	if x.action == "create" {
-		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,provider_kind,quota_threshold_percent)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10,95))`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), *v.Provider, v.Threshold)
+		mappingEnabled := false
+		if v.SessionIdentityMappingEnabled != nil {
+			mappingEnabled = *v.SessionIdentityMappingEnabled
+		}
+		return x.run(`INSERT INTO upstream_credentials(id,name,kind,header_name,secret,allowed_base_urls,enabled,revision,provider_kind,quota_threshold_percent,session_identity_mapping_enabled)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10,95),$11)`, x.id, v.Name, v.Kind, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), *v.Provider, v.Threshold, mappingEnabled)
 	}
-	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,revision=CASE WHEN header_name IS DISTINCT FROM $2 OR secret<>$3 OR allowed_base_urls<>$4 OR enabled<>$5 THEN $6 ELSE revision END,quota_threshold_percent=coalesce($7,quota_threshold_percent),updated_at=`+x.now+` WHERE id=$8`, v.Name, v.Header, secret, string(scope), *v.Enabled, uuid.NewString(), v.Threshold, x.id)
+	return x.run(`UPDATE upstream_credentials SET name=$1,header_name=$2,secret=$3,allowed_base_urls=$4,enabled=$5,session_identity_mapping_enabled=coalesce($6,session_identity_mapping_enabled),revision=CASE WHEN header_name IS DISTINCT FROM $2 OR secret<>$3 OR allowed_base_urls<>$4 OR enabled<>$5 OR ($6 IS NOT NULL AND session_identity_mapping_enabled<>$6) THEN $7 ELSE revision END,quota_threshold_percent=coalesce($8,quota_threshold_percent),updated_at=`+x.now+` WHERE id=$9`, v.Name, v.Header, secret, string(scope), *v.Enabled, v.SessionIdentityMappingEnabled, uuid.NewString(), v.Threshold, x.id)
 }
 
 var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)

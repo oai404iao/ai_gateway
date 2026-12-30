@@ -72,7 +72,7 @@ func (c *Candidate) ConfigureExecution(cfg *Settings, dial, head, idle sql.NullI
 			return err
 		}
 	}
-	fingerprint, err := json.Marshal([]any{[]byte(c.Settings), documents, c.Compression, c.FilterClientMetadata, c.UpstreamUserAgent, c.DataHash, c.Operation, c.Auth, c.Header, sha256.Sum256([]byte(c.Secret))})
+	fingerprint, err := json.Marshal([]any{[]byte(c.Settings), documents, c.Compression, c.FilterClientMetadata, c.SessionIdentityMappingEnabled, c.UpstreamUserAgent, c.DataHash, c.Operation, c.Auth, c.Header, sha256.Sum256([]byte(c.Secret))})
 	if err != nil {
 		return err
 	}

@@ -717,4 +717,10 @@ export const adminModelsRoutingZhCN = {
   "No models configured yet.": "尚未配置模型。",
   "No logical channels configured yet.": "尚未配置逻辑渠道。",
   "No channel groups configured yet.": "尚未配置渠道组。",
+  "Session identity mapping": "会话身份映射",
+  "Enable session identity mapping": "启用会话身份映射",
+  "Assign persistent upstream session identities for client session IDs. Requests sharing this credential always reuse the same mapped identity.":
+    "为客户端会话标识分配持久化的上游身份，同一凭证下的相同标识始终复用映射结果。",
+  "Inherited from the bound upstream credential (read-only).": "继承自当前绑定的上游凭证（只读）。",
+  "Not supported (no credential)": "暂不支持（无凭证）",
 } as const satisfies Record<string, string>;

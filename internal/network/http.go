@@ -143,15 +143,15 @@ func (x change) row(q string, args ...any) *sql.Row { return x.tx.QueryRowContex
 func (x change) summary() (string, time.Time, error) {
 	q := "SELECT name,enabled,updated_at FROM " + x.table + " WHERE id=$1"
 	if x.kind == "upstream_credential" {
-		q = "SELECT name,enabled,updated_at,quota_threshold_percent FROM upstream_credentials WHERE id=$1"
+		q = "SELECT name,enabled,updated_at,quota_threshold_percent,session_identity_mapping_enabled FROM upstream_credentials WHERE id=$1"
 		q += ` AND kind IN ('bearer','header') AND deleted_at IS NULL`
 	}
 	var name, stamp string
-	var enabled bool
+	var enabled, mappingEnabled bool
 	var threshold int
 	fields := []any{&name, &enabled, &stamp}
 	if x.kind == "upstream_credential" {
-		fields = append(fields, &threshold)
+		fields = append(fields, &threshold, &mappingEnabled)
 	}
 	if err := x.row(q+x.lock, x.id).Scan(fields...); err != nil {
 		return "", time.Time{}, err
@@ -161,8 +161,9 @@ func (x change) summary() (string, time.Time, error) {
 		return "", time.Time{}, err
 	}
 	view := map[string]any{"id": x.id, "name": name, "enabled": enabled, "updated_at": t.UTC()}
-	if threshold != 0 {
+	if x.kind == "upstream_credential" {
 		view["quota_threshold_percent"] = threshold
+		view["session_identity_mapping_enabled"] = mappingEnabled
 	}
 	b, _ := json.Marshal(view)
 	return string(b), t, nil

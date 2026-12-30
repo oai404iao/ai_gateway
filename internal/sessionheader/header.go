@@ -13,10 +13,11 @@ import (
 )
 
 type Scope struct {
-	KeyID   string
-	Digest  [32]byte
-	Window  int64
-	ProbeID string
+	KeyID           string
+	Digest          [32]byte
+	Window          int64
+	ProbeID         string
+	MappedSessionID string
 }
 
 func Window(start time.Time) int64 {
@@ -66,7 +67,10 @@ func (s Scope) Inject(req *http.Request, c *routing.Candidate, p provider.Provid
 	if err := c.ValidateSessionHeader(p); err != nil {
 		return err
 	}
-	value := s.value(uuid.MustParse(c.Channel))
+	value := s.MappedSessionID
+	if value == "" {
+		value = s.value(uuid.MustParse(c.Channel)).String()
+	}
 	for k := range req.Header {
 		if strings.EqualFold(k, name) {
 			delete(req.Header, k)
@@ -75,6 +79,6 @@ func (s Scope) Inject(req *http.Request, c *routing.Candidate, p provider.Provid
 	if req.Header == nil {
 		req.Header = make(http.Header)
 	}
-	req.Header.Set(name, value.String())
+	req.Header.Set(name, value)
 	return nil
 }

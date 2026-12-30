@@ -292,6 +292,7 @@ const E2E_LOGICAL_CHANNELS: LogicalChannelView[] = [
     upstream_session_header: null,
     filter_client_metadata: false,
     upstream_user_agent: "",
+    session_identity_mapping_enabled: false,
     route_decisions: [
       {
         model: "gpt-5",
@@ -320,6 +321,7 @@ const E2E_LOGICAL_CHANNELS: LogicalChannelView[] = [
     upstream_session_header: null,
     filter_client_metadata: false,
     upstream_user_agent: "",
+    session_identity_mapping_enabled: true,
     route_decisions: [
       subscription,
       { ...subscription, model: "credits-model", funding_kind: "extra_credits" },
