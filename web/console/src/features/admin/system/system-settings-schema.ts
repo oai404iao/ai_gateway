@@ -139,7 +139,16 @@ const sessionAffinitySchema = z.object({
       z.object({
         name: z.string().trim().min(1).max(64),
         enabled: z.boolean(),
-        api_formats: z.array(z.enum(["open_ai_chat_completions", "open_ai_responses"])).min(1),
+        api_formats: z
+          .array(
+            z.enum([
+              "open_ai_chat_completions",
+              "open_ai_responses",
+              "anthropic_messages",
+              "gemini_generate_content",
+            ]),
+          )
+          .min(1),
         model_regex: z.array(z.string().min(1).max(256)).max(8),
         key_sources: z
           .array(

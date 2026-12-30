@@ -3498,10 +3498,10 @@ components:
       enum: [user, admin]
     ApiFormat:
       type: string
-      enum: [open_ai_chat_completions, open_ai_responses, open_ai_images]
+      enum: [open_ai_chat_completions, open_ai_responses, open_ai_images, anthropic_messages, gemini_generate_content]
     ApiOperation:
       type: string
-      enum: [chat_completion, responses, responses-ws, web_search, images_edit, images_generation]
+      enum: [chat_completion, responses, responses-ws, web_search, images_edit, images_generation, anthropic_messages, gemini_generate_content]
     SelectionStrategy:
       type: string
       enum: [weighted_random, weighted_round_robin]
@@ -3896,7 +3896,7 @@ components:
           uniqueItems: true
           items:
             type: string
-            enum: [open_ai_chat_completions, open_ai_responses]
+            enum: [open_ai_chat_completions, open_ai_responses, anthropic_messages, gemini_generate_content]
         model_regex:
           type: array
           maxItems: 8
@@ -5647,7 +5647,7 @@ components:
         description: { type: string, nullable: true }
         api_format:
           type: string
-          enum: [open_ai_chat_completions, open_ai_responses, open_ai_images]
+          enum: [open_ai_chat_completions, open_ai_responses, open_ai_images, anthropic_messages, gemini_generate_content]
           nullable: true
         enabled: { type: boolean }
         created_at: { $ref: "#/components/schemas/DateTime" }

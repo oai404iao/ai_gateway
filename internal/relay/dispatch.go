@@ -126,8 +126,14 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		}
 	}
 	scope := sessionheader.Scope{KeyID: q.key.ID, Digest: q.real.digest, Window: q.window}
+	upstreamPath := q.in.path
+	if q.ev.Operation == "gemini_generate_content" {
+		if prefix, _, action, ok := parseGeminiTarget(q.in.path); ok {
+			upstreamPath = prefix + c.Model + ":" + action
+		}
+	}
 	in := provider.Input{
-		ID: q.ev.ID, Base: c.Base, Path: q.in.path, Query: q.in.query, Operation: q.ev.Operation,
+		ID: q.ev.ID, Base: c.Base, Path: upstreamPath, Query: q.in.query, Operation: q.ev.Operation,
 		Credential:  provider.Credential{ID: c.Credential, Kind: c.Auth, Token: c.Secret, Header: c.Header, Data: c.Data},
 		Compression: c.Compression, Headers: h, Settings: c.Settings,
 		Client: q.in.client.Client, Stream: q.in.Stream, Body: q.out,
@@ -167,7 +173,9 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 	} else {
 		q.out = in.Body
 		checked, err := policy.Parse(in.Operation, q.out, h)
-		if err != nil || checked.Model != c.Model || checked.Stream != q.in.Stream || checked.Tier != q.in.Tier || checked.Previous != q.in.Previous {
+		modelOK := checked.Model == c.Model || (in.Operation == "gemini_generate_content" && checked.Model == "")
+		streamOK := checked.Stream == q.in.Stream || in.Operation == "gemini_generate_content"
+		if err != nil || !modelOK || !streamOK || checked.Tier != q.in.Tier || checked.Previous != q.in.Previous {
 			return nil, invalid
 		}
 	}

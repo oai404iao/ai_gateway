@@ -70,7 +70,7 @@ func (in *request) valid() bool {
 	total := 0
 	for _, op := range in.Operations {
 		switch op.Name {
-		case "chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit":
+		case "chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content":
 		default:
 			return false
 		}

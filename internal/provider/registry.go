@@ -88,7 +88,7 @@ func validate(p Provider, d Descriptor) error {
 	oauth := false
 	for op, s := range d.Operations {
 		switch op {
-		case "responses", "responses-ws", "chat_completion", "web_search", "images_generation", "images_edit":
+		case "responses", "responses-ws", "chat_completion", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content":
 		default:
 			return fmt.Errorf("unknown operation %q", op)
 		}

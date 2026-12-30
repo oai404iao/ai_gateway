@@ -12,7 +12,7 @@ type headerOp struct{ kind, from, to string }
 func protected(name string, response bool) bool {
 	if !response {
 		switch strings.ToLower(name) {
-		case "cookie", "api-key", "x-api-key":
+		case "cookie", "api-key", "x-api-key", "x-goog-api-key":
 			return true
 		}
 		return !target.ValidHeader(name)

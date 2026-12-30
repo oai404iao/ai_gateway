@@ -69,6 +69,14 @@ func openAIUsage(m object, chat bool) (Usage, bool) {
 	}, valid
 }
 
+func optionalOrNull(m object, key string, fallback int64) int64 {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return fallback
+	}
+	return token(v)
+}
+
 // Anthropic sends cumulative snapshots. A malformed counter stays unknown until replaced.
 func (o *Observer) anthropicUsage(m object) Usage {
 	a := &o.cumulative
@@ -82,8 +90,8 @@ func (o *Observer) anthropicUsage(m object) Usage {
 	if v, ok := m["output_tokens"]; ok {
 		a.OutputTokens = token(v)
 	}
-	a.CachedInputTokens = optional(m, "cache_read_input_tokens", a.CachedInputTokens)
-	a.CacheWriteTokens = optional(m, "cache_creation_input_tokens", a.CacheWriteTokens)
+	a.CachedInputTokens = optionalOrNull(m, "cache_read_input_tokens", a.CachedInputTokens)
+	a.CacheWriteTokens = optionalOrNull(m, "cache_creation_input_tokens", a.CacheWriteTokens)
 	u := *a
 	if u.InputTokens >= 0 && u.CachedInputTokens >= 0 && u.CacheWriteTokens >= 0 {
 		if u.InputTokens > math.MaxInt64-u.CachedInputTokens-u.CacheWriteTokens {
@@ -95,13 +103,60 @@ func (o *Observer) anthropicUsage(m object) Usage {
 	return u
 }
 
+func geminiUsage(m object) (Usage, bool) {
+	if m == nil {
+		return Usage{InputTokens: -1, OutputTokens: -1}, false
+	}
+	pick := func(camel, snake string, fallback int64) int64 {
+		if _, ok := m[camel]; ok {
+			return optionalOrNull(m, camel, fallback)
+		}
+		return optionalOrNull(m, snake, fallback)
+	}
+	prompt := pick("promptTokenCount", "prompt_token_count", -1)
+	cached := pick("cachedContentTokenCount", "cached_content_token_count", 0)
+	candidates := pick("candidatesTokenCount", "candidates_token_count", 0)
+	toolUse := pick("toolUsePromptTokenCount", "tool_use_prompt_token_count", 0)
+	thoughts := pick("thoughtsTokenCount", "thoughts_token_count", 0)
+	total := pick("totalTokenCount", "total_token_count", 0)
+	valid := prompt >= 0 && cached >= 0 && candidates >= 0 && toolUse >= 0 && thoughts >= 0 && total >= 0
+	input := prompt
+	if input >= 0 && toolUse >= 0 {
+		if input > math.MaxInt64-toolUse {
+			input = -1
+			valid = false
+		} else {
+			input += toolUse
+		}
+	}
+	output := candidates
+	if output >= 0 && thoughts >= 0 {
+		if output > math.MaxInt64-thoughts {
+			output = -1
+			valid = false
+		} else {
+			output += thoughts
+		}
+	}
+	return Usage{
+		InputTokens:       input,
+		CachedInputTokens: cached,
+		CacheWriteTokens:  0,
+		OutputTokens:      output,
+		ReasoningTokens:   thoughts,
+	}, valid
+}
+
 func (o *Observer) recordUsage(value any, terminal bool) {
 	m, _ := value.(object)
 	var u Usage
 	valid := true
-	if o.format == anthropic {
+	switch o.format {
+	case anthropic:
 		u = o.anthropicUsage(m)
-	} else {
+	case gemini:
+		u, valid = geminiUsage(m)
+	default:
 		u, valid = openAIUsage(m, o.format == chat)
 	}
 	valid = valid && u.InputTokens >= 0 && u.OutputTokens >= 0 && u.CachedInputTokens >= 0 && u.CacheWriteTokens >= 0 && u.ReasoningTokens >= 0

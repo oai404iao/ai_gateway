@@ -20,6 +20,8 @@ import (
 const (
 	chat      = "open_ai_chat_completions"
 	responses = "open_ai_responses"
+	anthropic = "anthropic_messages"
+	gemini    = "gemini_generate_content"
 	maxTTL    = 7 * 24 * 60 * 60
 )
 
@@ -114,7 +116,7 @@ func (s spec) compile(ttl int) (rule, error) {
 	}
 	r := rule{name: s.Name, formats: s.Formats, ttl: time.Duration(ttl) * time.Second, fingerprint: s.fingerprint(ttl)}
 	for i, f := range s.Formats {
-		if f != chat && f != responses || slices.Contains(s.Formats[:i], f) {
+		if f != chat && f != responses && f != anthropic && f != gemini || slices.Contains(s.Formats[:i], f) {
 			return rule{}, errPolicy
 		}
 	}
@@ -270,6 +272,10 @@ func (p Policy) Resolve(op, model string, h http.Header, body []byte) (Match, bo
 		format = chat
 	case "responses", "responses-ws", "web_search", responses:
 		format = responses
+	case anthropic:
+		format = anthropic
+	case gemini:
+		format = gemini
 	default:
 		return Match{}, false
 	}

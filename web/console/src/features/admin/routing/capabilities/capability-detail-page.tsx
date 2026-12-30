@@ -75,6 +75,8 @@ const schema = z.object({
     "web_search",
     "images_generation",
     "images_edit",
+    "anthropic_messages",
+    "gemini_generate_content",
   ]),
   enabled: z.boolean(),
   available_models: z.array(z.string()),

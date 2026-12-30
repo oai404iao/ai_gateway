@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -25,6 +26,46 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
 
+func extractAPIKey(r *http.Request) (string, bool) {
+	if authValues := r.Header.Values("Authorization"); len(authValues) > 0 {
+		if len(authValues) != 1 {
+			return "", false
+		}
+		scheme, token, ok := strings.Cut(authValues[0], " ")
+		if !ok || !strings.EqualFold(scheme, "bearer") {
+			return "", false
+		}
+		return token, true
+	}
+	if r.URL.Path == "/v1/messages" {
+		if values := r.Header.Values("X-Api-Key"); len(values) == 1 {
+			return values[0], true
+		}
+		return "", false
+	}
+	if strings.HasPrefix(r.URL.Path, "/v1beta/models/") || strings.HasPrefix(r.URL.Path, "/v1/models/") {
+		if values := r.Header.Values("X-Goog-Api-Key"); len(values) == 1 {
+			return values[0], true
+		}
+		if keys := r.URL.Query()["key"]; len(keys) == 1 {
+			return keys[0], true
+		}
+	}
+	return "", false
+}
+
+func stripQueryKey(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil || !q.Has("key") {
+		return rawQuery
+	}
+	q.Del("key")
+	return q.Encode()
+}
+
 func (s *Service) authenticate(r *http.Request) (*routing.Snapshot, *routing.Key, *ws.Error) {
 	snap := s.Runtime.View()
 	if s.Runtime.Stopped() {
@@ -33,8 +74,8 @@ func (s *Service) authenticate(r *http.Request) (*routing.Snapshot, *routing.Key
 	if snap == nil {
 		return nil, nil, problem("configuration_unavailable")
 	}
-	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || token == "" || strings.IndexFunc(token, unicode.IsSpace) >= 0 || len(r.Header.Values("Authorization")) != 1 || !strings.EqualFold(scheme, "bearer") {
+	token, ok := extractAPIKey(r)
+	if !ok || token == "" || strings.IndexFunc(token, unicode.IsSpace) >= 0 {
 		return nil, nil, problem("invalid_api_key")
 	}
 	k := snap.Authenticate(token)
@@ -135,7 +176,7 @@ func (s *Service) prepare(snap *routing.Snapshot, req *request, op string, r *ht
 	if route != nil {
 		event.ModelID, event.ModelRuleID = route.ModelID, route.Rule
 	}
-	if op == "responses" || op == "responses-ws" || op == "chat_completion" {
+	if op == "responses" || op == "responses-ws" || op == "chat_completion" || op == "anthropic_messages" || op == "gemini_generate_content" {
 		if policy := tierPolicy(snap, route, key, in); policy != nil {
 			var err error
 			event.RequestedServiceTier, err = policy.ValidateTier(in.Tier)
@@ -220,6 +261,9 @@ func (s *Service) prepare(snap *routing.Snapshot, req *request, op string, r *ht
 	s.routed.Add(1)
 	req.life.PlanGeneration = snap.Generation
 	req.in.path, req.in.query = r.URL.Path, r.URL.RawQuery
+	if op == "gemini_generate_content" {
+		req.in.query = stripQueryKey(req.in.query)
+	}
 	return plan, nil
 }
 

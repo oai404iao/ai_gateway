@@ -201,14 +201,26 @@ func checkBaseline(ctx context.Context, tx *sql.Tx, sqlite bool, applied int) er
 }
 
 func preparePostgres(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err = conn.ExecContext(ctx, `SELECT pg_catalog.pg_advisory_lock($1)`, int64(0x4149475742415345)); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.Background(), `SELECT pg_catalog.pg_advisory_unlock($1)`, int64(0x4149475742415345))
+	}()
+	entries, err := loadMigrations(false)
+	if err != nil {
+		return err
+	}
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `SELECT pg_catalog.pg_advisory_xact_lock($1)`, int64(0x4149475742415345)); err != nil {
-		return err
-	}
 	var history bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE relnamespace='public'::regnamespace AND relname='_sqlx_migrations' AND relkind='r')`).Scan(&history); err != nil {
 		return err
@@ -225,10 +237,68 @@ func preparePostgres(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	if err = migrate(ctx, tx, false, !history); err != nil {
+	rows, err := tx.QueryContext(ctx, `SELECT version,description,checksum,success FROM public._sqlx_migrations ORDER BY version`)
+	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	applied := 0
+	for rows.Next() {
+		var version int
+		var desc string
+		var sum []byte
+		var ok bool
+		if err := rows.Scan(&version, &desc, &sum, &ok); err != nil {
+			rows.Close()
+			return err
+		}
+		if !ok || version != applied+1 || applied >= len(entries) || desc != entries[applied].description || !bytes.Equal(sum, entries[applied].checksum) {
+			rows.Close()
+			return ErrHistory
+		}
+		applied++
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if applied == 0 && history {
+		return ErrHistory
+	}
+	if history {
+		if err := checkBaseline(ctx, tx, false, applied); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for i := applied; i < len(entries); i++ {
+		m := entries[i]
+		mtx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		start := time.Now()
+		if _, err = mtx.ExecContext(ctx, m.statement); err != nil {
+			mtx.Rollback()
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+		if _, err = mtx.ExecContext(ctx, `INSERT INTO public._sqlx_migrations(version,description,checksum,success,execution_time) VALUES($1,$2,$3,true,$4)`, i+1, m.description, m.checksum, time.Since(start).Nanoseconds()); err != nil {
+			mtx.Rollback()
+			return err
+		}
+		if i == 0 {
+			if _, err = mtx.ExecContext(ctx, `INSERT INTO system_settings(setting_key,value) VALUES('forwarding_policy',$1)`, forwarding.Defaults()); err != nil {
+				mtx.Rollback()
+				return err
+			}
+		}
+		if err = mtx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const createPostgresHistory = `CREATE TABLE public._sqlx_migrations(version BIGINT PRIMARY KEY,description TEXT NOT NULL,installed_on TIMESTAMPTZ NOT NULL DEFAULT now(),success BOOLEAN NOT NULL,checksum BYTEA NOT NULL,execution_time BIGINT NOT NULL)`

@@ -180,8 +180,8 @@ func (a account) logs(r *http.Request, user auth.Principal) (any, error) {
 		p.where += ` AND x.client_model=` + p.bind(m)
 	}
 	for name, valid := range map[string][]string{
-		"api_format":    {"open_ai_chat_completions", "open_ai_responses", "open_ai_images"},
-		"api_operation": {"chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit"},
+		"api_format":    {"open_ai_chat_completions", "open_ai_responses", "open_ai_images", "anthropic_messages", "gemini_generate_content"},
+		"api_operation": {"chat_completion", "responses", "responses-ws", "web_search", "images_generation", "images_edit", "anthropic_messages", "gemini_generate_content"},
 		"outcome":       {"succeeded", "failed", "rejected", "cancelled"},
 	} {
 		if q.Has(name) {

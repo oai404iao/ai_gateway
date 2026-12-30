@@ -252,12 +252,21 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	path, format := "/v1/responses", "open_ai_responses"
 	prompt := strings.TrimSpace(cfg.Prompt)
 	body := map[string]any{"model": a.model, "stream": a.streamRequired}
+	probeHeaders := http.Header{"Content-Type": {"application/json"}}
 	switch a.op {
 	case "responses":
 		body["input"] = prompt
 	case "chat_completion":
 		path, format = "/v1/chat/completions", "open_ai_chat_completions"
 		body["messages"] = []map[string]string{{"role": "user", "content": prompt}}
+	case "anthropic_messages":
+		path, format = "/v1/messages", "anthropic_messages"
+		body["max_tokens"] = 16
+		body["messages"] = []map[string]string{{"role": "user", "content": prompt}}
+		probeHeaders.Set("Anthropic-Version", "2023-06-01")
+	case "gemini_generate_content":
+		path, format = "/v1beta/models/"+a.model+":generateContent", "gemini_generate_content"
+		body = map[string]any{"contents": []map[string]any{{"role": "user", "parts": []map[string]string{{"text": prompt}}}}}
 	default:
 		return nil, unsafeTarget
 	}
@@ -271,7 +280,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	probe := sessionheader.Scope{ProbeID: e.ID}
 	in := provider.Input{
 		ID: e.ID, Operation: a.op, Base: base, Path: path, Credential: provider.Credential{ID: e.UpstreamCredentialID, Kind: kind, Header: header, Token: secret, Data: data},
-		Compression: compression, Settings: settings, Body: raw, Headers: http.Header{"Content-Type": {"application/json"}}, Stream: a.streamRequired,
+		Compression: compression, Settings: settings, Body: raw, Headers: probeHeaders, Stream: a.streamRequired,
 		FilterClientMetadata: c.FilterClientMetadata,
 	}
 	if provider.UsesSessionSeed(p, in.Client) {
@@ -282,12 +291,16 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	}
 	a.payload = in.Body
 	var parsed struct {
-		Model  string
-		Stream bool
-		Tier   string `json:"service_tier"`
+		Model      string
+		Stream     bool
+		Tier       string `json:"service_tier"`
+		GeminiTier string `json:"serviceTier"`
 	}
-	if json.Unmarshal(a.payload, &parsed) != nil || parsed.Model != a.model || parsed.Stream != a.streamRequired {
+	if json.Unmarshal(a.payload, &parsed) != nil || (a.op != "gemini_generate_content" && (parsed.Model != a.model || parsed.Stream != a.streamRequired)) {
 		return nil, unsafeTarget
+	}
+	if parsed.Tier == "" && a.op == "gemini_generate_content" {
+		parsed.Tier = parsed.GeminiTier
 	}
 	tier := parsed.Tier
 	if tier == "" {

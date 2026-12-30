@@ -49,7 +49,7 @@ func (s service) status(q query) (any, error) {
 	if s.sqlite {
 		available = "c.available_models"
 	}
-	tracked, err := s.db.QueryContext(q.Context(), `SELECT CAST(g.id AS TEXT),g.name,g.enabled,CASE c.operation WHEN 'chat_completion' THEN 'open_ai_chat_completions' WHEN 'images_generation' THEN 'open_ai_images' WHEN 'images_edit' THEN 'open_ai_images' ELSE 'open_ai_responses' END AS format,`+available+` FROM routing_groups g JOIN upstream_channels u ON u.group_id=g.id AND u.deleted_at IS NULL JOIN channel_capabilities c ON c.channel_id=u.id AND c.deleted_at IS NULL AND c.status_statistics_enabled WHERE g.deleted_at IS NULL ORDER BY g.name,g.id,format`)
+	tracked, err := s.db.QueryContext(q.Context(), `SELECT CAST(g.id AS TEXT),g.name,g.enabled,CASE c.operation WHEN 'chat_completion' THEN 'open_ai_chat_completions' WHEN 'images_generation' THEN 'open_ai_images' WHEN 'images_edit' THEN 'open_ai_images' WHEN 'anthropic_messages' THEN 'anthropic_messages' WHEN 'gemini_generate_content' THEN 'gemini_generate_content' ELSE 'open_ai_responses' END AS format,`+available+` FROM routing_groups g JOIN upstream_channels u ON u.group_id=g.id AND u.deleted_at IS NULL JOIN channel_capabilities c ON c.channel_id=u.id AND c.deleted_at IS NULL AND c.status_statistics_enabled WHERE g.deleted_at IS NULL ORDER BY g.name,g.id,format`)
 	if err != nil {
 		return nil, err
 	}

@@ -17,6 +17,8 @@ describe("apiOperationLabel", () => {
       "Standalone web search",
       "Images generation",
       "Images edit",
+      "Anthropic Messages",
+      "Gemini GenerateContent",
     ]);
   });
 });

@@ -281,16 +281,38 @@ export function TransformDocumentEditor({
                     },
                   ],
                 }
-              : {
-                  event: "response.output_text.delta",
-                  json: [
-                    {
-                      op: "add",
-                      path: "/gateway_trace",
-                      value: "proxied",
+              : apiFormat === "anthropic_messages"
+                ? {
+                    event: "content_block_delta",
+                    json: [
+                      {
+                        op: "add",
+                        path: "/gateway_trace",
+                        value: "proxied",
+                      },
+                    ],
+                  }
+                : apiFormat === "gemini_generate_content"
+                  ? {
+                      event: "generateContent.chunk",
+                      json: [
+                        {
+                          op: "add",
+                          path: "/gateway_trace",
+                          value: "proxied",
+                        },
+                      ],
+                    }
+                  : {
+                      event: "response.output_text.delta",
+                      json: [
+                        {
+                          op: "add",
+                          path: "/gateway_trace",
+                          value: "proxied",
+                        },
+                      ],
                     },
-                  ],
-                },
           ],
   };
 

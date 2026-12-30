@@ -72,6 +72,7 @@ const (
 	chat
 	images
 	anthropic
+	gemini
 	maxFrame = 8 << 20
 	maxError = 16 << 10
 )
@@ -106,6 +107,8 @@ type Observer struct {
 	CompareUsageSources                 bool
 	format                              format
 	sse, success, finished, summarySeen bool
+	geminiFinished                      bool
+	geminiUsageRaw                      any
 	capture                             bool
 	expectedChoices                     int64
 	finishedChoices                     map[int64]bool
@@ -131,6 +134,8 @@ func NewObserver(operation string, sse bool) *Observer {
 		o.format = images
 	case "anthropic_messages", "messages", "/v1/messages":
 		o.format = anthropic
+	case "gemini_generate_content", "gemini":
+		o.format = gemini
 	}
 	return o
 }
@@ -264,6 +269,12 @@ func (o *Observer) Finish() Facts {
 		}
 		if o.facts.ChatFinished && o.facts.Terminal == "" && !o.facts.Malformed {
 			o.facts.Terminal = "completed"
+		}
+		if o.format == gemini && o.geminiFinished && o.facts.Terminal == "" && !o.facts.Malformed {
+			o.facts.Terminal = "completed"
+			if o.geminiUsageRaw != nil {
+				o.recordUsage(o.geminiUsageRaw, true)
+			}
 		}
 	} else if o.json.bad || !o.json.done {
 		o.facts.Malformed = true
@@ -400,13 +411,21 @@ func (o *Observer) observeTier(m, response, message object) {
 	usage, _ := m["usage"].(object)
 	responseUsage, _ := response["usage"].(object)
 	msgUsage, _ := message["usage"].(object)
+	geminiUsageMeta, _ := m["usageMetadata"].(object)
+	if geminiUsageMeta == nil {
+		geminiUsageMeta, _ = m["usage_metadata"].(object)
+	}
 	tierValid := true
 	tier := ""
-	for _, src := range []object{m, response, message, usage, responseUsage, msgUsage} {
-		if src["service_tier"] == nil {
+	for _, src := range []object{m, response, message, usage, responseUsage, msgUsage, geminiUsageMeta} {
+		val := src["service_tier"]
+		if val == nil && o.format == gemini {
+			val = src["serviceTier"]
+		}
+		if val == nil {
 			continue
 		}
-		raw, _ := src["service_tier"].(string)
+		raw, _ := val.(string)
 		trimmed := strings.TrimSpace(raw)
 		if !tierPattern.MatchString(trimmed) {
 			tierValid = false
@@ -463,7 +482,14 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		return
 	}
 	for _, src := range []object{response, m, message} {
-		if model, ok := src["model"].(string); ok && utf8.RuneCountInString(model) <= 300 && strings.IndexFunc(model, unicode.IsControl) < 0 && strings.TrimSpace(model) != "" {
+		rawModel := src["model"]
+		if rawModel == nil && o.format == gemini {
+			rawModel = src["modelVersion"]
+			if rawModel == nil {
+				rawModel = src["model_version"]
+			}
+		}
+		if model, ok := rawModel.(string); ok && utf8.RuneCountInString(model) <= 300 && strings.IndexFunc(model, unicode.IsControl) < 0 && strings.TrimSpace(model) != "" {
 			o.facts.Model = strings.TrimSpace(model)
 			break
 		}
@@ -496,6 +522,9 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		if disposition == Complete && !o.chatComplete() {
 			disposition = Ignore
 		}
+	}
+	if o.format == gemini && geminiFinished(m) {
+		o.geminiFinished = true
 	}
 	switch disposition {
 	case Metadata:
@@ -542,6 +571,22 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		o.facts.UsageClamped = o.facts.UsageClamped || clamped
 		if !valid && o.facts.UsageState == "final" {
 			o.facts.UsageState = "partial"
+		}
+		return
+	}
+	if o.format == gemini {
+		value, ok := m["usageMetadata"]
+		if !ok {
+			value, ok = m["usage_metadata"]
+		}
+		if ok {
+			o.captureUsage(value)
+			if value != nil {
+				o.geminiUsageRaw = value
+				o.recordUsage(value, terminal)
+			} else {
+				o.recordUsage(nil, terminal)
+			}
 		}
 		return
 	}
@@ -595,18 +640,21 @@ func (o *Observer) describeError(v any, data []byte) {
 	m, _ := v.(object)
 	err, msg, model := errorDetails(m)
 	code, _ := err["code"].(string)
+	status, _ := err["status"].(string)
 	typ, _ := err["type"].(string)
 	if model {
 		o.facts.ModelError = true
 	}
 	_, codeOverflow := err["code"].(projectedStringOverflow)
-	if id := cmp.Or(code, typ); !codeOverflow && err["param"] == nil && structuredCode.MatchString(id) {
+	if id := cmp.Or(code, status, typ); !codeOverflow && err["param"] == nil && structuredCode.MatchString(id) {
 		o.facts.disableCode = id
 	}
-	for _, key := range []any{err["code"], err["type"], m["code"]} {
+	for _, key := range []any{code, status, typ, err["code"], m["code"]} {
 		switch k := key.(type) {
 		case string:
-			o.facts.ErrorCode = clean(k, 100, false)
+			if k != "" {
+				o.facts.ErrorCode = clean(k, 100, false)
+			}
 		case json.Number:
 			o.facts.ErrorCode = clean(string(k), 100, false)
 		}
