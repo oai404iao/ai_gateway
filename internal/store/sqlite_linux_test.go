@@ -176,13 +176,17 @@ func TestSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	dsn := "sqlite://" + filepath.Join(d, "db")
+	entries, err := loadMigrations(true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		db, err := Open(t.Context(), dsn)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var n int
-		if err = db.QueryRow("select count(*) from _gateway_sqlite_migrations").Scan(&n); err != nil || n != 1 {
+		if err = db.QueryRow("select count(*) from _gateway_sqlite_migrations").Scan(&n); err != nil || n != len(entries) {
 			t.Fatal(n, err)
 		}
 		if err = db.Close(); err != nil {

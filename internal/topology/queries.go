@@ -51,7 +51,7 @@ func (s snapshot) query(q string, args ...any) ([]object, error) {
 				v = stamp.UTC().Format(consolehttp.Micros)
 			}
 			switch key {
-			case "allow_extra_credits", "lock_session", "filter_client_metadata", "enabled", "model_enabled", "has_routing_profile", "auto_disabled", "auto_disable_allowed", "status_statistics_enabled", "credential_configured", "provider_managed":
+			case "allow_extra_credits", "lock_session", "filter_client_metadata", "session_identity_mapping_enabled", "enabled", "model_enabled", "has_routing_profile", "auto_disabled", "auto_disable_allowed", "status_statistics_enabled", "credential_configured", "provider_managed":
 				if n, ok := v.(int64); ok {
 					v = n != 0
 				}
@@ -149,7 +149,11 @@ func (s snapshot) list(resource, id string) ([]object, error) {
 	case accesses:
 		q = `SELECT id,name,provider_kind,transport_kind,base_url,proxy_id,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,enabled,revision,created_at,updated_at,deleted_at FROM upstream_accesses WHERE deleted_at IS NULL`
 	case channels:
-		q = `SELECT id,group_id,access_id,credential_id,name,enabled,allow_extra_credits,allowed_clients,lock_session,filter_client_metadata,upstream_session_header,upstream_user_agent,binding_revision,created_at,updated_at,deleted_at FROM upstream_channels WHERE deleted_at IS NULL`
+		q = `SELECT c.id,c.group_id,c.access_id,c.credential_id,c.name,c.enabled,c.allow_extra_credits,c.allowed_clients,c.lock_session,c.filter_client_metadata,c.upstream_session_header,c.upstream_user_agent,coalesce(u.session_identity_mapping_enabled,false) AS session_identity_mapping_enabled,c.binding_revision,c.created_at,c.updated_at,c.deleted_at FROM upstream_channels c LEFT JOIN upstream_credentials u ON u.id=c.credential_id AND u.deleted_at IS NULL WHERE c.deleted_at IS NULL`
+		if id != "" {
+			return s.query(q+" AND c.id=$1", id)
+		}
+		return s.query(q + " ORDER BY c.id")
 	case capabilities:
 		return s.capabilities(id, "")
 	case profiles:
@@ -165,7 +169,7 @@ func (s snapshot) list(resource, id string) ([]object, error) {
 		if s.sqlite {
 			ids = `(SELECT json_group_array(c.id ORDER BY c.id) FROM upstream_channels c WHERE c.deleted_at IS NULL AND c.credential_id=u.id)`
 		}
-		q = `SELECT id,name,provider_kind,kind,header_name,allowed_base_urls,enabled,quota_threshold_percent,kind='oauth' AS provider_managed,` + ids + ` AS channel_ids,created_at,updated_at`
+		q = `SELECT id,name,provider_kind,kind,header_name,allowed_base_urls,enabled,quota_threshold_percent,session_identity_mapping_enabled,kind='oauth' AS provider_managed,` + ids + ` AS channel_ids,created_at,updated_at`
 		if id != "" {
 			q += `,NULL AS secret`
 		}

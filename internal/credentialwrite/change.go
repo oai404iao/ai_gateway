@@ -15,10 +15,11 @@ import (
 const liveRows = ` FROM oauth_credentials c JOIN upstream_credentials u ON c.credential_id=u.id WHERE c.provider_kind=u.provider_kind AND u.kind='oauth' AND c.deleted_at IS NULL AND u.deleted_at IS NULL `
 
 type settings struct {
-	Label     string  `json:"label"`
-	Enabled   bool    `json:"enabled"`
-	Threshold int     `json:"quota_threshold_percent"`
-	Proxy     *string `json:"proxy_id"`
+	Label                         string  `json:"label"`
+	Enabled                       bool    `json:"enabled"`
+	Threshold                     int     `json:"quota_threshold_percent"`
+	SessionIdentityMappingEnabled *bool   `json:"session_identity_mapping_enabled,omitempty"`
+	Proxy                         *string `json:"proxy_id"`
 }
 
 func (s settings) valid() bool {
@@ -54,15 +55,21 @@ func (x mutation) change(r *http.Request, op string, raw []byte) ([]string, erro
 		items = []target{{r.PathValue("id"), stamp}}
 		if op == "update" {
 			var in struct {
-				Label     string          `json:"label"`
-				Enabled   *bool           `json:"enabled"`
-				Threshold int             `json:"quota_threshold_percent"`
-				Proxy     json.RawMessage `json:"proxy_id"`
+				Label                         string          `json:"label"`
+				Enabled                       *bool           `json:"enabled"`
+				Threshold                     int             `json:"quota_threshold_percent"`
+				SessionIdentityMappingEnabled *bool           `json:"session_identity_mapping_enabled"`
+				Proxy                         json.RawMessage `json:"proxy_id"`
 			}
 			if !parse(raw, &in) || in.Enabled == nil {
 				return nil, invalid
 			}
-			change = &settings{Label: strings.TrimSpace(in.Label), Enabled: *in.Enabled, Threshold: in.Threshold}
+			change = &settings{
+				Label:                         strings.TrimSpace(in.Label),
+				Enabled:                       *in.Enabled,
+				Threshold:                     in.Threshold,
+				SessionIdentityMappingEnabled: in.SessionIdentityMappingEnabled,
+			}
 			if json.Unmarshal(in.Proxy, &change.Proxy) != nil || !change.valid() {
 				return nil, invalid
 			}
@@ -100,11 +107,13 @@ func (x mutation) apply(t target, op string, change *settings) error {
 		lock = ""
 	}
 	var before settings
+	var beforeMapping bool
 	var rev, kind string
 	var stamp any
-	if err := x.tx.QueryRowContext(x.ctx, `SELECT c.provider_kind,c.label,u.enabled,u.quota_threshold_percent,c.proxy_id,u.revision,c.updated_at`+liveRows+` AND c.credential_id=$1`+lock, t.ID).Scan(&kind, &before.Label, &before.Enabled, &before.Threshold, &before.Proxy, &rev, &stamp); err != nil {
+	if err := x.tx.QueryRowContext(x.ctx, `SELECT c.provider_kind,c.label,u.enabled,u.quota_threshold_percent,u.session_identity_mapping_enabled,c.proxy_id,u.revision,c.updated_at`+liveRows+` AND c.credential_id=$1`+lock, t.ID).Scan(&kind, &before.Label, &before.Enabled, &before.Threshold, &beforeMapping, &before.Proxy, &rev, &stamp); err != nil {
 		return err
 	}
+	before.SessionIdentityMappingEnabled = &beforeMapping
 	ts, _ := stamp.(time.Time)
 	if text, ok := stamp.(string); ok {
 		ts, _ = time.Parse(time.RFC3339Nano, text)
@@ -131,8 +140,16 @@ func (x mutation) apply(t target, op string, change *settings) error {
 	next := before
 	if change != nil {
 		next = *change
+		if next.SessionIdentityMappingEnabled == nil {
+			v := beforeMapping
+			next.SessionIdentityMappingEnabled = &v
+		}
 	} else {
 		next.Enabled = op == "enable"
+	}
+	nextMapping := beforeMapping
+	if next.SessionIdentityMappingEnabled != nil {
+		nextMapping = *next.SessionIdentityMappingEnabled
 	}
 	if _, ok := builtin.From(x.ctx).Lookup(kind); next.Enabled && !ok {
 		return invalid
@@ -140,10 +157,10 @@ func (x mutation) apply(t target, op string, change *settings) error {
 	if err := x.one(`UPDATE oauth_credentials SET label=$1,proxy_id=$2,updated_at=`+x.now+` WHERE credential_id=$3 AND updated_at=$4 AND deleted_at IS NULL`, next.Label, next.Proxy, t.ID, stamp); err != nil {
 		return err
 	}
-	if next.Enabled != before.Enabled {
+	if next.Enabled != before.Enabled || nextMapping != beforeMapping {
 		rev = uuid.NewString()
 	}
-	if err := x.one(`UPDATE upstream_credentials SET name=$1,enabled=$2,revision=$3,quota_threshold_percent=$4,updated_at=`+x.now+` WHERE id=$5 AND deleted_at IS NULL`, next.Label, next.Enabled, rev, next.Threshold, t.ID); err != nil {
+	if err := x.one(`UPDATE upstream_credentials SET name=$1,enabled=$2,revision=$3,quota_threshold_percent=$4,session_identity_mapping_enabled=$5,updated_at=`+x.now+` WHERE id=$6 AND deleted_at IS NULL`, next.Label, next.Enabled, rev, next.Threshold, nextMapping, t.ID); err != nil {
 		return err
 	}
 	return x.audit(t.ID, "update", before, next)

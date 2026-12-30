@@ -148,6 +148,7 @@ function ChannelEditor({
     credentialId === NONE
       ? anonymous
       : compatibleCredentials?.some((item) => item.id === credentialId);
+  const selectedCredential = credentials.data?.find((item) => item.id === credentialId);
 
   useEffect(() => {
     if (!channel || dirty || busy || reloadReason || loadedEtag.current === currentEtag) return;
@@ -464,6 +465,25 @@ function ChannelEditor({
                           </SelectContent>
                         </Select>
                         <FieldError errors={[form.formState.errors.credential_id]} />
+                      </Field>
+                      <Field>
+                        <div className="flex items-center justify-between gap-3">
+                          <FieldLabel>{t("Session identity mapping")}</FieldLabel>
+                          <span
+                            className="text-sm text-muted-foreground"
+                            data-testid="channel-session-identity-mapping-status"
+                          >
+                            {credentialId === NONE
+                              ? t("Not supported (no credential)")
+                              : (selectedCredential?.session_identity_mapping_enabled ??
+                                  channel?.session_identity_mapping_enabled)
+                                ? t("Enabled")
+                                : t("Disabled")}
+                          </span>
+                        </div>
+                        <FieldDescription>
+                          {t("Inherited from the bound upstream credential (read-only).")}
+                        </FieldDescription>
                       </Field>
                       <ChannelPolicyFields form={form} codex={access?.provider_kind === "codex"} />
                       <Field>

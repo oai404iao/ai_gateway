@@ -42,6 +42,7 @@ const CREDENTIAL: OAuthCredentialView = {
   access_token_expires_at: "2026-07-29T15:00:00.000Z",
   last_refreshed_at: "2026-07-29T12:00:00.000Z",
   quota_threshold_percent: 95,
+  session_identity_mapping_enabled: true,
   auth_status: "valid",
   last_error_code: null,
   last_error_summary: null,
@@ -343,6 +344,7 @@ describe("OAuthPage", () => {
         enabled: true,
         proxy_id: null,
         quota_threshold_percent: 95,
+        session_identity_mapping_enabled: true,
       }),
     );
     expect(updateInput).not.toHaveProperty("weight");

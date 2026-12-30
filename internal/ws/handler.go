@@ -57,6 +57,7 @@ type Attempt struct {
 	StreamTimeout   time.Duration
 	Observe         func([]byte)
 	Transform       func([]byte) ([]byte, error)
+	PostProcess     func([]byte) []byte
 	Retry           func(error) (*Attempt, *Error)
 	Finish          func(Result)
 }

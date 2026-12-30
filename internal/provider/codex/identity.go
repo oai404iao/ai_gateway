@@ -31,6 +31,7 @@ func (Provider) UsesSessionSeed(client clientinfo.Client) bool {
 
 type identity struct {
 	derived                                     bool
+	mapped                                      bool
 	installation, session, thread, turn, window string
 	settings                                    Settings
 }
@@ -65,7 +66,14 @@ func newIdentity(in provider.Input, s Settings) (identity, error) {
 	i.turn = turn.String()
 	i.installation = opaque("ai-gateway-codex-installation", cred[:])
 	i.derived = (Provider{}).UsesSessionSeed(in.Client)
+	i.mapped = in.MappedSessionID != ""
 	if i.derived {
+		if i.mapped {
+			i.session = in.MappedSessionID
+			i.thread = in.MappedSessionID
+			i.window = i.thread + ":0"
+			return i, nil
+		}
 		if in.SessionSeed == nil {
 			return i, provider.ErrInvalid
 		}
@@ -156,7 +164,9 @@ func (i identity) normalize(m, header map[string]any, ws bool) error {
 		return provider.ErrInvalid
 	}
 	nested := parseTurn(text(client, turnHeader))
-	i.set(m, "prompt_cache_key", i.session)
+	if !i.mapped || text(m, "prompt_cache_key") == "" {
+		i.set(m, "prompt_cache_key", i.session)
+	}
 	if i.derived {
 		pruneClient(client, true, false, ws)
 	} else {

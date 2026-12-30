@@ -39,6 +39,8 @@ func problem(code string) *ws.Error {
 		return failure(409, code, "", "Session routing is busy. Retry this session later.")
 	case "session_routing_unavailable":
 		return failure(503, code, "", "Session routing is temporarily unavailable.")
+	case "session_identity_mapping_unavailable":
+		return failure(503, code, "", "Session identity mapping is temporarily unavailable.")
 	case "invalid_session_id":
 		return failure(400, code, "session_id", "Session ID is invalid or conflicting.")
 	case "model_not_found":

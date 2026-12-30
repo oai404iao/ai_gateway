@@ -250,14 +250,22 @@ func (x mutation) save(c *importData) (string, bool, error) {
 	action := "create"
 	var before any = struct{}{}
 	if created {
-		err = x.one(`INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,enabled,provider_kind,quota_threshold_percent) VALUES($1,$2,'oauth',$3,$4,$5,$6)`, id, c.Label, string(scope), c.Enabled, c.Provider, c.Threshold)
+		mappingEnabled := c.Provider == "codex"
+		if c.SessionIdentityMappingEnabled != nil {
+			mappingEnabled = *c.SessionIdentityMappingEnabled
+		}
+		err = x.one(`INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,enabled,provider_kind,quota_threshold_percent,session_identity_mapping_enabled) VALUES($1,$2,'oauth',$3,$4,$5,$6,$7)`, id, c.Label, string(scope), c.Enabled, c.Provider, c.Threshold, mappingEnabled)
 		if err == nil {
 			err = x.one(`INSERT INTO oauth_credentials(label,proxy_id,email,plan_type,id_token,access_token,refresh_token,access_token_expires_at,available_models,user_id,provider_data,credential_id,account_id,last_refreshed_at,provider_kind) VALUES($1,$2,$3,$4,coalesce($5,''),$6,$7,$8,$9,$10,$11,$12,$13,`+x.now+`,$14)`, append(args, t.Identity.Account, c.Provider)...)
 		}
 	} else {
 		before = old.settings
 		action = "update"
-		err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,updated_at=`+x.now+` WHERE id=$3 AND deleted_at IS NULL`, c.Label, c.Threshold, id)
+		if c.SessionIdentityMappingEnabled != nil {
+			err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,session_identity_mapping_enabled=$3,revision=$4,updated_at=`+x.now+` WHERE id=$5 AND deleted_at IS NULL`, c.Label, c.Threshold, *c.SessionIdentityMappingEnabled, uuid.NewString(), id)
+		} else {
+			err = x.one(`UPDATE upstream_credentials SET name=$1,quota_threshold_percent=$2,updated_at=`+x.now+` WHERE id=$3 AND deleted_at IS NULL`, c.Label, c.Threshold, id)
+		}
 		if err == nil {
 			err = x.one(`UPDATE oauth_credentials SET label=$1,proxy_id=$2,email=$3,plan_type=$4,id_token=coalesce($5,''),access_token=$6,refresh_token=$7,access_token_expires_at=$8,available_models=$9,user_id=$10,provider_data=$11,refresh_generation=refresh_generation+1,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,updated_at=`+x.now+`,last_refreshed_at=`+x.now+`,refresh_state='idle' WHERE credential_id=$12 AND refresh_generation=$13 AND last_refreshed_at <= $14 AND deleted_at IS NULL`, append(args, old.generation, x.stamp(c.start))...)
 		}

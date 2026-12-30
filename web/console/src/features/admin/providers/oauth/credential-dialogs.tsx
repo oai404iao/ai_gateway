@@ -16,7 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -266,6 +266,7 @@ export function EditCredentialDialog({
   const [state, setState] = useState<EditState>({
     ...EMPTY_SETTINGS,
     enabled: true,
+    session_identity_mapping_enabled: false,
   });
   const [dirty, setDirty] = useState(false);
   const [prevCredentialId, setPrevCredentialId] = useState(credentialId);
@@ -280,7 +281,7 @@ export function EditCredentialDialog({
     effectiveBaseline = undefined;
     effectiveDirty = false;
     if (!credentialId) {
-      setState({ ...EMPTY_SETTINGS, enabled: true });
+      setState({ ...EMPTY_SETTINGS, enabled: true, session_identity_mapping_enabled: false });
     }
   }
 
@@ -292,6 +293,7 @@ export function EditCredentialDialog({
       enabled: credential.enabled,
       proxy_id: credential.proxy_id ?? "",
       quota_threshold_percent: String(credential.quota_threshold_percent),
+      session_identity_mapping_enabled: credential.session_identity_mapping_enabled,
     });
   }
 
@@ -304,6 +306,7 @@ export function EditCredentialDialog({
     const input: OAuthCredentialUpdateInput = {
       ...settings,
       enabled: state.enabled,
+      session_identity_mapping_enabled: state.session_identity_mapping_enabled,
     };
     try {
       await update.mutateAsync({ input, ifMatch: baseline.etag });
@@ -360,6 +363,27 @@ export function EditCredentialDialog({
                   setState((current) => ({ ...current, enabled }));
                 }}
               />
+            </Field>
+            <Field>
+              <div className="flex items-center justify-between gap-3">
+                <FieldLabel htmlFor="oauth-session-identity-mapping">
+                  {t("Enable session identity mapping")}
+                </FieldLabel>
+                <Switch
+                  id="oauth-session-identity-mapping"
+                  aria-describedby="oauth-session-identity-mapping-description"
+                  checked={state.session_identity_mapping_enabled}
+                  onCheckedChange={(session_identity_mapping_enabled) => {
+                    setDirty(true);
+                    setState((current) => ({ ...current, session_identity_mapping_enabled }));
+                  }}
+                />
+              </div>
+              <FieldDescription id="oauth-session-identity-mapping-description">
+                {t(
+                  "Assign persistent upstream session identities for client session IDs. Requests sharing this credential always reuse the same mapped identity.",
+                )}
+              </FieldDescription>
             </Field>
 
             <SettingsFields

@@ -279,6 +279,32 @@
       "updated_at": "timestamptz"
     }
   },
+  "credential_identity_mappings": {
+    "checks": [
+      "credential_identity_mappings_client_identity_check",
+      "credential_identity_mappings_gateway_identity_check",
+      "credential_identity_mappings_identity_type_check"
+    ],
+    "columns": [
+      "credential_id",
+      "identity_type",
+      "client_identity",
+      "gateway_identity",
+      "created_at"
+    ],
+    "constraints": [
+      "credential_identity_mappings_credential_id_fkey",
+      "credential_identity_mappings_credential_id_identity_type_ga_key",
+      "credential_identity_mappings_pkey"
+    ],
+    "types": {
+      "client_identity": "text",
+      "created_at": "timestamptz",
+      "credential_id": "uuid",
+      "gateway_identity": "text",
+      "identity_type": "text"
+    }
+  },
   "credential_quota_history": {
     "checks": [
       "credential_quota_history_check",
@@ -1382,7 +1408,8 @@
       "updated_at",
       "deleted_at",
       "provider_kind",
-      "quota_threshold_percent"
+      "quota_threshold_percent",
+      "session_identity_mapping_enabled"
     ],
     "constraints": [
       "upstream_credentials_id_provider_kind_kind_key",
@@ -1401,7 +1428,8 @@
       "quota_threshold_percent": "int2",
       "revision": "uuid",
       "secret": "text",
-      "updated_at": "timestamptz"
+      "updated_at": "timestamptz",
+      "session_identity_mapping_enabled": "bool"
     }
   },
   "user_group_quota_visibility": {

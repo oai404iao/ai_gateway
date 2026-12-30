@@ -73,6 +73,7 @@ type Candidate struct {
 	Access                                                                                                                              string
 	Disable                                                                                                                             *DisableBinding
 	CredentialRevision                                                                                                                  string
+	SessionIdentityMappingEnabled                                                                                                       bool
 	AllowExtraCredits                                                                                                                   bool
 	Operation                                                                                                                           string
 	budget                                                                                                                              *budget

@@ -12,6 +12,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/policy"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/sessionheader"
+	"github.com/oai404iao/ai_gateway/internal/sessionmap"
 	"github.com/oai404iao/ai_gateway/internal/transport"
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
@@ -103,7 +104,7 @@ func (s *Service) httpAttempt(w http.ResponseWriter, r *http.Request, retry *ret
 	s.copyResponse(w, r, res, q, ctx, cancel, stopClient, retry.cfg)
 	return false
 }
-func (q *attempt) prepareUpstream(ctx context.Context) (*http.Request, error) {
+func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Request, error) {
 	c := q.candidate
 	entry, ok := q.route.Providers().Lookup(c.Provider)
 	p := entry.Provider()
@@ -137,6 +138,18 @@ func (q *attempt) prepareUpstream(ctx context.Context) (*http.Request, error) {
 	}
 	if in.Transform(p, c.Plan, c.UpstreamUserAgent) != nil {
 		return nil, invalid
+	}
+	if c.Credential != "" && c.SessionIdentityMappingEnabled {
+		rewritten, mapping, err := sessionmap.RewriteRequest(ctx, sessionmap.NewStore(s.DB), c.Credential, in.Operation, in.Headers, in.Body, q.in.client.SessionID)
+		if err != nil {
+			return nil, problem("session_identity_mapping_unavailable")
+		}
+		in.Body = rewritten
+		q.identityMap = mapping
+		if mapped := mapping.Session(q.in.client.SessionID); mapped != "" {
+			in.MappedSessionID = mapped
+			scope.MappedSessionID = mapped
+		}
 	}
 	if in.Operation == "responses-ws" {
 		in.Affinity = ws.SessionSeed(ctx)
@@ -196,7 +209,7 @@ func (s *Service) dispatch(ctx context.Context, q *attempt) (*http.Response, tra
 	tr, err := s.client(q.candidate.Candidate)
 	var req *http.Request
 	if err == nil {
-		req, err = q.prepareUpstream(ctx)
+		req, err = s.prepareUpstream(ctx, q)
 	}
 	q.prepared = time.Now()
 	if err != nil {

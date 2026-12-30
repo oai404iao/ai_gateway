@@ -15,6 +15,7 @@ const MaxResponseJSONBytes = 8 << 20
 // Presentation is the client-facing Responses writer. Observe unmodified upstream bytes separately.
 type Presentation struct {
 	Transform                                   func([]byte) ([]byte, error)
+	PostProcess                                 func([]byte) []byte
 	SkipStrip                                   bool
 	w                                           io.Writer
 	sse                                         bool
@@ -52,8 +53,16 @@ func (p *Presentation) flush() error {
 			if !p.SkipStrip {
 				b = stripFrame(b)
 			}
+			if p.PostProcess != nil && len(b) > 0 {
+				b = rewriteFrame(b, p.PostProcess)
+			}
 		} else {
-			b = StripAttribution(b)
+			if !p.SkipStrip {
+				b = StripAttribution(b)
+			}
+			if p.PostProcess != nil && len(b) > 0 {
+				b = p.PostProcess(b)
+			}
 		}
 	}
 	p.buf = p.buf[:0]
@@ -190,6 +199,42 @@ func stripFrame(frame []byte) []byte {
 		if first {
 			out = append(out, "data: "...)
 			out = append(out, body...)
+			out = append(out, line[len(bytes.TrimRight(line, "\r\n")):]...)
+			first = false
+		}
+	}
+	return out
+}
+
+func rewriteFrame(frame []byte, fn func([]byte) []byte) []byte {
+	var data []byte
+	first := true
+	for line := range lines(frame) {
+		if payload, ok := dataField(line); ok {
+			if !first {
+				data = append(data, '\n')
+			}
+			first = false
+			data = append(data, payload...)
+		}
+	}
+	if first {
+		return frame
+	}
+	next := fn(data)
+	if bytes.Equal(next, data) {
+		return frame
+	}
+	out := make([]byte, 0, len(frame)-len(data)+len(next))
+	first = true
+	for line := range lines(frame) {
+		if _, ok := dataField(line); !ok {
+			out = append(out, line...)
+			continue
+		}
+		if first {
+			out = append(out, "data: "...)
+			out = append(out, next...)
 			out = append(out, line[len(bytes.TrimRight(line, "\r\n")):]...)
 			first = false
 		}

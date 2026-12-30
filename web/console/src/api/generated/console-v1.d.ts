@@ -2910,6 +2910,8 @@ export interface components {
             upstream_session_header: components["schemas"]["UpstreamSessionHeader"];
             filter_client_metadata: components["schemas"]["FilterClientMetadata"];
             upstream_user_agent: components["schemas"]["UpstreamUserAgent"];
+            /** @description Effective session identity mapping status inherited from the bound upstream credential. */
+            readonly session_identity_mapping_enabled: boolean;
             route_decisions: components["schemas"]["ChannelRouteDecision"][];
             /** Format: uuid */
             id: string;
@@ -3040,6 +3042,7 @@ export interface components {
         };
         UpstreamCredentialView: {
             quota_threshold_percent: number;
+            session_identity_mapping_enabled: boolean;
             /** Format: uuid */
             id: string;
             name: string;
@@ -3059,6 +3062,7 @@ export interface components {
         };
         UpstreamCredentialInput: {
             quota_threshold_percent?: number;
+            session_identity_mapping_enabled?: boolean;
             name: string;
             /** @enum {string} */
             kind: "bearer" | "header";
@@ -3204,6 +3208,7 @@ export interface components {
             access_token_expires_at: components["schemas"]["DateTimeNullable"];
             last_refreshed_at: components["schemas"]["DateTime"];
             quota_threshold_percent: number;
+            session_identity_mapping_enabled: boolean;
             auth_status: components["schemas"]["OAuthCredentialStatus"];
             last_error_code: string | null;
             last_error_summary: string | null;
@@ -3249,6 +3254,7 @@ export interface components {
             proxy_id?: string | null;
             /** @default 95 */
             quota_threshold_percent: number;
+            session_identity_mapping_enabled?: boolean;
         };
         OAuthStartInput: components["schemas"]["OAuthCredentialSettings"];
         OAuthStartResponse: {
@@ -3355,6 +3361,7 @@ export interface components {
             /** Format: uuid */
             proxy_id: string | null;
             quota_threshold_percent: number;
+            session_identity_mapping_enabled?: boolean;
         };
         /** @enum {string} */
         OAuthCredentialBatchOperation: "enable" | "disable" | "delete";

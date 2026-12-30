@@ -420,6 +420,7 @@ export const CHANNEL: LogicalChannelView = {
   upstream_session_header: null,
   filter_client_metadata: false,
   upstream_user_agent: "",
+  session_identity_mapping_enabled: false,
   route_decisions: [],
   binding_revision: "00000000-0000-0000-0000-000000000024",
   created_at: "2026-01-02T00:00:00.000Z",
@@ -428,6 +429,7 @@ export const CHANNEL: LogicalChannelView = {
 
 export const UPSTREAM_CREDENTIAL = {
   quota_threshold_percent: 95,
+  session_identity_mapping_enabled: false,
   id: CHANNEL.credential_id!,
   name: "Shared upstream identity",
   provider_kind: "general" as const,
@@ -1037,6 +1039,7 @@ export const LOGICAL_CHANNEL: LogicalChannelView = {
   upstream_session_header: null,
   filter_client_metadata: false,
   upstream_user_agent: "",
+  session_identity_mapping_enabled: false,
   route_decisions: [],
   binding_revision: "00000000-0000-0000-0000-000000001602",
   created_at: "2026-01-01T00:00:00Z",

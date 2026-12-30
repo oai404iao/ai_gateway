@@ -461,7 +461,11 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				s.claim(u, id)
 			}
 			result.Committed = true
-			err = s.client.write(s.ctx, stripAttribution(out))
+			out = stripAttribution(out)
+			if a.PostProcess != nil {
+				out = a.PostProcess(out)
+			}
+			err = s.client.write(s.ctx, out)
 			if awaitingInterrupt {
 				waitAck()
 			}

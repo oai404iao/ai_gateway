@@ -133,6 +133,7 @@ describe("upstream credential management", () => {
         secret: "test-new-secret",
         allowed_base_urls: ["https://api.example.test"],
         enabled: true,
+        session_identity_mapping_enabled: false,
       }),
     );
   });
