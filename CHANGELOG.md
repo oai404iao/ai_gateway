@@ -7,6 +7,19 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-30
+
+### Added
+
+- **Credential-scoped session identity mapping (`#332`, `#336`):** Added persistent per-credential session, thread, turn, window, and cache-key mapping across HTTP, SSE, and WebSocket relays, preserving billing rules, header renames, WS continuations, and symmetric history `turn_id` restoration.
+- **Per-credential proxy association (`#333`):** Associated upstream proxies directly with credentials instead of accesses.
+- **Extended billing modes & multi-source pricing sync (`#334`):** Added `per_image`, `per_second`, and `per_request` model billing modes alongside Vercel AI Gateway and LiteLLM pricing sync providers.
+- **Anthropic Messages & Gemini GenerateContent protocols (`#335`):** Added native standard Anthropic Messages (`/v1/messages`) and Gemini GenerateContent (`/v1beta/models/...`, `/v1/models/...`) relay protocols.
+
+### Fixed
+
+- **Metering, pricing sync, and credential routing regressions (`#337`):** Fixed edge cases in duration/request metering, pricing sync previews, and credential-scoped routing.
+
 ## [0.16.1] - 2026-12-30
 
 ### Fixed
