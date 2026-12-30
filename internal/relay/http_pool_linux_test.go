@@ -250,7 +250,7 @@ func TestHTTPPoolProxy(t *testing.T) {
 	h := s.Handler()
 	defer s.Close()
 	direct := poolPost(t, s, h)
-	publishChange(t, s, `INSERT INTO proxies(id,name,proxy_url,username,password) SELECT id,'local','`+p.URL+`','local','first' FROM upstream_accesses; UPDATE upstream_accesses SET proxy_id=id,updated_at=ag_now()`)
+	publishChange(t, s, `INSERT INTO proxies(id,name,proxy_url,username,password) SELECT id,'local','`+p.URL+`','local','first' FROM upstream_credentials; UPDATE upstream_credentials SET proxy_id=id,updated_at=ag_now()`)
 	first := poolPost(t, s, h)
 	bypass := func(host string) {
 		t.Helper()

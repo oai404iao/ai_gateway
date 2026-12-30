@@ -68,19 +68,18 @@ func (s service) proxy(ctx context.Context, id *string, base string) (*routing.P
 	return &p, nil
 }
 
-func (s service) oauthModels(ctx context.Context, impl provider.Registration, discovery provider.ModelDiscovery, id string, scopes []string, settings json.RawMessage) (object, error) {
+func (s service) oauthModels(ctx context.Context, impl provider.Registration, discovery provider.ModelDiscovery, id string, proxy *string, scopes []string, settings json.RawMessage) (object, error) {
 	desc := impl.Descriptor()
 	if !slices.Contains(scopes, desc.DefaultBase) {
 		return nil, ErrInvalid
 	}
 	var token string
 	var raw []byte
-	var proxy *string
 	now := "now()"
 	if s.sqlite {
 		now = "ag_now()"
 	}
-	err := s.db.QueryRowContext(ctx, `SELECT access_token,provider_data,CAST(proxy_id AS TEXT) FROM oauth_credentials WHERE credential_id=$1 AND provider_kind=$2 AND refresh_state='idle' AND deleted_at IS NULL AND NOT reauth_required AND (access_token_expires_at IS NULL OR access_token_expires_at>`+now+`)`, id, desc.ID).Scan(&token, &raw, &proxy)
+	err := s.db.QueryRowContext(ctx, `SELECT access_token,provider_data FROM oauth_credentials WHERE credential_id=$1 AND provider_kind=$2 AND refresh_state='idle' AND deleted_at IS NULL AND NOT reauth_required AND (access_token_expires_at IS NULL OR access_token_expires_at>`+now+`)`, id, desc.ID).Scan(&token, &raw)
 	if err != nil {
 		return nil, reference(err)
 	}
@@ -132,6 +131,7 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 		return nil, ErrInvalid
 	}
 	var secret, header, kind string
+	var credProxy *string
 	var scopes []string
 	owner := d.Provider
 	if id != nil {
@@ -140,7 +140,7 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 		if uuid.Validate(*id) != nil {
 			return nil, ErrInvalid
 		}
-		if err := s.db.QueryRowContext(ctx, `SELECT provider_kind,kind,coalesce(secret,''),coalesce(header_name,''),allowed_base_urls FROM upstream_credentials WHERE id=$1 AND enabled AND deleted_at IS NULL`, *id).Scan(&owner, &kind, &secret, &header, &b); err != nil {
+		if err := s.db.QueryRowContext(ctx, `SELECT provider_kind,kind,coalesce(secret,''),coalesce(header_name,''),allowed_base_urls,CAST(proxy_id AS TEXT) FROM upstream_credentials WHERE id=$1 AND enabled AND deleted_at IS NULL`, *id).Scan(&owner, &kind, &secret, &header, &b, &credProxy); err != nil {
 			return nil, reference(err)
 		}
 		if json.Unmarshal(b, &scopes) != nil {
@@ -165,7 +165,7 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 		return nil, err
 	}
 	if kind == "oauth" {
-		return s.oauthModels(ctx, impl, discovery, *id, scopes, settings)
+		return s.oauthModels(ctx, impl, discovery, *id, credProxy, scopes, settings)
 	}
 	base, err := target.NormalizeBase(d.Base)
 	if err != nil {
@@ -219,7 +219,11 @@ func (s service) discover(ctx context.Context, raw []byte) (object, error) {
 	if min(connect, head, idle) < 1 || max(connect, head, idle) > math.MaxInt32 {
 		return nil, ErrInvalid
 	}
-	p, e := s.proxy(ctx, d.Proxy, base)
+	proxyID := credProxy
+	if proxyID == nil && id == nil {
+		proxyID = d.Proxy
+	}
+	p, e := s.proxy(ctx, proxyID, base)
 	if e != nil {
 		return nil, e
 	}

@@ -2827,8 +2827,6 @@ export interface components {
             provider_kind: components["schemas"]["ProviderKind"];
             transport_kind: components["schemas"]["TransportKind"];
             base_url: string;
-            /** Format: uuid */
-            proxy_id: string | null;
             connect_timeout_ms: number | null;
             response_header_timeout_ms: number | null;
             stream_idle_timeout_ms: number | null;
@@ -2846,8 +2844,6 @@ export interface components {
             provider_kind: components["schemas"]["ProviderKind"];
             transport_kind?: components["schemas"]["TransportKind"];
             base_url: string;
-            /** Format: uuid */
-            proxy_id?: string | null;
             connect_timeout_ms?: number | null;
             response_header_timeout_ms?: number | null;
             stream_idle_timeout_ms?: number | null;
@@ -3051,6 +3047,8 @@ export interface components {
             kind: "bearer" | "header" | "oauth";
             header_name: string | null;
             allowed_base_urls: string[];
+            /** Format: uuid */
+            proxy_id: string | null;
             enabled: boolean;
             provider_managed: boolean;
             channel_ids: string[];
@@ -3072,6 +3070,8 @@ export interface components {
              */
             provider_kind: components["schemas"]["ProviderKind"];
             header_name?: string | null;
+            /** Format: uuid */
+            proxy_id?: string | null;
             /** @description Omit to preserve the existing secret. Null and blank secrets are rejected. */
             secret?: string;
             /** @description Exact normalized HTTP(S) Base URL scopes, not origins or path prefixes. */

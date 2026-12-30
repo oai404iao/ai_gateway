@@ -1409,11 +1409,13 @@
       "deleted_at",
       "provider_kind",
       "quota_threshold_percent",
-      "session_identity_mapping_enabled"
+      "session_identity_mapping_enabled",
+      "proxy_id"
     ],
     "constraints": [
       "upstream_credentials_id_provider_kind_kind_key",
-      "upstream_credentials_pkey"
+      "upstream_credentials_pkey",
+      "upstream_credentials_proxy_id_fkey"
     ],
     "types": {
       "allowed_base_urls": "jsonb",
@@ -1429,7 +1431,8 @@
       "revision": "uuid",
       "secret": "text",
       "updated_at": "timestamptz",
-      "session_identity_mapping_enabled": "bool"
+      "session_identity_mapping_enabled": "bool",
+      "proxy_id": "uuid"
     }
   },
   "user_group_quota_visibility": {

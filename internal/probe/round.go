@@ -155,12 +155,12 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
  FROM channel_capabilities c JOIN upstream_channels ch ON ch.id=c.channel_id JOIN routing_groups g ON g.id=ch.group_id JOIN upstream_accesses a ON a.id=ch.access_id JOIN models m ON m.id=c.test_pricing_model_id
  JOIN channel_identity_registry ci ON ci.id=c.id AND ci.capability_id=c.id JOIN group_identity_registry gi ON gi.id=g.id
  LEFT JOIN config_templates t ON t.id=c.config_template_id AND t.enabled LEFT JOIN upstream_credentials k ON k.id=ch.credential_id AND k.provider_kind=a.provider_kind AND k.enabled AND k.deleted_at IS NULL
- LEFT JOIN proxies p ON p.id=a.proxy_id AND p.enabled
+ LEFT JOIN proxies p ON p.id=k.proxy_id AND p.enabled
  LEFT JOIN oauth_credentials o ON o.credential_id=k.id AND k.kind='oauth' AND o.provider_kind=a.provider_kind
   AND NOT o.reauth_required AND o.deleted_at IS NULL AND o.refresh_state='idle' AND (o.access_token_expires_at IS NULL OR o.access_token_expires_at>`+now+`)
  LEFT JOIN provider_settings ps ON ps.provider_kind=a.provider_kind AND ps.schema_version=1
  WHERE c.id=$1 AND c.enabled AND c.deleted_at IS NULL AND c.test_model IS NOT NULL AND ch.enabled AND ch.deleted_at IS NULL AND g.enabled AND g.deleted_at IS NULL AND a.enabled AND a.deleted_at IS NULL
-  AND (k.id IS NULL OR k.kind!='oauth' OR o.credential_id IS NOT NULL) AND (a.proxy_id IS NULL OR p.id IS NOT NULL)
+  AND (k.id IS NULL OR k.kind!='oauth' OR o.credential_id IS NOT NULL) AND (k.proxy_id IS NULL OR p.id IS NOT NULL)
   AND (ch.credential_id IS NULL OR k.id IS NOT NULL) AND (c.config_template_id IS NULL OR t.id IS NOT NULL) AND m.enabled AND m.deleted_at IS NULL AND m.currency='USD'`, id).Scan(
 		&a.model, &a.op, &a.disabled, &compression, &a.multiplier, &override, &template,
 		&e.ChannelGroupID, &base, &e.UpstreamCredentialID, &kind, &header, &secret, &scope,
@@ -218,7 +218,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	}
 	base = c.Base
 	u, err := url.Parse(base)
-	if err != nil || u.Scheme != "https" && (!net.ParseIP(u.Hostname()).IsLoopback() || kind != "" && kind != "oauth") {
+	if err != nil || u.Scheme != "https" && !net.ParseIP(u.Hostname()).IsLoopback() {
 		return nil, unsafeTarget
 	}
 	if c.Proxy == nil {

@@ -132,6 +132,7 @@ describe("upstream credential management", () => {
         header_name: null,
         secret: "test-new-secret",
         allowed_base_urls: ["https://api.example.test"],
+        proxy_id: null,
         enabled: true,
         session_identity_mapping_enabled: false,
       }),

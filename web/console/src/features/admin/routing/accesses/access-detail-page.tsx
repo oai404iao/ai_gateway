@@ -22,7 +22,6 @@ import {
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import {
   useCreateUpstreamAccess,
-  useProxies,
   useUpdateUpstreamAccess,
   useUpstreamAccess,
 } from "@/features/admin/api";
@@ -40,7 +39,6 @@ const schema = z.object({
   provider_kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
   transport_kind: z.enum(["go", "rust"]),
   base_url: z.string().trim().url(),
-  proxy_id: z.string(),
   connect_timeout_ms: timeout,
   response_header_timeout_ms: timeout,
   stream_idle_timeout_ms: timeout,
@@ -52,7 +50,6 @@ const defaults: FormValues = {
   provider_kind: "",
   transport_kind: "go",
   base_url: "",
-  proxy_id: "__none__",
   connect_timeout_ms: "",
   response_header_timeout_ms: "",
   stream_idle_timeout_ms: "",
@@ -76,14 +73,13 @@ export function AccessDetailPage({
   const returnTo = useReturnPath("/admin/routing/accesses");
   const { t } = useI18n();
   const query = useUpstreamAccess(id);
-  const proxies = useProxies();
   const providers = useProviders();
   const create = useCreateUpstreamAccess();
   const update = useUpdateUpstreamAccess(id);
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: defaults });
-  const [providerKind, transportKind, proxyId, enabled] = useWatch({
+  const [providerKind, transportKind, enabled] = useWatch({
     control: form.control,
-    name: ["provider_kind", "transport_kind", "proxy_id", "enabled"],
+    name: ["provider_kind", "transport_kind", "enabled"],
   });
   const access = query.data?.data;
   const provider = providers.data?.find((item) => item.id === providerKind);
@@ -106,7 +102,6 @@ export function AccessDetailPage({
         provider_kind: loaded.provider_kind,
         transport_kind: loaded.transport_kind,
         base_url: loaded.base_url,
-        proxy_id: loaded.proxy_id ?? "__none__",
         enabled: loaded.enabled,
         connect_timeout_ms: loaded.connect_timeout_ms?.toString() ?? "",
         response_header_timeout_ms: loaded.response_header_timeout_ms?.toString() ?? "",
@@ -134,7 +129,6 @@ export function AccessDetailPage({
       provider_kind: values.provider_kind,
       transport_kind: values.transport_kind,
       base_url: values.base_url,
-      proxy_id: values.proxy_id === "__none__" ? null : values.proxy_id,
       connect_timeout_ms: optionalTimeout(values.connect_timeout_ms),
       response_header_timeout_ms: optionalTimeout(values.response_header_timeout_ms),
       stream_idle_timeout_ms: optionalTimeout(values.stream_idle_timeout_ms),
@@ -256,32 +250,6 @@ export function AccessDetailPage({
                     aria-invalid={Boolean(form.formState.errors.base_url)}
                   />
                   <FieldError errors={[form.formState.errors.base_url]} />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="access-proxy">{t("Proxy")}</FieldLabel>
-                  <Select
-                    value={proxyId}
-                    onValueChange={(value) => {
-                      if (value !== null) form.setValue("proxy_id", value, { shouldDirty: true });
-                    }}
-                  >
-                    <SelectTrigger id="access-proxy">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="__none__">{t("No proxy")}</SelectItem>
-                        {proxies.data?.map((proxy) => (
-                          <SelectItem key={proxy.id} value={proxy.id} disabled={!proxy.enabled}>
-                            {proxy.name}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  {proxies.error ? (
-                    <FieldDescription>{t("Could not load proxies.")}</FieldDescription>
-                  ) : null}
                 </Field>
                 {timeoutFields.map(([field, label]) => (
                   <Field key={field} data-invalid={Boolean(form.formState.errors[field])}>

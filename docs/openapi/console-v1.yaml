@@ -4820,14 +4820,13 @@ components:
 
     UpstreamAccessView:
       type: object
-      required: [id, name, provider_kind, transport_kind, base_url, proxy_id, connect_timeout_ms, response_header_timeout_ms, stream_idle_timeout_ms, enabled, revision, created_at, updated_at, deleted_at]
+      required: [id, name, provider_kind, transport_kind, base_url, connect_timeout_ms, response_header_timeout_ms, stream_idle_timeout_ms, enabled, revision, created_at, updated_at, deleted_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         provider_kind: { $ref: "#/components/schemas/ProviderKind" }
         transport_kind: { $ref: "#/components/schemas/TransportKind" }
         base_url: { type: string }
-        proxy_id: { type: string, format: uuid, nullable: true }
         connect_timeout_ms: { type: integer, minimum: 1, nullable: true }
         response_header_timeout_ms: { type: integer, minimum: 1, nullable: true }
         stream_idle_timeout_ms: { type: integer, minimum: 1, nullable: true }
@@ -4847,7 +4846,6 @@ components:
         provider_kind: { $ref: "#/components/schemas/ProviderKind" }
         transport_kind: { $ref: "#/components/schemas/TransportKind" }
         base_url: { type: string, minLength: 1 }
-        proxy_id: { type: string, format: uuid, nullable: true }
         connect_timeout_ms: { type: integer, minimum: 1, nullable: true }
         response_header_timeout_ms: { type: integer, minimum: 1, nullable: true }
         stream_idle_timeout_ms: { type: integer, minimum: 1, nullable: true }
@@ -5082,7 +5080,7 @@ components:
 
     UpstreamCredentialView:
       type: object
-      required: [quota_threshold_percent, session_identity_mapping_enabled, id, name, provider_kind, kind, header_name, allowed_base_urls, enabled, provider_managed, channel_ids, created_at, updated_at]
+      required: [quota_threshold_percent, session_identity_mapping_enabled, id, name, provider_kind, kind, header_name, allowed_base_urls, proxy_id, enabled, provider_managed, channel_ids, created_at, updated_at]
       properties:
         quota_threshold_percent: { type: integer, minimum: 1, maximum: 100 }
         session_identity_mapping_enabled: { type: boolean }
@@ -5092,6 +5090,7 @@ components:
         kind: { type: string, enum: [bearer, header, oauth] }
         header_name: { type: string, nullable: true }
         allowed_base_urls: { type: array, items: { type: string } }
+        proxy_id: { type: string, format: uuid, nullable: true }
         enabled: { type: boolean }
         provider_managed: { type: boolean }
         channel_ids: { type: array, items: { type: string, format: uuid } }
@@ -5121,6 +5120,7 @@ components:
           default: general
           description: Immutable provider identity, independent of authentication material. OAuth credentials use the managed workflow.
         header_name: { type: string, nullable: true }
+        proxy_id: { type: string, format: uuid, nullable: true }
         secret:
           type: string
           minLength: 1

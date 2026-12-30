@@ -540,7 +540,7 @@ def set_upstream(data, url):
     api(path, "PUT", {
         "name": access["name"], "provider_kind": access["provider_kind"],
         "transport_kind": access["transport_kind"],
-        "base_url": url, "enabled": access["enabled"], "proxy_id": access["proxy_id"],
+        "base_url": url, "enabled": access["enabled"],
         "connect_timeout_ms": access["connect_timeout_ms"],
         "response_header_timeout_ms": access["response_header_timeout_ms"],
         "stream_idle_timeout_ms": access["stream_idle_timeout_ms"],

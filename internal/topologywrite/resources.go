@@ -27,7 +27,6 @@ type access struct {
 	Provider  string  `json:"provider_kind"`
 	Transport *string `json:"transport_kind"`
 	Base      string  `json:"base_url"`
-	Proxy     *string `json:"proxy_id"`
 	Connect   *int32  `json:"connect_timeout_ms"`
 	Head      *int32  `json:"response_header_timeout_ms"`
 	Idle      *int32  `json:"stream_idle_timeout_ms"`
@@ -90,14 +89,6 @@ func (x *mutation) write(b []byte) error {
 			return invalid
 		}
 		a.Base = base
-		if a.Proxy != nil {
-			if !consolehttp.ValidID(*a.Proxy) {
-				return invalid
-			}
-			if err := x.require(`SELECT 1 FROM proxies WHERE id=$1 AND enabled`, *a.Proxy); err != nil {
-				return err
-			}
-		}
 		if x.action == "update" {
 			if provider != a.Provider {
 				return invalid
@@ -121,7 +112,7 @@ func (x *mutation) write(b []byte) error {
 				return err
 			}
 		}
-		return x.save("name,enabled,provider_kind,transport_kind,base_url,proxy_id,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,revision", strings.TrimSpace(a.Name), *a.Enabled, a.Provider, *a.Transport, a.Base, a.Proxy, a.Connect, a.Head, a.Idle, uuid.NewString())
+		return x.save("name,enabled,provider_kind,transport_kind,base_url,connect_timeout_ms,response_header_timeout_ms,stream_idle_timeout_ms,revision", strings.TrimSpace(a.Name), *a.Enabled, a.Provider, *a.Transport, a.Base, a.Connect, a.Head, a.Idle, uuid.NewString())
 	case "upstream_channels":
 		c := channel{AllowExtraCredits: new(bool)}
 		if x.action == "create" {

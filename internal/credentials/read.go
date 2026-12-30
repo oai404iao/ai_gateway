@@ -97,7 +97,7 @@ func read(ctx context.Context, db *sql.DB, sqlite bool, userID, id string, limit
 		fields += `c.label,c.email,c.account_id,c.user_id,c.is_fedramp,c.access_token_expires_at,c.last_refreshed_at,
  u.quota_threshold_percent,u.session_identity_mapping_enabled,c.reauth_required,c.refresh_state,
  c.last_error_code,CASE WHEN c.last_error_summary IS NOT NULL THEN '[redacted]' END AS last_error_summary,
- c.proxy_id,u.enabled,c.available_models,c.created_at,c.updated_at,`
+ u.proxy_id,u.enabled,c.available_models,c.created_at,c.updated_at,`
 	}
 	if id != "" {
 		where += ` AND c.credential_id=$` + strconv.Itoa(len(args)+1)

@@ -29,6 +29,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import {
   useLogicalChannels,
+  useProxies,
   useCreateUpstreamCredential,
   useDeleteUpstreamCredential,
   useUpdateUpstreamCredential,
@@ -48,6 +49,7 @@ const schema = z
     header_name: z.string(),
     secret: z.string(),
     allowed_base_urls: z.array(z.string().url()).min(1),
+    proxy_id: z.string(),
     enabled: z.boolean(),
     quota_threshold_percent: z.number().int().min(1).max(100),
     session_identity_mapping_enabled: z.boolean(),
@@ -70,6 +72,7 @@ const defaults: FormValues = {
   header_name: "",
   secret: "",
   allowed_base_urls: [],
+  proxy_id: "__none__",
   enabled: true,
   quota_threshold_percent: 95,
   session_identity_mapping_enabled: false,
@@ -88,6 +91,7 @@ export function CredentialDetailPage({
   const { t } = useI18n();
   const query = useUpstreamCredential(id);
   const channels = useLogicalChannels();
+  const proxies = useProxies();
   const providers = useProviders();
   const create = useCreateUpstreamCredential();
   const update = useUpdateUpstreamCredential(id);
@@ -103,16 +107,18 @@ export function CredentialDetailPage({
         : defaults.provider_kind,
     },
   });
-  const [providerKind, kind, allowedBaseUrls, enabled, sessionIdentityMappingEnabled] = useWatch({
-    control: form.control,
-    name: [
-      "provider_kind",
-      "kind",
-      "allowed_base_urls",
-      "enabled",
-      "session_identity_mapping_enabled",
-    ],
-  });
+  const [providerKind, kind, allowedBaseUrls, proxyId, enabled, sessionIdentityMappingEnabled] =
+    useWatch({
+      control: form.control,
+      name: [
+        "provider_kind",
+        "kind",
+        "allowed_base_urls",
+        "proxy_id",
+        "enabled",
+        "session_identity_mapping_enabled",
+      ],
+    });
   const credential = query.data?.data;
   const oauth = useOAuthCredential(credential?.kind === "oauth" ? credential.id : "");
   const capabilities = providers.data?.find(
@@ -171,6 +177,7 @@ export function CredentialDetailPage({
         header_name: loaded.header_name ?? "",
         secret: "",
         allowed_base_urls: loaded.allowed_base_urls,
+        proxy_id: loaded.proxy_id ?? "__none__",
         enabled: loaded.enabled,
         quota_threshold_percent: loaded.quota_threshold_percent,
         session_identity_mapping_enabled: loaded.session_identity_mapping_enabled,
@@ -201,6 +208,7 @@ export function CredentialDetailPage({
       provider_kind: provider.id,
       header_name: values.kind === "header" ? values.header_name.trim() : null,
       allowed_base_urls: values.allowed_base_urls,
+      proxy_id: values.proxy_id === "__none__" ? null : values.proxy_id,
       enabled: values.enabled,
       session_identity_mapping_enabled: values.session_identity_mapping_enabled,
       ...(provider.capabilities.quota_read
@@ -419,6 +427,32 @@ export function CredentialDetailPage({
                       </FieldDescription>
                     ) : null}
                     <FieldError errors={[form.formState.errors.secret]} />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="credential-proxy">{t("Proxy")}</FieldLabel>
+                    <Select
+                      value={proxyId}
+                      onValueChange={(value) => {
+                        if (value !== null) form.setValue("proxy_id", value, { shouldDirty: true });
+                      }}
+                    >
+                      <SelectTrigger id="credential-proxy">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          <SelectItem value="__none__">{t("No proxy")}</SelectItem>
+                          {proxies.data?.map((proxy) => (
+                            <SelectItem key={proxy.id} value={proxy.id} disabled={!proxy.enabled}>
+                              {proxy.name}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    {proxies.error ? (
+                      <FieldDescription>{t("Could not load proxies.")}</FieldDescription>
+                    ) : null}
                   </Field>
                   <StringListField
                     id="credential-targets"
