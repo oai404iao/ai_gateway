@@ -247,7 +247,7 @@ func (p *projection) push(b byte) {
 			}
 		} else if p.counters {
 			switch p.field {
-			case "input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "cache_write_tokens", "cache_creation_tokens", "reasoning_tokens", "codex_rollout_budget_units", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "service_tier", "serviceTier", "seconds", "audio_duration_seconds", "input_tokens_details", "output_tokens_details", "prompt_tokens_details", "completion_tokens_details", "promptTokenCount", "cachedContentTokenCount", "candidatesTokenCount", "toolUsePromptTokenCount", "thoughtsTokenCount", "totalTokenCount", "prompt_token_count", "cached_content_token_count", "candidates_token_count", "tool_use_prompt_token_count", "thoughts_token_count", "total_token_count":
+			case "input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens", "cached_tokens", "cache_write_tokens", "cache_creation_tokens", "reasoning_tokens", "thinking_tokens", "codex_rollout_budget_units", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "service_tier", "serviceTier", "seconds", "audio_duration_seconds", "input_tokens_details", "output_tokens_details", "prompt_tokens_details", "completion_tokens_details", "promptTokenCount", "cachedContentTokenCount", "candidatesTokenCount", "toolUsePromptTokenCount", "thoughtsTokenCount", "totalTokenCount", "prompt_token_count", "cached_content_token_count", "candidates_token_count", "tool_use_prompt_token_count", "thoughts_token_count", "total_token_count":
 				limit = 128
 			}
 		} else {

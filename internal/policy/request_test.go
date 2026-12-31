@@ -37,14 +37,23 @@ func TestUnmodifiedBody(t *testing.T) {
 	}
 }
 
-func TestChatNullableStream(t *testing.T) {
-	body := `{"model":"m", "stream":null, "safety_check":{"level":"high"}, "title":{"enabled":true}, "user_id":"demo"}`
-	r, err := Parse("chat_completion", []byte(body), nil)
-	if err != nil || r.Stream || string(r.Body) != body {
-		t.Fatalf("stream=%t body=%s err=%v", r.Stream, r.Body, err)
+func TestNullableStream(t *testing.T) {
+	const body = `{"model":"m", "stream":null, "safety_check":{"level":"high"}, "title":{"enabled":true}}`
+	for op, request := range map[string]string{
+		"chat_completion":    `{"model":"m", "stream":null, "safety_check":{"level":"high"}, "title":{"enabled":true}, "user_id":"demo"}`,
+		"responses":          body,
+		"anthropic_messages": body,
+	} {
+		r, err := Parse(op, []byte(request), nil)
+		if err != nil || r.Stream || string(r.Body) != request {
+			t.Errorf("%s stream=%t body=%s err=%v", op, r.Stream, r.Body, err)
+		}
+		if _, err := Parse(op, []byte(`{"model":"m","stream":"false"}`), nil); err != ErrBody {
+			t.Errorf("%s accepted string stream: %v", op, err)
+		}
 	}
-	if _, err := Parse("responses", []byte(body), nil); err != ErrBody {
-		t.Fatalf("Responses stream:null: %v", err)
+	if _, err := Parse("responses-ws", []byte(`{"model":"m","stream":null}`), nil); err != ErrBody {
+		t.Fatalf("Responses WS stream:null: %v", err)
 	}
 }
 

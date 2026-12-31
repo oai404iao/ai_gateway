@@ -34,7 +34,7 @@ func hasText(v any) bool { s, _ := v.(string); return s != "" }
 
 func (o *Observer) generated(m object, kind string) bool {
 	switch kind {
-	case "response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
+	case "response.output_text.delta", "response.reasoning_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
 		return hasText(m["delta"])
 	case "response.output_item.added":
 		item, _ := m["item"].(object)

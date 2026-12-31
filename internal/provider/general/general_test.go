@@ -10,7 +10,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/provider"
 )
 
-func TestChatEndpointRequiresCompletePathSegments(t *testing.T) {
+func TestEndpointRequiresCompletePathSegments(t *testing.T) {
 	const chat = "/v1/chat/completions"
 	for _, tc := range []struct{ base, op, path, want string }{
 		{"https://example.test/chat/completions", "chat_completion", chat, "/chat/completions"},
@@ -19,6 +19,10 @@ func TestChatEndpointRequiresCompletePathSegments(t *testing.T) {
 		{"https://chat/completions", "chat_completion", chat, "/completions" + chat},
 		{"https://example.test/beta%2Fchat/completions", "chat_completion", chat, "/beta%2Fchat/completions" + chat},
 		{"https://example.test/chat/completions", "responses", "/v1/responses", "/chat/completions/v1/responses"},
+		{"https://example.test/responses/", "responses", "/v1/responses", "/responses"},
+		{"https://example.test/v1/responses", "responses", "/v1/responses", "/v1/responses"},
+		{"https://example.test/beta%2Fresponses", "responses", "/v1/responses", "/beta%2Fresponses/v1/responses"},
+		{"https://example.test/responses", "responses-ws", "/v1/responses", "/responses/v1/responses"},
 	} {
 		in := provider.Input{Base: tc.base, Operation: tc.op, Path: tc.path}
 		req, err := (Provider{}).Prepare(t.Context(), in)

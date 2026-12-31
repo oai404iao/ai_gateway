@@ -98,6 +98,8 @@ func (o *Observer) anthropicUsage(m object) Usage {
 	if v, ok := m["output_tokens"]; ok {
 		a.OutputTokens = token(v)
 	}
+	output, _ := m["output_tokens_details"].(object)
+	a.ReasoningTokens = optionalOrNull(output, "thinking_tokens", a.ReasoningTokens)
 	a.CachedInputTokens = optionalOrNull(m, "cache_read_input_tokens", a.CachedInputTokens)
 	a.CacheWriteTokens = optionalOrNull(m, "cache_creation_input_tokens", a.CacheWriteTokens)
 	u := *a

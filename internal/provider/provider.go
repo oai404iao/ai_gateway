@@ -154,12 +154,18 @@ func (in Input) Request(ctx context.Context) (*http.Request, error) {
 	return req, nil
 }
 
-func IsChatEndpoint(base, operation string) bool {
-	if operation != "chat_completion" {
+func IsOperationEndpoint(base, operation string) bool {
+	var suffix string
+	switch operation {
+	case "chat_completion":
+		suffix = "/chat/completions"
+	case "responses":
+		suffix = "/responses"
+	default:
 		return false
 	}
 	u, err := url.Parse(base)
-	return err == nil && strings.HasSuffix(strings.TrimRight(u.EscapedPath(), "/"), "/chat/completions")
+	return err == nil && strings.HasSuffix(strings.TrimRight(u.EscapedPath(), "/"), suffix)
 }
 
 func Validate(req *http.Request, base string) error {
@@ -182,7 +188,7 @@ func ValidatePrepared(req *http.Request, base, kind, operation string) error {
 		return ErrInvalid
 	}
 	basePath := strings.TrimRight(u.EscapedPath(), "/")
-	if kind == "general" && IsChatEndpoint(base, operation) {
+	if kind == "general" && IsOperationEndpoint(base, operation) {
 		if req.Method != "POST" || v.EscapedPath() != basePath {
 			return ErrInvalid
 		}
