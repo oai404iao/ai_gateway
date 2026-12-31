@@ -193,6 +193,9 @@ func (r *request) decodeTranscript(m object) error {
 		}
 		r.addTurn(message{role, p, ns})
 	}
+	if r.Source == responses && (r.Target == messages || r.Target == gemini) {
+		r.joinResponseCallTurns()
+	}
 	if r.Source == gemini && r.Target == responses && r.Stream {
 		r.joinGeminiTextFrames(list(m[key]))
 	}
@@ -228,7 +231,7 @@ func (r *request) addTurn(m message) {
 		prev, next := last.nodes[len(last.nodes)-1].kind, m.nodes[0].kind
 		// Responses splits a single assistant turn into reasoning, messages and calls.
 		join := r.Source == responses && last.role == "assistant" && m.role == "assistant" &&
-			(next == "call" || prev == "reasoning" || prev == "call" && r.Target == messages)
+			(next == "call" || prev == "reasoning")
 		if r.Source == gemini && r.Target != responses && m.role == "assistant" && last.nodes[0].kind == "reasoning" {
 			// The Gemini SDK stores streamed thoughts, text and calls as individual model frames.
 			join = next != "reasoning" || prev == "reasoning"
@@ -239,6 +242,22 @@ func (r *request) addTurn(m message) {
 		}
 	}
 	r.transcript = append(r.transcript, m)
+}
+
+// Responses can emit more assistant items between a call and its result.
+func (r *request) joinResponseCallTurns() {
+	turns := r.transcript[:0]
+	for i := 0; i < len(r.transcript); i++ {
+		m := r.transcript[i]
+		if m.nodes[len(m.nodes)-1].kind == "call" {
+			for i+1 < len(r.transcript) && r.transcript[i+1].role == "assistant" {
+				i++
+				m.nodes = append(m.nodes, r.transcript[i].nodes...)
+			}
+		}
+		turns = append(turns, m)
+	}
+	r.transcript = turns
 }
 
 func (r *request) itemMetadata(a object, p string) error {

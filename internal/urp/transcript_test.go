@@ -113,6 +113,19 @@ func TestResponsesToolReplay(t *testing.T) {
 	}
 }
 
+func TestResponsesMessagesTextAfterCall(t *testing.T) {
+	const input = `{"input":[{"role":"user","content":"go"},
+	 {"type":"function_call","name":"f","call_id":"c","arguments":"{}"},
+	 {"type":"message","role":"assistant","content":[{"type":"output_text","text":"Checking."}]},
+	 {"type":"message","role":"assistant","content":[{"type":"output_text","text":"One moment."}]},
+	 {"type":"function_call_output","call_id":"c","output":"ok"}]}`
+	const want = `{"messages":[{"role":"user","content":[{"type":"text","text":"go"}]},
+	 {"role":"assistant","content":[{"type":"tool_use","id":"c","name":"f","input":{}},{"type":"text","text":"Checking."},{"type":"text","text":"One moment."}]},
+	 {"role":"user","content":[{"type":"tool_result","tool_use_id":"c","content":"ok"}]}]}`
+	b := historyBody(t, responses, messages, input)
+	equal(t, decode(t, b)["messages"], decode(t, []byte(want))["messages"])
+}
+
 func TestMessagesMixedResults(t *testing.T) {
 	const input = `{"max_tokens":42,"system":[{"type":"text","text":"A","cache_control":{"type":"ephemeral"}},{"type":"text","text":"B"}],"messages":[
 	 {"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"s"},{"type":"tool_use","id":"a","name":"f","input":{},"caller":null},{"type":"tool_use","id":"b","name":"g","input":{}}]},

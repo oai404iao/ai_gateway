@@ -93,13 +93,6 @@ func (r *request) geminiTurns() error {
 	turns := r.transcript[:0]
 	for i := 0; i < len(r.transcript); i++ {
 		m := r.transcript[i]
-		// Responses can emit more assistant items between a call and its result.
-		if r.Source == responses && m.nodes[len(m.nodes)-1].kind == "call" {
-			for i+1 < len(r.transcript) && r.transcript[i+1].role == "assistant" {
-				i++
-				m.nodes = append(m.nodes, r.transcript[i].nodes...)
-			}
-		}
 		turns = append(turns, m)
 		var calls []*node
 		for j, n := range m.nodes {
