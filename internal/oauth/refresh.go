@@ -408,10 +408,13 @@ func (s *operationSender) notSent(err error) bool {
 	return s.possiblySent.Load() == 0 && transport.Classify(err) == transport.NotSent
 }
 
+const pendingRefresh = `refresh_state='uncertain' AND NOT reauth_required AND deleted_at IS NULL`
+
 func (h handler) restoreUnsent(ctx context.Context, m managed) error {
 	save, cancel := routing.CompletionContext(ctx, 15*time.Second)
 	defer cancel()
-	res, err := routing.ExecChange(save, h.db, h.sqlite, `UPDATE oauth_credentials SET refresh_state='idle',last_error_code='refresh_unavailable',updated_at=`+h.now()+` WHERE credential_id=$1 AND refresh_generation=$2 AND provider_kind=$3 AND deleted_at IS NULL AND refresh_state='uncertain' AND NOT reauth_required`, m.id, m.generation, m.kind)
+	res, err := routing.ExecChange(save, h.db, h.sqlite, `UPDATE oauth_credentials SET refresh_state='idle',last_error_code='refresh_unavailable',updated_at=`+h.now()+`
+ WHERE credential_id=$1 AND refresh_generation=$2 AND provider_kind=$3 AND `+pendingRefresh, m.id, m.generation, m.kind)
 	if err != nil {
 		return err
 	}
@@ -446,17 +449,21 @@ func (h handler) rotate(ctx context.Context, m managed, sender *maintenance.Send
 	tokens, err := m.impl.Provider().(provider.OAuth).Refresh(dispatch, attempt, m.refresh, m.input)
 	save, cancel := routing.CompletionContext(ctx, 15*time.Second)
 	defer cancel()
-	if err != nil {
-		if errors.Is(err, provider.ErrRefreshInvalid) {
-			_, saveErr := routing.ExecChange(save, h.db, h.sqlite, `UPDATE oauth_credentials SET reauth_required=true,refresh_state='idle',last_error_code='refresh_token_invalid',updated_at=`+h.now()+` WHERE credential_id=$1 AND refresh_generation=$2 AND provider_kind=$3 AND deleted_at IS NULL AND refresh_state='uncertain' AND NOT reauth_required`, m.id, m.generation, m.kind)
-			return errors.Join(err, saveErr)
-		}
-		if attempt.notSent(err) {
-			// Only a definite pre-dispatch failure permits retrying the same token.
-			return errors.Join(err, h.restoreUnsent(save, m))
-		}
+	switch {
+	case err == nil:
+		return h.saveRotation(save, m, tokens)
+	case errors.Is(err, provider.ErrRefreshInvalid):
+		_, saveErr := routing.ExecChange(save, h.db, h.sqlite, `UPDATE oauth_credentials SET reauth_required=true,refresh_state='idle',last_error_code='refresh_token_invalid',updated_at=`+h.now()+`
+ WHERE credential_id=$1 AND refresh_generation=$2 AND provider_kind=$3 AND `+pendingRefresh, m.id, m.generation, m.kind)
+		return errors.Join(err, saveErr)
+	case attempt.notSent(err):
+		return errors.Join(err, h.restoreUnsent(ctx, m))
+	default:
 		return err
 	}
+}
+
+func (h handler) saveRotation(ctx context.Context, m managed, tokens provider.Tokens) error {
 	if changed(m.account, tokens.Identity.Account) || changed(m.user, tokens.Identity.User) {
 		return errConflict
 	}
@@ -465,16 +472,14 @@ func (h handler) rotate(ctx context.Context, m managed, sender *maintenance.Send
 		expiry = h.stamp(*tokens.Expiry)
 	}
 
-	if tokens.ProviderData != nil {
-		if _, err = provider.ParseCredentialData(m.impl.Provider(), tokens.ProviderData); err != nil {
-			return err
-		}
-	} else {
+	if tokens.ProviderData == nil {
 		tokens.ProviderData = m.raw
+	} else if _, err := provider.ParseCredentialData(m.impl.Provider(), tokens.ProviderData); err != nil {
+		return err
 	}
-	res, err = routing.ExecChange(save, h.db, h.sqlite, `UPDATE oauth_credentials SET id_token=coalesce($1,id_token),access_token=coalesce($2,access_token),refresh_token=coalesce($3,refresh_token),access_token_expires_at=CASE WHEN $4 THEN $5 ELSE access_token_expires_at END,last_refreshed_at=$6,updated_at=`+h.now()+`,refresh_generation=refresh_generation+1,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,
+	res, err := routing.ExecChange(ctx, h.db, h.sqlite, `UPDATE oauth_credentials SET id_token=coalesce($1,id_token),access_token=coalesce($2,access_token),refresh_token=coalesce($3,refresh_token),access_token_expires_at=CASE WHEN $4 THEN $5 ELSE access_token_expires_at END,last_refreshed_at=$6,updated_at=`+h.now()+`,refresh_generation=refresh_generation+1,reauth_required=false,last_error_code=NULL,last_error_summary=NULL,
  email=coalesce($7,email),account_id=coalesce($8,account_id),user_id=coalesce($9,user_id),plan_type=coalesce($10,plan_type),provider_data=$11,refresh_state='idle'
- WHERE credential_id=$12 AND refresh_generation=$13 AND provider_kind=$14 AND refresh_state='uncertain' AND NOT reauth_required AND deleted_at IS NULL`, tokens.ID, tokens.Access, tokens.Refresh, tokens.Access != nil, expiry, h.stamp(time.Now()), tokens.Identity.Email, tokens.Identity.Account, tokens.Identity.User, tokens.Identity.Plan, string(tokens.ProviderData), m.id, m.generation, m.kind)
+ WHERE credential_id=$12 AND refresh_generation=$13 AND provider_kind=$14 AND `+pendingRefresh, tokens.ID, tokens.Access, tokens.Refresh, tokens.Access != nil, expiry, h.stamp(time.Now()), tokens.Identity.Email, tokens.Identity.Account, tokens.Identity.User, tokens.Identity.Plan, string(tokens.ProviderData), m.id, m.generation, m.kind)
 	if err != nil {
 		return err
 	}
