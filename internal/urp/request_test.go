@@ -51,8 +51,9 @@ func TestMessagesOutputLimit(t *testing.T) {
 	check(t, err)
 	equal(t, len(losses), 0)
 	equal(t, decode(t, b)["max_output_tokens"], json.Number("42"))
-	_, _, err = ConvertRequest(o, withoutLimit)
-	equal(t, err.(*Unsupported).Path, "/max_tokens")
+	b, _, err = ConvertRequest(o, withoutLimit)
+	check(t, err)
+	equal(t, decode(t, b)["max_output_tokens"], nil)
 }
 
 func TestConstraints(t *testing.T) {

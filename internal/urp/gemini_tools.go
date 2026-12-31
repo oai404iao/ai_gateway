@@ -20,6 +20,7 @@ func geminiDeclarations(tools []any) ([]any, error) {
 		}
 		for j, raw := range list(t[k]) {
 			f, q := obj(raw), index(p+"/"+k, j)
+			dropNull(f, "parameters", "parametersJsonSchema", "parameters_json_schema", "response", "responseJsonSchema", "response_json_schema")
 			schema := geminiKey(f, "parametersJsonSchema", "parameters_json_schema")
 			if err := fields(f, q, "name", "description", "parameters", schema); err != nil {
 				return nil, err

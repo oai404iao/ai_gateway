@@ -29,7 +29,26 @@ func (r *request) tools(m object) error {
 				t = obj(t["function"])
 				p += "/function"
 			}
+			if r.Source == messages || r.Source == responses {
+				dropNull(t, "defer_loading", "allowed_callers")
+				if t["defer_loading"] == false {
+					delete(t, "defer_loading")
+				}
+				if callers := list(t["allowed_callers"]); len(callers) == 1 && callers[0] == "direct" {
+					delete(t, "allowed_callers")
+				}
+			}
+			if r.Source == responses {
+				dropNull(t, "output_schema")
+			}
 			if r.Source == messages {
+				if err := r.omitCacheControl(t, p); err != nil {
+					return err
+				}
+				dropNull(t, "type", "input_examples", "eager_input_streaming")
+				if t["type"] == "custom" {
+					delete(t, "type")
+				}
 				if err := fields(t, p, "name", "description", "input_schema", "strict"); err != nil {
 					return err
 				}
@@ -42,6 +61,7 @@ func (r *request) tools(m object) error {
 				return unsupported(p + "/name")
 			}
 			delete(t, "type")
+			dropNull(t, "description", "parameters", "strict")
 			switch r.Target {
 			case gemini:
 				if t["strict"] != nil && t["strict"] != false {
@@ -109,7 +129,7 @@ func (r *request) tools(m object) error {
 			}
 			if v, ok := c["disable_parallel_tool_use"].(bool); ok {
 				parallel = !v
-			} else if r.Target == gemini && c["disable_parallel_tool_use"] != nil {
+			} else if c["disable_parallel_tool_use"] != nil {
 				return unsupported("/tool_choice/disable_parallel_tool_use")
 			}
 		case chat:
@@ -136,8 +156,11 @@ func (r *request) tools(m object) error {
 	if choice != nil && mode != "function" && mode != "auto" && mode != "none" && mode != "required" {
 		return unsupported("/tool_choice")
 	}
+	if _, ok := parallel.(bool); !ok && parallel != nil {
+		return unsupported("/parallel_tool_calls")
+	}
 	if r.Target == gemini {
-		if parallel != nil && parallel != true {
+		if parallel == false && mode != "none" {
 			if r.Source == messages {
 				return unsupported("/tool_choice/disable_parallel_tool_use")
 			}
@@ -153,6 +176,9 @@ func (r *request) tools(m object) error {
 		return nil
 	}
 	if r.Target == messages {
+		if r.out["tools"] == nil && (mode == "" || mode == "auto") && parallel != false {
+			return nil
+		}
 		if mode == "" {
 			mode = "auto"
 		}
@@ -164,7 +190,7 @@ func (r *request) tools(m object) error {
 			v["type"] = "tool"
 			v["name"] = name
 		}
-		if b, ok := parallel.(bool); ok {
+		if b, ok := parallel.(bool); ok && mode != "none" {
 			v["disable_parallel_tool_use"] = !b
 		}
 		r.out["tool_choice"] = v

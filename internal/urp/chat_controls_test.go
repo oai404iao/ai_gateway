@@ -90,8 +90,8 @@ func TestUnsupportedChatControls(t *testing.T) {
 		{chat, responses, `{"messages":[],"thinking":{"type":"enabled","budget_tokens":2000}}`, "/thinking/budget_tokens"},
 		{chat, responses, `{"messages":[],"logprobs":true}`, "/logprobs"},
 		{chat, gemini, `{"messages":[],"reasoning_effort":"max"}`, "/reasoning_effort"},
-		{messages, chat, `{"messages":[],"max_tokens":4096,"thinking":{"type":"enabled","budget_tokens":1024}}`, "/thinking/budget_tokens"},
-		{responses, chat, `{"input":[],"reasoning":{"summary":"auto"}}`, "/reasoning/summary"},
+		{messages, chat, `{"messages":[],"max_tokens":4096,"thinking":{"type":"enabled","budget_tokens":"1024"}}`, "/thinking/budget_tokens"},
+		{responses, chat, `{"input":[],"reasoning":{"summary":true}}`, "/reasoning/summary"},
 		{gemini, chat, `{"contents":[],"generationConfig":{"thinkingConfig":{"thinkingBudget":1024}}}`, "/generationConfig/thinkingConfig/thinkingBudget"},
 		{gemini, chat, `{"contents":[],"generationConfig":{"thinkingConfig":{"includeThoughts":true}}}`, "/generationConfig/thinkingConfig/includeThoughts"},
 	} {

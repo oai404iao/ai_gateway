@@ -5,17 +5,8 @@ import (
 	"strings"
 )
 
-// Only known nullable options can be treated as absent.
-func omitNullControls(m object, keys ...string) {
-	for _, k := range keys {
-		if m[k] == nil {
-			delete(m, k)
-		}
-	}
-}
-
 func omitChatDefaults(m object) {
-	omitNullControls(m, "audio", "enable_thinking", "functions", "function_call", "logit_bias", "logprobs", "modalities",
+	dropNull(m, "audio", "enable_thinking", "functions", "function_call", "logit_bias", "logprobs", "modalities",
 		"moderation", "prediction", "seed", "top_logprobs", "user_id", "web_search_options",
 		"frequency_penalty", "presence_penalty")
 	if m["logprobs"] == false {
@@ -33,90 +24,101 @@ func omitChatDefaults(m object) {
 	}
 }
 
-func (r *request) chatControls(cfg, dest object) error {
+func (r *request) thinkingControls(m, dest object) error {
+	value, path := m["reasoning_effort"], "/reasoning_effort"
 	switch r.Source {
-	case chat:
-		if err := r.fromChatThinking(cfg, dest); err != nil {
-			return err
-		}
-		return r.textControls(cfg, dest)
+	case gemini:
+		return r.geminiThinking(m, dest)
 	case responses:
-		if err := toChatEffort(cfg["reasoning"], "/reasoning", dest, "summary", "generate_summary"); err != nil {
+		if m["reasoning"] == nil {
+			return nil
+		}
+		cfg := obj(m["reasoning"])
+		dropNull(cfg, "mode", "context", "experimental")
+		if cfg["context"] == "auto" {
+			delete(cfg, "context")
+		}
+		if err := fields(cfg, "/reasoning", "effort", "summary", "generate_summary"); err != nil {
 			return err
 		}
-		return r.textControls(cfg, dest)
+		for _, key := range []string{"summary", "generate_summary"} {
+			switch cfg[key] {
+			case nil:
+			case "auto", "concise", "detailed":
+				r.lose("/reasoning/"+key, "reasoning summary not supported")
+			default:
+				return unsupported("/reasoning/" + key)
+			}
+		}
+		value, path = cfg["effort"], "/reasoning/effort"
 	case messages:
-		if err := toChatEffort(cfg["output_config"], "/output_config", dest, "format"); err != nil {
-			return err
-		}
-		if cfg["thinking"] != nil {
-			t := obj(cfg["thinking"])
-			omitNullControls(t, "display", "budget_tokens")
-			if err := fields(t, "/thinking", "type"); err != nil {
+		cfg := obj(m["output_config"])
+		if m["output_config"] != nil {
+			dropNull(cfg, "format")
+			if err := fields(cfg, "/output_config", "effort"); err != nil {
 				return err
 			}
-			switch t["type"] {
-			case "enabled", "adaptive":
-				dest["thinking"] = object{"type": "enabled"}
-			case "disabled":
-				dest["thinking"] = object{"type": "disabled"}
-			default:
-				return unsupported("/thinking/type")
-			}
 		}
-	case gemini:
-		return geminiToChatControls(cfg, dest)
-	}
-	return nil
-}
-
-func toChatEffort(value any, path string, dest object, nullable ...string) error {
-	if value == nil {
-		return nil
-	}
-	cfg := obj(value)
-	omitNullControls(cfg, nullable...)
-	if err := fields(cfg, path, "effort"); err != nil {
-		return err
-	}
-	if cfg["effort"] != nil {
-		if str(cfg["effort"]) == "" {
-			return unsupported(path + "/effort")
+		value, path = cfg["effort"], "/output_config/effort"
+		if value == "ultra" {
+			value = "max"
 		}
-		dest["reasoning_effort"] = cfg["effort"]
 	}
-	return nil
-}
-
-func (r *request) fromChatThinking(m, dest object) error {
-	effort := str(m["reasoning_effort"])
-	if m["reasoning_effort"] != nil && effort == "" {
-		return unsupported("/reasoning_effort")
+	effort := str(value)
+	if value != nil && effort == "" {
+		return unsupported(path)
 	}
-	if m["thinking"] != nil {
-		t := obj(m["thinking"])
-		if err := fields(t, "/thinking", "type"); err != nil {
+	if m["thinking"] == nil {
+		return r.putEffort(dest, effort, path)
+	}
+	t := obj(m["thinking"])
+	mode := str(t["type"])
+	if r.Source == messages {
+		dropNull(t, "display")
+		if err := fields(t, "/thinking", "type", "budget_tokens"); err != nil {
 			return err
 		}
-		switch t["type"] {
-		case "disabled":
-			if effort != "" && effort != "none" {
-				r.lose("/reasoning_effort", "thinking.type disabled overrides effort")
-			}
-			effort = "none"
-		case "enabled":
-			if effort == "none" || effort == "" {
-				effort = "high"
-				r.lose("/reasoning_effort", "using DeepSeek default high for explicitly enabled thinking")
-			}
-		default:
-			return unsupported("/thinking/type")
+		if mode == "adaptive" {
+			mode = "enabled"
 		}
+		if v := t["budget_tokens"]; v != nil {
+			budget := counter(v)
+			if budget < 0 {
+				return unsupported("/thinking/budget_tokens")
+			}
+			if r.Target == gemini && mode == "enabled" && budget > 0 && effort == "" {
+				dest["thinkingConfig"] = object{"thinkingBudget": v}
+				return nil
+			}
+			r.lose("/thinking/budget_tokens", "thinking budget not represented by target effort")
+		}
+	} else if err := fields(t, "/thinking", "type"); err != nil {
+		return err
 	}
+	if mode != "enabled" && mode != "disabled" {
+		return unsupported("/thinking/type")
+	}
+	if r.Target == chat {
+		dest["thinking"] = object{"type": mode}
+	} else if mode == "disabled" {
+		if effort != "" && effort != "none" {
+			r.lose(path, "thinking.type disabled overrides effort")
+		}
+		effort = "none"
+	} else if effort == "none" || effort == "" {
+		effort = "high"
+		r.lose(path, "using DeepSeek default high for explicitly enabled thinking")
+	}
+	return r.putEffort(dest, effort, path)
+}
+
+func (r *request) putEffort(dest object, effort, path string) error {
 	if effort == "" {
 		return nil
 	}
 	switch r.Target {
+	case chat:
+		dest["reasoning_effort"] = effort
 	case responses:
 		dest["reasoning"] = object{"effort": effort}
 	case messages:
@@ -131,7 +133,7 @@ func (r *request) fromChatThinking(m, dest object) error {
 		case "ultra":
 			effort = "max"
 		default:
-			return unsupported("/reasoning_effort")
+			return unsupported(path)
 		}
 		dest["thinking"] = object{"type": "adaptive"}
 		dest["output_config"] = object{"effort": effort}
@@ -141,7 +143,7 @@ func (r *request) fromChatThinking(m, dest object) error {
 			return nil
 		}
 		if !geminiLevel(effort) {
-			return unsupported("/reasoning_effort")
+			return unsupported(path)
 		}
 		dest["thinkingConfig"] = object{"thinkingLevel": strings.ToUpper(effort)}
 	}
@@ -156,44 +158,46 @@ func geminiLevel(effort string) bool {
 	return false
 }
 
-func geminiToChatControls(cfg, dest object) error {
-	mime := geminiKey(cfg, "responseMimeType", "response_mime_type")
-	switch cfg[mime] {
-	case nil:
-	case "text/plain":
-		dest["response_format"] = object{"type": "text"}
-	case "application/json":
-		dest["response_format"] = object{"type": "json_object"}
-	default:
-		return unsupported("/generationConfig/" + mime)
-	}
+func (r *request) geminiThinking(cfg, dest object) error {
 	key := geminiKey(cfg, "thinkingConfig", "thinking_config")
 	if cfg[key] == nil {
 		return nil
 	}
 	t := obj(cfg[key])
-	omitNullControls(t, "includeThoughts", "include_thoughts")
+	dropNull(t, "includeThoughts", "include_thoughts")
 	level, budget := geminiKey(t, "thinkingLevel", "thinking_level"), geminiKey(t, "thinkingBudget", "thinking_budget")
 	path := "/generationConfig/" + key
 	if err := fields(t, path, level, budget); err != nil {
 		return err
 	}
 	if t[budget] != nil {
-		if t[budget] != json.Number("0") || t[level] != nil {
+		if t[level] != nil {
 			return unsupported(path + "/" + budget)
 		}
-		dest["thinking"] = object{"type": "disabled"}
-	} else if t[level] != nil && t[level] != "THINKING_LEVEL_UNSPECIFIED" {
+		if r.Target == messages && counter(t[budget]) > 0 {
+			dest["thinking"] = object{"type": "enabled", "budget_tokens": t[budget]}
+			return nil
+		}
+		if t[budget] != json.Number("0") {
+			return unsupported(path + "/" + budget)
+		}
+		if r.Target == chat {
+			dest["thinking"] = object{"type": "disabled"}
+			return nil
+		}
+		return r.putEffort(dest, "none", path+"/"+budget)
+	}
+	if t[level] != nil && t[level] != "THINKING_LEVEL_UNSPECIFIED" {
 		effort := strings.ToLower(str(t[level]))
 		if !geminiLevel(effort) {
 			return unsupported(path + "/" + level)
 		}
-		dest["reasoning_effort"] = effort
+		return r.putEffort(dest, effort, path+"/"+level)
 	}
 	return nil
 }
 
-func validateChatControls(target string, a, b object) error {
+func validateGenerationControls(target string, a, b object) error {
 	var before, after any
 	var path string
 	switch target {
