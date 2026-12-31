@@ -20,7 +20,9 @@ HTTP Responses 把以 `/responses` 结尾的地址当作完整端点。只填 `h
 - [Messages](https://api-docs.deepseek.com/zh-cn/guides/anthropic_api/)：流式调用先取 `reply = stream.get_final_message()`。用 `messages.append({"role": "assistant", "content": reply.content})` 保留思考、签名、正文和工具调用。把同轮客户端函数的 `tool_result` 放在紧接着的一条 `user` 消息中，`tool_use_id` 填对应的 `tool_use.id`。
 - [Responses](../reference/responses.md#deepseek-多轮对话)：流式调用先取 `reply = stream.get_final_response()`。用 `history.extend(reply.output)` 追加全部输出项。为每个 `function_call` 追加一条 `function_call_output`，用 `call_id` 配对，不用条目 `id`。下一轮传 `input=history`。
 
-直接读取 Messages SSE 时，把 `signature_delta` 中的 `signature` 写回对应的思考块，读到 `message_stop` 再回填。不要用空串替换上游返回的签名。
+直接读取 Messages SSE 时，把 `signature_delta` 中的 `signature` 写回对应的思考块。正常结束时，读到 `message_stop` 再回填。不要用空串替换上游返回的签名。
+
+遇到[审核拒答](https://api-docs.deepseek.com/zh-cn/guides/safety/)时，撤下已展示的回答，不要回填本轮输出或执行其中的工具调用。Messages 的 `message_delta.delta.stop_reason` 为 `refusal` 时，流可能不再发送 `message_stop`。拒答说明见 `stop_details.explanation`。Chat 的拒答标志是 `finish_reason: content_filter`，Responses 是 `status: incomplete` 且 `incomplete_details.reason: content_filter`。
 
 ## 显式跨协议路由
 

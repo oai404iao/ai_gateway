@@ -276,14 +276,27 @@ func (s *Stream) messagesEvent(kind string, a object) error {
 		s.readUsage(obj(a["usage"]))
 		d := obj(a["delta"])
 		s.readTitle(d)
-		if reason := str(d["stop_reason"]); reason != "" {
-			return s.stop(reason)
+		if str(d["stop_reason"]) != "" {
+			return s.messageStop(d)
 		}
 	case "message_stop":
 		_, err := s.complete()
 		return err
 	default:
 		return unsupported("/type/" + kind)
+	}
+	return nil
+}
+
+func (s *Stream) messageStop(m object) error {
+	reason := str(m["stop_reason"])
+	if err := s.stop(reason); err != nil {
+		return err
+	}
+	s.refusalEOF = reason == "refusal"
+	explanation := str(obj(m["stop_details"])["explanation"])
+	if s.refusalEOF && s.Source != gemini && explanation != "" {
+		return s.add(slot{-1, 0}, "refusal", "", "", explanation, true)
 	}
 	return nil
 }

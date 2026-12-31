@@ -134,8 +134,8 @@ func (s *Stream) end() {
 		r := s.response(true)
 		s.emit("response."+str(r["status"]), object{"response": r})
 	case messages:
-		delta := object{"stop_reason": s.anthropicStop(), "stop_sequence": nil}
-		s.putTitle(delta)
+		delta := object{"stop_sequence": nil}
+		s.putMessageStop(delta)
 		s.emit("message_delta", object{"delta": delta, "usage": s.usageOutput()})
 		s.emit("message_stop", object{})
 	case gemini:
@@ -165,16 +165,27 @@ func (s *Stream) chatStop() string {
 	return s.finish
 }
 
-func (s *Stream) anthropicStop() string {
+func (s *Stream) putMessageStop(m object) {
+	s.putTitle(m)
 	switch s.chatStop() {
 	case "length":
-		return "max_tokens"
+		m["stop_reason"] = "max_tokens"
 	case "tool_calls":
-		return "tool_use"
+		m["stop_reason"] = "tool_use"
 	case "content_filter":
-		return "refusal"
+		m["stop_reason"] = "refusal"
+		details := object{"type": "refusal", "category": nil, "explanation": nil}
+		var explanation strings.Builder
+		for _, b := range s.refusals {
+			explanation.WriteString(b.content.String())
+		}
+		if explanation.Len() > 0 {
+			details["explanation"] = explanation.String()
+		}
+		m["stop_details"] = details
+	default:
+		m["stop_reason"] = "end_turn"
 	}
-	return "end_turn"
 }
 
 func (s *Stream) googleStop() string {
@@ -239,8 +250,10 @@ func (s *Stream) message(done bool) object {
 	parts := []object{}
 	m := object{"type": "message", "id": s.id, "role": "assistant", "model": s.Model, "usage": s.usageOutput(), "stop_reason": nil, "stop_sequence": nil}
 	if done {
-		s.putTitle(m)
-		m["stop_reason"] = s.anthropicStop()
+		s.putMessageStop(m)
+		if s.finish == "content_filter" && len(s.blocks) == 0 {
+			parts = append(parts, object{"type": "text", "text": ""})
+		}
 		for _, b := range s.blocks {
 			if b.kind == "call" {
 				parts = append(parts, object{"type": "tool_use", "id": b.callID, "name": b.name, "input": json.RawMessage(b.content.String())})

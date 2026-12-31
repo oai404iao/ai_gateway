@@ -34,6 +34,8 @@ type Stream struct {
 	created                             int64
 	started, terminal, unsafe, snapshot bool
 	finish                              string
+	refusalEOF                          bool
+	refusals                            []*block
 	seq, calls                          int
 	blocks                              []*block
 	pendingCalls                        []*block
@@ -52,12 +54,13 @@ func (s *Stream) Replayable() bool {
 	return s.terminal && !s.unsafe && s.failure == nil && s.finish == "stop" && len(s.blocks) > 0 && s.Target == responses && (s.Source == chat || s.Source == gemini || s.Source == messages)
 }
 
-// Finish signals clean EOF. Chat and Gemini may send usage after the stop reason.
+// Finish signals clean EOF. DeepSeek Messages can end at a refusal delta
+// instead of message_stop. Chat and Gemini may send usage after the stop reason.
 func (s *Stream) Finish() ([]Event, error) {
 	if s.terminal || s.Source == s.Target {
 		return nil, nil
 	}
-	if s.Target == chat || s.Target == gemini {
+	if s.Target == chat || s.Target == gemini || s.refusalEOF {
 		s.events = nil
 		return s.complete()
 	}
@@ -150,11 +153,19 @@ func (s *Stream) add(k slot, kind, id, name, value string, full bool) error {
 	if s.Target == chat && b != nil && b.closed && kind != "call" {
 		b = nil
 	}
+	// Messages carries refusals in stop_details, not in indexed content blocks.
+	detail := kind == "refusal" && s.Source == messages
+	if detail && b == nil {
+		b = &block{kind: kind}
+		s.bySlot[k] = b
+		s.refusals = append(s.refusals, b)
+		s.unsafe = true
+	}
 	if b == nil {
 		if kind == "call" && (id == "" || name == "") {
 			return unsupported("/tool_call")
 		}
-		if kind == "refusal" && objectArgs {
+		if kind == "refusal" && s.Source == gemini {
 			return unsupported("/" + kind)
 		}
 		if kind == "call" && (s.Source == gemini || s.Target == gemini) {
@@ -223,10 +234,10 @@ func (s *Stream) add(k slot, kind, id, name, value string, full bool) error {
 		b.sent += len(value)
 		if b.digest != nil {
 			io.WriteString(b.digest, value)
-		} else if s.snapshot || s.Source == responses || objectArgs && kind == "call" {
+		} else if s.snapshot || s.Source == responses || kind == "refusal" || objectArgs && kind == "call" {
 			b.content.WriteString(value)
 		}
-		if !s.snapshot {
+		if !s.snapshot && !detail {
 			s.delta(b, value)
 		}
 	}
@@ -267,6 +278,9 @@ func (s *Stream) complete() ([]Event, error) {
 	if s.finish == "aborted" || s.finish == "insufficient_system_resource" {
 		s.fail(object{"code": s.finish, "message": s.finish})
 		return s.events, nil
+	}
+	if len(s.refusals) > 0 {
+		s.finish = "content_filter"
 	}
 	s.start(nil)
 	for _, b := range s.pendingCalls {
@@ -349,7 +363,7 @@ func ConvertResponse(o Options, body []byte) ([]byte, error) {
 					return nil, err
 				}
 			}
-			err = s.stop(str(a["stop_reason"]))
+			err = s.messageStop(a)
 		case gemini:
 			err = s.geminiEvent(a)
 		default:
