@@ -19,7 +19,8 @@ type Recorder struct {
 	raw, sent                stream
 	restored                 Digest
 	restore                  func([]byte) []byte
-	chat                     chatStream
+	converted                convertedStream
+	messages                 messageStream
 	reason                   Reason
 	budget                   int
 }
@@ -57,7 +58,7 @@ func (r *Recorder) Raw(event []byte) Reason {
 		r.reason = unproven
 		return ""
 	}
-	if r.reason == "" && !control(kind) {
+	if r.reason == "" && !IsControl(kind) {
 		r.reason = r.observe(&r.raw, decode(event), event)
 	}
 	return ""
@@ -122,7 +123,7 @@ func (r *Recorder) envelope(d *jsontext.Decoder, nested bool) (string, bool) {
 	return kind, err == nil
 }
 
-func control(kind string) bool {
+func IsControl(kind string) bool {
 	switch kind {
 	case "codex.response.metadata", "codex.rate_limits", "response.metadata", "responsesapi.websocket_timing":
 		return true
@@ -134,8 +135,19 @@ func (r *Recorder) Delivered(event []byte) {
 	if r.reason != "" {
 		return
 	}
-	if r.proof.Profile == Chat {
+	switch r.proof.Profile {
+	case Chat:
 		if !r.consumeChat(event) {
+			r.reason = "delivery_changed"
+		}
+		return
+	case Gemini:
+		if !r.consumeGemini(event) {
+			r.reason = "delivery_changed"
+		}
+		return
+	case Messages:
+		if !r.consumeMessages(event) {
 			r.reason = "delivery_changed"
 		}
 		return
@@ -156,8 +168,8 @@ func (r *Recorder) Finish(flushed bool) (Proof, string, Reason) {
 	if !flushed || !r.raw.completed || r.parent != "" && !r.echoed && !r.allowMissingEcho {
 		return Proof{}, "", unproven
 	}
-	if r.proof.Profile == Chat {
-		if !r.chat.matches() {
+	if r.proof.Profile.projection() != "" {
+		if !r.converted.matches(r.proof.Profile) {
 			return Proof{}, "", "delivery_changed"
 		}
 	} else {
@@ -200,7 +212,7 @@ func validID(s string) bool { return strings.TrimSpace(s) != "" && len(s) <= 102
 
 func (r *Recorder) observe(s *stream, m object, event []byte) Reason {
 	kind := text(m, "type")
-	if control(kind) {
+	if IsControl(kind) {
 		return ""
 	}
 	switch kind {
@@ -295,8 +307,8 @@ func (r *Recorder) complete(s *stream, resp object, event []byte) Reason {
 	if r.proof.Profile == Pi && pi != s.out {
 		r.proof.OutAlt = pi
 	}
-	if r.proof.Profile == Chat {
-		return r.projectChat(list)
+	if r.proof.Profile.projection() != "" {
+		return r.projectConverted(list)
 	}
 	if r.restore != nil {
 		restored, _ := decode(r.restore(event))["response"].(object)

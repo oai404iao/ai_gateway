@@ -11,7 +11,38 @@ const (
 	Strict Profile = iota
 	Pi
 	Chat
+	Gemini
+	Messages
 )
+
+func SourceProfile(operation, client string) (Profile, bool) {
+	switch operation {
+	case "responses":
+		if client == "pi" {
+			return Pi, true
+		}
+		return Strict, true
+	case "chat_completion":
+		return Chat, true
+	case "gemini_generate_content":
+		return Gemini, true
+	case "anthropic_messages":
+		return Messages, true
+	}
+	return 0, false
+}
+
+func (p Profile) projection() string {
+	switch p {
+	case Chat:
+		return "chat"
+	case Gemini:
+		return "gemini"
+	case Messages:
+		return "messages"
+	}
+	return ""
+}
 
 type Reason string
 
@@ -19,7 +50,7 @@ const version = 1
 
 type Proof struct {
 	Shape, Base, OutExact Digest
-	OutAlt                Digest // Pi arguments or the Chat → Responses replay projection, selected by Profile.
+	OutAlt                Digest // Pi arguments or the converted Responses replay projection, selected by Profile.
 	Inputs, Outputs       int
 	Profile               Profile
 	Version               uint16
@@ -71,7 +102,7 @@ func stableMetadata(m object) bool {
 func Parse(body []byte, profile Profile) (Effective, Reason) {
 	var e Effective
 	r := read(body)
-	if token, err := r.ReadToken(); err != nil || token.Kind() != '{' || profile > Chat {
+	if token, err := r.ReadToken(); err != nil || token.Kind() != '{' || profile > Messages {
 		return Effective{}, "unsupported"
 	}
 	e.Base, e.Profile = initial, profile
@@ -302,12 +333,12 @@ func Compare(full Effective, tips []Proof) Decision {
 			segments[s] = out
 		}
 		kind := "exact"
-		if full.Profile == Chat {
+		if projected := full.Profile.projection(); projected != "" {
 			if out.exact != p.OutAlt {
 				miss.Reason = "echo_changed"
 				continue
 			}
-			kind = "chat"
+			kind = projected
 		} else if out.exact != p.OutExact {
 			if full.Profile == Pi && p.OutAlt != (Digest{}) && out.pi == (Digest{}) {
 				out.pi = full.piEcho(s)

@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/oai404iao/ai_gateway/internal/clientinfo"
 	"github.com/oai404iao/ai_gateway/internal/continuation"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/transport"
 	"github.com/oai404iao/ai_gateway/internal/upstream"
+	"github.com/oai404iao/ai_gateway/internal/urp"
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
 
@@ -23,11 +23,11 @@ type continuationAttempt struct {
 	raw, delivered *upstream.Presentation
 }
 
-func (s *Service) prepareContinuation(ctx context.Context, q *attempt, p provider.Provider, in provider.Input) (*http.Request, error) {
+func (s *Service) prepareContinuation(ctx context.Context, q *attempt, p provider.Provider, in provider.Input, losses []urp.Loss) (*http.Request, error) {
 	adapter, ok := p.(provider.ResponsesBridge)
 	mode := q.candidate.ResponsesContinuation
 	if !ok || mode != "observe" && mode != "auto" || in.Operation != "responses" || !in.Stream ||
-		q.in.Previous != "" || q.real.apiKey == "" || q.in.client.Conflict ||
+		q.in.Previous != "" || q.real.apiKey == "" || q.in.client.Conflict || urp.HasSyntheticCallID(losses) ||
 		!continuation.ValidJSON(q.in.received) || !continuation.ValidJSON(in.Body) {
 		return p.Prepare(ctx, in)
 	}
@@ -58,16 +58,9 @@ func bridgeSession(session [32]byte, headers http.Header) [32]byte {
 }
 
 func (s *Service) tryContinuation(ctx context.Context, q *attempt, tr *transport.Transport, clientHeaders http.Header) error {
-	profile := continuation.Strict
-	switch {
-	case q.ev.Operation == "chat_completion":
-		profile = continuation.Chat
-	case q.in.client.Kind == clientinfo.Pi:
-		profile = continuation.Pi
-	}
 	c := q.candidate
 	b, err := s.sockets.Bridge(ctx, ws.BridgeRequest{
-		Turn: q.turn, Mode: c.ResponsesContinuation, Profile: profile, Key: q.key, Candidate: c.Candidate,
+		Turn: q.turn, Mode: c.ResponsesContinuation, Profile: q.in.profile, Key: q.key, Candidate: c.Candidate,
 		Client: string(q.in.client.Kind), ClientModel: q.in.Model, SessionDigest: bridgeSession(q.real.digest, clientHeaders),
 		Dialer: tr, FreshConnection: c.FreshConnection, ValidUntil: c.ValidUntil(),
 		PermitDial: func(ctx context.Context) *ws.Error { return s.permitDial(ctx, q) },

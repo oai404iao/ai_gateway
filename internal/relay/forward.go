@@ -14,6 +14,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/oai404iao/ai_gateway/internal/body"
 	"github.com/oai404iao/ai_gateway/internal/clientinfo"
+	"github.com/oai404iao/ai_gateway/internal/continuation"
 	"github.com/oai404iao/ai_gateway/internal/policy"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/transport"
@@ -213,9 +214,6 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 			rejectUpload(p)
 			return
 		}
-		if op == "responses" || op == "chat_completion" {
-			req.in.received = b
-		}
 		in, err = policy.ParseInbound(op, b, headers, &req.in.client)
 		if err == policy.ErrTier {
 			in.Tier = "<invalid>"
@@ -231,6 +229,9 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 			}
 			in.Model = pathModel
 			in.Stream = action == "streamGenerateContent"
+		}
+		if profile, ok := continuation.SourceProfile(op, string(req.in.client.Kind)); ok && in.Stream {
+			req.in.profile, req.in.received = profile, b
 		}
 	}
 	endUpload()

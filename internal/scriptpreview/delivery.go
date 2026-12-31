@@ -11,6 +11,7 @@ import (
 
 	"github.com/oai404iao/ai_gateway/internal/continuation"
 	"github.com/oai404iao/ai_gateway/internal/pipeline"
+	"github.com/oai404iao/ai_gateway/internal/urp"
 )
 
 type delivery struct {
@@ -41,6 +42,13 @@ func (d *delivery) present(ctx context.Context, plan pipeline.Plan, events []jso
 	for _, event := range events {
 		if jsontext.Value(event).Kind() != '{' {
 			return false, errors.New("expected JSON event object")
+		}
+		if stream && plan.Options.Provider == "codex" && plan.Options.Target == "responses" {
+			m, _ := decode(event).(map[string]any)
+			kind, _ := m["type"].(string)
+			if m["error"] == nil && continuation.IsControl(kind) {
+				continue
+			}
 		}
 		data := event
 		if stream {
@@ -134,21 +142,22 @@ type comparison struct {
 	Suffix  json.RawMessage     `json:"suffix,omitempty"`
 }
 
-func compare(in input, out report, next []byte, replay bool) comparison {
+func compare(in input, out, next report, replay bool) comparison {
 	if out.Target != "responses" || out.Provider != "codex" {
 		return comparison{Reason: "unsupported_target"}
 	}
 	if len(in.Events) == 0 {
 		return comparison{Reason: "no_events"}
 	}
-	profile := continuation.Strict
-	switch {
-	case in.Operation == "chat_completion":
-		profile = continuation.Chat
-	case in.Operation != "responses":
+	profile, ok := continuation.SourceProfile(in.Operation, in.Client)
+	if !ok {
 		return comparison{Reason: "unsupported_source"}
-	case in.Client == "pi":
-		profile = continuation.Pi
+	}
+	if urp.HasSyntheticCallID(out.Losses) || urp.HasSyntheticCallID(next.Losses) {
+		return comparison{Reason: "synthetic_call_id"}
+	}
+	if !continuation.ValidJSON(in.Request) || len(in.Next) > 0 && !continuation.ValidJSON(in.Next) {
+		return comparison{Reason: "unsupported"}
 	}
 	full, why := continuation.Parse(out.Effective, profile)
 	if why != "" {
@@ -173,10 +182,10 @@ func compare(in input, out report, next []byte, replay bool) comparison {
 	if !replay {
 		return comparison{Reason: "not_replayable"}
 	}
-	if len(next) == 0 {
+	if len(next.Effective) == 0 {
 		return comparison{Reason: "no_next_request"}
 	}
-	other, why := continuation.Parse(next, profile)
+	other, why := continuation.Parse(next.Effective, profile)
 	if why != "" {
 		return comparison{Reason: why}
 	}

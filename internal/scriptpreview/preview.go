@@ -190,7 +190,7 @@ func Handler(db *sql.DB, sqlite bool) http.HandlerFunc {
 				return
 			}
 		}
-		out.Continuation = compare(in, out, next.Effective, replay)
+		out.Continuation = compare(in, out, next, replay)
 		consolehttp.Write(w, 200, out)
 	}
 }

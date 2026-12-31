@@ -252,6 +252,11 @@ func checkTurns(t *testing.T, s *relay.Service, url string, p *continuationPeer,
 			t.Fatalf("turn %d: headers=%v body=%s", i+1, h, body)
 		}
 	}
+	checkTurnSettlements(t, s, p)
+}
+
+func checkTurnSettlements(t *testing.T, s *relay.Service, p *continuationPeer) {
+	t.Helper()
 	p.counts(t, 1, 3, 0)
 	s.Wait()
 	check(t, s.Drain(t.Context()))
@@ -460,6 +465,13 @@ func TestContinuationRecheckDuringUpgrade(t *testing.T) {
 		})
 	}
 }
+
+const continuationReplaceScript = `
+ INSERT INTO transform_scripts(id,name,sdk_version,source,updated_at) VALUES(ag_md5_uuid('js'),'mock',1,'draft',ag_now());
+ INSERT INTO transform_script_versions(script_id,version,sdk_version,source,hooks,config_schema,digest,published_by,published_at)
+ SELECT ag_md5_uuid('js'),1,1,'transform({replace:{"old.example":"new.site"}})','["replace"]','{}','sample',id,ag_now() FROM users WHERE email='relay@example.test';
+ UPDATE transform_scripts SET active_version=1;
+ INSERT INTO capability_scripts SELECT id,0,ag_md5_uuid('js'),1,'{}' FROM channel_capabilities;`
 
 func TestContinuationChatScriptChangesHistory(t *testing.T) {
 	p := &continuationPeer{handle: func(turn int, b []byte) []string {

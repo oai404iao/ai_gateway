@@ -86,7 +86,7 @@ func (r *reader) value() (any, bool) {
 		_, err = r.ReadToken()
 		return m, err == nil
 	case '[':
-		var a []any
+		a := []any{}
 		for r.PeekKind() != ']' {
 			v, ok := r.value()
 			if !ok {

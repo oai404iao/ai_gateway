@@ -15,6 +15,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/billing"
 	"github.com/oai404iao/ai_gateway/internal/body"
 	"github.com/oai404iao/ai_gateway/internal/clientinfo"
+	"github.com/oai404iao/ai_gateway/internal/continuation"
 	"github.com/oai404iao/ai_gateway/internal/diagnostics"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
 	"github.com/oai404iao/ai_gateway/internal/policy"
@@ -88,6 +89,7 @@ func (s *Service) authenticate(r *http.Request) (*routing.Snapshot, *routing.Key
 type inbound struct {
 	policy.Request
 	received         []byte
+	profile          continuation.Profile
 	client           clientinfo.Info
 	headers          http.Header
 	declaredTrailers []string

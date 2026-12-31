@@ -3,12 +3,13 @@ package continuation
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"slices"
 )
 
 type toolEcho struct{ id, name, args Digest }
 
-type chatStream struct {
+type convertedStream struct {
 	expectedText  Digest
 	expectedCalls []toolEcho
 	text          fragment
@@ -31,9 +32,18 @@ func only(m object, keys ...string) bool {
 	return true
 }
 
-// Chat can carry one assistant text followed by ordered function calls. Derive
+// Match URP's re-encoding of object-valued arguments without rounding numbers.
+func objectArguments(args object) (string, bool) {
+	if args == nil {
+		return "", false
+	}
+	b, err := json.Marshal(args)
+	return string(b), err == nil
+}
+
+// Prove one assistant text followed by ordered function calls. Derive
 // the exact Responses input URP will encode, not just a hash of visible text.
-func (r *Recorder) projectChat(list []any) Reason {
+func (r *Recorder) projectConverted(list []any) Reason {
 	d := initial
 	for i, v := range list {
 		item := v.(object)
@@ -56,15 +66,27 @@ func (r *Recorder) projectChat(list []any) Reason {
 					return unproven
 				}
 			}
-			r.chat.expectedText = sha256.Sum256([]byte(s))
+			r.converted.expectedText = sha256.Sum256([]byte(s))
 			d = d.add(strict(object{"type": "message", "role": "assistant", "content": []any{object{"type": "output_text", "text": s}}}))
 		case "function_call":
 			if !only(item, "type", "id", "status", "name", "call_id", "arguments") {
 				return unproven
 			}
 			arg := text(item, "arguments")
+			delivered := arg
+			if r.proof.Profile == Gemini || r.proof.Profile == Messages {
+				var ok bool
+				arg, ok = objectArguments(decode([]byte(arg)))
+				if !ok {
+					return unproven
+				}
+				// Messages delivers raw partial_json but replays an input object.
+				if r.proof.Profile == Gemini {
+					delivered = arg
+				}
+			}
 			o := r.raw.items[i]
-			r.chat.expectedCalls = append(r.chat.expectedCalls, toolEcho{o.call, o.name, sha256.Sum256([]byte(arg))})
+			r.converted.expectedCalls = append(r.converted.expectedCalls, toolEcho{o.call, o.name, sha256.Sum256([]byte(delivered))})
 			d = d.add(strict(object{"type": "function_call", "name": item["name"], "call_id": item["call_id"], "arguments": arg}))
 		default:
 			return unproven
@@ -75,7 +97,7 @@ func (r *Recorder) projectChat(list []any) Reason {
 }
 
 func (r *Recorder) consumeChat(data []byte) bool {
-	c := &r.chat
+	c := &r.converted
 	if c.ended {
 		return false
 	}
@@ -143,7 +165,7 @@ func (r *Recorder) consumeChat(data []byte) bool {
 	return true
 }
 
-func (c *chatStream) matches() bool {
+func (c *convertedStream) matches(profile Profile) bool {
 	var actual Digest
 	if c.text.delta != nil {
 		actual = Digest(c.text.delta.Sum(nil))
@@ -156,6 +178,12 @@ func (c *chatStream) matches() bool {
 		if call == nil || call.args.delta == nil || call.id != want.id || call.name != want.name || Digest(call.args.delta.Sum(nil)) != want.args {
 			return false
 		}
+	}
+	if profile == Gemini {
+		return c.finish == "STOP"
+	}
+	if profile == Messages {
+		return c.ended && (len(c.calls) > 0 && c.finish == "tool_use" || len(c.calls) == 0 && c.finish == "end_turn")
 	}
 	return len(c.calls) > 0 && c.finish == "tool_calls" || len(c.calls) == 0 && c.finish == "stop"
 }

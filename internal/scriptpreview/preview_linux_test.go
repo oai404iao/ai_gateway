@@ -188,3 +188,59 @@ func TestPreviewChatToolReplay(t *testing.T) {
 		t.Fatalf("rewritten history: %+v", got)
 	}
 }
+
+func TestPreviewGeminiReplay(t *testing.T) {
+	h := fixture(t)
+	const item = `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hello"}]}`
+	const events = `[{"type":"response.metadata","response_id":"r1"},
+	{"type":"responsesapi.websocket_timing"},
+	{"type":"response.created","response":{"id":"r1"}},
+	{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"he"},
+	{"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"llo"},
+	{"type":"response.output_item.done","output_index":0,"item":` + item + `},
+	{"type":"response.completed","response":{"id":"r1","status":"completed","output":[` + item + `]}}]`
+	const first = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}`
+	const next = first + `,{"role":"model","parts":[{"text":"hello"}]},{"role":"user","parts":[{"text":"next"}]}]}`
+	in := map[string]any{"capability_id": capabilityID, "operation": "gemini_generate_content", "upstream_model": "wire", "sdk_version": 1, "position": 0, "stream": true,
+		"source": `transform({text(chunk){return chunk}})`, "events": json.RawMessage(events),
+		"request": json.RawMessage(first + `]}`), "next_request": json.RawMessage(next)}
+	out := run(t, h, in)
+	if out.Delivery.Text != "hello" || !out.Continuation.Matched || out.Continuation.Skipped != 2 || string(out.Continuation.Suffix) != `[{"content":[{"text":"next","type":"input_text"}],"role":"user","type":"message"}]` {
+		t.Fatalf("delivery=%s proof=%+v suffix=%s", out.Delivery.Events, out.Continuation, out.Continuation.Suffix)
+	}
+	in["next_request"] = json.RawMessage(strings.Replace(next, `"hello"`, `"different"`, 1))
+	if got := run(t, h, in).Continuation; got.Matched || got.Reason != "echo_changed" {
+		t.Fatalf("edited reply: %+v", got)
+	}
+	in["next_request"] = json.RawMessage(next)
+	in["events"] = json.RawMessage(strings.Replace(events, `"response_id":"r1"`, `"response_id":"other"`, 1))
+	if got := run(t, h, in).Continuation; got.Matched || got.Reason != "response_conflict" {
+		t.Fatalf("conflicting control frame: %+v", got)
+	}
+	in["events"] = json.RawMessage(strings.Replace(events, "response.metadata", "response.unknown", 1))
+	if b := post(t, h, in, 422); !bytes.Contains(b, []byte(`"path":"/type/response.unknown"`)) {
+		t.Fatal(string(b))
+	}
+}
+
+func TestPreviewGeminiToolReplay(t *testing.T) {
+	h := fixture(t)
+	const call = `{"type":"function_call","call_id":"c","name":"f","arguments":"{ \"n\": 1 }"}`
+	const events = `[{"type":"response.created","response":{"id":"r1"}},
+	{"type":"response.output_item.done","output_index":0,"item":` + call + `},
+	{"type":"response.completed","response":{"id":"r1","output":[` + call + `]}}]`
+	const first = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}`
+	const next = first + `,{"role":"model","parts":[{"functionCall":{"id":"c","name":"f","args":{"n":1}}}]},
+	{"role":"user","parts":[{"functionResponse":{"id":"c","name":"f","response":{"ok":true}}}]}]}`
+	in := map[string]any{"capability_id": capabilityID, "operation": "gemini_generate_content", "upstream_model": "wire", "sdk_version": 1, "position": 0, "stream": true,
+		"source": `transform({text(chunk){return chunk}})`, "events": json.RawMessage(events),
+		"request": json.RawMessage(first + `]}`), "next_request": json.RawMessage(next)}
+	got := run(t, h, in).Continuation
+	if !got.Matched || string(got.Suffix) != `[{"call_id":"c","output":"{\"ok\":true}","type":"function_call_output"}]` {
+		t.Fatalf("proof=%+v suffix=%s", got, got.Suffix)
+	}
+	in["next_request"] = json.RawMessage(strings.ReplaceAll(next, `"id":"c",`, ""))
+	if got := run(t, h, in).Continuation; got.Matched || got.Reason != "synthetic_call_id" {
+		t.Fatalf("synthetic call ID: %+v", got)
+	}
+}

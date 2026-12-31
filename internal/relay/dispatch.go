@@ -141,7 +141,8 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 	if provider.UsesSessionSeed(p, in.Client) {
 		in.SessionSeed = new(scope.Seed(uuid.MustParse(c.Channel)))
 	}
-	if _, err := q.pipeline().Prepare(ctx, p, &in); err != nil {
+	losses, err := q.pipeline().Prepare(ctx, p, &in)
+	if err != nil {
 		return nil, preparationError(err, invalid)
 	}
 	if q.in.edit == nil {
@@ -190,7 +191,7 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		}
 		return nil, provider.ErrUnavailable
 	}
-	req, err := s.prepareContinuation(ctx, q, p, in)
+	req, err := s.prepareContinuation(ctx, q, p, in, losses)
 	if err != nil {
 		return nil, err
 	}
