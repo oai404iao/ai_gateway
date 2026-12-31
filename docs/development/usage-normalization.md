@@ -50,9 +50,16 @@ HTTP 按上游响应流增量观察。WS 按消息区分身份、控制信号和
 
 ## 包含与拆分
 
-OpenAI 通用解析保留输入总量，不再加一次缓存命中数。
-DeepSeek 的 `prompt_cache_hit_tokens` 优先于标准嵌套缓存明细；
-`prompt_cache_miss_tokens` 不额外累加到 `prompt_tokens`。
+OpenAI 通用解析保留输入总量，不再加一次缓存命中数。Chat 按 `prompt_tokens` 和 `completion_tokens` 记录总输入和总输出。缓存命中优先读 `prompt_cache_hit_tokens`，其次读 `prompt_tokens_details.cached_tokens`。两者都缺省时，计量按零命中处理，不从未命中数反推。
+
+上游提供的 `prompt_cache_miss_tokens` 不能超过 `prompt_tokens`。如果还提供了命中数，网关采用的命中数与未命中数之和必须等于 `prompt_tokens`。总量完整但缓存明细违反上述条件时，网关仍交付响应，将用量标为 `partial`，不按这份用量计价。
+
+转给 Messages 客户端时，网关可以用总输入减去未命中数来展示缺省的命中数。若上述缓存明细矛盾，转换后的用量会省略 `input_tokens` 和 `cache_read_input_tokens`。这些展示值不参与计价。
+
+[DeepSeek Chat](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/) 的 `reasoning_tokens` 和 `safety_tokens` 是输出明细，[联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools/)的 `server_tool_use` 是调用次数，都不另加到总量。正常 SSE 的用量与 `finish_reason` 同帧，观测器也接受 OpenAI 风格的 `choices:[]` 汇总。多份最终汇总以后到的为准，不累加。以上 Chat 语义核对于 2026-12-31。
+
+HTTP `200` 中的 `error`、Chat 的 `finish_reason: aborted` 或 `insufficient_system_resource` 都表示生成失败。即使观测到最终用量，或随后收到 `[DONE]`，也不会改判为成功。
+
 Anthropic 通用解析则使用 checked arithmetic：
 
 ```text
@@ -64,7 +71,6 @@ Anthropic 通用解析则使用 checked arithmetic：
 因此开头的两个示例得到相同规范计数，不会遗漏或重复计算缓存部分。
 上述供应商语义见：
 [OpenAI 缓存](https://developers.openai.com/api/docs/guides/prompt-caching)、
-[DeepSeek usage](https://api-docs.deepseek.com/api/create-chat-completion/)、
 [Anthropic 缓存](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)。
 
 Anthropic SSE 的初始输入/缓存计数与后续累计输出计数，由通用观测器按尝试合并；
@@ -99,7 +105,7 @@ WS 每条消息只观察一次。Codex 观测器报告 Codex 终态与中断语�
 
 普通输入、缓存读取和缓存写入分别按各自的完整单价计费。计费公式、金额未知与策略零费用的区别见[终态和金额](independent-metering.md#终态和金额)。
 
-Codex 的 HTTP Responses 使用 SSE。General 支持原生 Anthropic 和 Gemini 路由，不做跨格式协议桥接。
+Codex 的 HTTP Responses 使用 SSE。使用[跨协议路由](../user/cross-protocol-and-scripts.md#显式跨协议路由)时，观测器按实际的上游协议计量，不读取转换后交付给客户端的用量。
 
 ## 验证
 

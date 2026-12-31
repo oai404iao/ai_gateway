@@ -2,9 +2,9 @@
 
 > 类型：公共请求策略与外部协议参考。
 >
-> 最近核对：2026-11-20。
+> 最近核对：Chat Completions、Responses HTTP 和 Messages 的 DeepSeek 扩展 2026-12-31，其他字段 2026-11-20。
 >
-> 权威来源：[openai-node 请求类型](https://github.com/openai/openai-node/tree/854892a0580980449ce1ed04aa5e3831d3330383)、[Codex 请求构造](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/core/src/client.rs)、[DeepSeek Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode)、[百炼深度思考](https://help.aliyun.com/zh/model-studio/deep-thinking)。
+> 权威来源：[DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)、[DeepSeek 三种协议示例](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/)、[openai-node 请求类型](https://github.com/openai/openai-node/tree/854892a0580980449ce1ed04aa5e3831d3330383)、[Codex 请求构造](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/core/src/client.rs)、[百炼深度思考](https://help.aliyun.com/zh/model-studio/deep-thinking)。
 
 要判断某个字段是否会到达上游，先在[机器契约](request-allowlists.json)查 `client_headers` 或操作的 `client_body`，再看模型 `service_tiers` 校验、管理员变换和所选供应商。`allow` 表示网关接收这个字段，其嵌套结构和模型支持范围仍取决于供应商或上游。
 
@@ -30,6 +30,10 @@
 | `reject` | 直接返回 `400 request_body_field_unsupported`。 |
 | 未列出 | 删除后继续。WebSocket 的字段表只适用于 create；`response.interrupt` 另有严格帧格式。 |
 
+[Chat Completions](chat-completions.md)、Responses HTTP 和 Messages 入口都保留顶层 `safety_check` 和 `title`。原生路由仍受供应商出站策略约束。无法保留这些设置的[跨协议候选](../user/cross-protocol-and-scripts.md#chat-与其他协议互转)会被跳过。
+
+Chat 还允许顶层 `user_id`，它与 `user` 不互相替换。`reasoning_content`、`server_tool_calls` 和 `prefix` 属于 `messages` 中的 `assistant` 消息，写到顶层会被删除。
+
 Responses HTTP 和 WS 忽略客户端的 `request_country` 与 `access_programs`。`max_output_tokens` 可通过公共入口，但 Codex Responses 的出站策略会删除它。独立 Search 的 `literature_search_query` 属于 `commands` 内部，不是顶层字段。数据类型见 [Search](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/codex-api/src/search.rs) 和 [Images](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/codex-api/src/images.rs)。
 
 Gemini 在 URL 路径中替换模型别名，其他接口改写 `model`。各阶段都无需修改时，保留原始请求字节；改写 body 时会清理对应的摘要、ETag 等失效元数据。
@@ -46,7 +50,7 @@ Gemini 在 URL 路径中替换模型别名，其他接口改写 `model`。各阶
 ## Anthropic Messages (`POST /v1/messages`)
 
 - Allowed headers (in addition to common headers): `anthropic-beta`, `anthropic-user-profile-id`, `anthropic-version`, `anthropic-workspace-id`, `x-stainless-*` (prefix). `x-api-key` is authenticated at the gateway edge and stripped before forwarding.
-- Allowed body fields: `cache_control`, `container`, `context_management`, `diagnostics`, `inference_geo`, `max_tokens`, `mcp_servers`, `messages`, `metadata`, `model`, `output_config`, `service_tier`, `speed`, `stop_sequences`, `stream`, `system`, `temperature`, `thinking`, `tool_choice`, `tools`, `top_k`, `top_p`.
+- Allowed body fields: `cache_control`, `container`, `context_management`, `diagnostics`, `inference_geo`, `max_tokens`, `mcp_servers`, `messages`, `metadata`, `model`, `output_config`, `safety_check`, `service_tier`, `speed`, `stop_sequences`, `stream`, `system`, `temperature`, `thinking`, `title`, `tool_choice`, `tools`, `top_k`, `top_p`.
 
 ## Gemini GenerateContent (`POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `/v1/models/{model}:...`)
 

@@ -19,17 +19,48 @@
 
 请求日志记录入站 `api_operation`、实际 `target_operation` 和派发方式 `dispatch`。
 
+### Chat 与其他协议互转
+
+从 [Chat](../reference/chat-completions.md) 转出时，`thinking.type` 优先于 `reasoning_effort`。两项都没设就沿用目标默认值。显式开启却没给强度，或开启同时指定 `none`，网关按 `high` 转换，在预览的 `losses` 中说明。显式关闭则覆盖强度。
+
+| 协议 | 思考控制 | 与 `reasoning_content` 对应的明文 | 输出上限 |
+| --- | --- | --- | --- |
+| 普通 Responses | `reasoning.effort`，`none` 关闭 | `reasoning` 项的 `content[]` 中的 `reasoning_text` | `max_output_tokens` |
+| Messages | 开启用 `thinking.type: adaptive` 和 `output_config.effort`，关闭用 `disabled` | `thinking` 块 | `max_tokens`，必填 |
+| Gemini | `thinkingConfig.thinkingLevel`，关闭用 `thinkingConfig.thinkingBudget: 0` | `thought:true` 的文本块 | `maxOutputTokens` |
+
+Chat 接受 `max_tokens` 或 `max_completion_tokens`，转换时只填一个。转入 Chat 时，输出上限写入 `max_tokens`。QuickJS `request` 通过 `max_output_tokens` 读写上限，已有非空别名时沿用。`wire` 可以同值改名，不能删除、改值或同时写两个上限。脚本可以调节已开启的思考强度，不能在转换后反转开关。
+
+跨协议只支持单个候选输出。Chat 的 `response_format.type: json_object` 对应 Responses 的 `text.format.type: json_object` 和 Gemini 的 `responseMimeType: application/json`，不能转到 Messages。OpenAI 的 `json_schema` 可在 Chat 和 Responses 间转换，使用前仍需确认目标模型支持。
+
+Gemini 的 `thinkingConfig`、`maxOutputTokens` 和 `responseMimeType` 都写在 `generationConfig` 下。Chat 开启 `max` 档思考时，网关跳过 Gemini 候选，不自动降档。
+
+转换 JSON、SSE 和历史时，网关把明文思考、正文、客户端函数调用分开处理。回填并行调用时，Responses 用 `call_id` 而非条目 `id`；Messages 把同轮 `tool_result` 放在紧随其后的一条 `user` 消息中。示例见 [Chat 函数回填](../reference/chat-completions.md#客户端函数)。
+
+Chat 上游在 HTTP `200` 中返回 `aborted`、`insufficient_system_resource` 或顶层 `error` 时，Responses 客户端收到 `status:"failed"` 或 `response.failed` 事件，Messages 和 Gemini 客户端收到错误。反向转换时，Responses 生成失败会转为 Chat `error`，保留已知用量，不补成功的 `[DONE]`。
+
+用户输入和工具结果可带图片。Chat 的 `image_url` 和内联图片 `file_data` 可转为 Responses `input_image`、Messages `image` 或 Gemini `inlineData` / `fileData`。指定非 `auto` 的 `detail` 或在 `system` 中放图时，只有 Responses 候选能保留。工具结果转到 Gemini 时，文字须在图片之前。网关不根据 `file_id` 猜测文件类型，也不会代为上传。
+
+以下请求应保留原生候选，避免所有候选都因 `unsupported_conversion` 被跳过：
+
+- Chat、Responses HTTP 或 Messages 请求指定了 `safety_check` 或 `title`，或 Chat 请求指定了 `user_id`。这些字段为 `null` 时按未指定处理。
+- Chat 请求含 `latest_reminder`、`prefix`、文件 ID 或联网工具，或历史 `assistant` 带 `server_tool_calls` 或非空 `annotations`。网关不会把服务端工具改成客户端函数或另一家的搜索服务。
+- 转入 Chat 的历史含非空思考摘要、密文或签名，或请求指定了 Chat 无法表达的思考预算。网关不从摘要还原原文，也不生成签名。
+
+转入 Chat 时，网关把 Responses 的 `user` 和 Messages 的 `metadata.user_id` 当作归因信息，不转发，也不映射为 Chat 的 `user_id`。预览的 `losses` 会标出 `/user` 或 `/metadata`。这些字段不能保证跨供应商的用户隔离。
+
 ### Messages 转 Codex Responses
 
-网关在转换流式请求时剔除 `max_tokens`，预览的 `losses` 会列出 `/max_tokens`。字段缺省、为 `null` 或被 `request` 脚本删除时也能转换。网关不会因该字段拒绝请求、改选其他候选或阻止增量续接。
+转入 Codex Responses 的请求必须开启流式输出。来源为 Messages 时，网关剔除 `max_tokens`，预览的 `losses` 会列出 `/max_tokens`。字段缺省、为 `null` 或被 `request` 脚本删除时也能转换。网关不会因该字段拒绝请求、改选其他候选或阻止增量续接。
 
-Messages 转普通 Responses 仍需提供 `max_tokens`，网关将其映射为 `max_output_tokens`。Chat 带 `max_tokens` 或 `max_completion_tokens` 时不能转到 Codex。Messages 中的思考与签名历史、`is_error: true` 的工具结果以及 `temperature`、`top_p` 也不能转到 Codex。
+Messages 转普通 Responses 仍需提供 `max_tokens`，网关将其映射为 `max_output_tokens`。Chat 带 `max_tokens`、`max_completion_tokens` 或 `reasoning_content` 历史时不能转到 Codex。Messages 中的思考与签名历史、`is_error: true` 的工具结果以及 `temperature`、`top_p` 也不能转到 Codex。
 
 ### Gemini 函数调用与回填
 
 - 在 `tools[].functionDeclarations` 中用 `parameters` 或 `parametersJsonSchema` 声明参数，二者不能同时使用。转换 `parameters` 时不支持 `propertyOrdering`。
 - `toolConfig.functionCallingConfig.mode` 支持 `AUTO`、`ANY` 和 `NONE`。要指定函数，用 `ANY` 并在 `allowedFunctionNames` 中填一个名称。转入 Gemini 时，网关无法保留禁用并行调用的设置。
 - `model` 返回 `functionCall` 后，下一条 `user` 消息要用 `functionResponse` 逐一回填，保留函数名和 `id`。若调用和结果都没有 `id`，网关按同轮顺序和名称配对，生成本地 ID，并在预览的 `losses` 中标明对应字段。这类请求只走全量 HTTP 转发。
+- Gemini 图文工具结果转入 Chat 时，若 `functionResponse.response` 为 `{"output":"ok"}`，Chat 收到文本 `ok` 和图片。预览的 `losses` 会标出 `response.output`，提示原对象已转成文本。
 
 ### 跨协议请求示例
 
@@ -149,5 +180,7 @@ transform({
 ### 哪些响应能供下一轮续接
 
 历史失配只影响本次发送。全量 WebSocket 请求正常完成后，若网关能核对上游输出与实际交付内容，仍可为下一轮保留新的续接点。
+
+Chat 转 Codex 时，如果上游 Responses 返回 `reasoning` 项，网关即使向客户端交付了明文思考，也不为本轮响应保留续接点。
 
 如果 `replace` 或 `text` 改写了交付正文，或 `text` 抛出异常、返回非字符串导致网关回退到原文，本轮响应不留续接点。这不会改变已经发出的请求。

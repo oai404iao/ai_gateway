@@ -14,7 +14,13 @@
 
 ## 限定允许的目标地址
 
-通用接入和凭证的 Base URL 都要保留服务商自定义的路径前缀，去掉网关自动追加的操作路径。例如，Chat Completions 接口为 `https://example.com/tenant/v1/chat/completions` 时，两处都填写 `https://example.com/tenant`，否则可能重复拼接 `/v1`。
+通用接入和凭证的 Base URL 通常填写服务商的地址和自定义路径前缀。例如，Chat Completions 接口为 `https://example.com/tenant/v1/chat/completions` 时，两处都填写 `https://example.com/tenant`，由网关追加 `/v1/chat/completions`。
+
+如果 `general` 的目标操作是 `chat_completion`，也可以在两处填写以 `/chat/completions` 结尾的完整端点。原生 Chat、转入 Chat 的请求和 Chat 探测都直接使用该路径。
+
+[DeepSeek Chat](../reference/chat-completions.md#deepseek-原生请求) 的常规端点是 `https://api.deepseek.com/chat/completions`。接入 Beta 时，两处都填写 `https://api.deepseek.com/beta/chat/completions`。只填到 `/beta` 会发往 `/beta/v1/chat/completions`。`prefix` 和 `strict` 不会自动切换端点。Chat 客户端仍请求网关的 `/v1/chat/completions`。
+
+建议为完整端点单独建接入。其他操作和模型发现仍会在 Base URL 后追加各自路径。
 
 凭证范围按**完整 Base URL** 匹配，不是域名、子域或路径前缀白名单。仅允许 HTTP/HTTPS；协议、主机大小写、默认端口以及末尾 `/` 规范化后比较。路径大小写、内部重复 `/` 和非默认端口仍有区别。地址不能含用户信息、query、fragment、空白、控制字符或反斜杠。
 

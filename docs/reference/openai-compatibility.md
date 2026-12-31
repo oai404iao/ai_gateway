@@ -39,11 +39,11 @@ API key:  <gateway-api-key>
 model:    <configured-client-model>
 ```
 
-使用已获授权的客户端模型名，从 [Chat](chat-completions.md#最小请求)或 [Responses](responses.md#最小请求)的最小请求开始。模型列表中出现某个名字，表示该 Key 能使用至少一条路由；Chat、Responses HTTP、Responses WebSocket、搜索和两种 Images 操作要分别配置。网关不在这些格式间转换请求。
+使用已获授权的客户端模型名，从 [Chat](chat-completions.md#最小请求)或 [Responses](responses.md#最小请求)的最小请求开始。模型列表中出现某个名字，表示该 Key 能使用至少一条路由；Chat、Responses HTTP、Responses WebSocket、搜索和两种 Images 操作要分别配置。网关默认按同一协议转发。Chat、Responses HTTP、Messages 和 Gemini 可配置[显式跨协议路由](../user/cross-protocol-and-scripts.md#显式跨协议路由)。
 
 ## 请求兼容策略
 
-JSON 顶层须为对象；`model` 须为非空字符串且最多 300 字符，提供 `stream` 时须为布尔值。网关按[公共字段与 Header 策略](request-allowlists.md)过滤请求，只在需要删字段、改模型或应用变换时改写请求体。目标上游决定工具、reasoning 等嵌套参数是否可用。Codex 的[供应商出站策略](codex-oauth-connect.md)可进一步限制字段。
+JSON 顶层须为对象；`model` 须为非空字符串且最多 300 字符。`stream` 使用布尔值，Chat 也接受 `null`，按非流式处理。网关按[公共字段与 Header 策略](request-allowlists.md)过滤请求，只在需要删字段、改模型、转换协议或应用变换时改写请求体。目标上游决定工具、reasoning 等嵌套参数是否可用。Codex 的[供应商出站策略](codex-oauth-connect.md)可进一步限制字段。
 
 ## 响应兼容策略
 
@@ -61,6 +61,7 @@ JSON 顶层须为对象；`model` 须为非空字符串且最多 300 字符，�
 | `400` | `invalid_session_id` | 会话 ID 非法或等价来源冲突 |
 | `400` | `session_id_required` | 需要[真实会话 ID](../user/session-routing.md#核对客户端和会话来源) |
 | `400` | `unsupported_service_tier` | 请求的 `service_tier` 不在模型启用的 `service_tiers` 范围内 |
+| `400` | `unsupported_conversion` | 没有可保留请求约束的候选，检查[跨协议路由](../user/cross-protocol-and-scripts.md#显式跨协议路由)和 `error.param` 指向的字段 |
 | `400` | `request_content_encoding_invalid` | 客户端声明的压缩请求体无法正确解码 |
 | `400` | `request_body_field_unsupported` | 公共策略显式标为 `reject` 的顶层字段 |
 | `400` | `request_body_field_value_unsupported` | ignore 字段不是可删除的等价值 |
