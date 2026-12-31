@@ -16,6 +16,8 @@ type record struct {
 	At               time.Time       `json:"captured_at"`
 	Trigger          string          `json:"trigger_kind"`
 	Operation        string          `json:"api_operation"`
+	TargetOperation  string          `json:"target_operation,omitempty"`
+	Dispatch         string          `json:"dispatch,omitempty"`
 	Protocol         string          `json:"request_protocol"`
 	Outcome          string          `json:"outcome"`
 	Client           string          `json:"client_model"`
@@ -74,7 +76,7 @@ func (c *Capture) project(e ledger.Event, request []byte, f upstream.Facts, life
 	if trigger == "" && life == nil {
 		return record{}, false
 	}
-	v := record{ID: e.ID, At: time.Now().UTC(), Trigger: trigger, Operation: e.Operation, Protocol: e.Protocol, Outcome: e.Outcome, Client: e.ClientModel, Model: e.UpstreamModel, Encoding: "utf8", Lifecycle: life}
+	v := record{ID: e.ID, At: time.Now().UTC(), Trigger: trigger, Operation: e.Operation, TargetOperation: e.TargetOperation, Dispatch: e.Dispatch, Protocol: e.Protocol, Outcome: e.Outcome, Client: e.ClientModel, Model: e.UpstreamModel, Encoding: "utf8", Lifecycle: life}
 	if trigger == "" {
 		v.Trigger = "lifecycle"
 		v.Headers = [][2]string{}

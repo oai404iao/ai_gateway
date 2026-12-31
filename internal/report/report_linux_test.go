@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,31 @@ func TestReportsPostgres(t *testing.T) {
 	checkReports(t, testutil.Postgres(t), false)
 }
 
+func TestChannelStatusUsesTargetOperation(t *testing.T) {
+	db, dsn := testutil.ParityDB(t, "https://example.test/v1", "chat_completion")
+	sqlite := strings.HasPrefix(dsn, "sqlite:")
+	now := "now()"
+	if sqlite {
+		now = "ag_now()"
+	}
+	if _, err := db.Exec(`UPDATE channel_capabilities SET status_statistics_enabled=TRUE,updated_at=` + now + ` WHERE operation='responses'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO request_logs(id,user_id,api_key_id,channel_id,channel_group_id,started_at,completed_at,api_format,client_model,api_operation,target_operation,outcome)
+ SELECT $1,k.user_id,k.id,c.id,ch.group_id,$2,$2,'open_ai_chat_completions','upstream-alias','chat_completion','responses','succeeded'
+ FROM channel_capabilities c JOIN upstream_channels ch ON ch.id=c.channel_id CROSS JOIN api_keys k WHERE c.operation='responses' AND k.name='parity'`, uuid.NewString(), stamp(time.Now().UTC())); err != nil {
+		t.Fatal(err)
+	}
+	result, err := (service{db, sqlite}).status(query{Request: httptest.NewRequest("GET", "/", nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	models := result.(object)["models"].([]object)
+	if len(models) != 1 || models[0]["api_format"] != "open_ai_responses" || models[0]["request_count"] != int64(1) {
+		t.Fatal(models)
+	}
+}
+
 func checkReports(t *testing.T, db *sql.DB, sqlite bool) {
 	id, key := uuid.NewString(), uuid.NewString()
 	now := time.Now().UTC().Add(-time.Minute)
@@ -34,7 +60,7 @@ func checkReports(t *testing.T, db *sql.DB, sqlite bool) {
 	if _, err := db.Exec(`INSERT INTO api_keys(id,user_id,name,secret_value,status) VALUES($1,$2,'key',$3,'active')`, key, id, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	e := ledger.Event{UserID: id, APIKeyID: key, Operation: "responses", Outcome: "failed", ClientModel: "model", StartedAt: now, CompletedAt: now, StatusCode: 503}
+	e := ledger.Event{UserID: id, APIKeyID: key, Operation: "chat_completion", TargetOperation: "responses", Dispatch: "ws_full", Outcome: "failed", ClientModel: "model", StartedAt: now, CompletedAt: now, StatusCode: 503}
 	e.UpstreamOutcome, e.DeliveryOutcome, e.UsageState, e.UpstreamStatusCode = "failed", "delivered", "missing", 503
 	e.ProviderKind, e.AllowExtraCredits, e.ExpectedFundingSource = "codex", new(true), "extra_credits"
 	var pipeline ledger.Pipeline
@@ -89,6 +115,9 @@ func checkReports(t *testing.T, db *sql.DB, sqlite bool) {
 	get("request-logs?model=", 422)
 	get("request-logs?started_after=2026-01-01T00:00:00Z&started_before=2025-01-01T00:00:00Z", 422)
 	log := get("request-logs/"+e.ID, 200)
+	if log["api_operation"] != "chat_completion" || log["target_operation"] != "responses" || log["dispatch"] != "ws_full" {
+		t.Fatal(log)
+	}
 	if log["upstream_outcome"] != "failed" || log["delivery_outcome"] != "delivered" || log["usage_state"] != "missing" || log["upstream_status_code"] != float64(503) {
 		t.Fatal(log)
 	}

@@ -18,7 +18,7 @@ const listLogs = `SELECT
  CAST(l.id AS TEXT) AS id,l.started_at,l.completed_at,
  CAST(l.user_id AS TEXT) AS user_id,u.display_name AS user_name,
  CAST(l.api_key_id AS TEXT) AS api_key_id,l.request_source,l.client_kind,l.session_source,l.session_id,
- CAST(l.api_format AS TEXT) AS api_format,l.api_operation,l.request_protocol,l.client_model,l.reasoning_effort,l.requested_service_tier,l.service_tier,l.upstream_model,l.response_model,
+ CAST(l.api_format AS TEXT) AS api_format,l.api_operation,l.target_operation,l.dispatch,l.request_protocol,l.client_model,l.reasoning_effort,l.requested_service_tier,l.service_tier,l.upstream_model,l.response_model,
  CAST(l.upstream_credential_id AS TEXT) AS upstream_credential_id,l.provider_kind,l.allow_extra_credits,
  l.expected_funding_source,l.actual_funding_source,l.credits_cost,l.credits_unit,
  CAST(l.model_rule_id AS TEXT) AS model_rule_id,

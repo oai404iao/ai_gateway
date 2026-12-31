@@ -28,6 +28,7 @@ type Handler struct {
 	cancel     context.CancelFunc
 	mu         sync.Mutex
 	idle       []*upstream
+	bridges    bridgePool
 	claims     map[*upstream]*claim
 	stats      Stats
 	generation uint64
@@ -290,7 +291,13 @@ func (h *Handler) resume(c *claim) *upstream {
 // Undo an unused checkout without renewing its deadline or displacing a newer turn.
 func (h *Handler) restore(u *upstream, c *claim) bool {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	var old *bridgeSocket
+	defer func() {
+		h.mu.Unlock()
+		if old != nil {
+			old.close()
+		}
+	}()
 	if h.claims[u] != c || c.ambiguous || len(h.idle) >= h.config.MaxIdle {
 		return false
 	}
@@ -302,6 +309,7 @@ func (h *Handler) restore(u *upstream, c *claim) bool {
 		return false
 	}
 	h.stats.Leased--
+	old = h.evictBridge()
 	h.idle = append(h.idle, u)
 	return true
 }
@@ -421,8 +429,12 @@ func (h *Handler) release(u *upstream) {
 		h.stats.Discarded++
 		h.forget(evicted)
 	}
+	bridge := h.evictBridge()
 	h.idle = append(h.idle, u)
 	h.mu.Unlock()
+	if bridge != nil {
+		bridge.close()
+	}
 	if evicted != nil {
 		evicted.close()
 	}
@@ -488,11 +500,15 @@ func (h *Handler) retireInvalid() func() {
 			h.forget(u)
 		}
 	}
-	if len(old) == 0 {
+	bridges := h.retireBridges()
+	if len(old) == 0 && len(bridges) == 0 {
 		return nil
 	}
 	h.stats.Discarded += uint64(len(old))
 	return func() {
+		for _, s := range bridges {
+			s.close()
+		}
 		for _, u := range old {
 			u.close()
 		}

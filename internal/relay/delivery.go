@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oai404iao/ai_gateway/internal/pipeline"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/upstream"
@@ -17,9 +18,30 @@ import (
 
 type streamWriter struct {
 	http.ResponseWriter
-	client  context.Context
-	sse     bool
-	timeout time.Duration
+	client    context.Context
+	sse       bool
+	timeout   time.Duration
+	delivered *upstream.Presentation
+}
+
+func (q *attempt) streamWriter(w http.ResponseWriter, client context.Context, sse bool) streamWriter {
+	if enc, ok := w.(*encodedResponse); ok {
+		enc.ResponseWriter = timedWriter{enc.ResponseWriter, &q.timing.FirstWrite}
+	} else {
+		w = timedWriter{w, &q.timing.FirstWrite}
+	}
+	return streamWriter{w, client, sse, q.candidate.Idle, q.delivered}
+}
+
+type jsonCommitWriter struct {
+	http.ResponseWriter
+	commit func()
+}
+
+func (w jsonCommitWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w jsonCommitWriter) Write(body []byte) (int, error) {
+	w.commit()
+	return w.ResponseWriter.Write(body)
 }
 
 func (w streamWriter) flush() error {
@@ -50,6 +72,9 @@ func (w streamWriter) Write(b []byte) (int, error) {
 	}
 	if e == nil && w.sse {
 		e = w.flush()
+		if e == nil && w.delivered != nil {
+			_, _ = w.delivered.Write(b)
+		}
 	}
 	return n, e
 }
@@ -134,30 +159,36 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		reject(w, problem(q.ev.ErrorCode))
 		return
 	}
+	convertedJSON := !sse && q.targetOperation() != q.ev.Operation
 	commit := func() {
 		for k, v := range res.Header {
 			w.Header()[k] = v
 		}
 		if sse && (media != "text/event-stream" || res.Header.Get("Content-Type") == "") {
 			w.Header().Set("Content-Type", "text/event-stream")
+		} else if convertedJSON {
+			w.Header().Set("Content-Type", "application/json")
 		}
 		q.committed = true
 		w.WriteHeader(status)
 	}
-	obs := provider.ResponseObserver(q.provider, q.ev.Operation, sse, status, q.out)
+	obs := provider.ResponseObserver(q.provider, q.targetOperation(), sse, status, q.out)
 	if q.capture != nil {
 		obs.CaptureDiagnostics()
 	}
-	if enc, ok := w.(*encodedResponse); ok {
-		enc.ResponseWriter = timedWriter{enc.ResponseWriter, &q.timing.FirstWrite}
-	} else {
-		w = timedWriter{w, &q.timing.FirstWrite}
+	if success && sse && q.bridge != nil && q.candidate.ResponsesContinuation == "observe" {
+		q.beginProof(ctx)
 	}
-	writer := streamWriter{w, r.Context(), sse, q.candidate.Idle}
+	writer := q.streamWriter(w, r.Context(), sse)
 	defer http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	var out io.Writer = writer
-	presentation := q.responsePresentation(ctx, writer, success, media)
+	presentationWriter := writer
+	if convertedJSON {
+		presentationWriter.ResponseWriter = jsonCommitWriter{writer.ResponseWriter, commit}
+	}
+	presentation := q.responsePresentation(ctx, presentationWriter, success, media)
 	if presentation != nil {
+		defer presentation.Close()
 		out = presentation
 	}
 	buf := make([]byte, 64<<10)
@@ -165,8 +196,15 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 	if success && sse {
 		deadline = time.NewTimer(100 * time.Millisecond)
 		defer deadline.Stop()
-	} else {
+	} else if !convertedJSON {
 		commit()
+	}
+	deliveryError := func(err error) {
+		q.deliveryError(r.Context(), err)
+		if !q.committed && errors.Is(err, upstream.ErrResponseTransform) {
+			q.ev.StatusCode = 502
+			writeProblem(w, q.ev.Operation, problem(q.ev.ErrorCode))
+		}
 	}
 	used := 0
 	deliver := func() bool {
@@ -174,7 +212,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 			q.ev.DeliveryOutcome = "disconnected"
 			return false
 		}
-		if !q.committed {
+		if !q.committed && !convertedJSON {
 			commit()
 			if !q.facts.ProtocolEvent {
 				rc := http.NewResponseController(w)
@@ -189,7 +227,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 			_, err := out.Write(buf[:used:used])
 			used = 0
 			if err != nil {
-				q.deliveryError(r.Context(), err)
+				deliveryError(err)
 				return false
 			}
 		}
@@ -240,7 +278,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 			stop := context.AfterFunc(r.Context(), cancel)
 			n, err = source.Read(buf)
 			stop()
-		} else if q.committed {
+		} else if q.committed || convertedJSON {
 			n, err = source.Read(buf)
 		} else {
 			offset := used
@@ -260,8 +298,11 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		}
 		chunk := buf[used : used+n]
 		consumed, facts := q.observeBodyChunk(obs, chunk, err)
+		if q.raw != nil {
+			_, _ = q.raw.Write(chunk[:consumed])
+		}
 		used += consumed
-		waitingDone := sse && q.ev.Operation == "chat_completion" && (facts.ChatFinished || facts.ChatSummary)
+		waitingDone := sse && q.targetOperation() == "chat_completion" && (facts.ChatFinished || facts.ChatSummary)
 		if waitingDone && tail == nil {
 			tailDeadline = time.Now().Add(2 * time.Second)
 			tail = time.AfterFunc(time.Until(tailDeadline), cancel)
@@ -277,7 +318,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		if !deliveryOK {
 			return
 		}
-		if !q.committed {
+		if !q.committed && !convertedJSON {
 			if q.facts.Terminal == "failed" {
 				// Preserve the upstream SSE contract, but apply rejection feedback before exposing the stream.
 				handled = s.observeFailure(r.Context(), q, status, q.facts.FailureCode(), q.upstreamHeaders)
@@ -314,10 +355,11 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		}
 	}
 	if err := writer.finish(presentation); err != nil {
-		q.deliveryError(r.Context(), err)
+		deliveryError(err)
 		return
 	}
 	q.ev.DeliveryOutcome = "delivered"
+	q.publishProof(r.Context(), presentation)
 }
 
 func (q *attempt) prepareResponseHeaders(h http.Header) error {
@@ -334,19 +376,21 @@ func (q *attempt) prepareResponseHeaders(h http.Header) error {
 
 func (q *attempt) responsePresentation(ctx context.Context, writer streamWriter, success bool, media string) *upstream.Presentation {
 	jsonLike := writer.sse || media == "application/json" || strings.HasSuffix(media, "+json")
+	plan := q.pipeline()
+	cross := plan.Options.Source != plan.Options.Target
 	strip := success && (q.ev.Operation == "responses" || q.ev.Operation == "web_search") && jsonLike
-	transform := writer.sse && q.candidate.Plan.HasEvents()
 	restore := success && q.identityMap != nil && q.ev.Operation == "responses" && jsonLike
-	if !strip && !transform && !restore {
+	if !cross && !strip && !restore && !(writer.sse && plan.DSL.HasEvents()) && !(success && jsonLike && plan.HasText()) {
 		return nil
 	}
-	presentation := upstream.NewPresentation(writer, writer.sse)
-	if transform {
-		presentation.Transform = q.candidate.Plan.SSEFrame
-		presentation.SkipStrip = q.ev.Operation == "chat_completion" || q.ev.Operation == "anthropic_messages" || q.ev.Operation == "gemini_generate_content"
-	} else if !strip {
-		presentation.SkipStrip = true
+	if plan.Options.Source == "chat_completion" && cross && writer.sse {
+		plan.Options.IncludeUsage = pipeline.IncludeUsage(q.in.Body)
 	}
+	status := q.ev.UpstreamStatusCode
+	if success {
+		status = 200
+	}
+	presentation := plan.Presentation(ctx, writer, writer.sse, status)
 	if restore {
 		presentation.PostProcess = func(payload []byte) []byte {
 			return q.identityMap.RestoreResponseJSON(ctx, payload)
@@ -356,6 +400,9 @@ func (q *attempt) responsePresentation(ctx context.Context, writer streamWriter,
 }
 
 func (q *attempt) observeBodyChunk(obs upstream.Observation, chunk []byte, err error) (int, upstream.Facts) {
+	if q.observedError {
+		return len(chunk), upstream.Facts{}
+	}
 	used := 0
 	for used < len(chunk) {
 		size := obs.PushEvent(chunk[used:])

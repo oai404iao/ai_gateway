@@ -17,6 +17,7 @@ import (
 type Event struct {
 	ID, UserID, APIKeyID                                                  string
 	Source, Format, Operation, Protocol                                   string
+	TargetOperation, Dispatch                                             string `json:"-"`
 	ClientModel, UpstreamModel, ResponseModel                             string
 	ModelRuleID, ChannelGroupID, ChannelID, ModelID, UpstreamCredentialID string
 	Outcome, ErrorCode, ErrorSummary                                      string

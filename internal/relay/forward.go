@@ -213,6 +213,9 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 			rejectUpload(p)
 			return
 		}
+		if op == "responses" || op == "chat_completion" {
+			req.in.received = b
+		}
 		in, err = policy.ParseInbound(op, b, headers, &req.in.client)
 		if err == policy.ErrTier {
 			in.Tier = "<invalid>"
@@ -255,7 +258,7 @@ func (s *Service) forward(w http.ResponseWriter, r *http.Request, op string) {
 	req.in.Request, req.in.edit, req.in.headers = in, edit, headers
 	retry, e := s.prepare(snap, req, op, r, ws.Route{}, start)
 	if e != nil {
-		reject(w, e)
+		writeProblem(w, op, e)
 		return
 	}
 	defer func() {

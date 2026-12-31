@@ -148,6 +148,40 @@ func testChannelPolicy(t *testing.T, db *sql.DB, sqlite bool) {
 	codexID := post(channels, fmt.Sprintf(`{"name":"codex","group_id":%q,"access_id":%q,"enabled":true,"credential_id":%q,"filter_client_metadata":true,"upstream_user_agent":"Codex channel"}`, group, codex, codex), "id", 201)
 	verify(get(channels+"/"+codexID), `[]`, `false`, `true`, `null`, `"Codex channel"`)
 
+	const caps = "routing/capabilities"
+	withMode := func(body, mode string) string {
+		return strings.Replace(body, `"settings":{`, `"settings":{"responses_continuation":`+mode+`,`, 1)
+	}
+	call("PUT", caps+"/"+capID, withMode(capBody, `"auto"`), get(caps+"/"+capID).Header().Get("ETag"), 422)
+	legacy := strings.Replace(capBody, id, codexID, 1)
+	for _, value := range []string{`null`, `""`, `"invalid"`, `1`} {
+		call("POST", caps, withMode(legacy, value), "", 422)
+	}
+	observe := withMode(legacy, `"observe"`)
+	capability := post(caps, observe, "id", 201)
+	detail := caps + "/" + capability
+	version := func() string { return get(detail).Header().Get("ETag") }
+	prior := version()
+	call("PUT", detail, legacy, prior, 200)
+	call("PUT", detail, withMode(legacy, `"off"`), prior, 409)
+	call("POST", caps+"/batch", fmt.Sprintf(`{"items":[{"id":%q,"updated_at":%s}],"changes":{"append_model":"new"}}`, capability, version()), "", 200)
+	for _, path := range []string{detail, caps, channels + "/" + codexID + "/workspace"} {
+		if !strings.Contains(get(path).Body.String(), `"responses_continuation":"observe"`) {
+			t.Fatal(path)
+		}
+	}
+	call("PUT", detail, withMode(legacy, `"auto"`), version(), 200)
+	codexPath := channels + "/" + codexID
+	rebound := strings.Replace(base, `"main"`, `"codex"`, 1) + `,"allowed_clients":[],"lock_session":false,"filter_client_metadata":false,"upstream_session_header":null,"upstream_user_agent":""}`
+	call("PUT", codexPath, rebound, get(codexPath).Header().Get("ETag"), 200)
+	call("PUT", detail, legacy, version(), 200)
+	call("PUT", detail, observe, version(), 422)
+	call("PUT", detail, withMode(legacy, `"auto"`), version(), 200)
+	call("PUT", detail, withMode(legacy, `"off"`), version(), 200)
+	if !strings.Contains(get(detail).Body.String(), `"responses_continuation":"off"`) {
+		t.Fatal("explicit off lost")
+	}
+
 	const credentials = "routing/upstream-credentials"
 	if !strings.Contains(get(credentials+"/"+codex).Body.String(), `"transport_kind":"rust"`) {
 		t.Fatal("OAuth credential override missing from routing view")
@@ -206,7 +240,7 @@ func testChannelPolicy(t *testing.T, db *sql.DB, sqlite bool) {
 	call("PUT", path, update, cleared.Header().Get("ETag"), 403)
 	var count int
 	check(db.QueryRow(`SELECT COUNT(*) FROM audit_logs WHERE object_type='logical_channel' AND action='update' AND actor_type='user'`).Scan(&count))
-	if count != 4 {
-		t.Fatalf("expected only the four committed updates in audit log, got %d", count)
+	if count != 5 {
+		t.Fatalf("expected only the five committed updates in audit log, got %d", count)
 	}
 }

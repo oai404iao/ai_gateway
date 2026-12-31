@@ -15,7 +15,20 @@ import (
 
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/target"
+	"github.com/oai404iao/ai_gateway/internal/urp"
 )
+
+func SupportsPair(source, target string) bool {
+	return source == target || urp.Supported(source, target)
+}
+
+func SupportsContinuation(provider, auth, operation string) bool {
+	return provider == "codex" && auth == "oauth" && operation == "responses"
+}
+
+func (c *Candidate) UpstreamOperation() string {
+	return cmp.Or(c.TargetOperation, c.Operation)
+}
 
 // ValidateSessionHeader checks the same credential, provider and plan used for dispatch.
 func (c *Candidate) ValidateSessionHeader(p provider.Provider) error {
@@ -72,14 +85,14 @@ func (c *Candidate) ConfigureExecution(cfg *Settings, dial, head, idle sql.NullI
 			return err
 		}
 	}
-	fingerprint, err := json.Marshal([]any{[]byte(c.Settings), documents, c.Compression, c.FilterClientMetadata, c.SessionIdentityMappingEnabled, c.UpstreamUserAgent, c.DataHash, c.Operation, c.Auth, c.Header, sha256.Sum256([]byte(c.Secret))})
+	fingerprint, err := json.Marshal([]any{[]byte(c.Settings), documents, c.Compression, c.FilterClientMetadata, c.SessionIdentityMappingEnabled, c.UpstreamUserAgent, c.DataHash, c.UpstreamOperation(), c.Auth, c.Header, sha256.Sum256([]byte(c.Secret))})
 	if err != nil {
 		return err
 	}
 	c.executionHash = sha256.Sum256(fingerprint)
 
 	h := cfg.Upstream.Head
-	switch c.Operation {
+	switch c.UpstreamOperation() {
 	case "web_search":
 		h = cfg.Upstream.Search
 	case "images_generation", "images_edit":
@@ -116,12 +129,12 @@ func (r *Route) compileRotation() {
 	}
 	var members []member
 	for i, c := range r.Candidates {
-		spec, _ := r.Providers().Operation(c.Provider, r.Operation)
+		spec, _ := r.targetSpec(c)
 		members = append(members, member{
 			ChannelPolicy: c.ChannelPolicy,
 			Identity:      c.Identity(), Strategy: c.Strategy, Weight: c.Weight,
 			Channel: c.Channel, Group: c.Group, Provider: c.Provider, Auth: c.Auth,
-			Operation: r.Operation, Stream: spec.Stream, Credential: c.Credential,
+			Operation: c.UpstreamOperation(), Stream: spec.Stream, Credential: c.Credential,
 			AllowExtraCredits: c.AllowExtraCredits, QuotaThreshold: c.quotaThreshold,
 		})
 		if i+1 == len(r.Candidates) || r.Candidates[i+1].Priority != c.Priority {

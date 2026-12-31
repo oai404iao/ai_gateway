@@ -161,6 +161,31 @@
       "reason": "varchar"
     }
   },
+  "capability_scripts": {
+    "checks": [
+      "capability_scripts_config_check",
+      "capability_scripts_position_check"
+    ],
+    "columns": [
+      "capability_id",
+      "position",
+      "script_id",
+      "enabled",
+      "config"
+    ],
+    "constraints": [
+      "capability_scripts_capability_id_fkey",
+      "capability_scripts_pkey",
+      "capability_scripts_script_id_fkey"
+    ],
+    "types": {
+      "capability_id": "uuid",
+      "config": "jsonb",
+      "enabled": "bool",
+      "position": "int4",
+      "script_id": "uuid"
+    }
+  },
   "channel_capabilities": {
     "checks": [
       "channel_capabilities_auto_disable_check",
@@ -172,6 +197,7 @@
       "channel_capabilities_probe_check",
       "channel_capabilities_request_compression_check",
       "channel_capabilities_request_compression_operation_check",
+      "channel_capabilities_responses_continuation_check",
       "channel_capabilities_test_model_catalogue_check",
       "channel_capabilities_test_model_pair_check"
     ],
@@ -195,7 +221,8 @@
       "revision",
       "created_at",
       "updated_at",
-      "deleted_at"
+      "deleted_at",
+      "responses_continuation"
     ],
     "constraints": [
       "channel_capabilities_channel_id_fkey",
@@ -221,6 +248,7 @@
       "operation": "text",
       "override_document": "jsonb",
       "request_compression": "text",
+      "responses_continuation": "text",
       "revision": "uuid",
       "status_statistics_enabled": "bool",
       "test_model": "varchar",
@@ -404,7 +432,8 @@
       "operation",
       "capability_id",
       "upstream_model",
-      "weight"
+      "weight",
+      "target_operation"
     ],
     "constraints": [
       "model_capability_candidates_capability_fk",
@@ -414,6 +443,7 @@
     "types": {
       "capability_id": "uuid",
       "operation": "text",
+      "target_operation": "text",
       "tier_id": "uuid",
       "upstream_model": "varchar",
       "weight": "int4"
@@ -958,7 +988,9 @@
       "session_id",
       "billing_mode",
       "flat_unit_price",
-      "billable_units"
+      "billable_units",
+      "target_operation",
+      "dispatch"
     ],
     "constraints": [
       "request_logs_api_key_id_fkey",
@@ -975,6 +1007,8 @@
       "api_format": "api_format",
       "api_key_id": "uuid",
       "api_operation": "text",
+      "billable_units": "numeric",
+      "billing_mode": "text",
       "cache_write_tokens": "int8",
       "cache_write_unit_price": "numeric",
       "cached_input_tokens": "int8",
@@ -990,9 +1024,11 @@
       "credits_unit": "text",
       "currency": "bpchar",
       "delivery_outcome": "text",
+      "dispatch": "text",
       "error_code": "varchar",
       "error_summary": "varchar",
       "expected_funding_source": "text",
+      "flat_unit_price": "numeric",
       "id": "uuid",
       "input_tokens": "int8",
       "input_unit_price": "numeric",
@@ -1017,6 +1053,7 @@
       "session_id": "text",
       "session_source": "text",
       "started_at": "timestamptz",
+      "target_operation": "text",
       "total_duration_ms": "int4",
       "ttft_ms": "int4",
       "upstream_credential_id": "uuid",
@@ -1024,10 +1061,7 @@
       "upstream_outcome": "text",
       "upstream_status_code": "int4",
       "usage_state": "text",
-      "user_id": "uuid",
-      "billing_mode": "text",
-      "flat_unit_price": "numeric",
-      "billable_units": "numeric"
+      "user_id": "uuid"
     }
   },
   "request_metering_facts": {
@@ -1312,6 +1346,63 @@
       "setting_key": "varchar",
       "updated_at": "timestamptz",
       "value": "jsonb"
+    }
+  },
+  "transform_script_versions": {
+    "checks": [
+      "transform_script_versions_config_schema_check",
+      "transform_script_versions_hooks_check",
+      "transform_script_versions_version_check"
+    ],
+    "columns": [
+      "script_id",
+      "version",
+      "sdk_version",
+      "source",
+      "hooks",
+      "config_schema",
+      "digest",
+      "published_by",
+      "published_at"
+    ],
+    "constraints": [
+      "transform_script_versions_pkey",
+      "transform_script_versions_published_by_fkey",
+      "transform_script_versions_script_id_fkey"
+    ],
+    "types": {
+      "config_schema": "jsonb",
+      "digest": "text",
+      "hooks": "jsonb",
+      "published_at": "timestamptz",
+      "published_by": "uuid",
+      "script_id": "uuid",
+      "sdk_version": "int4",
+      "source": "text",
+      "version": "int4"
+    }
+  },
+  "transform_scripts": {
+    "checks": [],
+    "columns": [
+      "id",
+      "name",
+      "sdk_version",
+      "source",
+      "active_version",
+      "updated_at"
+    ],
+    "constraints": [
+      "transform_scripts_id_active_version_fkey",
+      "transform_scripts_pkey"
+    ],
+    "types": {
+      "active_version": "int4",
+      "id": "uuid",
+      "name": "text",
+      "sdk_version": "int4",
+      "source": "text",
+      "updated_at": "timestamptz"
     }
   },
   "upstream_accesses": {

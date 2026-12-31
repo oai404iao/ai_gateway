@@ -40,12 +40,12 @@ func (r *Runtime) ChannelDecisions(channelID string) []ChannelDecision {
 	seen := map[[2]string]bool{}
 	for _, route := range snap.Routes {
 		for _, c := range route.Candidates {
-			k := [2]string{route.Operation, c.Model}
+			k := [2]string{c.UpstreamOperation(), c.Model}
 			if c.Channel != channelID || seen[k] {
 				continue
 			}
 			seen[k] = true
-			out = append(out, ChannelDecision{c.Model, route.Operation, s.decision(c, now, false)})
+			out = append(out, ChannelDecision{c.Model, c.UpstreamOperation(), s.decision(c, now, false)})
 		}
 	}
 	s.mu.Unlock()
@@ -134,7 +134,7 @@ func (c *Candidate) block(kind string) block {
 	k := block{AccountKey: c.AccountKey(), kind: kind}
 	switch kind {
 	case "rate_limit":
-		k.operation = c.Operation
+		k.operation = c.UpstreamOperation()
 		k.model = c.Model
 	case "model":
 		k.model = c.Model
@@ -148,6 +148,9 @@ func (s *State) decision(c *Candidate, now time.Time, bound bool) Decision {
 	return s.decisionFor(c, now, bound, nil)
 }
 func (s *State) decisionFor(c *Candidate, now time.Time, bound bool, owner *Lease) Decision {
+	if c.scriptUnavailable {
+		return Decision{State: "unavailable", Reason: "script_load"}
+	}
 	if !c.TokenExpiry.IsZero() && !now.Before(c.TokenExpiry) {
 		return Decision{State: "expired", Reason: "auth"}
 	}
@@ -195,7 +198,7 @@ func (l *Lease) Valid() bool {
 }
 
 func (r *Runtime) ProbeDecision(c *Candidate, p provider.Provider, q provider.QuotaSnapshot, fresh time.Time, threshold int) Decision {
-	c.budget = newBudget(p, q, fresh, c.AllowExtraCredits, threshold, c.Model, c.Operation)
+	c.budget = newBudget(p, q, fresh, c.AllowExtraCredits, threshold, c.Model, c.UpstreamOperation())
 	s := r.State()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -256,11 +259,8 @@ func (r *Runtime) rejectToken(ctx context.Context, db *sql.DB, sqlite bool, c *C
 // A refresh published while the request was in flight predates the rejection.
 func (snap *Snapshot) creditBaseline(sent *Candidate) *Candidate {
 	for _, route := range snap.Routes {
-		if route.Operation != sent.Operation {
-			continue
-		}
 		for _, current := range route.Candidates {
-			if current.Model != sent.Model || current.block("credits") != sent.block("credits") || current.budget == nil {
+			if current.UpstreamOperation() != sent.UpstreamOperation() || current.Model != sent.Model || current.block("credits") != sent.block("credits") || current.budget == nil {
 				continue
 			}
 			if sent.budget == nil || current.budget.observedAt.After(sent.budget.observedAt) {

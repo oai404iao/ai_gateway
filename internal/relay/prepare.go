@@ -87,6 +87,7 @@ func (s *Service) authenticate(r *http.Request) (*routing.Snapshot, *routing.Key
 
 type inbound struct {
 	policy.Request
+	received         []byte
 	client           clientinfo.Info
 	headers          http.Header
 	declaredTrailers []string
@@ -110,6 +111,7 @@ type request struct {
 }
 
 type attempt struct {
+	continuationAttempt
 	checked uint64
 	*request
 	number              int
@@ -130,6 +132,7 @@ type attempt struct {
 	committed           bool
 	summarized          bool
 	sampledResponse     *http.Response
+	observedError       bool
 	pathFailed          bool
 	unavailable         bool
 	stopReason          string
@@ -317,8 +320,24 @@ func (s *Service) selectCandidate(req *request, op string, preferred ws.Route) (
 		req.session = nil
 		pref = req.preference()
 	}
-	if c := s.State.Pick(route, key, nil, pref); c != nil {
+	var exclude map[routing.Identity]string
+	if op == "responses" && previous {
+		// The parent belongs to Responses. Resolve compatibility before reserving the one attempt.
+		exclude = make(map[routing.Identity]string)
+		for _, c := range route.Candidates {
+			if c.TargetOperation != "" && c.TargetOperation != op {
+				exclude[c.Identity()] = "protocol"
+			}
+		}
+	}
+	if c := s.State.Pick(route, key, exclude, pref); c != nil {
 		return c, nil
+	}
+	if len(exclude) > 0 && s.State.CanPick(route, key, pref) {
+		return nil, failure(400, "unsupported_conversion", "/previous_response_id", "A parent response requires a native Responses target.")
+	}
+	if op != "responses-ws" && !previous && s.streamMismatch(route, key, pref) {
+		return nil, failure(400, "unsupported_conversion", "/stream", "No compatible target supports this stream mode.")
 	}
 	if previous && (op == "responses-ws" || pref.Channel != "") {
 		return missing()

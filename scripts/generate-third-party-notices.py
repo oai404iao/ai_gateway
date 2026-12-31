@@ -190,7 +190,9 @@ def write_index(
         )
 
     shadcn = "LICENSES/shadcn-ui-MIT.txt"
+    quickjs = "LICENSES/quickjs.txt"
     shutil.copyfile(ROOT / shadcn, output / shadcn)
+    shutil.copyfile(ROOT / quickjs, output / quickjs)
     lines = [
         "# Third-party license materials",
         "",
@@ -203,6 +205,10 @@ def write_index(
         "## Console component source",
         "",
         f"shadcn/ui, Copyright (c) 2023 shadcn. [MIT]({shadcn})",
+        "",
+        "## Embedded JavaScript engine",
+        "",
+        f"QuickJS-NG, fastschema/qjs glue and codemode-go WASM build. [MIT and build sources]({quickjs})",
         "",
     ]
     for title, packages in (("Go runtime and linked dependencies", go), ("Console production dependencies", npm)):

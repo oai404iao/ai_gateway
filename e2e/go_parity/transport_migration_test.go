@@ -13,6 +13,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/forwarding"
 	"github.com/oai404iao/ai_gateway/internal/quota"
 	"github.com/oai404iao/ai_gateway/internal/store"
+	"github.com/oai404iao/ai_gateway/migrations"
 )
 
 func TestCredentialTransportMigration(t *testing.T) {
@@ -56,7 +57,24 @@ func checkTransportMigration(t *testing.T, dsn, scenario string) {
 	if path, sqlite := strings.CutPrefix(dsn, "sqlite://"); sqlite {
 		history, previous = "_gateway_sqlite_migrations", "5"
 		driver, rawDSN = "sqlite3", "file:"+path+"?mode=ro"
+		exec(`DROP TABLE capability_scripts; DROP TABLE transform_scripts; DROP TABLE transform_script_versions`)
+		baseline, err := migrations.Files.ReadFile("sqlite/0001_baseline.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		const header = `CREATE TABLE "model_capability_candidates"`
+		_, table, _ := strings.Cut(string(baseline), header)
+		ddl, _, _ := strings.Cut(table, ";")
+		exec(`DROP TABLE model_capability_candidates`)
+		exec(header + ddl)
+	} else {
+		exec(`DROP TABLE capability_scripts, transform_scripts, transform_script_versions`)
+		exec(`ALTER TABLE model_capability_candidates DROP COLUMN target_operation,
+ ADD CONSTRAINT model_capability_candidates_capability_fk FOREIGN KEY (capability_id,operation) REFERENCES channel_capabilities(id,operation) ON DELETE RESTRICT`)
 	}
+	exec(`ALTER TABLE request_logs DROP COLUMN target_operation`)
+	exec(`ALTER TABLE request_logs DROP COLUMN dispatch`)
+	exec(`ALTER TABLE channel_capabilities DROP COLUMN responses_continuation`)
 	exec("DELETE FROM " + history + " WHERE version > " + previous)
 	exec(`ALTER TABLE upstream_credentials DROP COLUMN transport_kind`)
 	exec(`ALTER TABLE oauth_flows DROP COLUMN transport_kind`)
@@ -94,6 +112,13 @@ func checkTransportMigration(t *testing.T, dsn, scenario string) {
 	bind("go", "go", false, nil)
 	bind("rust", "go", false, "2024-01-01T00:00:00.000000Z")
 	bind("gone", "go", false, nil)
+	exec(`INSERT INTO channel_capabilities(id,channel_id,operation,enabled) SELECT $1,id,'responses',TRUE FROM upstream_channels WHERE enabled LIMIT 1`, group)
+	exec(`INSERT INTO models(id,source_model_id,display_name,price_unit_tokens,input_unit_price,cached_input_unit_price,cache_write_unit_price,output_unit_price,price_effective_at)
+ VALUES($1,'public','Test',1000,'1','1','1','1','2026-01-01T00:00:00.000000Z')`, group)
+	exec(`INSERT INTO model_routing_profiles(id,model_id) VALUES($1,$1)`, group)
+	exec(`INSERT INTO model_operation_rules(id,model_routing_profile_id,operation) VALUES($1,$1,'responses')`, group)
+	exec(`INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) VALUES($1,$1,'responses',0,'weighted_random')`, group)
+	exec(`INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) VALUES($1,'responses',$1,'wire',3)`, group)
 	if scenario == "mixed_credential" {
 		bind("rust", "go", false, nil)
 	}
@@ -124,6 +149,13 @@ func checkTransportMigration(t *testing.T, dsn, scenario string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	checkSchema(t, "upgraded candidates", schemaRows(t, db, `SELECT operation||':'||target_operation||':'||upstream_model||':'||weight FROM model_capability_candidates`), []string{"responses:responses:wire:3"})
+	checkSchema(t, "continuation default", schemaRows(t, db, `SELECT responses_continuation FROM channel_capabilities`), []string{"off"})
+	for _, column := range []string{"operation", "target_operation"} {
+		if _, err := db.Exec(`UPDATE model_capability_candidates SET ` + column + `='chat_completion'`); err == nil {
+			t.Fatalf("missing composite foreign key for %s", column)
+		}
+	}
 	defaultKind := "rust"
 	want := []string{"deleted:-", "go:go", "rust:-", "unbound:-"}
 	if scenario == "anonymous" {

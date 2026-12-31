@@ -147,7 +147,7 @@ func (s *service) load(ctx context.Context) object {
 	logs := object{"queue_depth": 0, "queue_capacity": requestlog.Capacity, "written_total": 0, "dropped_total": 0, "write_failures_total": 0}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	var image any
+	var image, continuation any
 	var publication routing.Publication
 	if s.relay != nil {
 		if s.relay.ImageDir != "" {
@@ -155,6 +155,7 @@ func (s *service) load(ctx context.Context) object {
 		}
 		publication = s.relay.Runtime.Status()
 		l := s.relay.Load()
+		continuation = l.Continuation
 		runtimeLoad["tracked_api_keys"] = l.Routing.TrackedKeys
 		runtimeLoad["requests_in_current_windows"] = l.Routing.Requests
 		runtimeLoad["in_flight_requests"] = l.Routing.InFlight
@@ -217,5 +218,9 @@ func (s *service) load(ctx context.Context) object {
 	}
 	db := s.db.Stats()
 	pool := object{"size": db.OpenConnections, "idle": db.Idle, "in_use": db.InUse, "capacity": db.MaxOpenConnections, "utilization_percent": percent(int64(db.InUse), int64(db.MaxOpenConnections))}
-	return object{"configuration": publication, "image_body_spool": image, "started_at": started, "sampled_at": now, "uptime_seconds": int(now.Sub(started).Seconds()), "host": host, "process": process, "runtime": runtimeLoad, "http_pool": httpPool, "websocket": ws, "queues": queues, "accounting": accounting, "request_log": logs, "database": object{"control_plane": pool, "request_log": pool}}
+	out := object{"configuration": publication, "image_body_spool": image, "started_at": started, "sampled_at": now, "uptime_seconds": int(now.Sub(started).Seconds()), "host": host, "process": process, "runtime": runtimeLoad, "http_pool": httpPool, "websocket": ws, "queues": queues, "accounting": accounting, "request_log": logs, "database": object{"control_plane": pool, "request_log": pool}}
+	if s.relay != nil {
+		out["responses_continuation"] = continuation
+	}
+	return out
 }

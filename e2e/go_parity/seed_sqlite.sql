@@ -24,5 +24,5 @@ INSERT INTO channel_identity_registry(id,label,created_at,canonical_channel_id,c
 INSERT INTO model_operation_rules(id,model_routing_profile_id,operation,enabled) SELECT rule,profile,op,1 FROM fixture,operations;
 INSERT INTO model_rule_identity_registry(id,label,created_at,canonical_rule_id) SELECT rule,op,ag_now(),rule FROM operations;
 INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) SELECT tier,rule,op,0,'weighted_random' FROM operations;
-INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight)
-    SELECT tier,op,capability,'upstream-alias',1 FROM operations;
+INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight)
+    SELECT tier,op,op,capability,'upstream-alias',1 FROM operations;

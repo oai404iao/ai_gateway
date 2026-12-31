@@ -77,6 +77,7 @@ export function returnPathLabel(path: string): string {
     ],
     ["/admin/network/proxies", "Back to proxies", "Back to proxy"],
     ["/admin/transforms/templates", "Back to templates", "Back to template"],
+    ["/admin/transforms/scripts", "Back to scripts", "Back to script"],
     ["/api-keys", "Back to API keys", "Back to API key"],
   ] as const;
   for (const [parent, listLabel, detailLabel] of parents) {

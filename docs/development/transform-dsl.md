@@ -37,9 +37,18 @@ DSL 内部顺序固定：
 模板默认规则 → 渠道覆写规则
 ```
 
-网关先过滤客户端请求体和 Header，按模型 `service_tiers` 校验档位并选路，再替换上游模型、应用模板默认规则和渠道覆写规则。
-网关复核模型、流式开关、服务档位和续接 ID 后，供应商负责协议适配、认证和隐私处理。网关校验最终地址和请求合法性后才派发。
-渠道可以调整 `reasoning`、`instructions`、`temperature` 等普通字段。`request_multipliers` 按渠道变换后的 JSON 匹配。
+网关先过滤客户端请求体和 Header，按模型 `service_tiers` 校验档位并选路，再依次执行：
+
+1. QuickJS `request` Hook（若能力绑定了生效脚本，作用于源请求语义）。
+2. URP 请求转换（仅在源操作与目标操作不同时执行，替换上游模型）。
+3. Transform DSL：模板默认规则 → 能力覆写规则。
+4. QuickJS `wire` Hook（作用于目标 JSON）。
+5. 过滤客户端元数据，保留完整渠道 JSON 作为 `request_multipliers` 的匹配输入。
+6. 映射会话身份并应用供应商专用改写。跨协议时，`urp.ValidateFinal` 检查改写是否保留请求约束。
+
+网关复核模型、流式开关、服务档位和续接 ID 后，才将请求交给传输层。
+渠道可以调整 `reasoning`、`instructions`、`temperature` 等普通字段。预览和计价都按第 5 步的完整请求匹配倍率，不使用供应商改写后的 JSON 或 WS 增量后缀。例如，`wire` 将 `temperature` 设为 `0.25`，即使 Codex 随后删除该字段，`/temperature` 等于 `0.25` 的倍率规则仍会命中。
+
 Transform 可添加普通 upstream 字段，不能绕过供应商策略、恢复被过滤的客户端本地
 installation/workspace 指纹，或重新引入被公共 Header policy 禁止的转发元数据。
 

@@ -125,6 +125,56 @@ function MetricRow({
   );
 }
 
+function ContinuationMetrics({ load }: { load: SystemLoadReport["responses_continuation"] }) {
+  const { t } = useI18n();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("Responses HTTP continuation")}</CardTitle>
+        <CardDescription>
+          {t("Current bridge pool and continuation decisions since startup.")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!load ? (
+          t("Unavailable")
+        ) : (
+          <div className="grid gap-x-10 gap-y-3 lg:grid-cols-2">
+            <MetricRow
+              label={t("Idle / in flight / shadow")}
+              value={[load.idle, load.in_flight, load.shadow_entries].join(" / ")}
+            />
+            <MetricRow
+              label={t("Eligible / observed")}
+              value={`${load.eligible_total} / ${load.observe_total}`}
+            />
+            <MetricRow
+              label={t("Potential deltas (observe)")}
+              value={formatInteger(load.would_delta_total)}
+            />
+            <MetricRow label={t("Actual WS deltas")} value={formatInteger(load.ws_delta_total)} />
+            <MetricRow
+              label={t("Full HTTP / full WS")}
+              value={`${load.http_full_total} / ${load.ws_full_total}`}
+            />
+            <MetricRow label={t("WS upgrades")} value={formatInteger(load.ws_upgrade_total)} />
+            <MetricRow
+              label={t("Pre-write fallback / WS lost")}
+              value={`${load.ws_prewrite_fallback_total} / ${load.ws_lost_total}`}
+            />
+            <details className="lg:col-span-2">
+              <summary className="cursor-pointer text-sm">{t("Decision reasons")}</summary>
+              {Object.entries(load.reasons_total ?? {}).map(([key, value]) => (
+                <MetricRow key={key} label={key} value={formatInteger(value)} />
+              ))}
+            </details>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 type DrainStops = SystemRuntimeLoad["drain_stops_total"];
 
 const drainReasons = [
@@ -479,6 +529,7 @@ export function SystemLoadPanel() {
             </Card>
           </div>
 
+          <ContinuationMetrics load={data.responses_continuation} />
           <details
             className="rounded-2xl border bg-card/50 p-4"
             open={

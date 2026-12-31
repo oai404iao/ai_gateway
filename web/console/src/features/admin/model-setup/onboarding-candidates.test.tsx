@@ -152,12 +152,26 @@ describe("onboarding routing candidates", () => {
         {
           priority: 10,
           selection_strategy: "weighted_round_robin",
-          candidates: [{ capability_id: east.id, upstream_model: exact, weight: 9 }],
+          candidates: [
+            {
+              target_operation: "responses",
+              capability_id: east.id,
+              upstream_model: exact,
+              weight: 9,
+            },
+          ],
         },
         {
           priority: 20,
           selection_strategy: "weighted_random",
-          candidates: [{ capability_id: west.id, upstream_model: alias, weight: 16 }],
+          candidates: [
+            {
+              target_operation: "responses",
+              capability_id: west.id,
+              upstream_model: alias,
+              weight: 16,
+            },
+          ],
         },
       ],
     };

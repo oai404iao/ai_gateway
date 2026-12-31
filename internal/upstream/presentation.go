@@ -6,14 +6,27 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
+
+	"github.com/oai404iao/ai_gateway/internal/urp"
 )
 
 var ErrResponseTransform = errors.New("response transform failed")
 
 const MaxResponseJSONBytes = 8 << 20
 
-// Presentation is the client-facing Responses writer. Observe unmodified upstream bytes separately.
+type DeliveryCodec interface {
+	Push(urp.Event) ([]urp.Event, error)
+	Finish() ([]urp.Event, error)
+	Replayable() bool
+	Close()
+}
+
+// Presentation is the client-facing writer. Observe unmodified upstream bytes separately.
 type Presentation struct {
+	Codec                                       DeliveryCodec
+	Cross                                       bool
+	ScriptError                                 error
 	Transform                                   func([]byte) ([]byte, error)
 	PostProcess                                 func([]byte) []byte
 	SkipStrip                                   bool
@@ -38,36 +51,113 @@ func (p *Presentation) emit(data []byte) error {
 	return err
 }
 
+func (p *Presentation) Close() {
+	if p.Codec != nil {
+		p.Codec.Close()
+	}
+}
+func (p *Presentation) Replayable() bool {
+	return p.finished && p.err == nil && p.ScriptError == nil && (p.Codec == nil || p.Codec.Replayable())
+}
+func (p *Presentation) fail(err error) error {
+	p.err = fmt.Errorf("%w: %w", ErrResponseTransform, err)
+	return p.err
+}
+
 func (p *Presentation) flush() error {
 	b := p.buf
-	if !p.passthrough {
-		if p.sse {
-			if p.Transform != nil && len(b) > 0 {
-				var err error
-				b, err = p.Transform(b)
-				if err != nil {
-					p.err = fmt.Errorf("%w: %w", ErrResponseTransform, err)
-					return p.err
-				}
-			}
-			if !p.SkipStrip {
-				b = stripFrame(b)
-			}
-			if p.PostProcess != nil && len(b) > 0 {
-				b = rewriteFrame(b, p.PostProcess)
-			}
-		} else {
-			if !p.SkipStrip {
-				b = StripAttribution(b)
-			}
-			if p.PostProcess != nil && len(b) > 0 {
-				b = p.PostProcess(b)
-			}
-		}
-	}
 	p.buf = p.buf[:0]
 	if cap(p.buf) > 64<<10 {
 		p.buf = nil
+	}
+	if p.passthrough {
+		return p.emit(b)
+	}
+	if p.sse && p.Transform != nil && len(b) > 0 {
+		var err error
+		b, err = p.Transform(b)
+		if err != nil {
+			return p.fail(err)
+		}
+	}
+	if p.Codec == nil {
+		return p.present(b)
+	}
+	e := urp.Event{Data: b}
+	if p.sse {
+		e = frameEvent(b)
+		if e.Data == nil {
+			return p.emit(b)
+		}
+	}
+	events, err := p.Codec.Push(e)
+	if err != nil {
+		return p.fail(err)
+	}
+	if p.sse && !p.Cross && len(events) > 0 {
+		// A native event keeps the upstream id, comments and delimiter, even when a buffered tail precedes it.
+		if err := p.events(events[:len(events)-1]); err != nil {
+			return err
+		}
+		next := events[len(events)-1].Data
+		if !bytes.Equal(e.Data, next) {
+			b = rewriteFrame(b, func([]byte) []byte { return next })
+		}
+		return p.present(b)
+	}
+	return p.events(events)
+}
+
+func SSEFrame(name string, data []byte) ([]byte, error) {
+	if strings.ContainsAny(name, "\x00\r\n") {
+		return nil, errors.New("invalid event name")
+	}
+	var frame bytes.Buffer
+	frame.Grow(len(name) + len(data) + 16)
+	if name != "" {
+		frame.WriteString("event: " + name + "\n")
+	}
+	for line := range lines(data) {
+		frame.WriteString("data: ")
+		frame.Write(bytes.TrimRight(line, "\r\n"))
+		frame.WriteByte('\n')
+	}
+	frame.WriteByte('\n')
+	return frame.Bytes(), nil
+}
+
+func (p *Presentation) events(events []urp.Event) error {
+	for _, e := range events {
+		b := e.Data
+		if p.sse {
+			var err error
+			b, err = SSEFrame(e.Name, b)
+			if err != nil {
+				return p.fail(err)
+			}
+		}
+		if err := p.present(b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *Presentation) present(b []byte) error {
+	if p.sse {
+		if !p.SkipStrip {
+			b = stripFrame(b)
+		}
+		if p.PostProcess != nil && len(b) > 0 {
+			b = rewriteFrame(b, p.PostProcess)
+		}
+	} else {
+		if !p.SkipStrip {
+			b = StripAttribution(b)
+		}
+		if p.PostProcess != nil && len(b) > 0 {
+			b = p.PostProcess(b)
+		}
 	}
 	return p.emit(b)
 }
@@ -84,6 +174,9 @@ func (p *Presentation) Write(data []byte) (int, error) {
 			p.buf = append(p.buf, data...)
 			return len(data), nil
 		}
+		if p.Cross {
+			return 0, p.fail(errors.New("JSON exceeds conversion limit"))
+		}
 		p.passthrough = true
 		if err := p.flush(); err != nil {
 			return 0, err
@@ -95,7 +188,7 @@ func (p *Presentation) Write(data []byte) (int, error) {
 	}
 	for i, c := range data {
 		if len(p.buf) == maxFrame {
-			if p.Transform != nil {
+			if p.Transform != nil || p.Cross {
 				p.err = fmt.Errorf("%w: event exceeds transform limit", ErrResponseTransform)
 				return i, p.err
 			}
@@ -138,7 +231,14 @@ func (p *Presentation) Finish() error {
 		return p.err
 	}
 	p.finished = true
-	return p.flush()
+	if err := p.flush(); err != nil || p.Codec == nil {
+		return err
+	}
+	events, err := p.Codec.Finish()
+	if err != nil {
+		return p.fail(err)
+	}
+	return p.events(events)
 }
 
 func StripAttribution(payload []byte) []byte {
@@ -170,55 +270,36 @@ func strip(payload []byte) ([]byte, bool) {
 	return b, err == nil
 }
 
+func frameEvent(frame []byte) urp.Event {
+	var e urp.Event
+	for line := range lines(frame) {
+		name, value, _ := bytes.Cut(bytes.TrimRight(line, "\r\n"), []byte(":"))
+		value = bytes.TrimPrefix(value, []byte(" "))
+		switch string(name) {
+		case "event":
+			e.Name = string(value)
+		case "data":
+			if e.Data != nil {
+				e.Data = append(e.Data, '\n')
+			} else {
+				e.Data = []byte{}
+			}
+			e.Data = append(e.Data, value...)
+		}
+	}
+	return e
+}
+
 func stripFrame(frame []byte) []byte {
 	if !bytes.Contains(frame, []byte(`"attribution"`)) {
 		return frame
 	}
-	var data []byte
-	first := true
-	for line := range lines(frame) {
-		if payload, ok := dataField(line); ok {
-			if !first {
-				data = append(data, '\n')
-			}
-			first = false
-			data = append(data, payload...)
-		}
-	}
-	body, ok := strip(data)
-	if !ok {
-		return frame
-	}
-	out := make([]byte, 0, len(frame))
-	first = true
-	for line := range lines(frame) {
-		if _, ok := dataField(line); !ok {
-			out = append(out, line...)
-			continue
-		}
-		if first {
-			out = append(out, "data: "...)
-			out = append(out, body...)
-			out = append(out, line[len(bytes.TrimRight(line, "\r\n")):]...)
-			first = false
-		}
-	}
-	return out
+	return rewriteFrame(frame, StripAttribution)
 }
 
 func rewriteFrame(frame []byte, fn func([]byte) []byte) []byte {
-	var data []byte
-	first := true
-	for line := range lines(frame) {
-		if payload, ok := dataField(line); ok {
-			if !first {
-				data = append(data, '\n')
-			}
-			first = false
-			data = append(data, payload...)
-		}
-	}
-	if first {
+	data := frameEvent(frame).Data
+	if data == nil {
 		return frame
 	}
 	next := fn(data)
@@ -226,7 +307,7 @@ func rewriteFrame(frame []byte, fn func([]byte) []byte) []byte {
 		return frame
 	}
 	out := make([]byte, 0, len(frame)-len(data)+len(next))
-	first = true
+	first := true
 	for line := range lines(frame) {
 		if _, ok := dataField(line); !ok {
 			out = append(out, line...)

@@ -1,0 +1,460 @@
+package urp
+
+import "encoding/json"
+
+type message struct {
+	role, path string
+	nodes      []node
+}
+type node struct{ kind, value, path, callID, name, detail string }
+
+func (r *request) decodeTranscript(m object) error {
+	key, system := "messages", ""
+	switch r.Source {
+	case responses:
+		key, system = "input", "instructions"
+	case messages:
+		system = "system"
+	case gemini:
+		key, system = "contents", "systemInstruction"
+		if m["system_instruction"] != nil {
+			if m[system] != nil {
+				return unsupported("/system_instruction")
+			}
+			system = "system_instruction"
+		}
+	}
+	if system != "" && m[system] != nil {
+		v := m[system]
+		p := "/" + system
+		if r.Source == gemini {
+			if err := fields(obj(v), p, "parts", "role"); err != nil {
+				return err
+			}
+			v = obj(v)["parts"]
+			p += "/parts"
+		}
+		ns, err := r.parts(v, p, "system")
+		if err != nil {
+			return err
+		}
+		r.instructions = ns
+	}
+	if s, ok := m[key].(string); ok && r.Source == responses {
+		r.transcript = []message{{role: "user", path: "/input", nodes: []node{{kind: "text", value: s, path: "/input"}}}}
+		return nil
+	}
+	if list(m[key]) == nil {
+		return unsupported("/" + key)
+	}
+	for i, v := range list(m[key]) {
+		p := index("/"+key, i)
+		a := obj(v)
+		role := str(a["role"])
+		body := a["content"]
+		partKey := "content"
+		switch r.Source {
+		case responses:
+			switch a["type"] {
+			case "function_call", "function_call_output":
+				n := node{path: p, callID: str(a["call_id"])}
+				k := "arguments"
+				role = "assistant"
+				keys := []string{"type", "call_id", "name", "arguments", "id", "status"}
+				n.kind = "call"
+				n.name = str(a["name"])
+				if a["type"] == "function_call_output" {
+					n.kind = "result"
+					role = "user"
+					k = "output"
+					keys = []string{"type", "call_id", "output", "id", "status"}
+				}
+				if err := fields(a, p, keys...); err != nil {
+					return err
+				}
+				if _, ok := a[k].(string); !ok {
+					return unsupported(p + "/" + k)
+				}
+				n.value = str(a[k])
+				if err := r.itemMetadata(a, p); err != nil {
+					return err
+				}
+				// Responses separates adjacent function calls into items; Chat groups them in one assistant turn.
+				if n.kind == "call" && len(r.transcript) > 0 && r.transcript[len(r.transcript)-1].role == "assistant" {
+					last := &r.transcript[len(r.transcript)-1]
+					last.nodes = append(last.nodes, n)
+				} else {
+					r.transcript = append(r.transcript, message{role, p, []node{n}})
+				}
+				continue
+			case nil, "message":
+				if err := fields(a, p, "role", "type", "content", "id", "status"); err != nil {
+					return err
+				}
+				if err := r.itemMetadata(a, p); err != nil {
+					return err
+				}
+			default:
+				return unsupported(p + "/type")
+			}
+		case chat:
+			keys := []string{"role", "content"}
+			if role == "assistant" {
+				keys = append(keys, "tool_calls", "refusal")
+			}
+			if role == "tool" {
+				keys = append(keys, "tool_call_id")
+			}
+			if err := fields(a, p, keys...); err != nil {
+				return err
+			}
+			if role == "tool" {
+				value, ok := body.(string)
+				if !ok {
+					return unsupported(p + "/content")
+				}
+				r.transcript = append(r.transcript, message{"user", p, []node{{kind: "result", value: value, callID: str(a["tool_call_id"]), path: p}}})
+				continue
+			}
+		case messages:
+			if err := fields(a, p, "role", "content"); err != nil {
+				return err
+			}
+		case gemini:
+			if err := fields(a, p, "role", "parts"); err != nil {
+				return err
+			}
+			if role == "model" {
+				role = "assistant"
+			} else if role == "" {
+				role = "user"
+			}
+			body = a["parts"]
+			partKey = "parts"
+		}
+		if role != "user" && role != "assistant" && !(openAI(r.Source) && (role == "developer" || role == "system")) {
+			return unsupported(p + "/role")
+		}
+		var ns []node
+		if body != nil && !(body == "" && len(list(a["tool_calls"])) > 0) {
+			var err error
+			ns, err = r.parts(body, p+"/"+partKey, role)
+			if err != nil {
+				return err
+			}
+		}
+		if a["refusal"] != nil {
+			ns = append(ns, node{kind: "refusal", value: str(a["refusal"]), path: p + "/refusal"})
+		}
+		if a["tool_calls"] != nil && list(a["tool_calls"]) == nil {
+			return unsupported(p + "/tool_calls")
+		}
+		for j, v := range list(a["tool_calls"]) {
+			t := obj(v)
+			q := index(p+"/tool_calls", j)
+			if err := fields(t, q, "type", "id", "function"); err != nil {
+				return err
+			}
+			if t["type"] != "function" {
+				return unsupported(q + "/type")
+			}
+			f := obj(t["function"])
+			if err := fields(f, q+"/function", "name", "arguments"); err != nil {
+				return err
+			}
+			args, ok := f["arguments"].(string)
+			if !ok {
+				return unsupported(q + "/function/arguments")
+			}
+			ns = append(ns, node{kind: "call", callID: str(t["id"]), name: str(f["name"]), value: args, path: q})
+		}
+		if len(ns) == 0 {
+			return unsupported(p + "/" + partKey)
+		}
+		r.transcript = append(r.transcript, message{role, p, ns})
+	}
+	return r.checkCalls()
+}
+
+func (r *request) itemMetadata(a object, p string) error {
+	if a["status"] != nil && a["status"] != "completed" {
+		return unsupported(p + "/status")
+	}
+	if a["id"] != nil {
+		r.lose(p+"/id", "native item ID, not the tool call ID")
+	}
+	return nil
+}
+
+func (r *request) parts(v any, p, role string) ([]node, error) {
+	if s, ok := v.(string); ok {
+		return []node{{kind: "text", value: s, path: p}}, nil
+	}
+	if len(list(v)) == 0 {
+		return nil, unsupported(p)
+	}
+	var ns []node
+	for j, part := range list(v) {
+		a := obj(part)
+		q := index(p, j)
+		n := node{path: q}
+		switch a["type"] {
+		case nil, "text", "input_text", "output_text":
+			if a["type"] == nil && r.Source != gemini {
+				return nil, unsupported(q + "/type")
+			}
+			if err := fields(a, q, "type", "text", "annotations", "logprobs"); err != nil {
+				return nil, err
+			}
+			for _, k := range []string{"annotations", "logprobs"} {
+				if a[k] != nil && (list(a[k]) == nil || len(list(a[k])) > 0) {
+					return nil, unsupported(q + "/" + k)
+				}
+			}
+			text, ok := a["text"].(string)
+			if !ok {
+				return nil, unsupported(q + "/text")
+			}
+			n.kind, n.value = "text", text
+		case "image_url", "input_image":
+			if role != "user" || !openAI(r.Source) || !openAI(r.Target) {
+				return nil, unsupported(q)
+			}
+			if r.Source == chat {
+				if err := fields(a, q, "type", "image_url"); err != nil {
+					return nil, err
+				}
+				a = obj(a["image_url"])
+				if err := fields(a, q+"/image_url", "url", "detail"); err != nil {
+					return nil, err
+				}
+				n.value = str(a["url"])
+			} else {
+				if err := fields(a, q, "type", "image_url", "detail"); err != nil {
+					return nil, err
+				}
+				n.value = str(a["image_url"])
+			}
+			if n.value == "" {
+				return nil, unsupported(q + "/image_url")
+			}
+			n.kind = "image"
+			n.detail = str(a["detail"])
+			if n.detail == "" {
+				n.detail = "auto"
+			}
+		case "tool_use":
+			if r.Source != messages || role != "assistant" || obj(a["input"]) == nil {
+				return nil, unsupported(q)
+			}
+			if err := fields(a, q, "type", "id", "name", "input"); err != nil {
+				return nil, err
+			}
+			args, err := json.Marshal(a["input"])
+			if err != nil {
+				return nil, err
+			}
+			n.kind, n.callID, n.name, n.value = "call", str(a["id"]), str(a["name"]), string(args)
+		case "tool_result":
+			if r.Source != messages || role != "user" {
+				return nil, unsupported(q)
+			}
+			if err := fields(a, q, "type", "tool_use_id", "content", "is_error"); err != nil {
+				return nil, err
+			}
+			if a["is_error"] == true {
+				return nil, unsupported(q + "/is_error")
+			}
+			text, ok := a["content"].(string)
+			if !ok {
+				parts := list(a["content"])
+				if len(parts) != 1 || obj(parts[0])["type"] != "text" {
+					return nil, unsupported(q + "/content")
+				}
+				t := obj(parts[0])
+				if err := fields(t, q+"/content/0", "type", "text"); err != nil {
+					return nil, err
+				}
+				text, ok = t["text"].(string)
+				if !ok {
+					return nil, unsupported(q + "/content/0/text")
+				}
+			}
+			n.kind, n.callID, n.value = "result", str(a["tool_use_id"]), text
+		case "refusal":
+			if !openAI(r.Target) || role != "assistant" {
+				return nil, unsupported(q)
+			}
+			if err := fields(a, q, "type", "refusal"); err != nil {
+				return nil, err
+			}
+			n.kind, n.value = "refusal", str(a["refusal"])
+		default:
+			return nil, unsupported(q + "/type")
+		}
+		ns = append(ns, n)
+	}
+	return ns, nil
+}
+
+func (r *request) encodeTranscript() error {
+	var items []object
+	if len(r.instructions) > 0 {
+		switch r.Target {
+		case responses:
+			if len(r.instructions) != 1 || r.instructions[0].kind != "text" {
+				return unsupported(r.instructions[0].path)
+			}
+			r.out["instructions"] = r.instructions[0].value
+		case chat:
+			r.transcript = append([]message{{role: "system", nodes: r.instructions}}, r.transcript...)
+		case messages:
+			r.out["system"] = textParts(r.instructions, false)
+		case gemini:
+			r.out["systemInstruction"] = object{"parts": textParts(r.instructions, true)}
+		}
+	} else if r.Provider == "codex" {
+		r.out["instructions"] = ""
+	}
+	for i, m := range r.transcript {
+		if !openAI(r.Target) && (m.role == "system" || m.role == "developer") {
+			if m.role != "system" || i != 0 || len(r.instructions) > 0 {
+				return unsupported(m.path + "/role")
+			}
+			if r.Target == messages {
+				r.out["system"] = textParts(m.nodes, false)
+			} else {
+				r.out["systemInstruction"] = object{"parts": textParts(m.nodes, true)}
+			}
+			continue
+		}
+		switch r.Target {
+		case gemini:
+			role := m.role
+			if role == "assistant" {
+				role = "model"
+			}
+			for _, n := range m.nodes {
+				if n.kind != "text" {
+					return unsupported(n.path)
+				}
+			}
+			items = append(items, object{"role": role, "parts": textParts(m.nodes, true)})
+		case messages:
+			var parts []object
+			for _, n := range m.nodes {
+				switch n.kind {
+				case "text":
+					parts = append(parts, object{"type": "text", "text": n.value})
+				case "call":
+					a, err := parse([]byte(n.value))
+					if err != nil {
+						return unsupported(n.path + "/arguments")
+					}
+					parts = append(parts, object{"type": "tool_use", "id": n.callID, "name": n.name, "input": a})
+				case "result":
+					parts = append(parts, object{"type": "tool_result", "tool_use_id": n.callID, "content": n.value})
+				default:
+					return unsupported(n.path)
+				}
+			}
+			items = append(items, object{"role": m.role, "content": parts})
+		default:
+			out, err := r.openAIItems(m)
+			if err != nil {
+				return err
+			}
+			items = append(items, out...)
+		}
+	}
+	if items == nil {
+		items = []object{}
+	}
+	key := "messages"
+	if r.Target == responses {
+		key = "input"
+	} else if r.Target == gemini {
+		key = "contents"
+	}
+	r.out[key] = items
+	return nil
+}
+
+func textParts(ns []node, google bool) []object {
+	var a []object
+	for _, n := range ns {
+		p := object{"text": n.value}
+		if !google {
+			p["type"] = "text"
+		}
+		a = append(a, p)
+	}
+	return a
+}
+
+func (r *request) openAIItems(m message) ([]object, error) {
+	var items, parts, calls []object
+	flush := func() {
+		if len(parts) == 0 && len(calls) == 0 {
+			return
+		}
+		a := object{"role": m.role, "content": parts}
+		if r.Target == responses {
+			a["type"] = "message"
+		} else {
+			if len(parts) == 1 && parts[0]["type"] == "text" {
+				a["content"] = parts[0]["text"]
+			}
+			if len(calls) > 0 {
+				a["tool_calls"] = calls
+			}
+		}
+		items = append(items, a)
+		parts = nil
+		calls = nil
+	}
+	for _, n := range m.nodes {
+		switch n.kind {
+		case "text":
+			if len(calls) > 0 {
+				return nil, unsupported(n.path)
+			}
+			kind := "text"
+			if r.Target == responses {
+				kind = "input_text"
+				if m.role == "assistant" {
+					kind = "output_text"
+				}
+			}
+			parts = append(parts, object{"type": kind, "text": n.value})
+		case "image":
+			if r.Target == responses {
+				parts = append(parts, object{"type": "input_image", "image_url": n.value, "detail": n.detail})
+			} else {
+				parts = append(parts, object{"type": "image_url", "image_url": object{"url": n.value, "detail": n.detail}})
+			}
+		case "refusal":
+			parts = append(parts, object{"type": "refusal", "refusal": n.value})
+		case "call":
+			if r.Target == responses {
+				flush()
+				items = append(items, object{"type": "function_call", "call_id": n.callID, "name": n.name, "arguments": n.value})
+			} else {
+				calls = append(calls, chatCall(n.callID, n.name, n.value))
+			}
+		case "result":
+			flush()
+			if r.Target == responses {
+				items = append(items, object{"type": "function_call_output", "call_id": n.callID, "output": n.value})
+			} else {
+				items = append(items, object{"role": "tool", "tool_call_id": n.callID, "content": n.value})
+			}
+		}
+	}
+	flush()
+	return items, nil
+}
+
+func chatCall(id, name, args string) object {
+	return object{"id": id, "type": "function", "function": object{"name": name, "arguments": args}}
+}

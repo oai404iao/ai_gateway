@@ -30,6 +30,8 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/relay"
 	"github.com/oai404iao/ai_gateway/internal/report"
 	"github.com/oai404iao/ai_gateway/internal/routing"
+	"github.com/oai404iao/ai_gateway/internal/scriptpreview"
+	"github.com/oai404iao/ai_gateway/internal/scripts"
 	"github.com/oai404iao/ai_gateway/internal/selfservice"
 	"github.com/oai404iao/ai_gateway/internal/settings"
 	"github.com/oai404iao/ai_gateway/internal/topology"
@@ -132,6 +134,7 @@ func (ui *Console) Handler(db *sql.DB, sqlite bool, reload func(context.Context)
 	account.Register(m, db, sqlite, svc)
 	report.Register(m, db, sqlite, svc)
 	topology.Register(m, db, sqlite, svc, runtime)
+	scripts.Register(m, db, sqlite, svc, reload, scriptpreview.Handler(db, sqlite))
 	identity.Register(m, db, sqlite, svc, reload)
 	catalog.Register(m, db, sqlite, svc, reload)
 	settings.Register(m, db, sqlite, svc, reload, service)

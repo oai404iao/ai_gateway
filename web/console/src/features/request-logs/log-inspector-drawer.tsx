@@ -21,7 +21,7 @@ import {
   formatExactDecimal,
   formatInteger,
 } from "@/lib/formatters";
-import { apiOperationLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
+import { routeLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
 import { RequestLifecycle } from "./request-lifecycle";
 import {
@@ -417,11 +417,13 @@ export function LogInspectorDrawer({
               />
               <DetailField
                 label={t("Operation")}
-                value={apiOperationLabel(detail.data.api_operation)}
+                value={routeLabel(detail.data.api_operation, detail.data.target_operation)}
               />
               <DetailField
                 label={t("Protocol")}
-                value={requestProtocolLabel(detail.data.request_protocol, t)}
+                value={[requestProtocolLabel(detail.data.request_protocol, t), detail.data.dispatch]
+                  .filter(Boolean)
+                  .join(" · ")}
               />
               <DetailField label={t("Service tier")} value={detail.data.service_tier ?? "—"} mono />
               {detail.data.requested_service_tier &&

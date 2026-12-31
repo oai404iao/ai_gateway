@@ -110,6 +110,15 @@ func TestTopology(t *testing.T) {
 	profile := post("profiles", fmt.Sprintf(`{"model_id":"%s"}`, model))
 	body := fmt.Sprintf(`{"model_routing_profile_id":"%s","operation":"responses","enabled":true,"routing_tiers":[{"priority":0,"selection_strategy":"weighted_random","candidates":[{"capability_id":"%s","upstream_model":"wire","weight":1}]}]}`, profile, c)
 	rule := post("operation-rules", body)
+	cross := strings.Replace(body, `"responses"`, `"chat_completion"`, 1)
+	call("POST", "routing/operation-rules", strings.Replace(body, `"responses"`, `"images_generation"`, 1), "", 422)
+	call("POST", "routing/operation-rules", strings.Replace(cross, `"weight"`, `"target_operation":"responses","weight"`, 1), "", 422)
+	post("operation-rules", cross)
+	var target string
+	check(db.QueryRow(`SELECT target_operation FROM model_capability_candidates WHERE operation='chat_completion'`).Scan(&target))
+	if target != "responses" {
+		t.Fatal(target)
+	}
 	old := tag("operation-rules", rule)
 	call("PUT", "routing/operation-rules/"+rule, strings.Replace(body, "wire", "missing", 1), old, 422)
 	call("PUT", "routing/operation-rules/"+rule, body, old, 200)
@@ -123,7 +132,7 @@ func TestTopology(t *testing.T) {
 	call("DELETE", "routing/logical-channels/"+ch, "", tag("logical-channels", ch), 200)
 	call("DELETE", "routing/groups/"+g, "", tag("groups", g), 200)
 	check(db.QueryRow(`SELECT count(*) FROM audit_logs WHERE actor_type='user' AND object_type IN ('routing_group','logical_channel','channel_capability','upstream_access','operation_rule','model_routing_profile')`).Scan(&count))
-	if count != published || count != 16 {
+	if count != published || count != 17 {
 		t.Fatal(count, published)
 	}
 

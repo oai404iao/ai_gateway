@@ -38,8 +38,8 @@ BEGIN
         INSERT INTO model_operation_rules(id,model_routing_profile_id,operation,enabled) VALUES(rule,profile,op,true);
         INSERT INTO model_rule_identity_registry(id,label,created_at,canonical_rule_id) VALUES(rule,op,now(),rule);
         INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) VALUES(tier,rule,op,0,'weighted_random');
-        INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight)
-            VALUES(tier,op,capability,'upstream-alias',1);
+        INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight)
+            VALUES(tier,op,op,capability,'upstream-alias',1);
     END LOOP;
 END $$;
 COMMIT;

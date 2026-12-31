@@ -300,6 +300,8 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	e.Source = "scheduled_test"
 	e.Format = string(format)
 	e.Operation = a.op
+	e.TargetOperation = a.op
+	e.Dispatch = "http_full"
 	e.Protocol = "non_stream"
 	e.ClientModel = a.model
 	e.UpstreamModel = a.model

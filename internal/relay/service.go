@@ -71,6 +71,7 @@ type Load struct {
 	Affinity       int
 	HTTPPool       HTTPPoolStats
 	WebSocket      ws.Stats
+	Continuation   ws.BridgeStats
 	Ledger         ledger.Stats
 }
 
@@ -80,6 +81,7 @@ func (s *Service) Load() Load {
 	l.Draining, l.DrainStops = s.draining, maps.Clone(s.drainStops)
 	s.drainMu.Unlock()
 	l.HTTPPool = s.HTTPPoolStats()
+	l.Continuation = s.sockets.BridgeStats()
 	l.Ledger = s.Ledger.Stats()
 	s.bindings.mu.Lock()
 	now := time.Now()

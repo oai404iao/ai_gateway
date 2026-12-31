@@ -6,6 +6,9 @@ import (
 )
 
 var gatewayErrors = map[string]string{
+	"unsupported_conversion":               "The selected target cannot preserve the request.",
+	"script_apply_failed":                  "The configured request script failed.",
+	"script_busy":                          "Script capacity is unavailable.",
 	"session_id_required":                  problem("session_id_required").Message,
 	"session_route_busy":                   problem("session_route_busy").Message,
 	"session_channel_unavailable":          problem("session_channel_unavailable").Message,

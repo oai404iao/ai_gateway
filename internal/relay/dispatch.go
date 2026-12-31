@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/sessionheader"
 	"github.com/oai404iao/ai_gateway/internal/sessionmap"
 	"github.com/oai404iao/ai_gateway/internal/transport"
+	"github.com/oai404iao/ai_gateway/internal/urp"
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
 
@@ -32,8 +32,13 @@ func (s *Service) httpAttempt(w http.ResponseWriter, r *http.Request, retry *ret
 		q.ev.StatusCode = 499
 		return false
 	}
-	res, stage, err := s.dispatch(ctx, q)
+	res, stage, err := s.dispatch(ctx, q, r.Header)
+	defer q.bridge.Discard()
 	q.stage = stage
+	if q.createStarted {
+		s.deliverContinuation(w, r, q, ctx, cancel, stopClient, retry.cfg, err)
+		return false
+	}
 	if res != nil {
 		defer res.Body.Close()
 		q.ev.UpstreamStatusCode = res.StatusCode
@@ -61,8 +66,13 @@ func (s *Service) httpAttempt(w http.ResponseWriter, r *http.Request, retry *ret
 			return false
 		}
 	}
-	if (stage != prepareFailed || errors.Is(err, provider.ErrUnavailable)) && retry.next(r.Context()) {
+	var unsupported *urp.Unsupported
+	incompatible := errors.As(err, &unsupported)
+	if (stage != prepareFailed || errors.Is(err, provider.ErrUnavailable) || incompatible) && retry.next(r.Context()) {
 		return true
+	}
+	if incompatible {
+		err = failure(400, "unsupported_conversion", unsupported.Path, unsupported.Reason)
 	}
 	if retry.denial != nil {
 		err = retry.denial
@@ -91,7 +101,7 @@ func (s *Service) httpAttempt(w http.ResponseWriter, r *http.Request, retry *ret
 			p = local
 		}
 		q.ev.ErrorCode, q.ev.StatusCode = p.Code, p.Status
-		writeErr := p.WriteHTTP(w)
+		writeErr := writeProblem(w, q.ev.Operation, p)
 		if denied || errors.Is(err, body.ErrStorage) {
 			q.ev.DeliveryOutcome = "delivered"
 			if writeErr != nil {
@@ -114,17 +124,6 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 	q.provider = p
 	h := q.in.headers.Clone()
 	invalid := failure(400, "invalid_request", "body", "Request transform could not be applied.")
-	if q.in.edit == nil {
-		var err error
-		if q.in.Model == c.Model {
-			q.out = bytes.Clone(q.in.Body)
-		} else {
-			q.out, err = q.in.ForModel(c.Model)
-		}
-		if err != nil {
-			return nil, invalid
-		}
-	}
 	scope := sessionheader.Scope{KeyID: q.key.ID, Digest: q.real.digest, Window: q.window}
 	upstreamPath := q.in.path
 	if q.ev.Operation == "gemini_generate_content" {
@@ -133,17 +132,17 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		}
 	}
 	in := provider.Input{
-		ID: q.ev.ID, Base: c.Base, Path: upstreamPath, Query: q.in.query, Operation: q.ev.Operation,
+		ID: q.ev.ID, Base: c.Base, Path: upstreamPath, Query: q.in.query, Operation: q.targetOperation(),
 		Credential:  provider.Credential{ID: c.Credential, Kind: c.Auth, Token: c.Secret, Header: c.Header, Data: c.Data},
 		Compression: c.Compression, Headers: h, Settings: c.Settings,
-		Client: q.in.client.Client, Stream: q.in.Stream, Body: q.out,
+		Client: q.in.client.Client, Stream: q.in.Stream, Body: q.in.Body,
 		FilterClientMetadata: c.FilterClientMetadata, TierFromHeader: q.in.TierFromHeader,
 	}
 	if provider.UsesSessionSeed(p, in.Client) {
 		in.SessionSeed = new(scope.Seed(uuid.MustParse(c.Channel)))
 	}
-	if in.PrepareTransform(p, c.Plan) != nil {
-		return nil, invalid
+	if _, err := q.pipeline().Prepare(ctx, p, &in); err != nil {
+		return nil, preparationError(err, invalid)
 	}
 	if q.in.edit == nil {
 		q.out = in.Body
@@ -191,7 +190,7 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		}
 		return nil, provider.ErrUnavailable
 	}
-	req, err := p.Prepare(ctx, in)
+	req, err := s.prepareContinuation(ctx, q, p, in)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +218,7 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 	}
 	return req, nil
 }
-func (s *Service) dispatch(ctx context.Context, q *attempt) (*http.Response, transport.State, error) {
+func (s *Service) dispatch(ctx context.Context, q *attempt, clientHeaders http.Header) (*http.Response, transport.State, error) {
 	tr, err := s.client(q.candidate.Candidate)
 	var req *http.Request
 	if err == nil {
@@ -238,10 +237,31 @@ func (s *Service) dispatch(ctx context.Context, q *attempt) (*http.Response, tra
 		req = req.WithContext(transport.WithFreshConnection(req.Context()))
 	}
 	req = req.WithContext(transport.WithSendExpiry(req.Context(), q.candidate.ValidUntil()))
-	if p := s.permitDispatch(ctx, q); p != nil {
+	if q.turn != nil {
+		err := s.tryContinuation(ctx, q, tr, clientHeaders)
+		if q.createStarted || err != nil || q.bridge != nil && q.bridge.Rejected != nil {
+			req.Body.Close()
+			switch {
+			case q.createStarted:
+				return nil, transport.Uncertain, err
+			case err != nil:
+				return nil, prepareFailed, err
+			default:
+				q.headersAt = time.Now()
+				return q.bridge.Rejected, transport.Responded, nil
+			}
+		}
+	}
+	permit := s.permitDispatch
+	if q.bridge != nil && q.bridge.Permitted {
+		// A late mode change can select HTTP after the binding revision was advanced.
+		permit = s.permitDial
+	}
+	if p := permit(ctx, q); p != nil {
 		req.Body.Close()
 		return nil, prepareFailed, p
 	}
+	q.bridge.HTTPStart()
 	res, err := tr.RoundTripTimed(req, &q.timing.Dispatched, &q.timing.FirstByte)
 	if err != nil {
 		if errors.Is(err, transport.ErrExpired) {

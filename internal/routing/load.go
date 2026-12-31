@@ -24,7 +24,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/transport"
 )
 
-func (s *Snapshot) read(ctx context.Context, db *sql.DB, sqlite bool) error {
+func (s *Snapshot) read(ctx context.Context, db *sql.DB, sqlite bool, previous *Snapshot) error {
 	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 	if sqlite {
 		opts = nil
@@ -38,10 +38,14 @@ func (s *Snapshot) read(ctx context.Context, db *sql.DB, sqlite bool) error {
 	if err = s.load(ctx, tx, sqlite); err != nil {
 		return err
 	}
+	plans, err := readScripts(ctx, tx)
+	if err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	return nil
+	return s.prepareScripts(ctx, plans, previous)
 }
 func timestamp(v any) (time.Time, error) {
 	switch x := v.(type) {
@@ -201,7 +205,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 	compile := func(c *Candidate, template, overrides []byte) error {
 		c.Plan = plans[c.ID]
 		if c.Plan == nil {
-			plan, err := transform.CompileOperation(c.Operation, template, overrides)
+			plan, err := transform.CompileOperation(c.UpstreamOperation(), template, overrides)
 			if err != nil {
 				return fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 			}
@@ -289,7 +293,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		var proxy *string
 		var template []byte
 		var dial, head, idle sql.NullInt64
-		if e := row.Scan(&r.Rule, &r.Operation, &r.ModelID, &r.Model, &r.Currency, &r.Price.Unit, &r.Price.Mode, &r.Price.FlatUnitPrice, &r.Price.Input, &r.Price.Cached, &r.Price.CacheWrite, &r.Price.Output, &effective, &advanced, &c.Priority, &c.Strategy, &c.Weight, &c.Model, &c.ID, &c.Compression, &c.Multiplier, &c.Channel, &c.Group, &c.Revision, &c.Base, &c.Provider, &c.Transport, &settings, &c.Credential, &c.Auth, &c.Header, &c.Secret, &scope, &rawData, &expiry, &dial, &head, &idle, &proxy, &template, &overrides, &c.AllowExtraCredits, &c.quotaThreshold, &c.CredentialRevision, &c.Access, &c.OAuthAccount, &c.OAuthUser, &c.RefreshGeneration, &c.SessionIdentityMappingEnabled); e != nil {
+		if e := row.Scan(&r.Rule, &r.Operation, &r.ModelID, &r.Model, &r.Currency, &r.Price.Unit, &r.Price.Mode, &r.Price.FlatUnitPrice, &r.Price.Input, &r.Price.Cached, &r.Price.CacheWrite, &r.Price.Output, &effective, &advanced, &c.Priority, &c.Strategy, &c.Weight, &c.Model, &c.ID, &c.TargetOperation, &c.ResponsesContinuation, &c.Compression, &c.Multiplier, &c.Channel, &c.Group, &c.Revision, &c.Base, &c.Provider, &c.Transport, &settings, &c.Credential, &c.Auth, &c.Header, &c.Secret, &scope, &rawData, &expiry, &dial, &head, &idle, &proxy, &template, &overrides, &c.AllowExtraCredits, &c.quotaThreshold, &c.CredentialRevision, &c.Access, &c.OAuthAccount, &c.OAuthUser, &c.RefreshGeneration, &c.SessionIdentityMappingEnabled); e != nil {
 			return e
 		}
 		c.ChannelPolicy = policies[c.Channel]
@@ -298,7 +302,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		if !ok {
 			return nil
 		}
-		spec, ok := registry.Operation(c.Provider, r.Operation)
+		spec, ok := registry.Operation(c.Provider, c.TargetOperation)
 		if !ok || !spec.Allows(c.Auth) {
 			if c.Credential == "" {
 				return nil
@@ -307,7 +311,10 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		}
 		record := records[c.Credential]
 		c.Operation = r.Operation
-		c.budget = newBudget(p.Provider(), record.Snapshot, record.FreshUntil, c.AllowExtraCredits, c.quotaThreshold, c.Model, r.Operation)
+		if !SupportsContinuation(c.Provider, c.Auth, c.TargetOperation) {
+			c.ResponsesContinuation = "off"
+		}
+		c.budget = newBudget(p.Provider(), record.Snapshot, record.FreshUntil, c.AllowExtraCredits, c.quotaThreshold, c.Model, c.TargetOperation)
 		if c.Auth == "oauth" {
 			parsed, ok := credentials[c.Credential]
 			if !ok {
@@ -341,7 +348,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 			rules = bypass[*proxy]
 		}
 		c.Settings = settings
-		if c.Operation == "responses-ws" {
+		if c.TargetOperation == "responses-ws" {
 			c.Settings = builtin.WebSocketSettings(p.Provider(), settings)
 			if c.Proxy != nil {
 				c.Proxy = c.Proxy.canonical()
@@ -403,13 +410,13 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 
 const routeSQL = `SELECT r.id,r.operation,m.id,m.source_model_id,m.currency,m.price_unit_tokens,m.billing_mode,cast(m.flat_unit_price as text),
  cast(m.input_unit_price as text),cast(m.cached_input_unit_price as text),cast(m.cache_write_unit_price as text),cast(m.output_unit_price as text),m.price_effective_at,m.advanced_billing,
- t.priority,t.strategy,x.weight,x.upstream_model,c.id,c.request_compression,cast(c.billing_multiplier as text),ch.id,g.id,
+ t.priority,t.strategy,x.weight,x.upstream_model,c.id,x.target_operation,c.responses_continuation,c.request_compression,cast(c.billing_multiplier as text),ch.id,g.id,
  cast(ch.binding_revision as text)||':'||cast(c.revision as text)||':'||cast(a.revision as text)||':'||coalesce(cast(k.revision as text),''),a.base_url,a.provider_kind,coalesce(k.transport_kind,''),ps.settings_value,
  coalesce(cast(k.id as text),''),coalesce(k.kind,''),coalesce(k.header_name,''),coalesce(o.access_token,k.secret,''),k.allowed_base_urls,
  o.provider_data,o.access_token_expires_at,a.connect_timeout_ms,a.response_header_timeout_ms,a.stream_idle_timeout_ms,k.proxy_id,ct.document,c.override_document,ch.allow_extra_credits,coalesce(k.quota_threshold_percent,0),coalesce(cast(k.revision as text),''),a.id,coalesce(o.account_id,''),coalesce(o.user_id,''),coalesce(o.refresh_generation,0),coalesce(k.session_identity_mapping_enabled,false)
  FROM model_operation_rules r JOIN model_routing_profiles p ON p.id=r.model_routing_profile_id JOIN models m ON m.id=p.model_id
  JOIN model_capability_tiers t ON t.rule_id=r.id AND t.operation=r.operation JOIN model_capability_candidates x ON x.tier_id=t.id AND x.operation=t.operation
- JOIN channel_capabilities c ON c.id=x.capability_id AND c.operation=x.operation JOIN upstream_channels ch ON ch.id=c.channel_id
+ JOIN channel_capabilities c ON c.id=x.capability_id AND c.operation=x.target_operation JOIN upstream_channels ch ON ch.id=c.channel_id
  JOIN routing_groups g ON g.id=ch.group_id JOIN upstream_accesses a ON a.id=ch.access_id
  LEFT JOIN config_templates ct ON ct.id=c.config_template_id AND ct.enabled
  LEFT JOIN upstream_credentials k ON k.id=ch.credential_id AND k.provider_kind=a.provider_kind

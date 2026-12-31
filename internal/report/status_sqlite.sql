@@ -1,6 +1,6 @@
-WITH base AS MATERIALIZED (
+base AS MATERIALIZED (
     -- Date math rounds fractional seconds; bucket identity must truncate them instead.
-    SELECT g.id AS channel_group_id,log.api_format,
+    SELECT g.id AS channel_group_id,capability.api_format,
            COALESCE(log.upstream_model,log.client_model) AS model,log.outcome,
            log.ttft_ms,log.output_tokens_per_second,
            unixepoch(substr(log.started_at,1,19)||'Z') -
@@ -10,10 +10,9 @@ WITH base AS MATERIALIZED (
     JOIN routing_groups AS g ON g.id=group_identity.canonical_group_id
     JOIN channel_identity_registry AS identity ON identity.id=log.channel_id
     JOIN upstream_channels AS channel ON channel.id=identity.canonical_channel_id
-    JOIN channel_capabilities AS capability ON capability.channel_id=channel.id
-      AND capability.operation=log.api_operation
-    WHERE capability.status_statistics_enabled AND capability.deleted_at IS NULL
-      AND channel.deleted_at IS NULL AND g.deleted_at IS NULL
+    JOIN capability_status AS capability ON capability.channel_id=channel.id
+      AND capability.operation=COALESCE(log.target_operation, log.api_operation)
+    WHERE channel.deleted_at IS NULL AND g.deleted_at IS NULL
       AND log.started_at >= ?1 AND log.started_at < ?2
 ), scoped AS MATERIALIZED (
     SELECT scope,CASE WHEN scope=0 THEN NULL ELSE channel_group_id END AS group_id,

@@ -36,7 +36,7 @@ func seedRoute(t *testing.T, db *sql.DB, sqlite bool) {
  INSERT INTO model_routing_profiles(id,model_id) VALUES('@id','@id');
  INSERT INTO model_operation_rules(id,model_routing_profile_id,operation,enabled) VALUES('@id','@id','responses',TRUE);
  INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) VALUES('@id','@id','responses',0,'weighted_random');
- INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) VALUES('@id','responses','@id','wire',1)`
+ INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) VALUES('@id','responses','responses','@id','wire',1)`
 	_, err := db.Exec(strings.ReplaceAll(seed, "@id", id))
 	must(t, err)
 	setProbePolicy(t, db, sqlite, "off", []int{503})

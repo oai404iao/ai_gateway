@@ -3,6 +3,7 @@ package topologywrite
 import (
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/consolehttp"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 type rule struct {
@@ -53,17 +54,17 @@ func (x *mutation) rule(b []byte) error {
 			if !consolehttp.ValidID(c.ID) {
 				return invalid
 			}
-			var channel string
-			if err := x.tx.QueryRowContext(x.ctx, `SELECT channel_id,`+catalog+` FROM channel_capabilities WHERE id=$1 AND operation=$2 AND deleted_at IS NULL`, c.ID, r.Operation).Scan(&channel, &raw); err != nil {
+			var channel, target string
+			if err := x.tx.QueryRowContext(x.ctx, `SELECT channel_id,operation,`+catalog+` FROM channel_capabilities WHERE id=$1 AND deleted_at IS NULL`, c.ID).Scan(&channel, &target, &raw); err != nil {
 				return reference(err)
 			}
-			if !contains(raw, c.Model) {
+			if !routing.SupportsPair(r.Operation, target) || !contains(raw, c.Model) {
 				return invalid
 			}
-			if err := x.allow(channel, r.Operation); err != nil {
+			if err := x.allow(channel, target); err != nil {
 				return err
 			}
-			if err := x.run(`INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) VALUES($1,$2,$3,$4,$5)`, id, r.Operation, c.ID, c.Model, c.Weight); err != nil {
+			if err := x.run(`INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) VALUES($1,$2,$3,$4,$5,$6)`, id, r.Operation, target, c.ID, c.Model, c.Weight); err != nil {
 				return err
 			}
 		}
@@ -110,6 +111,9 @@ func (x *mutation) remove() error {
 			if err = x.run(`UPDATE model_operation_rules SET enabled=enabled AND EXISTS(SELECT 1 FROM model_capability_tiers t WHERE t.rule_id=model_operation_rules.id),updated_at=`+x.now+` WHERE id=$1`, id); err != nil {
 				return err
 			}
+		}
+		if err = x.run(`UPDATE transform_scripts SET updated_at=`+x.now+` WHERE id IN (SELECT script_id FROM capability_scripts WHERE capability_id=$1)`, x.id); err != nil {
+			return err
 		}
 		return x.run(`UPDATE channel_capabilities SET enabled=false,auto_disabled=false,auto_disable_reason=NULL,auto_disable_at=NULL,deleted_at=`+x.now+`,updated_at=`+x.now+`,revision=$1 WHERE id=$2`, uuid.NewString(), x.id)
 	}

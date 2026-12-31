@@ -352,6 +352,7 @@ const E2E_CHANNEL_CAPABILITIES = [
       enabled: true,
       available_models: ["gpt-5"],
       request_compression: "default",
+      responses_continuation: "off",
       test_model: null,
       test_pricing_model_id: null,
       auto_disable_allowed: false,
@@ -383,6 +384,7 @@ const E2E_OPERATION_RULES = [
         candidates: [
           {
             capability_id: "00000000-0000-0000-0000-0000000000c1",
+            target_operation: "chat_completion",
             upstream_model: "gpt-5",
             weight: 1,
           },

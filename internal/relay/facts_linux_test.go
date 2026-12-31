@@ -306,6 +306,7 @@ func TestRequiredSSECommitsIdentityBeforeFirstFrame(t *testing.T) {
 func chatHTTP(snap *routing.Snapshot) {
 	route := snap.Routes[[2]string{"responses", "client-model"}]
 	route.Operation = "chat_completion"
+	route.Candidates[0].Operation, route.Candidates[0].TargetOperation = route.Operation, route.Operation
 	route.Candidates[0].Provider, route.Candidates[0].Auth = "general", "bearer"
 	snap.Routes[[2]string{"chat_completion", "client-model"}] = route
 }

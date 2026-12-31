@@ -136,8 +136,8 @@ func (f *sessionFlow) topology(t *testing.T) {
 			}
 			fmt.Fprintf(&q, `INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy)
  SELECT '%[1]s',r.id,r.operation,%[2]d,'weighted_random' FROM model_operation_rules r JOIN model_routing_profiles p ON p.id=r.model_routing_profile_id JOIN models m ON m.id=p.model_id WHERE m.source_model_id='%[3]s' AND r.operation='%[4]s';
- INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight)
- SELECT '%[1]s',c.operation,c.id,ch.name,1 FROM channel_capabilities c JOIN upstream_channels ch ON c.channel_id=ch.id WHERE c.operation='%[4]s' AND ch.name='%[5]c';`, uuid.NewString(), priority, r.model, r.op, name)
+ INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight)
+ SELECT '%[1]s',c.operation,c.operation,c.id,ch.name,1 FROM channel_capabilities c JOIN upstream_channels ch ON c.channel_id=ch.id WHERE c.operation='%[4]s' AND ch.name='%[5]c';`, uuid.NewString(), priority, r.model, r.op, name)
 		}
 	}
 	publishChange(t, f.s, q.String())

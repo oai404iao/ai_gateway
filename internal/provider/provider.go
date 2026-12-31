@@ -53,6 +53,7 @@ type Input struct {
 	MappedCacheKey                   bool
 	Headers                          http.Header
 	Body                             []byte
+	ValidateBody                     func([]byte) error
 	Upload                           io.ReadCloser
 	NewEditFile                      func() (body.EditFile, error)
 	Settings                         json.RawMessage
@@ -69,6 +70,10 @@ func (in *Input) Transform(p Provider, plan *transform.Plan, upstreamUserAgent s
 }
 
 func (in *Input) PrepareTransform(p Provider, plan *transform.Plan) error {
+	return in.PrepareTransformWith(p, plan, plan.RequestJSON)
+}
+
+func (in *Input) PrepareTransformWith(p Provider, plan *transform.Plan, rewrite func([]byte) ([]byte, error)) error {
 	rules, ok := p.(MetadataPolicy)
 	if !ok && in.FilterClientMetadata {
 		return ErrInvalid
@@ -82,7 +87,7 @@ func (in *Input) PrepareTransform(p Provider, plan *transform.Plan) error {
 		return nil
 	}
 	var err error
-	in.Body, err = plan.RequestJSON(in.Body)
+	in.Body, err = rewrite(in.Body)
 	if err == nil && ok {
 		in.Body, err = rules.FilterJSON(*in)
 	}
@@ -107,6 +112,11 @@ func (in Input) Request(ctx context.Context) (*http.Request, error) {
 	var source io.Reader = in.Upload
 	if source == nil {
 		b := in.Body
+		if in.ValidateBody != nil {
+			if err := in.ValidateBody(b); err != nil {
+				return nil, err
+			}
+		}
 		if in.Compression == "zstd" && in.Operation != "responses-ws" {
 			z, err := zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
 			if err != nil {

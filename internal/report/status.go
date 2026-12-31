@@ -15,6 +15,12 @@ var pgStatus string
 //go:embed status_sqlite.sql
 var sqliteStatus string
 
+const statusCapabilities = `WITH capability_status AS (
+ SELECT channel_id,operation,available_models,
+ CASE operation WHEN 'chat_completion' THEN 'open_ai_chat_completions' WHEN 'images_generation' THEN 'open_ai_images' WHEN 'images_edit' THEN 'open_ai_images' WHEN 'anthropic_messages' THEN 'anthropic_messages' WHEN 'gemini_generate_content' THEN 'gemini_generate_content' ELSE 'open_ai_responses' END AS api_format
+ FROM channel_capabilities WHERE deleted_at IS NULL AND status_statistics_enabled
+)`
+
 func empty(format, model string) object {
 	return object{"api_format": format, "model": model, "request_count": 0, "success_rate": nil, "p90_ttft_ms": nil, "p50_tps": nil, "history": []object{}}
 }
@@ -49,7 +55,7 @@ func (s service) status(q query) (any, error) {
 	if s.sqlite {
 		available = "c.available_models"
 	}
-	tracked, err := s.db.QueryContext(q.Context(), `SELECT CAST(g.id AS TEXT),g.name,g.enabled,CASE c.operation WHEN 'chat_completion' THEN 'open_ai_chat_completions' WHEN 'images_generation' THEN 'open_ai_images' WHEN 'images_edit' THEN 'open_ai_images' WHEN 'anthropic_messages' THEN 'anthropic_messages' WHEN 'gemini_generate_content' THEN 'gemini_generate_content' ELSE 'open_ai_responses' END AS format,`+available+` FROM routing_groups g JOIN upstream_channels u ON u.group_id=g.id AND u.deleted_at IS NULL JOIN channel_capabilities c ON c.channel_id=u.id AND c.deleted_at IS NULL AND c.status_statistics_enabled WHERE g.deleted_at IS NULL ORDER BY g.name,g.id,format`)
+	tracked, err := s.db.QueryContext(q.Context(), statusCapabilities+` SELECT CAST(g.id AS TEXT),g.name,g.enabled,c.api_format AS format,`+available+` FROM routing_groups g JOIN upstream_channels u ON u.group_id=g.id AND u.deleted_at IS NULL JOIN capability_status c ON c.channel_id=u.id WHERE g.deleted_at IS NULL ORDER BY g.name,g.id,format`)
 	if err != nil {
 		return nil, err
 	}
@@ -83,11 +89,11 @@ func (s service) status(q query) (any, error) {
 	if err = tracked.Err(); err != nil {
 		return nil, err
 	}
-	stmt := `SELECT CAST(channel_group_id AS TEXT),api_format,model,bucket_started_at,request_count,success_rate_request_count,succeeded_count,p90_ttft_ms,p50_tps FROM (` + pgStatus + `) r ORDER BY bucket_started_at`
+	stmt := pgStatus + " ORDER BY bucket_started_at"
 	if s.sqlite {
 		stmt = sqliteStatus + " ORDER BY c.bucket"
 	}
-	rows, err := s.db.QueryContext(q.Context(), stmt, stamp(start), stamp(end), seconds)
+	rows, err := s.db.QueryContext(q.Context(), statusCapabilities+", "+stmt, stamp(start), stamp(end), seconds)
 	if err != nil {
 		return nil, err
 	}

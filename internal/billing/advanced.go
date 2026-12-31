@@ -290,25 +290,30 @@ func (a Advanced) ValidateTier(raw string) (string, error) {
 }
 
 func (r requestRule) matches(body any) bool {
+	value, ok := r.lookup(body)
+	return ok && equalRequestValue(value, r.value)
+}
+
+func (r requestRule) lookup(body any) (any, bool) {
 	for _, key := range r.path {
 		switch v := body.(type) {
 		case map[string]any:
 			var ok bool
 			body, ok = v[key]
 			if !ok {
-				return false
+				return nil, false
 			}
 		case []any:
 			i, err := strconv.Atoi(key)
 			if err != nil || i < 0 || i >= len(v) || strconv.Itoa(i) != key {
-				return false
+				return nil, false
 			}
 			body = v[i]
 		default:
-			return false
+			return nil, false
 		}
 	}
-	return equalRequestValue(body, r.value)
+	return body, true
 }
 
 func equalRequestValue(a, b any) bool {

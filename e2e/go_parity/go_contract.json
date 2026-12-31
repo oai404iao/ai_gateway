@@ -13,7 +13,11 @@
     "migrations/0006_anthropic_gemini_protocols.sql": "bbfcc4d6deb0eb8322e5163492bb84e993195c71d9a01e945840237dd65faccd",
     "migrations/sqlite/0005_anthropic_gemini_protocols.sql": "a5134b47907f6d79fe5a901c1211343e6b87d531a8f853f56da7d2b49bdd2872",
     "migrations/0007_unified_upstream_transport.sql": "0f15c7ba4d7f08b973878e818e2a9003dfe704a1c283d4c0eb63b31cf002e0f5",
-    "migrations/sqlite/0006_unified_upstream_transport.sql": "fc450609d24ff9f3318b0bb6451be2e2e4f19388362adb933a75d0290d2855e4"
+    "migrations/sqlite/0006_unified_upstream_transport.sql": "fc450609d24ff9f3318b0bb6451be2e2e4f19388362adb933a75d0290d2855e4",
+    "migrations/0008_route_targets.sql": "bf624297a001edf0b3fa3cb74a6605ce9a992800c1bf98eb2cdce938d38efbd8",
+    "migrations/sqlite/0007_route_targets.sql": "8b7ca769e7498a8d23f86747ad8381413210633e1a7bdf533477806382772665",
+    "migrations/0009_transform_scripts.sql": "0e7422a948ef5668b8395099f46ba302e51156f622e471d5041aef12e7a56a0e",
+    "migrations/sqlite/0008_transform_scripts.sql": "ba168989b65a26c3a33c9aaec5bb0a68d03f88eca93a12e7fd3dac60858d1d9b"
   },
   "operations": {
     "login": "POST /console/v1/auth/login",
@@ -158,6 +162,17 @@
     "getQuotaHistory": "GET /console/v1/routing/upstream-credentials/{id}/quota/history",
     "resetCredentialQuota": "POST /console/v1/routing/upstream-credentials/{id}/quota/reset",
     "listOwnQuotas": "GET /console/v1/me/quotas",
-    "getOwnQuotaHistory": "GET /console/v1/me/quotas/{id}/history"
+    "getOwnQuotaHistory": "GET /console/v1/me/quotas/{id}/history",
+    "listTransformScripts": "GET /console/v1/transforms/scripts",
+    "createTransformScript": "POST /console/v1/transforms/scripts",
+    "getTransformScript": "GET /console/v1/transforms/scripts/{id}",
+    "updateTransformScript": "PUT /console/v1/transforms/scripts/{id}",
+    "listScriptVersions": "GET /console/v1/transforms/scripts/{id}/versions",
+    "publishScriptVersion": "POST /console/v1/transforms/scripts/{id}/versions",
+    "getScriptVersion": "GET /console/v1/transforms/scripts/{id}/versions/{version}",
+    "activateScriptVersion": "PUT /console/v1/transforms/scripts/{id}/active-version",
+    "getCapabilityScripts": "GET /console/v1/routing/capabilities/{id}/scripts",
+    "replaceCapabilityScripts": "PUT /console/v1/routing/capabilities/{id}/scripts",
+    "previewTransformScript": "POST /console/v1/transforms/script-previews"
   }
 }

@@ -141,7 +141,7 @@ func TestSelfLogs(t *testing.T) {
 	c.exec(t, `INSERT INTO channel_identity_registry(id,label) VALUES($1,'private-channel')`, channel)
 	c.exec(t, `INSERT INTO group_identity_registry(id,label) VALUES($1,'private-group')`, group)
 	for id, uid := range map[string]string{first: owner, second: other} {
-		c.exec(t, `INSERT INTO request_logs(id,user_id,api_key_id,channel_id,channel_group_id,started_at,completed_at,api_format,client_model,cost_amount,peak_pricing,api_operation,outcome) VALUES($1,$2,$2,$3,$4,$5,$5,'open_ai_responses','m','0.5',1,'responses','succeeded')`, id, uid, channel, group, stamp)
+		c.exec(t, `INSERT INTO request_logs(id,user_id,api_key_id,channel_id,channel_group_id,started_at,completed_at,api_format,client_model,cost_amount,peak_pricing,api_operation,target_operation,dispatch,outcome) VALUES($1,$2,$2,$3,$4,$5,$5,'open_ai_responses','m','0.5',1,'responses','chat_completion','http_full','succeeded')`, id, uid, channel, group, stamp)
 	}
 	for _, path := range []string{"request-logs", "request-logs/" + first} {
 		s := c.get(t, path, 200).Body.String()
@@ -158,7 +158,7 @@ func TestSelfLogs(t *testing.T) {
 				t.Fatalf("%s exposed %s", path, forbidden)
 			}
 		}
-		for _, field := range []string{`"charged_amount":null`, `"cost_amount":"0.50000000"`, `"client_kind":null`, `"session_source":null`, `"session_id":null`} {
+		for _, field := range []string{`"target_operation":"chat_completion"`, `"dispatch":"http_full"`, `"charged_amount":null`, `"cost_amount":"0.50000000"`, `"client_kind":null`, `"session_source":null`, `"session_id":null`} {
 			if !strings.Contains(s, field) {
 				t.Fatalf("%s missing %s", path, field)
 			}

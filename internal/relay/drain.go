@@ -44,20 +44,7 @@ func (s *Service) drainSSE(ctx context.Context, q *attempt, start time.Time, idl
 	q.phase = draining
 	q.capture = nil
 	d.Started = start
-	defer func() {
-		reason := "upstream_closed"
-		switch {
-		case s.shutdown.Err() != nil:
-			reason = "shutdown"
-		case ctx.Err() == context.DeadlineExceeded:
-			reason = "request_deadline"
-		case time.Since(start) >= s.CancelDrainTimeout:
-			reason = "timeout"
-		case ctx.Err() != nil:
-			reason = "idle"
-		}
-		d.Stop(q.facts, reason)
-	}()
+	defer s.stopDrain(ctx, q)
 	initial := q.facts.Events
 	for ctx.Err() == nil && time.Since(start) < s.CancelDrainTimeout {
 		if n > 0 {
@@ -86,6 +73,21 @@ func (s *Service) drainSSE(ctx context.Context, q *attempt, start time.Time, idl
 		}
 		n, err = source.Read(buf[:min(len(buf), upstream.DrainBytes-d.Bytes)])
 	}
+}
+
+func (s *Service) stopDrain(ctx context.Context, q *attempt) {
+	reason := "upstream_closed"
+	switch {
+	case s.shutdown.Err() != nil:
+		reason = "shutdown"
+	case ctx.Err() == context.DeadlineExceeded:
+		reason = "request_deadline"
+	case time.Since(q.drain.Started) >= s.CancelDrainTimeout:
+		reason = "timeout"
+	case ctx.Err() != nil:
+		reason = "idle"
+	}
+	q.drain.Stop(q.facts, reason)
 }
 
 func (s *Service) enterDrain(q *attempt) {

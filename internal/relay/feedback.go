@@ -55,7 +55,7 @@ func (s *Service) observeHTTP(ctx context.Context, q *attempt, res *http.Respons
 		res.Body = replayBody{io.MultiReader(&wire.raw, res.Body), res.Body}
 	}
 	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
-	obs := q.provider.Observer(q.ev.Operation, media == "text/event-stream")
+	obs := q.provider.Observer(q.targetOperation(), media == "text/event-stream")
 	obs.SetStatus(res.StatusCode)
 	if q.capture != nil {
 		obs.CaptureDiagnostics()
@@ -63,6 +63,7 @@ func (s *Service) observeHTTP(ctx context.Context, q *attempt, res *http.Respons
 	obs.Push(sample)
 	facts := obs.Finish()
 	if sampleComplete && q.ev.Operation != "responses-ws" {
+		q.observedError = true
 		q.facts = facts
 		q.timing.Observe(facts)
 		q.source = "json"

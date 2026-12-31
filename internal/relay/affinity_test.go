@@ -97,3 +97,23 @@ func TestSessionStrictCacheIsolation(t *testing.T) {
 	}
 	c.Release()
 }
+
+func TestParentSelectsOnlyPermittedNativeTarget(t *testing.T) {
+	s := Service{State: routing.NewState()}
+	chat := &routing.Candidate{ID: "chat", Channel: "A", Group: "allowed", Provider: "general", TargetOperation: "chat_completion", Weight: 1}
+	native := &routing.Candidate{ID: "native", Channel: "A", Group: "allowed", Provider: "general", TargetOperation: "responses", Priority: 1, Weight: 1}
+	other := *native
+	other.ID, other.Channel, other.Priority = "other", "B", 0
+	route := &routing.Route{Operation: "responses", Candidates: []*routing.Candidate{chat, &other, native}}
+	req := &request{key: &routing.Key{Groups: []string{"allowed"}}, route: route, bound: channelBinding{channel: "A"}}
+	req.in.Previous = "r1"
+	c, e := s.selectCandidate(req, route.Operation, ws.Route{})
+	if e != nil || c == nil || c.Candidate != native {
+		t.Fatal(c, e)
+	}
+	c.Release()
+	native.Group = "denied"
+	if c, e = s.selectCandidate(req, route.Operation, ws.Route{}); c != nil || e == nil || e.Code != "unsupported_conversion" || e.Param != "/previous_response_id" {
+		t.Fatal(c, e)
+	}
+}

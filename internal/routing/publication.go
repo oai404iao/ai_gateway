@@ -124,15 +124,22 @@ func (r *Runtime) Reload(ctx context.Context, db *sql.DB, sqlite bool) error {
 			return ErrPending
 		}
 		snap := &Snapshot{keys: make(map[[32]byte]*Key), Routes: make(map[[2]string]*Route)}
-		err := snap.read(WithRuntime(ctx, r), db, sqlite)
-		if err == nil {
+		previous := r.Current()
+		err := snap.read(WithRuntime(ctx, r), db, sqlite, previous)
+		// Only a cold start may expose a partial snapshot. Failed candidates are
+		// ineligible, and Console can still disable their scripts.
+		cold := errors.Is(err, ErrScriptLoad) && previous == nil && ctx.Err() == nil
+		if err == nil || cold {
 			snap.Generation = r.Status().Generation + 1
-			snap.sessions(r.Current())
+			snap.sessions(previous)
 		}
 		r.gate.Lock()
-		if err != nil {
+		if err != nil && !cold {
 			if !r.status.Unknown {
 				r.status.LastError = "snapshot_load"
+				if errors.Is(err, ErrScriptLoad) {
+					r.status.LastError = "script_load"
+				}
 			}
 			r.gate.Unlock()
 			return err
@@ -159,8 +166,12 @@ func (r *Runtime) Reload(ctx context.Context, db *sql.DB, sqlite bool) error {
 			r.active.Store(snap)
 			r.status.Applied = version
 			r.status.PricePending = prices != r.priceRevision
-			r.status.LastSuccess = time.Now().UTC()
-			r.status.LastError = ""
+			if cold {
+				r.status.LastError = "script_load"
+			} else {
+				r.status.LastSuccess = time.Now().UTC()
+				r.status.LastError = ""
+			}
 			if r.published != nil {
 				r.gate.Unlock()
 				cleanup = r.published(snap)
@@ -171,7 +182,7 @@ func (r *Runtime) Reload(ctx context.Context, db *sql.DB, sqlite bool) error {
 		r.switching = nil
 		r.gate.Unlock()
 		if !discard {
-			return nil
+			return err
 		}
 	}
 }

@@ -152,7 +152,10 @@ func serve(ctx context.Context, c config.Config, sqlite bool) (result error) {
 		if errors.Is(e, routing.ErrInputLimit) {
 			return e
 		}
-		return errors.New("invalid runtime snapshot")
+		if admin == nil || !errors.Is(e, routing.ErrScriptLoad) || rt.Current() == nil {
+			return errors.New("invalid runtime snapshot")
+		}
+		slog.Error("active transform script failed to load; affected capabilities unavailable until repaired in Console")
 	}
 	stage = "handlers"
 	s.ImageSpool.MaxBytes = c.Limits.ImageSpoolMax

@@ -26,7 +26,7 @@ func TestFrozenGatewayContracts(t *testing.T) {
 	if err = json.Unmarshal(b, &want); err != nil {
 		t.Fatal(err)
 	}
-	if len(want.Operations) != 143 || want.SHA256["docs/reference/request-allowlists.json"] == "" {
+	if len(want.Operations) != 154 || want.SHA256["docs/reference/request-allowlists.json"] == "" {
 		t.Fatal("incomplete allowlist or route inventory")
 	}
 	for _, dir := range []string{"migrations", "migrations/sqlite"} {

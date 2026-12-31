@@ -78,6 +78,20 @@ remain personal; `/admin/cost-statistics` and `/admin/request-logs` are the
 separate cross-user views. The workspace reads from the authenticated Console
 API, including when served by Vite. Fixtures and network mocks belong to tests.
 
+Administrators can open **Templates → JS scripts** or start from a channel
+capability. `Ctrl/⌘+Enter` previews the current source on the Gateway without
+calling a model. For Gemini, select the URL method separately from the JSON
+body. `Ctrl/⌘+S` saves a draft. Publishing switches all its bindings to that
+version. An unbound script affects no requests. **Manage bindings** sets the
+order, parameters and enabled state for one capability. **Versions** can
+reactivate a previous release without replacing the draft.
+
+Routing rules select the client operation. Each candidate's capability sets
+the upstream operation. On Codex OAuth Responses HTTP capabilities, **Upstream
+continuation** defaults to **Off**. **Observe only** keeps requests on HTTP.
+**Automatic** can reuse verified history over WebSocket. **System load** shows
+possible and actual continuations separately.
+
 ## Layout
 
 - `src/api/` — typed Console client, session store, MSW/test helpers, generated

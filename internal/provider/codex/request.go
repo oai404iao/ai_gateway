@@ -81,6 +81,10 @@ func routingHint(m map[string]any, tier string) string {
 }
 
 func (Provider) Prepare(ctx context.Context, in provider.Input) (*http.Request, error) {
+	return prepare(ctx, in, nil)
+}
+
+func prepare(ctx context.Context, in provider.Input, turn *provider.PreparedTurn) (*http.Request, error) {
 	upload := in.Upload
 	defer func() {
 		if upload != nil {
@@ -167,6 +171,17 @@ func (Provider) Prepare(ctx context.Context, in provider.Input) (*http.Request, 
 			return nil, err
 		}
 		in.Body, err = json.Marshal(m)
+		if turn != nil {
+			turn.Body = in.Body
+			delete(m, "input")
+			base := in.Base
+			turn.Upgrade = func(ctx context.Context) (*http.Request, error) {
+				return upgrade(ctx, turn.HTTP, base, m)
+			}
+			turn.Create = func(parent string, suffix []byte) ([]byte, error) {
+				return create(turn.HTTP.Header, m, parent, suffix)
+			}
+		}
 	case "images_generation", "images_edit":
 		turn := bounded(h.Get("x-codex-image-turn-id"))
 		if id.derived || turn == "" {

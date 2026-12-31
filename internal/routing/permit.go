@@ -71,6 +71,8 @@ func (r *Runtime) Confirm(s *Snapshot, deadlines ...time.Time) (bool, bool) {
 
 func (v *Candidate) sameTarget(c *Candidate) bool {
 	return v.Identity() == c.Identity() &&
+		v.Operation == c.Operation &&
+		v.TargetOperation == c.TargetOperation &&
 		v.ChannelPolicy == c.ChannelPolicy &&
 		v.Provider == c.Provider &&
 		v.Channel == c.Channel &&

@@ -68,7 +68,7 @@ func TestQuotaDispatch(t *testing.T) {
 	exec(`DELETE FROM credential_quota_snapshots;
  UPDATE channel_capabilities SET available_models=json_array('wire-model','other'),updated_at=ag_now();
  INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) SELECT ag_md5_uuid('fallback'),rule_id,operation,1,strategy FROM model_capability_tiers;
- INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) SELECT ag_md5_uuid('fallback'),operation,capability_id,'other',1 FROM model_capability_candidates`)
+ INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) SELECT ag_md5_uuid('fallback'),operation,operation,capability_id,'other',1 FROM model_capability_candidates`)
 	send(503, 0)
 	now := time.Now().Add(-time.Minute)
 	q := provider.QuotaSnapshot{

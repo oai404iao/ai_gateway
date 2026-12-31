@@ -32,7 +32,7 @@ INSERT INTO models(id,source_model_id,display_name,price_unit_tokens,input_unit_
 INSERT INTO model_routing_profiles(id,model_id) VALUES ('@id','@id');
 INSERT INTO model_operation_rules(id,model_routing_profile_id,operation) VALUES ('@id','@id','responses');
 INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) VALUES ('@id','@id','responses',3,'weighted_random');
-INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) VALUES ('@id','responses','@id','wire',2)`
+INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) VALUES ('@id','responses','responses','@id','wire',2)`
 
 func TestAdminTopology(t *testing.T) {
 	exercise(t, testutil.SQLite(t), true)

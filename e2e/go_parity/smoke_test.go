@@ -166,7 +166,7 @@ func smokeGateway(t *testing.T, c smokeCase) (*relay.Service, string, string) {
  INSERT INTO model_operation_rules(id,model_routing_profile_id,operation,enabled) SELECT rule,profile,op,1 FROM smoke;
  INSERT INTO model_rule_identity_registry(id,label,created_at,canonical_rule_id) SELECT rule,op,ag_now(),rule FROM smoke;
  INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) SELECT tier,rule,op,0,'weighted_random' FROM smoke;
- INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) SELECT tier,op,cap,model,1 FROM smoke;
+ INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) SELECT tier,op,op,cap,model,1 FROM smoke;
  DROP TABLE smoke`, ";") {
 		if _, err = tx.Exec(stmt); err != nil {
 			t.Fatalf("smoke fixture statement %d failed", i+1)

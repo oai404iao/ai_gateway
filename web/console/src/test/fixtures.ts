@@ -1058,6 +1058,7 @@ export const CHANNEL_CAPABILITY: ChannelCapabilityView = {
     enabled: true,
     available_models: ["gpt-5", "gpt-5-mini"],
     request_compression: "default",
+    responses_continuation: "off",
     test_model: null,
     test_pricing_model_id: null,
     auto_disable_allowed: false,
@@ -1087,6 +1088,7 @@ export const OPERATION_RULE: OperationRuleView = {
       candidates: [
         {
           capability_id: CHANNEL_CAPABILITY.id,
+          target_operation: "responses",
           upstream_model: "gpt-5",
           weight: 1,
         },

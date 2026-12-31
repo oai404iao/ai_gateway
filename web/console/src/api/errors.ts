@@ -65,6 +65,8 @@ export async function readApiError(response: Response): Promise<ApiError> {
       fieldErrors = parseFieldErrors(body.field_errors);
       if ("details" in body && body.details !== undefined) {
         details = body.details;
+      } else if ("stage" in body || "line" in body) {
+        details = body;
       }
     }
   } catch {

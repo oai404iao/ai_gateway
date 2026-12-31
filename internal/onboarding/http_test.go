@@ -200,6 +200,13 @@ func testOnboarding(t *testing.T, db *sql.DB, sqlite bool) {
 	if reloads != before || ruleVersion() != version || stamp(`SELECT available_models FROM channel_capabilities`) != models || stamp(`SELECT updated_at FROM channel_capabilities`) != capVersion {
 		t.Fatal("unregistered provider changed existing routing configuration")
 	}
+	shared := target("shared", 1, true)
+	dual := strings.TrimSuffix(post(existing, version, shared), `]}`) + `,{"operation":"chat_completion","rule_updated_at":null,"candidates":[` + shared + `]}]}`
+	call("POST", route, dual, "", 200)
+	count(`model_capability_candidates WHERE upstream_model='shared' AND target_operation='responses'`, 2)
+	if !strings.Contains(call("GET", path, "", "", 200).Body.String(), `"target_operation":"responses"`) {
+		t.Fatal("workspace omitted target operation")
+	}
 	call("GET", "models/"+uuid.NewString()+"/workspace", "", "", 404)
 	call("POST", route, post(`"catalog":{"provider_id":"x","model_id":"y","preview_token":"bad"}`, "null", target("wire", 1, false)), "", 422)
 	exec(`INSERT INTO users(id,email,display_name,password_hash) SELECT $1,'reader@example.test','Member',password_hash FROM users WHERE role='admin'`, uuid.NewString())

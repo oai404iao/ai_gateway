@@ -64,7 +64,7 @@ test("opening a priced model's operation graph and editing its weight preserves 
   const request = await pending;
   expect(request.headers()["if-match"]).toBe(`"${OPERATION_RULE.updated_at}"`);
   expect(request.postDataJSON().routing_tiers[0].candidates).toEqual([
-    { ...OPERATION_RULE.routing_tiers[0].candidates[0], weight: 7 },
+    { capability_id: CHANNEL_CAPABILITY.id, upstream_model: "gpt-5", weight: 7 },
   ]);
 });
 

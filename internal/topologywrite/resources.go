@@ -50,13 +50,14 @@ type channel struct {
 type capability struct {
 	Channel  string `json:"channel_id"`
 	Settings struct {
-		Operation   string          `json:"operation"`
-		Enabled     *bool           `json:"enabled"`
-		Models      []string        `json:"available_models"`
-		Compression string          `json:"request_compression"`
-		Test        json.RawMessage `json:"test_model"`
-		Pricing     json.RawMessage `json:"test_pricing_model_id"`
-		Auto        *bool           `json:"auto_disable_allowed"`
+		Operation             string          `json:"operation"`
+		Enabled               *bool           `json:"enabled"`
+		Models                []string        `json:"available_models"`
+		Compression           string          `json:"request_compression"`
+		ResponsesContinuation json.RawMessage `json:"responses_continuation"`
+		Test                  json.RawMessage `json:"test_model"`
+		Pricing               json.RawMessage `json:"test_pricing_model_id"`
+		Auto                  *bool           `json:"auto_disable_allowed"`
 	} `json:"settings"`
 	Stats      bool            `json:"status_statistics_enabled"`
 	Template   *string         `json:"config_template_id"`
@@ -271,7 +272,8 @@ func (x *mutation) capability(b []byte) error {
 			return err
 		}
 	}
-	if err := x.allow(c.Channel, s.Operation); err != nil {
+	canContinue, err := checkTarget(x.ctx, x.tx, c.Channel, s.Operation)
+	if err != nil {
 		return err
 	}
 	seen := map[string]bool{}
@@ -281,9 +283,10 @@ func (x *mutation) capability(b []byte) error {
 		}
 		seen[m] = true
 	}
+	mode := "off"
 	if x.action == "update" {
-		if err := x.require(`SELECT 1 FROM channel_capabilities WHERE id=$1 AND channel_id=$2 AND operation=$3`, x.id, c.Channel, s.Operation); err != nil {
-			return err
+		if err := x.tx.QueryRowContext(x.ctx, `SELECT responses_continuation FROM channel_capabilities WHERE id=$1 AND channel_id=$2 AND operation=$3`, x.id, c.Channel, s.Operation).Scan(&mode); err != nil {
+			return reference(err)
 		}
 		rows, err := x.tx.QueryContext(x.ctx, `SELECT upstream_model FROM model_capability_candidates WHERE capability_id=$1`, x.id)
 		if err != nil {
@@ -302,6 +305,22 @@ func (x *mutation) capability(b []byte) error {
 		if err = rows.Err(); err != nil {
 			return err
 		}
+	}
+	if s.ResponsesContinuation != nil {
+		var next string
+		if json.Unmarshal(s.ResponsesContinuation, &next) != nil {
+			return invalid
+		}
+		switch next {
+		case "off":
+		case "observe", "auto":
+			if next != mode && !canContinue {
+				return invalid
+			}
+		default:
+			return invalid
+		}
+		mode = next
 	}
 	var tpl []byte
 	if c.Template != nil {
@@ -323,28 +342,30 @@ func (x *mutation) capability(b []byte) error {
 		return err
 	}
 	models, _ := json.Marshal(s.Models)
-	return x.save("channel_id,operation,enabled,available_models,request_compression,test_model,test_pricing_model_id,auto_disable_allowed,status_statistics_enabled,config_template_id,override_document,billing_multiplier,revision", c.Channel, s.Operation, *s.Enabled, string(models), s.Compression, test, pricing, *s.Auto, c.Stats, c.Template, string(c.Override), mult, uuid.NewString())
+	return x.save("channel_id,operation,enabled,available_models,request_compression,responses_continuation,test_model,test_pricing_model_id,auto_disable_allowed,status_statistics_enabled,config_template_id,override_document,billing_multiplier,revision", c.Channel, s.Operation, *s.Enabled, string(models), s.Compression, mode, test, pricing, *s.Auto, c.Stats, c.Template, string(c.Override), mult, uuid.NewString())
 }
 
 func (x *mutation) allow(channel, operation string) error {
-	ok, err := Allows(x.ctx, x.tx, channel, operation)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return invalid
-	}
-	return nil
+	_, err := checkTarget(x.ctx, x.tx, channel, operation)
+	return err
 }
 
 func Allows(ctx context.Context, tx *sql.Tx, channel, operation string) (bool, error) {
-	var kind, authKind string
-	if err := tx.QueryRowContext(ctx, `SELECT a.provider_kind,CASE WHEN c.credential_id IS NULL THEN '' ELSE k.kind END FROM upstream_channels c JOIN upstream_accesses a ON a.id=c.access_id LEFT JOIN upstream_credentials k ON k.id=c.credential_id AND k.provider_kind=a.provider_kind AND k.deleted_at IS NULL WHERE c.id=$1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL`, channel).Scan(&kind, &authKind); err != nil {
-		if err == sql.ErrNoRows {
-			return false, nil
-		}
-		return false, err
+	_, err := checkTarget(ctx, tx, channel, operation)
+	if err == invalid {
+		return false, nil
 	}
-	spec, ok := builtin.From(ctx).Operation(kind, operation)
-	return ok && spec.Allows(authKind), nil
+	return err == nil, err
+}
+
+func checkTarget(ctx context.Context, tx *sql.Tx, channel, operation string) (canContinue bool, err error) {
+	var kind, authKind string
+	err = tx.QueryRowContext(ctx, `SELECT a.provider_kind,CASE WHEN c.credential_id IS NULL THEN '' ELSE k.kind END FROM upstream_channels c JOIN upstream_accesses a ON a.id=c.access_id LEFT JOIN upstream_credentials k ON k.id=c.credential_id AND k.provider_kind=a.provider_kind AND k.deleted_at IS NULL WHERE c.id=$1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL`, channel).Scan(&kind, &authKind)
+	if err != nil {
+		return false, reference(err)
+	}
+	if spec, ok := builtin.From(ctx).Operation(kind, operation); !ok || !spec.Allows(authKind) {
+		return false, invalid
+	}
+	return routing.SupportsContinuation(kind, authKind, operation), nil
 }

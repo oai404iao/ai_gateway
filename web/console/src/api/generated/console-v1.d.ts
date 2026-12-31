@@ -1037,7 +1037,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getOperationRule"];
-        /** @description Replaces the tier graph atomically. The model routing profile and operation are immutable. Every candidate must resolve to a live capability of the same operation advertising the wire model. */
+        /** @description Replaces the tier graph atomically. The model routing profile and operation are immutable. Every candidate must resolve to a live capability advertising the wire model and supporting this conversion or the native operation. 入口操作由规则指定，目标操作由能力决定。 */
         put: operations["updateOperationRule"];
         post?: never;
         delete?: never;
@@ -1328,6 +1328,129 @@ export interface paths {
         put: operations["updateProxy"];
         post?: never;
         delete: operations["deleteProxy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transforms/scripts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List draft status, selected versions and reference counts. 列出脚本草稿状态、选定版本和引用数。 */
+        get: operations["listTransformScripts"];
+        put?: never;
+        /** @description Save an unpublished draft. 保存草稿，不影响流量。 */
+        post: operations["createTransformScript"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transforms/scripts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read the draft and all binding locations. 读取草稿和全部绑定位置，ETag 覆盖绑定变更。 */
+        get: operations["getTransformScript"];
+        /** @description Replace the draft only. 仅保存草稿，允许语法错误。 */
+        put: operations["updateTransformScript"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transforms/scripts/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List immutable versions, newest first. 按版本倒序列出已发布记录。 */
+        get: operations["listScriptVersions"];
+        put?: never;
+        /** @description Validate all bindings and activate an immutable version. 校验全部绑定后发布并启用，加载失败时先检查运行状态。 */
+        post: operations["publishScriptVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transforms/scripts/{id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read a published version including source and parameter schema. 读取已发布版本的源码和参数定义。 */
+        get: operations["getScriptVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transforms/scripts/{id}/active-version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Activate a published version or disable with null. 切换历史版本，传 null 全局停用。 */
+        put: operations["activateScriptVersion"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routing/capabilities/{id}/scripts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read bindings in execution order with their own ETag. 按执行顺序读取能力绑定及其 ETag。 */
+        get: operations["getCapabilityScripts"];
+        /** @description Replace in execution order. 按顺序替换全部绑定，空数组解绑。 */
+        put: operations["replaceCapabilityScripts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transforms/script-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Offline only. Zero-based position replaces one binding; omit to append. 离线试跑，不调用模型，不产生账单。 */
+        post: operations["previewTransformScript"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2389,6 +2512,7 @@ export interface components {
                 unknown: boolean;
             };
             accounting: components["schemas"]["SystemAccountingLoad"];
+            responses_continuation?: components["schemas"]["ContinuationLoad"];
             request_log: components["schemas"]["SystemRequestLogLoad"];
             http_pool?: components["schemas"]["SystemHTTPPoolLoad"];
             websocket: components["schemas"]["SystemWebSocketLoad"];
@@ -2984,11 +3108,222 @@ export interface components {
             enabled: boolean;
         };
         LogicalChannelUpdateInput: WithRequired<components["schemas"]["LogicalChannelInput"], "allowed_clients" | "lock_session" | "upstream_session_header" | "filter_client_metadata" | "upstream_user_agent">;
+        ScriptError: {
+            error: string;
+            stage?: string;
+            path?: string;
+            line?: number;
+            column?: number;
+        };
+        ScriptInput: {
+            name: string;
+            /** @enum {integer} */
+            sdk_version: 1;
+            source: string;
+        };
+        ScriptSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {integer} */
+            sdk_version: 1;
+            active_version: number | null;
+            has_draft_changes: boolean;
+            reference_count: number;
+            updated_at: components["schemas"]["DateTime"];
+        };
+        ScriptPage: {
+            items: components["schemas"]["ScriptSummary"][];
+            /** Format: uuid */
+            next_cursor: string | null;
+        };
+        ScriptLocation: {
+            /** Format: uuid */
+            capability_id: string;
+            position: number;
+            enabled: boolean;
+            config: {
+                [key: string]: unknown;
+            };
+        };
+        ScriptDetail: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {integer} */
+            sdk_version: 1;
+            active_version: number | null;
+            has_draft_changes: boolean;
+            reference_count: number;
+            updated_at: components["schemas"]["DateTime"];
+            source: string;
+            bindings: components["schemas"]["ScriptLocation"][];
+        };
+        ScriptVersion: {
+            /** Format: uuid */
+            script_id: string;
+            version: number;
+            source: string;
+            /** @enum {integer} */
+            sdk_version: 1;
+            hooks: string[];
+            config_schema: {
+                [key: string]: unknown;
+            };
+            digest: string;
+            /** Format: uuid */
+            published_by: string;
+            published_at: components["schemas"]["DateTime"];
+        };
+        ScriptVersionPage: {
+            items: components["schemas"]["ScriptVersion"][];
+            next_cursor: string | null;
+        };
+        ScriptActivation: {
+            version: number | null;
+        };
+        ScriptPublishInput: Record<string, never>;
+        ScriptPreflight: {
+            /** @enum {boolean} */
+            valid: true;
+        };
+        ScriptPublished: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            correlation_id: string;
+            version: number;
+        };
+        ScriptActivated: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            correlation_id: string;
+            active_version: number | null;
+        };
+        ScriptBinding: {
+            /** Format: uuid */
+            script_id: string;
+            enabled: boolean;
+            config: {
+                [key: string]: unknown;
+            };
+        };
+        CapabilityScripts: {
+            bindings: components["schemas"]["ScriptBinding"][];
+        };
+        ScriptSample: {
+            source: string;
+            /** @enum {integer} */
+            sdk_version: 1;
+            /** Format: uuid */
+            capability_id: string;
+            upstream_model: string;
+            /** @description Simulated client; defaults to other. 模拟客户端，省略时为 other。 */
+            client?: string;
+            /** @description Gemini source only. True selects streamGenerateContent?alt=sse; false or omitted selects generateContent. 仅模拟 Gemini 入口的 URL 模式，不写入请求正文。 */
+            stream?: boolean;
+            operation: components["schemas"]["ApiOperation"];
+            request: {
+                [key: string]: unknown;
+            };
+            config?: {
+                [key: string]: unknown;
+            };
+            position?: number;
+            events?: {
+                [key: string]: unknown;
+            }[];
+            next_request?: {
+                [key: string]: unknown;
+            };
+        };
+        PreviewBinding: {
+            position: number;
+            /** Format: uuid */
+            script_id?: string;
+            version?: number;
+            draft: boolean;
+            effective_enabled: boolean;
+            enabled: boolean;
+            hooks: string[];
+        };
+        PreviewChange: {
+            stage: string;
+            position?: number;
+            path: string;
+            before?: components["schemas"]["JsonValue"];
+            after?: components["schemas"]["JsonValue"];
+        };
+        ConversionLoss: {
+            path: string;
+            reason: string;
+        };
+        PreviewPricing: {
+            path: string;
+            present: boolean;
+            expected: components["schemas"]["JsonValue"];
+            value: components["schemas"]["JsonValue"];
+            matched: boolean;
+            multiplier: string;
+        };
+        PreviewDelivery: {
+            events: components["schemas"]["JsonValue"][];
+            text: string;
+        };
+        PreviewContinuation: {
+            matched: boolean;
+            reason: string;
+            skipped: number;
+            suffix?: components["schemas"]["JsonValue"][];
+        };
+        ScriptPreview: {
+            operation: components["schemas"]["ApiOperation"];
+            target_operation: components["schemas"]["ApiOperation"];
+            provider: string;
+            upstream_model: string;
+            config_schema: {
+                [key: string]: unknown;
+            };
+            bindings: components["schemas"]["PreviewBinding"][];
+            effective: {
+                [key: string]: unknown;
+            };
+            changes: components["schemas"]["PreviewChange"][];
+            losses: components["schemas"]["ConversionLoss"][];
+            pricing_matches: components["schemas"]["PreviewPricing"][];
+            delivery: components["schemas"]["PreviewDelivery"];
+            continuation: components["schemas"]["PreviewContinuation"];
+            logs: string[];
+        };
+        /** @description Current bridge pool and cumulative decisions. 连接池为当前值，只统计模式的可续接次数与实际 WS 增量次数分别累计。 */
+        ContinuationLoad: {
+            idle: number;
+            in_flight: number;
+            shadow_entries: number;
+            eligible_total: number;
+            observe_total: number;
+            would_delta_total: number;
+            http_full_total: number;
+            ws_full_total: number;
+            ws_delta_total: number;
+            ws_upgrade_total: number;
+            ws_prewrite_fallback_total: number;
+            ws_lost_total: number;
+            reasons_total: {
+                [key: string]: number;
+            };
+        };
         CapabilitySettings: {
             operation: components["schemas"]["ApiOperation"];
             enabled: boolean;
             available_models: string[];
             request_compression: components["schemas"]["RequestCompression"];
+            /**
+             * @description Codex OAuth Responses HTTP only. Omit to preserve on update. 创建省略为关闭，更新省略保留原值；只统计不拨 WS。
+             * @enum {string}
+             */
+            responses_continuation?: "off" | "observe" | "auto";
             test_model: string | null;
             /**
              * Format: uuid
@@ -3002,7 +3337,10 @@ export interface components {
             id: string;
             /** Format: uuid */
             channel_id: string;
-            settings: components["schemas"]["CapabilitySettings"];
+            settings: components["schemas"]["CapabilitySettings"] & {
+                /** @enum {string} */
+                responses_continuation: "off" | "observe" | "auto";
+            };
             auto_disabled: boolean;
             auto_disable_reason: string | null;
             /** Format: date-time */
@@ -3061,11 +3399,28 @@ export interface components {
             created_at: components["schemas"]["DateTime"];
             updated_at: components["schemas"]["DateTime"];
         };
-        OperationRuleView: components["schemas"]["OperationRuleInput"] & {
+        OperationCandidateView: {
+            target_operation: components["schemas"]["ApiOperation"];
+            /** Format: uuid */
+            capability_id: string;
+            upstream_model: string;
+            weight: number;
+        };
+        OperationTierView: {
+            priority: number;
+            selection_strategy: components["schemas"]["SelectionStrategy"];
+            candidates: components["schemas"]["OperationCandidateView"][];
+        };
+        OperationRuleView: {
             /** Format: uuid */
             id: string;
             created_at: components["schemas"]["DateTime"];
             updated_at: components["schemas"]["DateTime"];
+            /** Format: uuid */
+            model_routing_profile_id: string;
+            operation: components["schemas"]["ApiOperation"];
+            enabled: boolean;
+            routing_tiers: components["schemas"]["OperationTierView"][];
         };
         UpstreamCredentialView: {
             quota_threshold_percent: number;
@@ -3519,6 +3874,10 @@ export interface components {
             request_source: components["schemas"]["RequestLogSource"];
             api_format: components["schemas"]["ApiFormat"];
             api_operation: components["schemas"]["ApiOperation"];
+            /** @description Upstream operation / 上游操作 */
+            target_operation?: string | null;
+            /** @description Actual dispatch / 实际派发线路 */
+            dispatch?: string | null;
             request_protocol: components["schemas"]["RequestProtocol"];
             /** @description Detected inbound client kind, conflict for contradictory signals, or null if not recorded. */
             client_kind: string | null;
@@ -4412,6 +4771,15 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["ErrorBody"];
+            };
+        };
+        /** @description Invalid script, sample, parameters or revision. 脚本、样例、参数或版本无效。 */
+        ScriptValidation: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ScriptError"];
             };
         };
         /** @description Publication unavailable. A pending change was committed but not applied. */
@@ -7936,6 +8304,455 @@ export interface operations {
                 };
             };
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    listTransformScripts: {
+        parameters: {
+            query?: {
+                /** @description Return scripts after this UUID in ascending ID order. 按 UUID 升序返回该脚本之后的记录。 */
+                cursor?: string;
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ScriptValidation"];
+        };
+    };
+    createTransformScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Payload too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported media type. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ScriptValidation"];
+        };
+    };
+    getTransformScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ScriptValidation"];
+        };
+    };
+    updateTransformScript: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptInput"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Payload too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported media type. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ScriptValidation"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
+        };
+    };
+    listScriptVersions: {
+        parameters: {
+            query?: {
+                /** @description Return versions below this exclusive upper bound, newest first. 返回小于该版本号的记录，按版本倒序排列。 */
+                cursor?: number;
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptVersionPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ScriptValidation"];
+        };
+    };
+    publishScriptVersion: {
+        parameters: {
+            query?: {
+                /** @description True validates the draft and all binding parameters without publishing. False or omitted publishes. 传 true 只校验草稿和所有绑定参数，不创建版本；传 false 或省略则发布。 */
+                dry_run?: boolean;
+            };
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptPublishInput"];
+            };
+        };
+        responses: {
+            /** @description Preflight passed. The ETag is unchanged. 预检通过，ETag 不变。 */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptPreflight"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptPublished"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Payload too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported media type. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ScriptValidation"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
+        };
+    };
+    getScriptVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptVersion"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ScriptValidation"];
+        };
+    };
+    activateScriptVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptActivation"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptActivated"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Payload too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported media type. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ScriptValidation"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
+        };
+    };
+    getCapabilityScripts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityScripts"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ScriptValidation"];
+        };
+    };
+    replaceCapabilityScripts: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag from the preceding GET; stale values yield `409`. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CapabilityScripts"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description Payload too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported media type. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ScriptValidation"];
+            503: components["responses"]["SettingsPublicationUnavailable"];
+        };
+    };
+    previewTransformScript: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScriptSample"];
+            };
+        };
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptPreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Payload too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unsupported media type. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ScriptValidation"];
+            /** @description Script engine busy / 脚本引擎繁忙 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "script_busy"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     listConfigTemplates: {

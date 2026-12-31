@@ -28,7 +28,7 @@ info:
       the same tier.
     - `routing_dependency_invalid` means a mutation would make the routing
       graph structurally invalid, such as by introducing a missing or
-      cross-format reference or duplicate priorities within one model rule. A
+      unsupported protocol pairing or duplicate priorities within one model rule. A
       model rule with no model-capable or active channel is valid and is
       reported as disconnected or temporarily unavailable instead of blocking
       the mutation.
@@ -1921,7 +1921,7 @@ paths:
     put:
       tags: [RoutingTopology]
       operationId: updateOperationRule
-      description: Replaces the tier graph atomically. The model routing profile and operation are immutable. Every candidate must resolve to a live capability of the same operation advertising the wire model.
+      description: Replaces the tier graph atomically. The model routing profile and operation are immutable. Every candidate must resolve to a live capability advertising the wire model and supporting this conversion or the native operation. 入口操作由规则指定，目标操作由能力决定。
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
@@ -2521,6 +2521,296 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorBody" }
         "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /transforms/scripts:
+    get:
+      tags: [Templates]
+      operationId: listTransformScripts
+      description: List draft status, selected versions and reference counts. 列出脚本草稿状态、选定版本和引用数。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          description: Return scripts after this UUID in ascending ID order. 按 UUID 升序返回该脚本之后的记录。
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+    post:
+      tags: [Templates]
+      operationId: createTransformScript
+      security: [{ bearerAuth: [] }]
+      description: Save an unpublished draft. 保存草稿，不影响流量。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScriptInput" }
+      responses:
+        "201":
+          description: Created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { description: Payload too large. }
+        "415": { description: Unsupported media type. }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+
+  /transforms/scripts/{id}:
+    get:
+      tags: [Templates]
+      operationId: getTransformScript
+      description: Read the draft and all binding locations. 读取草稿和全部绑定位置，ETag 覆盖绑定变更。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: OK.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+    put:
+      tags: [Templates]
+      operationId: updateTransformScript
+      security: [{ bearerAuth: [] }]
+      description: Replace the draft only. 仅保存草稿，允许语法错误。
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScriptInput" }
+      responses:
+        "200":
+          description: OK.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { description: Payload too large. }
+        "415": { description: Unsupported media type. }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
+
+  /transforms/scripts/{id}/versions:
+    get:
+      tags: [Templates]
+      operationId: listScriptVersions
+      description: List immutable versions, newest first. 按版本倒序列出已发布记录。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - name: cursor
+          in: query
+          description: Return versions below this exclusive upper bound, newest first. 返回小于该版本号的记录，按版本倒序排列。
+          schema: { type: integer, minimum: 1 }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptVersionPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+    post:
+      tags: [Templates]
+      operationId: publishScriptVersion
+      security: [{ bearerAuth: [] }]
+      description: Validate all bindings and activate an immutable version. 校验全部绑定后发布并启用，加载失败时先检查运行状态。
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IfMatch"
+        - name: dry_run
+          in: query
+          description: True validates the draft and all binding parameters without publishing. False or omitted publishes. 传 true 只校验草稿和所有绑定参数，不创建版本；传 false 或省略则发布。
+          schema: { type: boolean }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScriptPublishInput" }
+      responses:
+        "200":
+          description: Preflight passed. The ETag is unchanged. 预检通过，ETag 不变。
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptPreflight" }
+        "201":
+          description: Created.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptPublished" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { description: Payload too large. }
+        "415": { description: Unsupported media type. }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
+
+  /transforms/scripts/{id}/versions/{version}:
+    get:
+      tags: [Templates]
+      operationId: getScriptVersion
+      description: Read a published version including source and parameter schema. 读取已发布版本的源码和参数定义。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptVersion" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+
+  /transforms/scripts/{id}/active-version:
+    put:
+      tags: [Templates]
+      operationId: activateScriptVersion
+      security: [{ bearerAuth: [] }]
+      description: Activate a published version or disable with null. 切换历史版本，传 null 全局停用。
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScriptActivation" }
+      responses:
+        "200":
+          description: OK.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptActivated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { description: Payload too large. }
+        "415": { description: Unsupported media type. }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
+
+  /routing/capabilities/{id}/scripts:
+    get:
+      tags: [Templates]
+      operationId: getCapabilityScripts
+      description: Read bindings in execution order with their own ETag. 按执行顺序读取能力绑定及其 ETag。
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+      responses:
+        "200":
+          description: OK.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CapabilityScripts" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+    put:
+      tags: [Templates]
+      operationId: replaceCapabilityScripts
+      security: [{ bearerAuth: [] }]
+      description: Replace in execution order. 按顺序替换全部绑定，空数组解绑。
+      parameters:
+        - $ref: "#/components/parameters/PathId"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CapabilityScripts" }
+      responses:
+        "200":
+          description: OK.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MutationResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { description: Payload too large. }
+        "415": { description: Unsupported media type. }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+        "503": { $ref: "#/components/responses/SettingsPublicationUnavailable" }
+
+  /transforms/script-previews:
+    post:
+      tags: [Templates]
+      operationId: previewTransformScript
+      security: [{ bearerAuth: [] }]
+      description: Offline only. Zero-based position replaces one binding; omit to append. 离线试跑，不调用模型，不产生账单。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScriptSample" }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScriptPreview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { description: Payload too large. }
+        "415": { description: Unsupported media type. }
+        "422": { $ref: "#/components/responses/ScriptValidation" }
+        "503":
+          description: Script engine busy / 脚本引擎繁忙
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorBody" }
+              example: { error: script_busy }
 
   /transforms/templates:
     get:
@@ -3323,6 +3613,11 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
+    ScriptValidation:
+      description: Invalid script, sample, parameters or revision. 脚本、样例、参数或版本无效。
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ScriptError" }
     SettingsPublicationUnavailable:
       description: Publication unavailable. A pending change was committed but not applied.
       headers:
@@ -4283,6 +4578,7 @@ components:
             applied: { type: integer, format: int64 }
             unknown: { type: boolean }
         accounting: { $ref: "#/components/schemas/SystemAccountingLoad" }
+        responses_continuation: { $ref: "#/components/schemas/ContinuationLoad" }
         request_log: { $ref: "#/components/schemas/SystemRequestLogLoad" }
         http_pool: { $ref: "#/components/schemas/SystemHTTPPoolLoad" }
         websocket: { $ref: "#/components/schemas/SystemWebSocketLoad" }
@@ -5005,6 +5301,248 @@ components:
       allOf: [{ $ref: "#/components/schemas/LogicalChannelInput" }]
       required: [allowed_clients, lock_session, upstream_session_header, filter_client_metadata, upstream_user_agent]
 
+    ScriptError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        stage: { type: string }
+        path: { type: string }
+        line: { type: integer }
+        column: { type: integer }
+
+    ScriptInput:
+      type: object
+      additionalProperties: false
+      required: [name, sdk_version, source]
+      properties:
+        name: { type: string }
+        sdk_version: { type: integer, enum: [1] }
+        source: { type: string }
+
+    ScriptSummary:
+      type: object
+      required: [id, name, sdk_version, active_version, has_draft_changes, reference_count, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        sdk_version: { type: integer, enum: [1] }
+        active_version: { type: integer, minimum: 1, nullable: true }
+        has_draft_changes: { type: boolean }
+        reference_count: { type: integer, minimum: 0 }
+        updated_at: { $ref: "#/components/schemas/DateTime" }
+
+    ScriptPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ScriptSummary" } }
+        next_cursor: { type: string, format: uuid, nullable: true }
+
+    ScriptLocation:
+      type: object
+      required: [capability_id, position, enabled, config]
+      properties:
+        capability_id: { type: string, format: uuid }
+        position: { type: integer, minimum: 0 }
+        enabled: { type: boolean }
+        config: { type: object, additionalProperties: true }
+
+    ScriptDetail:
+      type: object
+      required: [id, name, sdk_version, active_version, has_draft_changes, reference_count, updated_at, source, bindings]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        sdk_version: { type: integer, enum: [1] }
+        active_version: { type: integer, minimum: 1, nullable: true }
+        has_draft_changes: { type: boolean }
+        reference_count: { type: integer, minimum: 0 }
+        updated_at: { $ref: "#/components/schemas/DateTime" }
+        source: { type: string }
+        bindings: { type: array, items: { $ref: "#/components/schemas/ScriptLocation" } }
+
+    ScriptVersion:
+      type: object
+      required: [script_id, version, source, sdk_version, hooks, config_schema, digest, published_by, published_at]
+      properties:
+        script_id: { type: string, format: uuid }
+        version: { type: integer }
+        source: { type: string }
+        sdk_version: { type: integer, enum: [1] }
+        hooks: { type: array, items: { type: string } }
+        config_schema: { type: object, additionalProperties: true }
+        digest: { type: string }
+        published_by: { type: string, format: uuid }
+        published_at: { $ref: "#/components/schemas/DateTime" }
+
+    ScriptVersionPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ScriptVersion" } }
+        next_cursor: { type: string, pattern: '^[1-9][0-9]*$', nullable: true }
+
+    ScriptActivation:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1, nullable: true }
+
+    ScriptPublishInput: { type: object, additionalProperties: false }
+
+    ScriptPreflight:
+      type: object
+      required: [valid]
+      properties:
+        valid: { type: boolean, enum: [true] }
+
+    ScriptPublished:
+      type: object
+      required: [id, correlation_id, version]
+      properties:
+        id: { type: string, format: uuid }
+        correlation_id: { type: string, format: uuid }
+        version: { type: integer }
+
+    ScriptActivated:
+      type: object
+      required: [id, correlation_id, active_version]
+      properties:
+        id: { type: string, format: uuid }
+        correlation_id: { type: string, format: uuid }
+        active_version: { type: integer, minimum: 1, nullable: true }
+
+    ScriptBinding:
+      type: object
+      additionalProperties: false
+      required: [script_id, enabled, config]
+      properties:
+        script_id: { type: string, format: uuid }
+        enabled: { type: boolean }
+        config: { type: object, additionalProperties: true }
+
+    CapabilityScripts:
+      type: object
+      additionalProperties: false
+      required: [bindings]
+      properties:
+        bindings: { type: array, items: { $ref: "#/components/schemas/ScriptBinding" } }
+
+    ScriptSample:
+      type: object
+      additionalProperties: false
+      required: [source, sdk_version, capability_id, upstream_model, operation, request]
+      properties:
+        source: { type: string }
+        sdk_version: { type: integer, enum: [1] }
+        capability_id: { type: string, format: uuid }
+        upstream_model: { type: string }
+        client: { type: string, description: Simulated client; defaults to other. 模拟客户端，省略时为 other。 }
+        stream:
+          type: boolean
+          description: Gemini source only. True selects streamGenerateContent?alt=sse; false or omitted selects generateContent. 仅模拟 Gemini 入口的 URL 模式，不写入请求正文。
+        operation: { $ref: "#/components/schemas/ApiOperation" }
+        request: { type: object, additionalProperties: true }
+        config: { type: object, additionalProperties: true }
+        position: { type: integer, minimum: 0 }
+        events: { type: array, items: { type: object, additionalProperties: true } }
+        next_request: { type: object, additionalProperties: true }
+
+    PreviewBinding:
+      type: object
+      required: [position, draft, enabled, effective_enabled, hooks]
+      properties:
+        position: { type: integer, minimum: 0 }
+        script_id: { type: string, format: uuid }
+        version: { type: integer }
+        draft: { type: boolean }
+        effective_enabled: { type: boolean }
+        enabled: { type: boolean }
+        hooks: { type: array, items: { type: string } }
+
+    PreviewChange:
+      type: object
+      required: [stage, path]
+      properties:
+        stage: { type: string }
+        position: { type: integer, minimum: 0 }
+        path: { type: string }
+        before: { $ref: "#/components/schemas/JsonValue" }
+        after: { $ref: "#/components/schemas/JsonValue" }
+
+    ConversionLoss:
+      type: object
+      required: [path, reason]
+      properties:
+        path: { type: string }
+        reason: { type: string }
+
+    PreviewPricing:
+      type: object
+      required: [path, expected, present, value, matched, multiplier]
+      properties:
+        path: { type: string }
+        present: { type: boolean }
+        expected: { $ref: "#/components/schemas/JsonValue" }
+        value: { $ref: "#/components/schemas/JsonValue" }
+        matched: { type: boolean }
+        multiplier: { type: string }
+
+    PreviewDelivery:
+      type: object
+      required: [events, text]
+      properties:
+        events: { type: array, items: { $ref: "#/components/schemas/JsonValue" } }
+        text: { type: string }
+
+    PreviewContinuation:
+      type: object
+      required: [matched, reason, skipped]
+      properties:
+        matched: { type: boolean }
+        reason: { type: string }
+        skipped: { type: integer, minimum: 0 }
+        suffix: { type: array, items: { $ref: "#/components/schemas/JsonValue" } }
+
+    ScriptPreview:
+      type: object
+      required: [operation, target_operation, provider, upstream_model, config_schema, bindings, effective, changes, losses, pricing_matches, delivery, continuation, logs]
+      properties:
+        operation: { $ref: "#/components/schemas/ApiOperation" }
+        target_operation: { $ref: "#/components/schemas/ApiOperation" }
+        provider: { type: string }
+        upstream_model: { type: string }
+        config_schema: { type: object, additionalProperties: true }
+        bindings: { type: array, items: { $ref: "#/components/schemas/PreviewBinding" } }
+        effective: { type: object, additionalProperties: true }
+        changes: { type: array, items: { $ref: "#/components/schemas/PreviewChange" } }
+        losses: { type: array, items: { $ref: "#/components/schemas/ConversionLoss" } }
+        pricing_matches: { type: array, items: { $ref: "#/components/schemas/PreviewPricing" } }
+        delivery: { $ref: "#/components/schemas/PreviewDelivery" }
+        continuation: { $ref: "#/components/schemas/PreviewContinuation" }
+        logs: { type: array, items: { type: string } }
+
+    ContinuationLoad:
+      type: object
+      description: Current bridge pool and cumulative decisions. 连接池为当前值，只统计模式的可续接次数与实际 WS 增量次数分别累计。
+      required: [idle, in_flight, shadow_entries, eligible_total, observe_total, would_delta_total, http_full_total, ws_full_total, ws_delta_total, ws_upgrade_total, ws_prewrite_fallback_total, ws_lost_total, reasons_total]
+      properties:
+        idle: { type: integer, minimum: 0 }
+        in_flight: { type: integer, minimum: 0 }
+        shadow_entries: { type: integer, minimum: 0 }
+        eligible_total: { type: integer, minimum: 0 }
+        observe_total: { type: integer, minimum: 0 }
+        would_delta_total: { type: integer, minimum: 0 }
+        http_full_total: { type: integer, minimum: 0 }
+        ws_full_total: { type: integer, minimum: 0 }
+        ws_delta_total: { type: integer, minimum: 0 }
+        ws_upgrade_total: { type: integer, minimum: 0 }
+        ws_prewrite_fallback_total: { type: integer, minimum: 0 }
+        ws_lost_total: { type: integer, minimum: 0 }
+        reasons_total: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+
     CapabilitySettings:
       type: object
       additionalProperties: false
@@ -5016,6 +5554,10 @@ components:
           type: array
           items: { type: string }
         request_compression: { $ref: "#/components/schemas/RequestCompression" }
+        responses_continuation:
+          type: string
+          enum: ["off", observe, auto]
+          description: Codex OAuth Responses HTTP only. Omit to preserve on update. 创建省略为关闭，更新省略保留原值；只统计不拨 WS。
         test_model: { type: string, nullable: true }
         test_pricing_model_id:
           type: string
@@ -5030,7 +5572,13 @@ components:
       properties:
         id: { type: string, format: uuid }
         channel_id: { type: string, format: uuid }
-        settings: { $ref: "#/components/schemas/CapabilitySettings" }
+        settings:
+          allOf:
+            - $ref: "#/components/schemas/CapabilitySettings"
+            - type: object
+              required: [responses_continuation]
+              properties:
+                responses_continuation: { type: string, enum: ["off", observe, auto] }
         auto_disabled: { type: boolean }
         auto_disable_reason: { type: string, nullable: true }
         auto_disable_at: { type: string, format: date-time, nullable: true }
@@ -5104,15 +5652,39 @@ components:
         created_at: { $ref: "#/components/schemas/DateTime" }
         updated_at: { $ref: "#/components/schemas/DateTime" }
 
+    OperationCandidateView:
+      type: object
+      required: [target_operation, capability_id, upstream_model, weight]
+      properties:
+        target_operation: { $ref: "#/components/schemas/ApiOperation" }
+        capability_id: { type: string, format: uuid }
+        upstream_model: { type: string, minLength: 1, maxLength: 300 }
+        weight: { type: integer, minimum: 1 }
+
+    OperationTierView:
+      type: object
+      required: [priority, selection_strategy, candidates]
+      properties:
+        priority: { type: integer, minimum: 0 }
+        selection_strategy: { $ref: "#/components/schemas/SelectionStrategy" }
+        candidates:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/OperationCandidateView" }
+
     OperationRuleView:
-      allOf:
-        - $ref: "#/components/schemas/OperationRuleInput"
-        - type: object
-          required: [id, created_at, updated_at]
-          properties:
-            id: { type: string, format: uuid }
-            created_at: { $ref: "#/components/schemas/DateTime" }
-            updated_at: { $ref: "#/components/schemas/DateTime" }
+      type: object
+      required: [id, created_at, updated_at, model_routing_profile_id, operation, enabled, routing_tiers]
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { $ref: "#/components/schemas/DateTime" }
+        updated_at: { $ref: "#/components/schemas/DateTime" }
+        model_routing_profile_id: { type: string, format: uuid }
+        operation: { $ref: "#/components/schemas/ApiOperation" }
+        enabled: { type: boolean }
+        routing_tiers:
+          type: array
+          items: { $ref: "#/components/schemas/OperationTierView" }
 
     UpstreamCredentialView:
       type: object
@@ -5725,6 +6297,8 @@ components:
         request_source: { $ref: "#/components/schemas/RequestLogSource" }
         api_format: { $ref: "#/components/schemas/ApiFormat" }
         api_operation: { $ref: "#/components/schemas/ApiOperation" }
+        target_operation: { type: string, nullable: true, description: Upstream operation / 上游操作 }
+        dispatch: { type: string, nullable: true, description: Actual dispatch / 实际派发线路 }
         request_protocol: { $ref: "#/components/schemas/RequestProtocol" }
         client_kind:
           type: string

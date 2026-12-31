@@ -2,7 +2,7 @@ import type { RequestLogView } from "@/api/types";
 import type { Column } from "@/components/shared/resource-table";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatRelative } from "@/lib/dates";
-import { apiOperationLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
+import { routeLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import {
   RequestCost,
   RequestDuration,
@@ -50,9 +50,11 @@ export function buildRequestLogColumns({
       basis: 6,
       render: (log) => (
         <span className="flex flex-col items-start gap-1">
-          <span className="font-medium">{apiOperationLabel(log.api_operation)}</span>
+          <span className="font-medium">{routeLabel(log.api_operation, log.target_operation)}</span>
           <span className="text-xs text-muted-foreground">
-            {requestProtocolLabel(log.request_protocol, t)}
+            {[requestProtocolLabel(log.request_protocol, t), log.dispatch]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         </span>
       ),

@@ -14,6 +14,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/forwarding"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/proxy"
+	"github.com/oai404iao/ai_gateway/internal/quickjs"
 	"github.com/oai404iao/ai_gateway/internal/transform"
 )
 
@@ -67,7 +68,7 @@ type Candidate struct {
 	Generation                                                                                                                          uint64
 	RefreshGeneration                                                                                                                   int64
 	OAuthAccount, OAuthUser                                                                                                             string
-	since                                                                                                                               uint64
+	since, bridgeSince                                                                                                                  uint64
 	route                                                                                                                               [2]string
 	quotaThreshold                                                                                                                      int
 	Access                                                                                                                              string
@@ -75,10 +76,12 @@ type Candidate struct {
 	CredentialRevision                                                                                                                  string
 	SessionIdentityMappingEnabled                                                                                                       bool
 	AllowExtraCredits                                                                                                                   bool
-	Operation                                                                                                                           string
+	Operation, TargetOperation, ResponsesContinuation                                                                                   string
 	budget                                                                                                                              *budget
 	proxyHash, executionHash                                                                                                            [32]byte
 	Plan                                                                                                                                *transform.Plan
+	Scripts                                                                                                                             []quickjs.Binding
+	scriptUnavailable                                                                                                                   bool
 	Proxy                                                                                                                               *Proxy
 	Settings                                                                                                                            json.RawMessage
 	ID, Group, Channel, Credential, Revision, Base, Provider, Transport, Model, Auth, Secret, Header, Multiplier, Compression, Strategy string
@@ -102,6 +105,7 @@ type Settings = forwarding.Settings
 
 type Snapshot struct {
 	targets    map[targetKey]*Candidate
+	programs   map[scriptVersion]*quickjs.Program
 	Generation uint64
 	inactive   map[healthOwner]bool
 	Models     []ListedModel

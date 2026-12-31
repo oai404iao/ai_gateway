@@ -1,3 +1,4 @@
+import { transformsZhCN } from "./i18n/transforms";
 import { createContext, useCallback, useContext } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
@@ -16,6 +17,7 @@ export type ConsoleLocale = "en-US" | "zh-CN";
 const STORAGE_KEY = "ai-gateway-console.locale";
 
 export const zhCN = {
+  ...transformsZhCN,
   ...onboardingCandidatesZhCN,
   ...commonZhCN,
   ...navigationAndAuthZhCN,

@@ -372,7 +372,7 @@ func (s *State) Available(route *Route, k *Key, client clientinfo.Client) bool {
 		if k.Exclusion(c, client) != "" {
 			continue
 		}
-		if spec, ok := route.Providers().Operation(c.Provider, route.Operation); ok && spec.Allows(c.Auth) && s.decision(c, now, false).allowed(false) {
+		if spec, ok := route.targetSpec(c); ok && spec.Allows(c.Auth) && s.decision(c, now, false).allowed(false) {
 			return true
 		}
 	}
@@ -401,6 +401,10 @@ func (r *Route) Providers() *provider.Registry {
 	return builtin.Default()
 }
 
+func (r *Route) targetSpec(c *Candidate) (provider.OperationSpec, bool) {
+	return r.Providers().Operation(c.Provider, cmp.Or(c.TargetOperation, r.Operation))
+}
+
 func (p Preference) matches(c *Candidate) bool {
 	if p.Candidate != c.Identity() {
 		return false
@@ -412,7 +416,7 @@ func (p Preference) matches(c *Candidate) bool {
 }
 
 func (p Preference) permits(route *Route, c *Candidate) bool {
-	spec, ok := route.Providers().Operation(c.Provider, route.Operation)
+	spec, ok := route.targetSpec(c)
 	return ok && spec.Allows(c.Auth) && (p.Stream || spec.Stream != provider.Required) && (!p.Stream || spec.Stream != provider.Forbidden)
 }
 
@@ -423,7 +427,7 @@ func (s *State) TransportMismatch(route *Route, k *Key, pref Preference) bool {
 		if k.Exclusion(c, pref.Client) != "" {
 			continue
 		}
-		spec, ok := route.Providers().Operation(c.Provider, route.Operation)
+		spec, ok := route.targetSpec(c)
 		if !pref.Stream && pref.matches(c) && ok && spec.Allows(c.Auth) && spec.Stream == provider.Required && s.decision(c, time.Now(), true).allowed(true) {
 			return true
 		}

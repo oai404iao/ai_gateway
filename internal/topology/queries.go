@@ -192,7 +192,7 @@ func (s snapshot) list(resource, id string) ([]object, error) {
 }
 
 func (s snapshot) capabilities(id, channel string) ([]object, error) {
-	q := `SELECT id,channel_id,operation,enabled,` + s.array("available_models") + `,request_compression,test_model,test_pricing_model_id,auto_disable_allowed,auto_disabled,auto_disable_reason,auto_disable_at,status_statistics_enabled,config_template_id,override_document,CAST(billing_multiplier AS text) AS billing_multiplier,revision,created_at,updated_at,deleted_at FROM channel_capabilities WHERE deleted_at IS NULL`
+	q := `SELECT id,channel_id,operation,enabled,` + s.array("available_models") + `,request_compression,responses_continuation,test_model,test_pricing_model_id,auto_disable_allowed,auto_disabled,auto_disable_reason,auto_disable_at,status_statistics_enabled,config_template_id,override_document,CAST(billing_multiplier AS text) AS billing_multiplier,revision,created_at,updated_at,deleted_at FROM channel_capabilities WHERE deleted_at IS NULL`
 	var args []any
 	if id != "" {
 		q += " AND id=$1"
@@ -207,7 +207,7 @@ func (s snapshot) capabilities(id, channel string) ([]object, error) {
 	}
 	for _, r := range rows {
 		settings := object{}
-		for _, k := range []string{"operation", "enabled", "available_models", "request_compression", "test_model", "test_pricing_model_id", "auto_disable_allowed"} {
+		for _, k := range []string{"operation", "enabled", "available_models", "request_compression", "responses_continuation", "test_model", "test_pricing_model_id", "auto_disable_allowed"} {
 			settings[k] = r[k]
 			delete(r, k)
 		}
@@ -217,7 +217,7 @@ func (s snapshot) capabilities(id, channel string) ([]object, error) {
 }
 
 func (s snapshot) rules(id string) ([]object, error) {
-	q := `SELECT r.id,r.model_routing_profile_id,r.operation,r.enabled,r.created_at,r.updated_at,t.id AS tier_id,t.priority,t.strategy,c.capability_id,c.upstream_model,c.weight FROM model_operation_rules r LEFT JOIN model_capability_tiers t ON t.rule_id=r.id LEFT JOIN model_capability_candidates c ON c.tier_id=t.id`
+	q := `SELECT r.id,r.model_routing_profile_id,r.operation,r.enabled,r.created_at,r.updated_at,t.id AS tier_id,t.priority,t.strategy,c.capability_id,c.target_operation,c.upstream_model,c.weight FROM model_operation_rules r LEFT JOIN model_capability_tiers t ON t.rule_id=r.id LEFT JOIN model_capability_candidates c ON c.tier_id=t.id`
 	var args []any
 	if id != "" {
 		q += " WHERE r.id=$1"
@@ -248,7 +248,7 @@ func (s snapshot) rules(id string) ([]object, error) {
 			lastTier = r["tier_id"]
 		}
 		if r["capability_id"] != nil {
-			tier["candidates"] = append(tier["candidates"].([]object), object{"capability_id": r["capability_id"], "upstream_model": r["upstream_model"], "weight": r["weight"]})
+			tier["candidates"] = append(tier["candidates"].([]object), object{"capability_id": r["capability_id"], "target_operation": r["target_operation"], "upstream_model": r["upstream_model"], "weight": r["weight"]})
 		}
 	}
 	return out, nil

@@ -194,6 +194,9 @@ const ProxyDetailPage = lazy(() =>
     default: m.ProxyDetailPage,
   })),
 );
+const ScriptsPage = lazy(() => import("@/features/admin/transforms/scripts/scripts-page"));
+const ScriptPage = lazy(() => import("@/features/admin/transforms/scripts/script-page"));
+const BindingsPage = lazy(() => import("@/features/admin/transforms/scripts/bindings-page"));
 const ConfigTemplatesPage = lazy(() =>
   import("@/features/admin/transforms/templates-page").then((m) => ({
     default: m.ConfigTemplatesPage,
@@ -352,6 +355,9 @@ function appRouteElements() {
               />
               <Route path="/admin/network/proxies" element={<ProxiesPage />} />
               <Route path="/admin/network/proxies/:id" element={<ProxyDetailPage />} />
+              <Route path="/admin/transforms/scripts" element={<ScriptsPage />} />
+              <Route path="/admin/transforms/scripts/:id" element={<ScriptPage />} />
+              <Route path="/admin/transforms/scripts/bindings/:id" element={<BindingsPage />} />
               <Route path="/admin/transforms/templates" element={<ConfigTemplatesPage />} />
               <Route
                 path="/admin/transforms/templates/:id"

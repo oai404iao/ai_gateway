@@ -108,7 +108,12 @@ export function managementGroups(providers: ProviderView[] = []): NavGroup[] {
           icon: KeyRound,
         },
         { label: "Proxies", path: "/admin/network/proxies", icon: Network },
-        { label: "Templates", path: "/admin/transforms/templates", icon: FileText },
+        {
+          label: "Templates",
+          path: "/admin/transforms/templates",
+          related: ["/admin/transforms/scripts"],
+          icon: FileText,
+        },
       ],
     },
     {

@@ -80,6 +80,67 @@ func TestAuthorityValidation(t *testing.T) {
 	}
 }
 
+func TestExplicitChatRouteToResponses(t *testing.T) {
+	db, dsn := testutil.ParityDB(t, "https://example.test/v1", "chat_completion")
+	sqlite := strings.HasPrefix(dsn, "sqlite:")
+	now := "now()"
+	if sqlite {
+		now = "ag_now()"
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(strings.ReplaceAll(query, "@now", now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE model_operation_rules SET enabled=FALSE,updated_at=@now WHERE operation='responses'`)
+	exec(`UPDATE model_capability_candidates SET target_operation='responses',capability_id=(SELECT id FROM channel_capabilities WHERE operation='responses')`)
+	exec(`UPDATE channel_capabilities SET responses_continuation='observe',updated_at=@now,
+ override_document='{"version":1,"api_format":"open_ai_responses","request_headers":{"set":{"X-Example":"test"}}}' WHERE operation='responses'`)
+	var rt routing.Runtime
+	name := [2]string{"chat_completion", "client-model"}
+	load := func() (*routing.Snapshot, *routing.Key, *routing.Candidate) {
+		t.Helper()
+		if err := rt.Reload(t.Context(), db, sqlite); err != nil {
+			t.Fatal(err)
+		}
+		s := rt.View()
+		return s, s.Authenticate("local-parity-only"), s.Routes[name].Candidates[0]
+	}
+	s, key, c := load()
+	if len(s.Routes) != 1 || c.Operation != "chat_completion" || c.TargetOperation != "responses" || c.ResponsesContinuation != "off" || c.Plan.Empty() {
+		t.Fatal("unexpected rule, operation, mode or transform")
+	}
+	client := clientinfo.Client{Kind: clientinfo.Pi}
+	if visible, ws := s.Models[0].Access(key, client); !visible || ws {
+		t.Fatal("wrong model visibility or public WS grant")
+	}
+	if visible, _ := s.Models[0].Access(&routing.Key{}, client); visible || rt.State().CanPick(s.Routes[name], &routing.Key{}, routing.Preference{}) {
+		t.Fatal("unauthorized channel visible or selectable")
+	}
+	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url,enabled) SELECT id,'codex','codex','https://example.test/v1',TRUE FROM models`)
+	exec(`INSERT INTO upstream_credentials(id,name,kind,allowed_base_urls,provider_kind) SELECT id,'codex','oauth','["https://example.test/v1"]','codex' FROM models`)
+	exec(`INSERT INTO oauth_credentials(provider_kind,provider_data,credential_id,label,account_id,id_token,access_token,refresh_token,last_refreshed_at)
+ SELECT 'codex','{"account_id":"mock-account"}',id,'codex','mock-account','mock-identity','mock-access','mock-refresh',@now FROM models`)
+	exec(`UPDATE upstream_channels SET access_id=(SELECT id FROM models),credential_id=(SELECT id FROM models),updated_at=@now`)
+	_, key, c = load()
+	if c.ResponsesContinuation != "observe" || c.Provider != "codex" {
+		t.Fatal("rebinding did not resume saved mode")
+	}
+	session := routing.BridgeSessionFor(key, c)
+	native := routing.SessionFor(key, c)
+	exec(`UPDATE channel_capabilities SET responses_continuation='off',updated_at=@now WHERE operation='responses'`)
+	s, key, _ = load()
+	if target, _ := s.Routes[name].Target(key, c, client); target == nil || !s.Accepts(native) || s.Accepts(session) {
+		t.Fatal("mode change must retain HTTP permission but retire bridge sessions")
+	}
+	exec(`UPDATE channel_capabilities SET responses_continuation='observe',updated_at=@now WHERE operation='responses'`)
+	s, _, _ = load()
+	if s.Accepts(session) {
+		t.Fatal("re-enabling continuation revived an old session")
+	}
+}
+
 func TestChannelPolicyInvalidatesTarget(t *testing.T) {
 	db := authority(t)
 	var rt routing.Runtime
@@ -431,7 +492,7 @@ func TestRotationReloadUnrelatedRule(t *testing.T) {
 		}
 	}
 	exec(`UPDATE model_capability_tiers SET strategy='weighted_round_robin'`)
-	exec(`INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) SELECT tier_id,operation,capability_id,'another',1 FROM model_capability_candidates`)
+	exec(`INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) SELECT tier_id,operation,target_operation,capability_id,'another',1 FROM model_capability_candidates`)
 	var rt routing.Runtime
 	s := rt.State()
 	rt.SetReconciler(s.Reconcile)

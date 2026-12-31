@@ -32,7 +32,7 @@ import {
   useModels,
 } from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
-import { API_OPERATIONS, apiOperationLabel } from "@/lib/permissions";
+import { supportsRoute, API_OPERATIONS, apiOperationLabel } from "@/lib/permissions";
 import { modelLabel } from "@/features/admin/models/model-label";
 import { resourceLabels } from "@/lib/resource-labels";
 import type { ApiOperation, OperationRuleInput, OperationTierInput } from "@/api/types";
@@ -217,32 +217,30 @@ export function OperationRuleDetailPage({
       : state.operation;
 
   const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
-  const operationCapabilities = (capabilities.data ?? []).filter(
-    (capability) => capability.settings.operation === effectiveOperation,
+  const operationCapabilities = (capabilities.data ?? []).filter((capability) =>
+    supportsRoute(effectiveOperation, capability.settings.operation),
   );
   const accessById = new Map(accesses.data?.map((access) => [access.id, access]));
   const credentialById = new Map(
     credentials.data?.map((credential) => [credential.id, credential]),
   );
   const providerById = new Map(providers.data?.map((provider) => [provider.id, provider]));
-  const availableChannels = new Set(
-    channels.data
-      ?.filter((channel) => {
+  const channelById = new Map(channels.data?.map((channel) => [channel.id, channel]));
+  const availableIds = new Set(
+    operationCapabilities
+      .filter((cap) => {
+        const channel = channelById.get(cap.channel_id);
+        if (!channel || cap.deleted_at || channel.deleted_at) return false;
         const access = accessById.get(channel.access_id);
-        if (!access || channel.deleted_at || access.deleted_at) return false;
+        if (!access || access.deleted_at) return false;
         const credential = channel.credential_id ? credentialById.get(channel.credential_id) : null;
         if (credential && credential.provider_kind !== access.provider_kind) return false;
         return allowsCredential(
           providerById.get(access.provider_kind),
           credential === null ? null : credential?.kind,
-          effectiveOperation,
+          cap.settings.operation,
         );
       })
-      .map((channel) => channel.id),
-  );
-  const availableIds = new Set(
-    operationCapabilities
-      .filter((cap) => !cap.deleted_at && availableChannels.has(cap.channel_id))
       .map((cap) => cap.id),
   );
   const unavailableCandidate = state.routing_tiers.some((tier) =>
@@ -526,6 +524,7 @@ export function OperationRuleDetailPage({
                   {fieldError("operation") && <FieldError>{fieldError("operation")}</FieldError>}
                 </Field>
                 <OperationRuleTierEditor
+                  source={effectiveOperation}
                   value={routingTiers}
                   capabilities={operationCapabilities}
                   availableIds={availableIds}

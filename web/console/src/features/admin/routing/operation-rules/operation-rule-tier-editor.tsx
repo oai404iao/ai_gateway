@@ -33,7 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SELECTION_STRATEGIES, apiOperationLabel, selectionStrategyLabel } from "@/lib/permissions";
+import { SELECTION_STRATEGIES, routeLabel, selectionStrategyLabel } from "@/lib/permissions";
 
 const WEIGHT_SEGMENT_COLORS = [
   "var(--chart-1)",
@@ -45,6 +45,7 @@ const WEIGHT_SEGMENT_COLORS = [
 type RouteCandidate = OperationTierInput["candidates"][number];
 
 interface OperationRuleTierEditorProps {
+  source?: ChannelCapabilityView["settings"]["operation"];
   value: OperationTierInput[];
   capabilities: ChannelCapabilityView[];
   availableIds: ReadonlySet<string>;
@@ -69,6 +70,7 @@ function removeAt<T>(items: T[], index: number): T[] {
 }
 
 export function OperationRuleTierEditor({
+  source,
   value,
   capabilities,
   availableIds,
@@ -104,7 +106,7 @@ export function OperationRuleTierEditor({
   );
   const unavailable = (id: string) => !availableIds.has(id);
   const capabilityLabel = (capability: ChannelCapabilityView) =>
-    `${channelNames.get(capability.channel_id) ?? t("Unknown channel")} · ${apiOperationLabel(capability.settings.operation)}${unavailable(capability.id) ? ` · ${t("Unavailable")}` : capability.settings.enabled ? "" : ` · ${t("Disabled")}`}`;
+    `${channelNames.get(capability.channel_id) ?? t("Unknown channel")} · ${routeLabel(source ?? capability.settings.operation, capability.settings.operation)}${unavailable(capability.id) ? ` · ${t("Unavailable")}` : capability.settings.enabled ? "" : ` · ${t("Disabled")}`}`;
 
   const patchTier = (tierIndex: number, partial: Partial<OperationTierInput>) => {
     onChange(updateAt(value, tierIndex, { ...value[tierIndex], ...partial }));
@@ -169,7 +171,7 @@ export function OperationRuleTierEditor({
             channelName={(id) => {
               const capability = capabilityById.get(id);
               return capability
-                ? `${channelNames.get(capability.channel_id) ?? t("Unknown channel")}${unavailable(id) ? ` · ${t("Unavailable")}` : ""}`
+                ? capabilityLabel(capability)
                 : t(id ? "Unavailable" : "Choose a capability");
             }}
           />

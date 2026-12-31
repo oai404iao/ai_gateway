@@ -4,6 +4,8 @@
 
 Responses WebSocket 把一条下游连接中的顺序 `response.create` 当作独立请求。增量状态依赖精确的上游连接，丢失状态时必须由客户端重发完整请求。
 
+若希望普通 HTTP 请求（`POST /v1/responses` 或跨协议 `POST /v1/chat/completions`）在 Codex OAuth `responses` 能力上自动复用上游 WebSocket 增量连接，请在能力配置中设置 `responses_continuation`，见[配置跨协议路由、脚本与增量续接](cross-protocol-and-scripts.md#开启-responses-增量续接)。
+
 ## 开启 WebSocket
 
 使用 Gateway API Key 对 `GET /v1/responses` 发起 Upgrade。握手按 Key 和[客户端范围](session-routing.md)检查可用的 WebSocket 路由，不占用请求的 RPM 或并发槽。管理员需开启 `responses-ws` 能力和对应模型路由，并将所属逻辑渠道授权给调用方 Key。握手不要求会话 ID，也不建立绑定。

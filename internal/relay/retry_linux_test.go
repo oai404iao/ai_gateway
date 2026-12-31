@@ -191,6 +191,7 @@ func TestRetryBoundaries(t *testing.T) {
 				route.Operation = tc.op
 				s.Routes[[2]string{tc.op, "client-model"}] = route
 				final := route.Candidates[0]
+				final.Operation, final.TargetOperation = tc.op, tc.op
 				finalID = final.ID
 				failed := *final
 				failed.ID = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"

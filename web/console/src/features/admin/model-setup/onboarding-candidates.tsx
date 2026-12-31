@@ -47,7 +47,13 @@ import {
   useUpstreamAccesses,
   useUpstreamCredentials,
 } from "@/features/admin/api";
-import { API_OPERATIONS, apiOperationLabel, selectionStrategyLabel } from "@/lib/permissions";
+import {
+  routeLabel,
+  supportsRoute,
+  API_OPERATIONS,
+  apiOperationLabel,
+  selectionStrategyLabel,
+} from "@/lib/permissions";
 import { allowsCredential, useProviders } from "@/features/admin/providers/api";
 
 interface Props {
@@ -118,7 +124,7 @@ function initialSections({
     const rule = rules.find((item) => item.operation === operation);
     const tiers = [...(rule?.routing_tiers ?? [])].sort((a, b) => a.priority - b.priority);
     const rows = capabilities
-      .filter((cap) => !cap.deleted_at && cap.settings.operation === operation)
+      .filter((cap) => !cap.deleted_at && supportsRoute(operation, cap.settings.operation))
       .map((capability) => {
         const channel = channelById.get(capability.channel_id);
         const access = channel && accessById.get(channel.access_id);
@@ -135,7 +141,7 @@ function initialSections({
                       channel.credential_id
                         ? credentialById.get(channel.credential_id)?.kind
                         : null,
-                      operation,
+                      capability.settings.operation,
                     )
                   ? "Provider operation unavailable"
                   : channel.credential_id && !credentialById.get(channel.credential_id)?.enabled
@@ -159,7 +165,12 @@ function initialSections({
           unavailable,
           model: exact || allowRegistration ? modelName : "",
           priority: alreadyRouted?.priority ?? tiers[0]?.priority ?? 0,
-          selected: exact && !unavailable && !alreadyRouted && rule?.enabled !== false,
+          selected:
+            capability.settings.operation === operation &&
+            exact &&
+            !unavailable &&
+            !alreadyRouted &&
+            rule?.enabled !== false,
         };
       })
       .sort(
@@ -237,6 +248,7 @@ function CandidateEditor(props: Props & Topology) {
   const { t } = useI18n();
   // Refetches must not replace the versions or catalogue the administrator actually reviewed.
   const [sections, setSections] = useState(() => initialSections(props));
+  const [showConversions, setShowConversions] = useState(false);
   const operations = useMemo(() => operationInputs(sections), [sections]);
   const notify = useEffectEvent(props.onChange);
   useEffect(() => {
@@ -283,8 +295,21 @@ function CandidateEditor(props: Props & Topology) {
     );
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      {sections.some((s) =>
+        s.rows.some((row) => row.capability.settings.operation !== s.operation),
+      ) && (
+        <FieldLabel>
+          <Checkbox checked={showConversions} onCheckedChange={setShowConversions} />
+          {t("Show cross-protocol candidates")}
+        </FieldLabel>
+      )}
       {sections.map((section) => {
-        const { operation, rule, rows } = section;
+        const { operation, rule } = section;
+        const rows = section.rows.filter(
+          (row) =>
+            showConversions || row.selected || row.capability.settings.operation === operation,
+        );
+        if (!rows.length) return null;
         const saved = rule?.routing_tiers.map((tier) => tier.priority) ?? [];
         const priorities = [
           ...new Set([...(saved.length ? saved : [0]), ...rows.map((row) => row.priority)]),
@@ -349,7 +374,8 @@ function CandidateRow({
   const options = allowRegistration && missingExact ? [modelName, ...advertised] : advertised;
   const channel = row.channel ?? t("Channel unavailable");
   const access = row.access ?? t("Upstream access unavailable");
-  const name = `${access} / ${channel} · ${apiOperationLabel(section.operation)}`;
+  const route = routeLabel(section.operation, capability.settings.operation);
+  const name = `${access} / ${channel} · ${route}`;
   const disabled = Boolean(unavailable || existing || !model);
   const status = unavailable
     ? t(unavailable)
@@ -366,6 +392,9 @@ function CandidateRow({
       <div className="flex min-w-0 flex-col gap-1 break-words">
         <span className="text-sm font-medium">{access}</span>
         <span className="text-sm">{channel}</span>
+        {section.operation !== capability.settings.operation && (
+          <span className="text-xs">{route}</span>
+        )}
         <span className="text-xs text-muted-foreground" id={`${id}-status`}>
           {status}
         </span>

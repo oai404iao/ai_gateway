@@ -1,0 +1,308 @@
+package urp
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+)
+
+func (s *Stream) responsesEvent(kind string, a object) error {
+	r := obj(a["response"])
+	k := slot{number(a["output_index"]), number(a["content_index"])}
+	switch kind {
+	case "response.created", "response.in_progress", "response.queued":
+		s.start(r)
+	case "response.output_item.added", "response.output_item.done":
+		return s.responseItem(k.item, obj(a["item"]))
+	case "response.content_part.added", "response.content_part.done":
+		return s.responsePart(k, obj(a["part"]))
+	case "response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta":
+		typ := "text"
+		if kind == "response.refusal.delta" {
+			typ = "refusal"
+		} else if kind == "response.function_call_arguments.delta" {
+			typ = "call"
+		}
+		delta, ok := a["delta"].(string)
+		if !ok {
+			return unsupported("/delta")
+		}
+		return s.add(k, typ, str(a["call_id"]), str(a["name"]), delta, false)
+	case "response.output_text.done":
+		return s.add(k, "text", "", "", str(a["text"]), true)
+	case "response.refusal.done":
+		return s.add(k, "refusal", "", "", str(a["refusal"]), true)
+	case "response.function_call_arguments.done":
+		return s.add(k, "call", str(a["call_id"]), str(a["name"]), str(a["arguments"]), true)
+	case "response.failed", "response.cancelled", "response.canceled":
+		if r["error"] == nil {
+			r = object{"code": kind, "message": kind}
+		}
+		s.fail(r)
+	case "response.completed", "response.incomplete":
+		if r == nil {
+			return io.ErrUnexpectedEOF
+		}
+		if r["error"] != nil || r["status"] == "failed" || r["status"] == "cancelled" || r["status"] == "canceled" {
+			s.fail(r)
+			return nil
+		}
+		if r["status"] != nil && r["status"] != "completed" && r["status"] != "incomplete" {
+			return unsupported("/response/status")
+		}
+		if (s.snapshot || r["output"] != nil) && list(r["output"]) == nil {
+			return unsupported("/response/output")
+		}
+		if len(list(r["output"])) == 0 {
+			s.unsafe = true
+		}
+		s.start(r)
+		s.usage.read(responses, obj(r["usage"]))
+		for i, v := range list(r["output"]) {
+			if err := s.responseItem(i, obj(v)); err != nil {
+				return err
+			}
+		}
+		if kind == "response.incomplete" || r["status"] == "incomplete" {
+			reason := str(obj(r["incomplete_details"])["reason"])
+			if reason != "content_filter" && reason != "max_output_tokens" {
+				s.fail(object{"code": "incomplete", "message": cmp.Or(reason, "response incomplete")})
+				return nil
+			}
+			if err := s.stop(reason); err != nil {
+				return err
+			}
+		} else {
+			s.finish = "stop"
+		}
+		_, err := s.complete()
+		return err
+	default:
+		if strings.HasPrefix(kind, "response.reasoning") || kind == "response.output_text.annotation.added" {
+			s.unsafe = true
+			return nil
+		}
+		return unsupported("/type/" + kind)
+	}
+	return nil
+}
+
+func (s *Stream) responseItem(i int, a object) error {
+	if a["phase"] != nil || a["encrypted_content"] != nil || a["namespace"] != nil {
+		s.unsafe = true
+	}
+	switch a["type"] {
+	case "message":
+		if a["role"] != nil && a["role"] != "assistant" {
+			return unsupported("/output/role")
+		}
+		if list(a["content"]) == nil && a["content"] != nil {
+			return unsupported(index("/output", i) + "/content")
+		}
+		for j, v := range list(a["content"]) {
+			if err := s.responsePart(slot{i, j}, obj(v)); err != nil {
+				return err
+			}
+		}
+	case "function_call":
+		if a["namespace"] != nil && a["namespace"] != "" {
+			return unsupported(index("/output", i) + "/namespace")
+		}
+		return s.add(slot{i, 0}, "call", str(a["call_id"]), str(a["name"]), str(a["arguments"]), true)
+	case "reasoning":
+		s.unsafe = true
+	default:
+		return unsupported(index("/output", i) + "/type")
+	}
+	return nil
+}
+
+func (s *Stream) responsePart(k slot, a object) error {
+	if len(list(a["annotations"])) != 0 {
+		s.unsafe = true
+	}
+	switch a["type"] {
+	case "output_text":
+		v, ok := a["text"].(string)
+		if !ok {
+			return unsupported("/content/text")
+		}
+		return s.add(k, "text", "", "", v, true)
+	case "refusal":
+		return s.add(k, "refusal", "", "", str(a["refusal"]), true)
+	default:
+		return unsupported("/content/type")
+	}
+}
+
+func (s *Stream) chatEvent(a object) error {
+	s.usage.read(chat, obj(a["usage"]))
+	s.start(a)
+	choices := list(a["choices"])
+	if len(choices) == 0 && a["usage"] != nil {
+		return nil
+	}
+	if len(choices) != 1 || number(obj(choices[0])["index"]) != 0 {
+		return unsupported("/choices")
+	}
+	c := obj(choices[0])
+	d := obj(c["delta"])
+	if s.snapshot {
+		d = obj(c["message"])
+		if d == nil {
+			return unsupported("/choices/0/message")
+		}
+	}
+	if d != nil {
+		if err := fields(d, "/choices/0/delta", "role", "content", "tool_calls", "refusal", "annotations", "reasoning_content"); err != nil {
+			return err
+		}
+		if d["reasoning_content"] != nil || len(list(d["annotations"])) > 0 {
+			s.unsafe = true
+		}
+		for i, k := range []string{"content", "refusal"} {
+			if d[k] != nil {
+				v, ok := d[k].(string)
+				if !ok {
+					return unsupported("/choices/0/" + k)
+				}
+				if v != "" {
+					if err := s.add(slot{-1, i}, []string{"text", "refusal"}[i], "", "", v, false); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		for i, raw := range list(d["tool_calls"]) {
+			t := obj(raw)
+			if t["type"] != nil && t["type"] != "function" {
+				return unsupported("/tool_calls/type")
+			}
+			f := obj(t["function"])
+			if !s.snapshot {
+				i = number(t["index"])
+			}
+			if i < 0 {
+				return unsupported("/tool_calls/index")
+			}
+			if err := s.add(slot{i, 0}, "call", str(t["id"]), str(f["name"]), str(f["arguments"]), false); err != nil {
+				return err
+			}
+		}
+	}
+	if c["finish_reason"] != nil {
+		return s.stop(str(c["finish_reason"]))
+	}
+	return nil
+}
+
+func (s *Stream) messagesEvent(kind string, a object) error {
+	i := number(a["index"])
+	k := slot{i, 0}
+	switch kind {
+	case "message_start":
+		m := obj(a["message"])
+		s.usage.read(messages, obj(m["usage"]))
+		s.start(m)
+	case "content_block_start":
+		return s.anthropicBlock(i, obj(a["content_block"]))
+	case "content_block_delta":
+		d := obj(a["delta"])
+		switch d["type"] {
+		case "text_delta":
+			return s.add(k, "text", "", "", str(d["text"]), false)
+		case "input_json_delta":
+			return s.add(k, "call", "", "", str(d["partial_json"]), false)
+		case "thinking_delta", "signature_delta":
+			s.unsafe = true
+		default:
+			return unsupported("/delta/type")
+		}
+	case "content_block_stop":
+		b := s.bySlot[k]
+		if b != nil && b.kind == "call" && b.sent == 0 {
+			if err := s.add(k, "call", "", "", "{}", true); err != nil {
+				return err
+			}
+		}
+		return s.closeBlock(b)
+	case "message_delta":
+		s.usage.read(messages, obj(a["usage"]))
+		if reason := str(obj(a["delta"])["stop_reason"]); reason != "" {
+			return s.stop(reason)
+		}
+	case "message_stop":
+		_, err := s.complete()
+		return err
+	default:
+		return unsupported("/type/" + kind)
+	}
+	return nil
+}
+
+func (s *Stream) anthropicBlock(i int, b object) error {
+	k := slot{i, 0}
+	switch b["type"] {
+	case "text":
+		return s.add(k, "text", "", "", str(b["text"]), true)
+	case "tool_use":
+		args := ""
+		if s.snapshot || len(obj(b["input"])) > 0 {
+			v, err := json.Marshal(b["input"])
+			if err != nil {
+				return err
+			}
+			args = string(v)
+		}
+		return s.add(k, "call", str(b["id"]), str(b["name"]), args, true)
+	case "thinking", "redacted_thinking":
+		s.unsafe = true
+		return nil
+	default:
+		return unsupported(index("/content", i) + "/type")
+	}
+}
+
+func (s *Stream) geminiEvent(a object) error {
+	usage := obj(a["usageMetadata"])
+	if usage == nil {
+		usage = obj(a["usage_metadata"])
+	}
+	s.usage.read(gemini, usage)
+	s.start(a)
+	cs := list(a["candidates"])
+	if len(cs) == 0 {
+		if reason := cmp.Or(str(obj(a["promptFeedback"])["blockReason"]), str(obj(a["prompt_feedback"])["block_reason"])); reason != "" {
+			s.fail(object{"message": reason, "code": "content_filter"})
+			return nil
+		}
+		if usage != nil {
+			return nil
+		}
+		return errors.New("missing Gemini candidate")
+	}
+	if len(cs) != 1 || number(obj(cs[0])["index"]) != 0 {
+		return unsupported("/candidates")
+	}
+	c := obj(cs[0])
+	for _, part := range list(obj(c["content"])["parts"]) {
+		p := obj(part)
+		if p["thought"] == true {
+			s.unsafe = true
+			continue
+		}
+		text, ok := p["text"].(string)
+		if !ok {
+			return unsupported("/candidates/0/content/parts")
+		}
+		if err := s.add(slot{}, "text", "", "", text, false); err != nil {
+			return err
+		}
+	}
+	if reason := cmp.Or(str(c["finishReason"]), str(c["finish_reason"])); reason != "" {
+		return s.stop(reason)
+	}
+	return nil
+}

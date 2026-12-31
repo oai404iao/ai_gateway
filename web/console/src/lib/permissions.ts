@@ -33,6 +33,26 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   "gemini_generate_content",
 ];
 
+export const GENERATION_OPERATIONS: readonly ApiOperation[] = [
+  "chat_completion",
+  "responses",
+  "anthropic_messages",
+  "gemini_generate_content",
+];
+
+export function supportsRoute(source: ApiOperation, target: ApiOperation) {
+  return (
+    source === target ||
+    (GENERATION_OPERATIONS.includes(source) && GENERATION_OPERATIONS.includes(target))
+  );
+}
+
+export function routeLabel(source: ApiOperation, target?: string | null) {
+  const entry = apiOperationLabel(source);
+  if (!target || target === source) return entry;
+  return `${entry} → ${apiOperationLabel(target as ApiOperation) ?? target} · ${translate("Conversion")}`;
+}
+
 export const ROLES: readonly UserRole[] = ["user", "admin"];
 
 export const USER_STATUSES = ["active", "invited", "suspended", "disabled"] as const;

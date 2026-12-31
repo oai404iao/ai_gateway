@@ -1,3 +1,4 @@
+import { NavigationLink } from "@/components/shared/navigation-link";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useConfigTemplates } from "@/features/admin/api";
@@ -12,6 +13,9 @@ export function ConfigTemplatesPage() {
   return (
     <AdminListPage
       title={t("Transform Templates")}
+      headerActions={
+        <NavigationLink to="/admin/transforms/scripts">{t("JS scripts")}</NavigationLink>
+      }
       query={{ data, isLoading, error }}
       rowKey={(template) => template.id}
       rowName={(template) => template.name}

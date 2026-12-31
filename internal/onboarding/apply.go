@@ -85,11 +85,12 @@ func apply(ctx context.Context, db *sql.DB, sqlite bool, user auth.Principal, in
 	if err != nil {
 		return "", err
 	}
+	targets := make(map[string]string)
+	if err = x.register(in.Operations, m.Price, policy, targets); err != nil {
+		return "", err
+	}
 	for _, op := range in.Operations {
-		if err = x.register(op, m.Price, policy); err != nil {
-			return "", err
-		}
-		if err = x.appendRule(profile, op); err != nil {
+		if err = x.appendRule(profile, op, targets); err != nil {
 			return "", err
 		}
 	}
@@ -124,18 +125,20 @@ func (x change) audit(kind, action, id string, before, after any) error {
 	})
 }
 
-func (x change) register(op operation, p billing.Price, policy billing.Advanced) error {
+func (x change) register(ops []operation, p billing.Price, policy billing.Advanced, targets map[string]string) error {
 	read, write := "to_json(available_models)", "ARRAY(SELECT jsonb_array_elements_text($1::jsonb))"
 	if x.sqlite {
 		read, write = "available_models", "$1"
 	}
 	grouped := map[string][]candidate{}
 	var ids []string
-	for _, c := range op.Candidates {
-		if grouped[c.ID] == nil {
-			ids = append(ids, c.ID)
+	for _, op := range ops {
+		for _, c := range op.Candidates {
+			if grouped[c.ID] == nil {
+				ids = append(ids, c.ID)
+			}
+			grouped[c.ID] = append(grouped[c.ID], c)
 		}
-		grouped[c.ID] = append(grouped[c.ID], c)
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
@@ -152,9 +155,10 @@ func (x change) register(op operation, p billing.Price, policy billing.Advanced)
 		if err != nil {
 			return err
 		}
-		if operation != op.Name || !allowed || policy.ValidatePrice(p, multiplier) != nil {
+		if !allowed || policy.ValidatePrice(p, multiplier) != nil {
 			return catalog.ErrInvalid
 		}
+		targets[id] = operation
 		var current []string
 		if json.Unmarshal(raw, &current) != nil {
 			return catalog.ErrInvalid
@@ -191,7 +195,7 @@ func (x change) register(op operation, p billing.Price, policy billing.Advanced)
 	return nil
 }
 
-func (x change) appendRule(profile string, op operation) error {
+func (x change) appendRule(profile string, op operation, targets map[string]string) error {
 	var rule, updated string
 	err := x.tx.QueryRowContext(x.ctx, `SELECT id,updated_at FROM model_operation_rules WHERE model_routing_profile_id=$1 AND operation=$2`+x.lock, profile, op.Name).Scan(&rule, &updated)
 	create := errors.Is(err, sql.ErrNoRows)
@@ -220,6 +224,9 @@ func (x change) appendRule(profile string, op operation) error {
 	tiers := map[int32]string{}
 	var added []candidate
 	for _, c := range op.Candidates {
+		if !routing.SupportsPair(op.Name, targets[c.ID]) {
+			return catalog.ErrInvalid
+		}
 		priority := *c.Priority
 		tier, ok := tiers[priority]
 		if !ok {
@@ -233,7 +240,7 @@ func (x change) appendRule(profile string, op operation) error {
 			}
 			tiers[priority] = tier
 		}
-		result, err := x.tx.ExecContext(x.ctx, `INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) VALUES($1,$2,$3,$4,1) ON CONFLICT(tier_id,capability_id,upstream_model) DO NOTHING`, tier, op.Name, c.ID, c.Model)
+		result, err := x.tx.ExecContext(x.ctx, `INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) VALUES($1,$2,$3,$4,$5,1) ON CONFLICT(tier_id,capability_id,upstream_model) DO NOTHING`, tier, op.Name, targets[c.ID], c.ID, c.Model)
 		if err != nil {
 			return err
 		}

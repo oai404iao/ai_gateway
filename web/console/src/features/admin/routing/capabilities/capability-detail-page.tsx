@@ -10,6 +10,7 @@ import { ErrorAlert } from "@/components/shared/async-resource";
 import { DecimalField } from "@/components/shared/decimal-field";
 import { StringListField } from "@/components/shared/string-list-field";
 import { ChannelModelPickerDialog } from "@/features/admin/routing/channels/channel-model-picker-dialog";
+import { NavigationLink } from "@/components/shared/navigation-link";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,7 +41,12 @@ import {
   useUpstreamCredentials,
 } from "@/features/admin/api";
 import { useI18n } from "@/app/i18n";
-import { API_OPERATIONS, REQUEST_COMPRESSIONS, apiOperationLabel } from "@/lib/permissions";
+import {
+  GENERATION_OPERATIONS,
+  API_OPERATIONS,
+  REQUEST_COMPRESSIONS,
+  apiOperationLabel,
+} from "@/lib/permissions";
 import type {
   ApiOperation,
   CapabilitySettings,
@@ -55,12 +61,6 @@ import { modelLabel } from "@/features/admin/models/model-label";
 import { resourceLabels } from "@/lib/resource-labels";
 
 const NONE = "__none__";
-const SCHEDULED_TEST_OPERATIONS: readonly ApiOperation[] = [
-  "responses",
-  "chat_completion",
-  "anthropic_messages",
-  "gemini_generate_content",
-];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isJson(value: string): boolean {
@@ -86,6 +86,7 @@ const schema = z.object({
   ]),
   enabled: z.boolean(),
   available_models: z.array(z.string()),
+  responses_continuation: z.enum(["off", "observe", "auto"]),
   request_compression: z.enum(["default", "zstd"]),
   test_model: z.string(),
   test_pricing_model_id: z.string().refine((value) => value === "" || UUID.test(value), "invalid"),
@@ -103,6 +104,7 @@ const defaults: FormValues = {
   enabled: true,
   available_models: [],
   request_compression: "default",
+  responses_continuation: "off",
   test_model: "",
   test_pricing_model_id: "",
   auto_disable_allowed: false,
@@ -160,6 +162,7 @@ export function CapabilityDetailPage({
     overrideDocument,
     availableModels,
     requestCompression,
+    continuation,
     enabled,
     autoDisableAllowed,
     statusStatisticsEnabled,
@@ -174,6 +177,7 @@ export function CapabilityDetailPage({
       "override_document",
       "available_models",
       "request_compression",
+      "responses_continuation",
       "enabled",
       "auto_disable_allowed",
       "status_statistics_enabled",
@@ -190,6 +194,8 @@ export function CapabilityDetailPage({
         (item) => item.id === selectedChannel.credential_id && item.provider_kind === provider?.id,
       )?.kind
     : null;
+  const continuationSupported =
+    watchedOperation === "responses" && provider?.id === "codex" && kind === "oauth";
   const operationSupported = allowsCredential(provider, kind, watchedOperation);
   const busy = create.isPending || update.isPending || remove.isPending || recover.isPending;
   const [transformError, setTransformError] = useState<string | null>(null);
@@ -246,6 +252,7 @@ export function CapabilityDetailPage({
         enabled: settings.enabled,
         available_models: settings.available_models,
         request_compression: settings.request_compression,
+        responses_continuation: settings.responses_continuation ?? "off",
         test_model: settings.test_model ?? "",
         test_pricing_model_id: settings.test_pricing_model_id ?? "",
         auto_disable_allowed: settings.auto_disable_allowed,
@@ -265,6 +272,8 @@ export function CapabilityDetailPage({
       enabled: values.enabled,
       available_models: values.available_models.map((model) => model.trim()).filter(Boolean),
       request_compression: values.request_compression,
+      responses_continuation:
+        continuationSupported || !isNew ? values.responses_continuation : "off",
       test_model: values.test_model.trim() === "" ? null : values.test_model.trim(),
       test_pricing_model_id:
         values.test_pricing_model_id === "" ? null : values.test_pricing_model_id,
@@ -396,7 +405,7 @@ export function CapabilityDetailPage({
                     {(!capability.settings.enabled ||
                       !capability.settings.test_model ||
                       !capability.settings.test_pricing_model_id ||
-                      !SCHEDULED_TEST_OPERATIONS.includes(capability.settings.operation)) && (
+                      !GENERATION_OPERATIONS.includes(capability.settings.operation)) && (
                       <p>
                         {t(
                           "Scheduled tests cannot run with these settings. Recover this capability manually.",
@@ -478,6 +487,26 @@ export function CapabilityDetailPage({
                       </FieldDescription>
                     )}
                   </Field>
+                  {!isNew && GENERATION_OPERATIONS.includes(watchedOperation) && (
+                    <Field>
+                      <FieldLabel>{t("JS scripts")}</FieldLabel>
+                      <div className="flex flex-wrap gap-2">
+                        <NavigationLink
+                          to={withReturnTo(`/admin/transforms/scripts/bindings/${id}`, origin)}
+                        >
+                          {t("Manage bindings")}
+                        </NavigationLink>
+                        <NavigationLink
+                          to={withReturnTo(
+                            `/admin/transforms/scripts/new?capability=${id}`,
+                            origin,
+                          )}
+                        >
+                          {t("New script")}
+                        </NavigationLink>
+                      </div>
+                    </Field>
+                  )}
                   <details className="rounded-lg border p-4">
                     <summary className="cursor-pointer text-sm font-medium">
                       {t("Body and header transforms")}
@@ -585,6 +614,47 @@ export function CapabilityDetailPage({
                       {t("Zstandard applies only to Responses HTTP JSON/SSE.")}
                     </FieldDescription>
                   </Field>
+                  {(continuationSupported || (!isNew && continuation !== "off")) && (
+                    <Field>
+                      <FieldLabel htmlFor="continuation">{t("Upstream continuation")}</FieldLabel>
+                      <Select
+                        value={continuation}
+                        onValueChange={(value) =>
+                          form.setValue(
+                            "responses_continuation",
+                            value as FormValues["responses_continuation"],
+                            { shouldDirty: true },
+                          )
+                        }
+                      >
+                        <SelectTrigger id="continuation">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            <SelectItem value="off">{t("Off")}</SelectItem>
+                            <SelectItem value="observe" disabled={!continuationSupported}>
+                              {t("Observe only")}
+                            </SelectItem>
+                            <SelectItem value="auto" disabled={!continuationSupported}>
+                              {t("Automatic")}
+                            </SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                      <FieldDescription>
+                        {!continuationSupported ||
+                        !enabled ||
+                        capability?.auto_disabled ||
+                        !selectedChannel?.enabled ||
+                        !selectedAccess?.enabled
+                          ? t("Suspended until this Codex OAuth Responses route is available.")
+                          : t(
+                              "Observe uses HTTP only. Automatic can reuse verified history over WebSocket.",
+                            )}
+                      </FieldDescription>
+                    </Field>
+                  )}
                   <Field orientation="horizontal">
                     <FieldLabel htmlFor="capability-enabled">{t("Enabled")}</FieldLabel>
                     <Switch

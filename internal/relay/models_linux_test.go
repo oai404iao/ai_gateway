@@ -124,7 +124,7 @@ func TestCodexModelOrderAndDefaults(t *testing.T) {
  INSERT INTO model_routing_profiles(id,model_id) SELECT ag_md5_uuid(slug),ag_md5_uuid(slug) FROM extra;
  INSERT INTO model_operation_rules(id,model_routing_profile_id,operation) SELECT ag_md5_uuid(slug),ag_md5_uuid(slug),'responses' FROM extra;
  INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) SELECT ag_md5_uuid(slug),ag_md5_uuid(slug),'responses',0,'weighted_random' FROM extra;
- INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) SELECT ag_md5_uuid(slug),'responses',ag_md5_uuid('capability-responses'),'wire-model',1 FROM extra`)
+ INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) SELECT ag_md5_uuid(slug),'responses','responses',ag_md5_uuid('capability-responses'),'wire-model',1 FROM extra`)
 	check(t, err)
 	check(t, svc.Runtime.Reload(t.Context(), svc.DB, true))
 	req, err := http.NewRequestWithContext(t.Context(), "GET", strings.TrimSuffix(endpoint, "responses")+"models?client_version=1", nil)

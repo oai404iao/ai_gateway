@@ -486,7 +486,7 @@ func retryBackup(t *testing.T, s *relay.Service) func(string) string {
  INSERT INTO channel_capabilities(id,channel_id,operation,enabled,available_models) VALUES('@id','@id','responses',TRUE,@models);
  INSERT INTO channel_identity_registry(id,label,created_at,canonical_channel_id,capability_id) VALUES('@id','@name',ag_now(),'@id','@id');
  INSERT INTO model_capability_tiers(id,rule_id,operation,priority,strategy) SELECT '@tier',id,operation,@name,'weighted_random' FROM model_operation_rules WHERE operation='responses';
- INSERT INTO model_capability_candidates(tier_id,operation,capability_id,upstream_model,weight) VALUES('@tier','responses','@id','upstream-alias',1)`)
+ INSERT INTO model_capability_candidates(tier_id,operation,target_operation,capability_id,upstream_model,weight) VALUES('@tier','responses','responses','@id','upstream-alias',1)`)
 	}
 	retry := `'{"enabled":true,"max_retries":2,"retryable_status_codes":[503]}'`
 	expr := map[bool]string{true: `json_set(value,'$.request_retry',json(` + retry + `))`, false: `jsonb_set(value,'{request_retry}',` + retry + `)`}[s.SQLite]
