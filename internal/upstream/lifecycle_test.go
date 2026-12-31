@@ -71,6 +71,33 @@ func TestChatEOF(t *testing.T) {
 	}
 }
 
+func TestChatInterruptedChoiceWaitsForSummary(t *testing.T) {
+	o := NewObserver("chat_completion", true)
+	o.SetChatRequest([]byte(`{"n":2}`))
+	o.Push([]byte(`data: {"choices":[{"index":0,"finish_reason":"aborted"}]}` + "\n\n"))
+	o.Push([]byte(`data: {"choices":[{"index":1,"finish_reason":"stop"}]}` + "\n\n"))
+	if f := o.Snapshot(); !f.ChatFinished || f.Terminal != "" {
+		t.Fatalf("premature terminal: %+v", f)
+	}
+	o.Push([]byte(`data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2}}` + "\n\n"))
+	if f := o.Finish(); f.Terminal != "failed" || f.ErrorCode != "aborted" || f.UsageState != "final" || f.Usage.OutputTokens != 2 {
+		t.Fatalf("EOF: %+v", f)
+	}
+}
+
+func TestChatGeneratedOutput(t *testing.T) {
+	for _, choice := range []string{
+		`{"delta":{"reasoning_content":"thinking"}}`,
+		`{"delta":{},"server_tool_event":{"type":"call_started","step":0,"call":{"type":"deepseek_web_search"}}}`,
+	} {
+		o := NewObserver("chat_completion", true)
+		o.Push([]byte(`data: {"choices":[` + choice + "]}\n\n"))
+		if !o.Snapshot().Output {
+			t.Errorf("missed first output: %s", choice)
+		}
+	}
+}
+
 func TestUnconfirmedUsage(t *testing.T) {
 	f := fragmented("responses", true, "data: "+`{"usage":{"input_tokens":1,"output_tokens":2}}`+"\n\ndata: {\"type\":\"response.completed\"}\n\n")
 	if f.UsageState != "partial" || f.Usage == nil || f.Terminal != "completed" {
@@ -124,6 +151,21 @@ func TestTransformLimitAndFinish(t *testing.T) {
 	_, err = p.Write([]byte("data: {}"))
 	if err != nil || !errors.Is(p.Finish(), ErrResponseTransform) || !errors.Is(p.Finish(), io.ErrUnexpectedEOF) {
 		t.Fatalf("finish: %v / %v", err, p.Finish())
+	}
+}
+
+func TestChatWebToolsIgnoreN(t *testing.T) {
+	for _, tc := range []struct{ tools, terminal string }{
+		{`[{"type":"deepseek_web_search"}]`, "completed"},
+		{`[{"type":"function","function":{"name":"other"}},{"type":"deepseek_read_url"}]`, "completed"},
+		{`[{"type":"function","function":{"name":"deepseek_web_search"}}]`, "incomplete"},
+	} {
+		o := NewObserver("chat_completion", true)
+		o.SetChatRequest([]byte(`{"n":2,"tools":` + tc.tools + `}`))
+		o.Push([]byte(`data: {"choices":[{"index":0,"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"))
+		if f := o.Finish(); f.Terminal != tc.terminal {
+			t.Errorf("tools=%s: %+v", tc.tools, f)
+		}
 	}
 }
 

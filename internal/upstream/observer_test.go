@@ -36,6 +36,26 @@ func TestUsageByOperation(t *testing.T) {
 	}
 }
 
+func TestChatCacheBreakdown(t *testing.T) {
+	for _, tc := range []struct {
+		counters, state string
+		cached          int64
+	}{
+		{`"prompt_cache_hit_tokens":4`, "final", 4},
+		{`"prompt_tokens_details":{"cached_tokens":4}`, "final", 4},
+		{`"prompt_cache_hit_tokens":4,"prompt_cache_miss_tokens":0`, "partial", 4},
+		{`"prompt_tokens_details":{"cached_tokens":4},"prompt_cache_miss_tokens":6`, "final", 4},
+		{`"prompt_tokens_details":{"cached_tokens":4},"prompt_cache_miss_tokens":9`, "partial", 4},
+		{`"prompt_cache_miss_tokens":6`, "final", 0},
+		{`"prompt_cache_miss_tokens":11`, "partial", 0},
+	} {
+		f := fragmented("chat", false, `{"usage":{"prompt_tokens":10,"completion_tokens":5,`+tc.counters+`}}`)
+		if f.UsageState != tc.state || f.Usage == nil || f.Usage.CachedInputTokens != tc.cached {
+			t.Errorf("%s: %+v", tc.counters, f)
+		}
+	}
+}
+
 func TestProjection(t *testing.T) {
 	o := NewObserver("images_edit", false)
 	o.Push([]byte(`{"data":[{"model":"decoy","b64_json":"`))
@@ -173,6 +193,14 @@ func TestOversizedEvents(t *testing.T) {
 	f = o.Finish()
 	if f.ServiceTier != "" || f.Model != "after" || f.Usage == nil || f.Usage.InputTokens != 1 {
 		t.Fatalf("%+v", f)
+	}
+	o = NewObserver("chat_completion", true)
+	o.Push([]byte(`data: {"choices":[{"index":0,"delta":{"server_tool_calls":[{"calls":[{"signature":"`))
+	o.Push(pad)
+	o.Push([]byte(`"}]}]},"finish_reason":"aborted"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}` + "\n\ndata: [DONE]\n\n"))
+	f = o.Finish()
+	if !f.OversizedSSEFrame || f.Terminal != "failed" || f.ErrorCode != "aborted" || f.UsageState != "final" {
+		t.Fatalf("large Chat tail: %+v", f)
 	}
 }
 

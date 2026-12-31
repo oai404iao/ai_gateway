@@ -49,22 +49,29 @@ func optional(m object, key string, fallback int64) int64 {
 	return token(v)
 }
 
-func openAIUsage(m object, chat bool) (Usage, bool) {
+func (o *Observer) openAIUsage(m object) (Usage, bool) {
+	chatCounters := o.format == chat || o.format == images && m["input_tokens"] == nil && m["prompt_tokens"] != nil
 	in, out := "input_tokens", "output_tokens"
-	if chat {
+	if chatCounters {
 		in, out = "prompt_tokens", "completion_tokens"
 	}
+	totalInput := token(m[in])
 	input, inputOK := details(m[in+"_details"])
 	output, outputOK := details(m[out+"_details"])
 	cached := optional(input, "cached_tokens", 0)
 	created := optional(input, "cache_creation_tokens", 0)
 	valid := inputOK && outputOK && cached >= 0 && created >= 0 && optional(m, "total_tokens", 0) >= 0
-	if chat {
-		valid = valid && optional(m, "prompt_cache_miss_tokens", 0) >= 0
+	if chatCounters {
 		cached = optional(m, "prompt_cache_hit_tokens", cached)
+		miss := optional(m, "prompt_cache_miss_tokens", 0)
+		valid = valid && miss >= 0
+		if o.format == chat && m["prompt_cache_miss_tokens"] != nil {
+			hasHit := m["prompt_cache_hit_tokens"] != nil || input["cached_tokens"] != nil
+			valid = valid && miss <= totalInput && (!hasHit || cached == totalInput-miss)
+		}
 	}
 	return Usage{
-		InputTokens: token(m[in]), OutputTokens: token(m[out]),
+		InputTokens: totalInput, OutputTokens: token(m[out]),
 		CachedInputTokens: cached, CacheWriteTokens: optional(input, "cache_write_tokens", created),
 		ReasoningTokens: optional(output, "reasoning_tokens", 0),
 	}, valid
@@ -171,8 +178,7 @@ func (o *Observer) recordUsage(value any, terminal bool) {
 			o.cumulative = u
 		}
 	default:
-		chatCounters := o.format == chat || o.format == images && m["input_tokens"] == nil && m["prompt_tokens"] != nil
-		u, valid = openAIUsage(m, chatCounters)
+		u, valid = o.openAIUsage(m)
 	}
 	valid = valid && u.InputTokens >= 0 && u.OutputTokens >= 0 && u.CachedInputTokens >= 0 && u.CacheWriteTokens >= 0 && u.ReasoningTokens >= 0
 	cacheClamped := u.CachedInputTokens > max(0, u.InputTokens) || u.CacheWriteTokens > max(0, u.InputTokens)-max(0, u.CachedInputTokens)

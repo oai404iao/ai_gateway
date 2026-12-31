@@ -37,6 +37,17 @@ func TestUnmodifiedBody(t *testing.T) {
 	}
 }
 
+func TestChatNullableStream(t *testing.T) {
+	body := `{"model":"m", "stream":null, "safety_check":{"level":"high"}, "title":{"enabled":true}, "user_id":"demo"}`
+	r, err := Parse("chat_completion", []byte(body), nil)
+	if err != nil || r.Stream || string(r.Body) != body {
+		t.Fatalf("stream=%t body=%s err=%v", r.Stream, r.Body, err)
+	}
+	if _, err := Parse("responses", []byte(body), nil); err != ErrBody {
+		t.Fatalf("Responses stream:null: %v", err)
+	}
+}
+
 func TestReasoningLabel(t *testing.T) {
 	for _, tc := range []struct{ op, body, want string }{
 		{"responses", `{"model":"m","reasoning":{"effort":" HIGH "}}`, "high"},

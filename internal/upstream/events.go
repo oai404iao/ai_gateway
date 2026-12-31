@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"strings"
 )
 
@@ -31,7 +32,7 @@ func failedKind(kind string) bool {
 
 func hasText(v any) bool { s, _ := v.(string); return s != "" }
 
-func generated(m object, kind string) bool {
+func (o *Observer) generated(m object, kind string) bool {
 	switch kind {
 	case "response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
 		return hasText(m["delta"])
@@ -46,6 +47,10 @@ func generated(m object, kind string) bool {
 	for _, v := range choices {
 		choice, _ := v.(object)
 		delta, _ := choice["delta"].(object)
+		event, _ := choice["server_tool_event"].(object)
+		if o.format == chat && (hasText(delta["reasoning_content"]) || event["type"] == "call_started") {
+			return true
+		}
 		call, _ := delta["function_call"].(object)
 		if hasText(delta["content"]) || hasText(delta["refusal"]) || hasText(call["name"]) || hasText(call["arguments"]) {
 			return true
@@ -132,8 +137,28 @@ func (o *Observer) SetChatRequest(body []byte) {
 		o.invalidChoices = true
 	} else if request.N != nil {
 		o.expectedChoices = *request.N
+		if o.expectedChoices > 1 && chatWebToolsIgnoreN(body) {
+			o.expectedChoices = 1
+		}
 		o.invalidChoices = o.expectedChoices < 1 || o.expectedChoices > maxChoices
 	}
+}
+
+func chatWebToolsIgnoreN(body []byte) bool {
+	var request struct {
+		Tools []struct {
+			Type string `json:"type"`
+		} `json:"tools"`
+	}
+	if jsonv2.Unmarshal(body, &request) != nil {
+		return false
+	}
+	for _, tool := range request.Tools {
+		if tool.Type == "deepseek_web_search" || tool.Type == "deepseek_read_url" {
+			return true
+		}
+	}
+	return false
 }
 
 // Single-choice providers may send a summary and [DONE] without a stop chunk.
@@ -170,7 +195,8 @@ func (o *Observer) trackChoices(choices []any) {
 		if _, present := choice["index"]; !present && o.expectedChoices == 1 {
 			index = 0
 		}
-		finished := hasText(choice["finish_reason"])
+		reason, _ := choice["finish_reason"].(string)
+		finished := reason != ""
 		if choice == nil || index < 0 || index >= o.expectedChoices || seen[index] || o.finishedChoices[index] && (finished || o.expectedChoices > 1) {
 			o.invalidChoices = true
 			break
@@ -178,6 +204,9 @@ func (o *Observer) trackChoices(choices []any) {
 		seen[index] = true
 		if finished {
 			o.finishedChoices[index] = true
+			if reason == "aborted" || reason == "insufficient_system_resource" {
+				o.chatFailure = reason
+			}
 		} else {
 			delete(o.finishedChoices, index)
 		}

@@ -111,6 +111,7 @@ type Observer struct {
 	capture                             bool
 	expectedChoices                     int64
 	finishedChoices                     map[int64]bool
+	chatFailure                         string
 	invalidChoices, invalidTier         bool
 	facts                               Facts
 	cumulative                          Usage
@@ -140,6 +141,7 @@ func NewObserver(operation string, sse bool) *Observer {
 	if o.format == chat {
 		o.expectedChoices = 1
 		o.json.chat = true
+		o.frame.chat = true
 	}
 	return o
 }
@@ -272,7 +274,7 @@ func (o *Observer) Finish() Facts {
 			o.dispatch()
 		}
 		if o.facts.ChatFinished && o.facts.Terminal == "" && !o.facts.Malformed {
-			o.facts.Terminal = "completed"
+			o.complete()
 		}
 		if o.streamComplete && o.facts.Terminal == "" && !o.facts.Malformed {
 			o.facts.Terminal = "completed"
@@ -304,12 +306,12 @@ func (o *Observer) Finish() Facts {
 }
 
 type event struct {
-	size, column    int
-	field           [6]byte
-	mode            byte
-	trim, hasData   bool
-	name, data, raw []byte
-	projected       *projection
+	size, column        int
+	field               [6]byte
+	mode                byte
+	trim, hasData, chat bool
+	name, data, raw     []byte
+	projected           *projection
 }
 
 func (e *event) start() {
@@ -370,7 +372,7 @@ func (e *event) payload(c byte) {
 		return
 	}
 	if e.projected == nil {
-		e.projected = &projection{}
+		e.projected = &projection{chat: e.chat}
 		for _, v := range e.data {
 			e.projected.push(v)
 		}
@@ -403,7 +405,7 @@ func (o *Observer) dispatch() {
 	if cap(data) > 64<<10 {
 		data = nil
 	}
-	*e = event{data: data[:0], name: e.name[:0], raw: e.raw[:0]}
+	*e = event{chat: e.chat, data: data[:0], name: e.name[:0], raw: e.raw[:0]}
 }
 
 var tierPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,31}$`)
@@ -451,6 +453,16 @@ func (o *Observer) observeTier(m, response, message object) {
 	}
 }
 
+// A failed Chat choice can still be followed by usage and [DONE].
+func (o *Observer) complete() {
+	if o.chatFailure != "" {
+		o.facts.Terminal = "failed"
+		o.facts.ErrorCode = o.chatFailure
+		return
+	}
+	o.facts.Terminal = "completed"
+}
+
 func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 	kind, _ := m["type"].(string)
 	response, _ := m["response"].(object)
@@ -463,7 +475,7 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 				o.facts.MissingTerminal = true
 				return
 			}
-			o.facts.Terminal = "completed"
+			o.complete()
 		}
 		return
 	}
@@ -477,7 +489,7 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 	}
 	o.facts.ProtocolEvent = true
 	disposition := o.disposition(m, response, kind, eventName)
-	output := generated(m, cmp.Or(kind, eventName))
+	output := o.generated(m, cmp.Or(kind, eventName))
 	switch o.format {
 	case gemini:
 		candidates := mediaFrom(m, "candidates")
@@ -516,7 +528,7 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 			break
 		}
 	}
-	if oversized && o.format == chat && disposition != Failed {
+	if oversized && o.format == chat && disposition != Failed && m["choices"] == nil {
 		return
 	}
 	o.observeTier(m, response, message)
@@ -546,7 +558,7 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 	case Metadata:
 		return
 	case Complete:
-		o.facts.Terminal = "completed"
+		o.complete()
 	case Interrupted:
 		o.facts.Terminal = "interrupted"
 	case Invalid, Failed:

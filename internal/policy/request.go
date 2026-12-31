@@ -167,7 +167,7 @@ func ParseInbound(op string, b []byte, h http.Header, client *clientinfo.Info) (
 		}
 	}
 	if v := fields["stream"]; v != nil {
-		if json.Unmarshal(v, &r.Stream) != nil || string(v) == "null" {
+		if json.Unmarshal(v, &r.Stream) != nil || (string(v) == "null" && op != "chat_completion") {
 			return r, ErrBody
 		}
 		if r.Stream && strings.HasPrefix(op, "images_") {
