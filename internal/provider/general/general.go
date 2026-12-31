@@ -61,6 +61,9 @@ func (Provider) Prepare(ctx context.Context, in provider.Input) (*http.Request, 
 		return nil, err
 	}
 	in.Headers = h
+	if provider.IsChatEndpoint(in.Base, in.Operation) {
+		in.Path = ""
+	}
 	return in.Request(ctx)
 }
 

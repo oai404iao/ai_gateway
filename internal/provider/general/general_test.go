@@ -10,6 +10,31 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/provider"
 )
 
+func TestChatEndpointRequiresCompletePathSegments(t *testing.T) {
+	const chat = "/v1/chat/completions"
+	for _, tc := range []struct{ base, op, path, want string }{
+		{"https://example.test/chat/completions", "chat_completion", chat, "/chat/completions"},
+		{"https://example.test/beta", "chat_completion", chat, "/beta" + chat},
+		{"https://example.test/notchat/completions", "chat_completion", chat, "/notchat/completions" + chat},
+		{"https://chat/completions", "chat_completion", chat, "/completions" + chat},
+		{"https://example.test/beta%2Fchat/completions", "chat_completion", chat, "/beta%2Fchat/completions" + chat},
+		{"https://example.test/chat/completions", "responses", "/v1/responses", "/chat/completions/v1/responses"},
+	} {
+		in := provider.Input{Base: tc.base, Operation: tc.op, Path: tc.path}
+		req, err := (Provider{}).Prepare(t.Context(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Body.Close()
+		if err := provider.ValidatePrepared(req, tc.base, "general", tc.op); err != nil {
+			t.Errorf("%s %s: %v", tc.op, req.URL, err)
+		}
+		if got := req.URL.EscapedPath(); got != tc.want {
+			t.Errorf("%s %s: path %s, want %s", tc.op, tc.base, got, tc.want)
+		}
+	}
+}
+
 func TestWebSocketUsageRequiresTerminalCounters(t *testing.T) {
 	o := Provider{}.Observer("responses-ws", true)
 	o.WebSocket([]byte(`{"type":"response.created","response":{"id":"r","model":"early","usage":{"input_tokens":999,"output_tokens":1}}}`))

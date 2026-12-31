@@ -333,7 +333,7 @@ func (w *Worker) prepare(ctx context.Context, id string, cfg schedule) (*attempt
 	if err != nil {
 		return nil, err
 	}
-	if provider.Validate(request, base) != nil {
+	if provider.ValidatePrepared(request, base, source, a.op) != nil {
 		request.Body.Close()
 		return nil, unsafeTarget
 	}

@@ -154,7 +154,19 @@ func (in Input) Request(ctx context.Context) (*http.Request, error) {
 	return req, nil
 }
 
+func IsChatEndpoint(base, operation string) bool {
+	if operation != "chat_completion" {
+		return false
+	}
+	u, err := url.Parse(base)
+	return err == nil && strings.HasSuffix(strings.TrimRight(u.EscapedPath(), "/"), "/chat/completions")
+}
+
 func Validate(req *http.Request, base string) error {
+	return ValidatePrepared(req, base, "", "")
+}
+
+func ValidatePrepared(req *http.Request, base, kind, operation string) error {
 	u, err := url.Parse(base)
 	if err != nil || req == nil || req.URL == nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return ErrInvalid
@@ -169,7 +181,15 @@ func Validate(req *http.Request, base string) error {
 	if v.Scheme != scheme || v.Host == "" || v.Host != u.Host || req.Host != v.Host || v.User != nil || v.Fragment != "" || v.Opaque != "" || req.RequestURI != "" {
 		return ErrInvalid
 	}
-	if !strings.HasPrefix(v.EscapedPath(), strings.TrimRight(u.EscapedPath(), "/")+"/") || strings.ContainsAny(v.Path, "\\\x00\r\n") {
+	basePath := strings.TrimRight(u.EscapedPath(), "/")
+	if kind == "general" && IsChatEndpoint(base, operation) {
+		if req.Method != "POST" || v.EscapedPath() != basePath {
+			return ErrInvalid
+		}
+	} else if !strings.HasPrefix(v.EscapedPath(), basePath+"/") {
+		return ErrInvalid
+	}
+	if strings.ContainsAny(v.Path, "\\\x00\r\n") {
 		return ErrInvalid
 	}
 	for segment := range strings.SplitSeq(v.Path, "/") {

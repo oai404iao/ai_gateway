@@ -195,7 +195,7 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 	if err != nil {
 		return nil, err
 	}
-	if provider.Validate(req, c.Base) != nil || req.Body == nil || (req.Method == http.MethodGet) != (in.Operation == "responses-ws") {
+	if provider.ValidatePrepared(req, c.Base, c.Provider, in.Operation) != nil || req.Body == nil || (req.Method == http.MethodGet) != (in.Operation == "responses-ws") {
 		if req != nil && req.Body != nil {
 			req.Body.Close()
 		}
