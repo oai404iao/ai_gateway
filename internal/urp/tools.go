@@ -189,12 +189,11 @@ func (r *request) tools(m object) error {
 
 func (r *request) checkCalls() error {
 	calls := map[string]bool{}
-	adjacent := r.Source == chat || r.Target == chat
 	pending := 0
 	for _, m := range r.transcript {
-		for i, n := range m.nodes {
-			parallel := n.kind == "call" && i > 0 && m.nodes[i-1].kind == "call"
-			if adjacent && pending > 0 && n.kind != "result" && !parallel {
+		awaitingResults := pending > 0
+		for _, n := range m.nodes {
+			if awaitingResults && pending > 0 && n.kind != "result" {
 				return unsupported(n.path)
 			}
 			switch n.kind {
@@ -216,7 +215,7 @@ func (r *request) checkCalls() error {
 			}
 		}
 	}
-	if adjacent && pending > 0 {
+	if pending > 0 {
 		return unsupported(r.transcript[len(r.transcript)-1].path)
 	}
 	return nil
@@ -233,10 +232,10 @@ func toolHistory(op string, items []any) []any {
 		before := len(history)
 		switch op {
 		case gemini:
-			for _, part := range list(m["parts"]) {
+			for j, part := range list(m["parts"]) {
 				p := obj(part)
 				if p["thought"] == true || p["functionCall"] != nil || p["functionResponse"] != nil || p["function_call"] != nil || p["function_response"] != nil {
-					history = append(history, part)
+					history = append(history, j, part)
 				}
 			}
 		case responses:
@@ -255,10 +254,10 @@ func toolHistory(op string, items []any) []any {
 				history = append(history, m["reasoning_content"], m["tool_calls"])
 			}
 		case messages:
-			for _, part := range list(m["content"]) {
+			for j, part := range list(m["content"]) {
 				switch obj(part)["type"] {
 				case "thinking", "tool_use", "tool_result":
-					history = append(history, part)
+					history = append(history, j, part)
 				}
 			}
 		}

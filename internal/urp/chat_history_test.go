@@ -66,10 +66,9 @@ func TestChatUnrepresentableHistory(t *testing.T) {
 	for _, tc := range []struct{ source, target, body string }{
 		{responses, chat, `{"input":[{"type":"reasoning","summary":[{"type":"summary_text","text":"not raw"}]}]}`},
 		{responses, chat, `{"input":[{"type":"reasoning","encrypted_content":"cipher","content":[{"type":"reasoning_text","text":"x"}]}]}`},
-		{messages, chat, `{"max_tokens":1,"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"x","signature":"s"}]}]}`},
+		{messages, chat, `{"max_tokens":1,"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"x","signature":false}]}]}`},
 		{gemini, chat, `{"contents":[{"role":"model","parts":[{"thought":true,"text":"x","thoughtSignature":"s"}]}]}`},
-		{gemini, responses, `{"contents":[{"role":"model","parts":[{"thought":true,"text":"x"}]}]}`},
-		{messages, responses, `{"max_tokens":1,"messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"x"}]}]}`},
+		{messages, responses, `{"max_tokens":1,"messages":[{"role":"assistant","content":[{"type":"thinking","signature":"s"}]}]}`},
 		{chat, responses, `{"messages":[{"role":"assistant","content":"x","prefix":true}]}`},
 		{chat, responses, `{"messages":[{"role":"latest_reminder","content":"x"}]}`},
 		{chat, responses, `{"messages":[{"role":"assistant","content":"x","server_tool_calls":[{"signature":"s"}]}]}`},

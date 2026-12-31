@@ -14,6 +14,9 @@ func (n node) result() any {
 }
 
 func (r *request) resultContent(n *node, v any, path string) error {
+	if blocks := list(v); blocks != nil && len(blocks) == 0 {
+		return nil
+	}
 	if s, ok := v.(string); ok {
 		n.value = s
 		return nil
@@ -36,14 +39,18 @@ func (r *request) resultContent(n *node, v any, path string) error {
 			text.WriteString(part.value)
 			continue
 		}
-		kind := "text"
-		if r.Target == responses {
-			kind = "input_text"
-		}
-		n.blocks = append(n.blocks, object{"type": kind, "text": part.value})
+		n.blocks = append(n.blocks, r.resultText(part.value))
 	}
 	n.value = text.String()
 	return nil
+}
+
+func (r *request) resultText(text string) object {
+	kind := "text"
+	if r.Target == responses {
+		kind = "input_text"
+	}
+	return object{"type": kind, "text": text}
 }
 
 func httpImage(s string) bool {
@@ -61,63 +68,65 @@ func imageData(s string) (string, string, bool) {
 	return mime, data, ok && prefix && imageMIME(mime) && data != ""
 }
 
-func chatImage(src, detail string) object {
-	return object{"type": "image_url", "image_url": object{"url": src, "detail": cmp.Or(detail, "auto")}}
-}
-
 func (r *request) mediaPart(a object, path, role string) (object, error) {
 	if role != "user" && role != "tool" && !(role == "system" && openAI(r.Source) && openAI(r.Target)) {
 		return nil, unsupported(path)
 	}
-	if r.Source != chat && r.Target != chat {
-		return nil, unsupported(path)
-	}
-	switch r.Source {
-	case chat:
-		return r.chatMedia(a, path)
-	case responses:
-		switch a["type"] {
-		case "input_file":
-			if err := checkImageFile(a, path); err != nil {
-				return nil, err
-			}
+	kind := a["type"]
+	switch {
+	case r.Source == chat && kind == "file", r.Source == responses && kind == "input_file":
+		dropNull(a, "file_id", "file_url")
+		if err := checkImageFile(a, path); err != nil {
+			return nil, err
+		}
+		if r.Target == chat {
 			a["type"] = "file"
 			return a, nil
-		case "input_image":
-			if err := fields(a, path, "type", "image_url", "detail"); err != nil {
-				return nil, err
-			}
-			src := str(a["image_url"])
-			if _, _, ok := imageData(src); !ok && !httpImage(src) {
-				return nil, unsupported(path + "/image_url")
-			}
-			if a["detail"] != nil && str(a["detail"]) == "" {
-				return nil, unsupported(path + "/detail")
-			}
-			return chatImage(src, str(a["detail"])), nil
 		}
-	case messages:
+		if a["filename"] != nil && r.Target != gemini {
+			r.lose(path+"/filename", "image block has no filename")
+		}
+		return r.image(str(a["file_data"]), "", str(a["filename"]), path)
+	case r.Source == responses && kind == "input_image":
+		dropNull(a, "file_id")
+		if err := fields(a, path, "type", "image_url", "detail"); err != nil {
+			return nil, err
+		}
+		if a["detail"] != nil && str(a["detail"]) == "" {
+			return nil, unsupported(path + "/detail")
+		}
+		return r.image(str(a["image_url"]), str(a["detail"]), "", path)
+	case r.Source == chat && kind == "image_url":
+		if err := fields(a, path, "type", "image_url"); err != nil {
+			return nil, err
+		}
+		u := obj(a["image_url"])
+		if err := fields(u, path+"/image_url", "url", "detail"); err != nil {
+			return nil, err
+		}
+		if u["detail"] != nil && str(u["detail"]) == "" {
+			return nil, unsupported(path + "/image_url/detail")
+		}
+		return r.image(str(u["url"]), str(u["detail"]), "", path)
+	case r.Source == messages && kind == "image":
 		if err := fields(a, path, "type", "source"); err != nil {
 			return nil, err
 		}
 		s := obj(a["source"])
-		if a["type"] != "image" {
-			return nil, unsupported(path)
-		}
 		switch s["type"] {
 		case "url":
 			if err := fields(s, path+"/source", "type", "url"); err != nil {
 				return nil, err
 			}
 			if src := str(s["url"]); httpImage(src) {
-				return chatImage(src, ""), nil
+				return r.image(src, "", "", path)
 			}
 		case "base64":
 			if err := fields(s, path+"/source", "type", "media_type", "data"); err != nil {
 				return nil, err
 			}
 			if mime, data := str(s["media_type"]), str(s["data"]); imageMIME(mime) && data != "" {
-				return chatImage("data:"+mime+";base64,"+data, ""), nil
+				return r.image("data:"+mime+";base64,"+data, "", "", path)
 			}
 		}
 	}
@@ -137,37 +146,23 @@ func checkImageFile(a object, path string) error {
 	return nil
 }
 
-func (r *request) chatMedia(a object, path string) (object, error) {
-	var src, detail, filename string
-	switch a["type"] {
-	case "file":
-		if err := checkImageFile(a, path); err != nil {
-			return nil, err
-		}
-		src, filename = str(a["file_data"]), str(a["filename"])
-		if filename != "" && r.Target != gemini {
-			r.lose(path+"/filename", "image block has no filename")
-		}
-	case "image_url":
-		if err := fields(a, path, "type", "image_url"); err != nil {
-			return nil, err
-		}
-		u := obj(a["image_url"])
-		if err := fields(u, path+"/image_url", "url", "detail"); err != nil {
-			return nil, err
-		}
-		src, detail = str(u["url"]), str(u["detail"])
-		if u["detail"] != nil && (detail == "" || detail != "auto" && r.Target != responses) {
-			return nil, unsupported(path + "/image_url/detail")
-		}
-	default:
-		return nil, unsupported(path + "/type")
-	}
+func (r *request) image(src, detail, filename, path string) (object, error) {
 	mime, data, inline := imageData(src)
 	if !inline && !httpImage(src) {
 		return nil, unsupported(path + "/image_url")
 	}
+	if !openAI(r.Target) && detail != "" && detail != "auto" {
+		if r.Source == chat {
+			path += "/image_url"
+		}
+		return nil, unsupported(path + "/detail")
+	}
 	switch r.Target {
+	case chat:
+		if filename != "" {
+			return object{"type": "file", "file_data": src, "filename": filename}, nil
+		}
+		return object{"type": "image_url", "image_url": object{"url": src, "detail": cmp.Or(detail, "auto")}}, nil
 	case responses:
 		return object{"type": "input_image", "image_url": src, "detail": cmp.Or(detail, "auto")}, nil
 	case messages:
@@ -189,7 +184,7 @@ func (r *request) chatMedia(a object, path string) (object, error) {
 	return nil, unsupported(path)
 }
 
-func geminiImage(a object, path string) (object, error) {
+func (r *request) geminiImage(a object, path string) (object, error) {
 	key := geminiKey(a, "inlineData", "inline_data")
 	if a[key] == nil {
 		key = geminiKey(a, "fileData", "file_data")
@@ -208,7 +203,7 @@ func geminiImage(a object, path string) (object, error) {
 			return nil, err
 		}
 		if src := str(v[uri]); httpImage(src) {
-			return chatImage(src, ""), nil
+			return r.image(src, "", "", path)
 		}
 		return nil, unsupported(path + "/" + key + "/" + uri)
 	}
@@ -224,7 +219,9 @@ func geminiImage(a object, path string) (object, error) {
 		if str(v[name]) == "" {
 			return nil, unsupported(path + "/" + key + "/" + name)
 		}
-		return object{"type": "file", "file_data": src, "filename": v[name]}, nil
+		if r.Target != chat {
+			r.lose(path+"/"+key+"/"+name, "image block has no filename")
+		}
 	}
-	return chatImage(src, ""), nil
+	return r.image(src, "", str(v[name]), path)
 }

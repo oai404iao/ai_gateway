@@ -51,7 +51,7 @@ func (r *request) decodeTranscript(m object) error {
 		r.transcript = []message{{role: "user", path: "/input", nodes: []node{{kind: "text", value: s, path: "/input"}}}}
 		return nil
 	}
-	if list(m[key]) == nil {
+	if list(m[key]) == nil && !(r.Source == responses && m[key] == nil && len(r.instructions) > 0) {
 		return unsupported("/" + key)
 	}
 	for i, v := range list(m[key]) {
@@ -62,61 +62,57 @@ func (r *request) decodeTranscript(m object) error {
 		partKey := "content"
 		switch r.Source {
 		case responses:
+			if err := r.itemMetadata(a, p); err != nil {
+				return err
+			}
 			switch a["type"] {
 			case "reasoning":
 				n, err := r.responseReasoning(a, p)
 				if err != nil {
 					return err
 				}
-				r.transcript = append(r.transcript, message{"assistant", p, []node{n}})
+				r.addTurn(message{"assistant", p, []node{n}})
 				continue
-			case "function_call", "function_call_output":
-				n := node{path: p, callID: str(a["call_id"])}
-				k := "arguments"
-				role = "assistant"
-				keys := []string{"type", "call_id", "name", "arguments", "id", "status"}
-				n.kind = "call"
-				n.name = str(a["name"])
-				if a["type"] == "function_call_output" {
-					n.kind = "result"
-					role = "user"
-					k = "output"
-					keys = []string{"type", "call_id", "output", "id", "status"}
+			case "function_call":
+				omitDirectCaller(a)
+				if a["namespace"] == nil || a["namespace"] == "" {
+					delete(a, "namespace")
 				}
-				if r.Target == chat && n.kind == "call" {
-					dropNull(a, "parsed_arguments")
+				if a["async"] == nil || a["async"] == false {
+					delete(a, "async")
 				}
-				if err := fields(a, p, keys...); err != nil {
+				if err := fields(a, p, "type", "call_id", "name", "arguments", "parsed_arguments", "id", "status"); err != nil {
 					return err
 				}
-				if n.kind == "result" && r.Target == chat {
-					if err := r.resultContent(&n, a[k], p+"/"+k); err != nil {
-						return err
-					}
-				} else {
-					value, ok := a[k].(string)
-					if !ok {
-						return unsupported(p + "/" + k)
-					}
-					n.value = value
+				args, ok := a["arguments"].(string)
+				if !ok {
+					return unsupported(p + "/arguments")
 				}
-				if err := r.itemMetadata(a, p); err != nil {
+				if a["parsed_arguments"] != nil {
+					r.lose(p+"/parsed_arguments", "using original arguments instead of SDK parsing")
+				}
+				n := node{kind: "call", path: p, callID: str(a["call_id"]), name: str(a["name"]), value: args}
+				r.addTurn(message{"assistant", p, []node{n}})
+				continue
+			case "function_call_output":
+				if err := fields(a, p, "type", "call_id", "output", "id", "status"); err != nil {
 					return err
 				}
-				// Responses separates adjacent function calls into items; Chat groups them in one assistant turn.
-				if n.kind == "call" && len(r.transcript) > 0 && r.transcript[len(r.transcript)-1].role == "assistant" {
-					last := &r.transcript[len(r.transcript)-1]
-					last.nodes = append(last.nodes, n)
-				} else {
-					r.transcript = append(r.transcript, message{role, p, []node{n}})
+				n := node{kind: "result", path: p, callID: str(a["call_id"])}
+				if err := r.resultContent(&n, a["output"], p+"/output"); err != nil {
+					return err
 				}
+				r.addTurn(message{"user", p, []node{n}})
 				continue
 			case nil, "message":
-				if err := fields(a, p, "role", "type", "content", "id", "status"); err != nil {
+				if err := fields(a, p, "role", "type", "content", "id", "status", "phase"); err != nil {
 					return err
 				}
-				if err := r.itemMetadata(a, p); err != nil {
-					return err
+				if a["phase"] != nil {
+					if role != "assistant" || a["phase"] != "commentary" && a["phase"] != "final_answer" && a["phase"] != "partial_answer" {
+						return unsupported(p + "/phase")
+					}
+					r.lose(p+"/phase", "assistant phase not supported")
 				}
 			default:
 				return unsupported(p + "/type")
@@ -138,12 +134,7 @@ func (r *request) decodeTranscript(m object) error {
 				if err := r.resultContent(&n, body, p+"/content"); err != nil {
 					return err
 				}
-				if r.Target == messages && len(r.transcript) > 0 && r.transcript[len(r.transcript)-1].nodes[0].kind == "result" {
-					last := &r.transcript[len(r.transcript)-1]
-					last.nodes = append(last.nodes, n)
-				} else {
-					r.transcript = append(r.transcript, message{"user", p, []node{n}})
-				}
+				r.addTurn(message{"user", p, []node{n}})
 				continue
 			}
 			fallthrough
@@ -163,12 +154,26 @@ func (r *request) decodeTranscript(m object) error {
 			body = a["parts"]
 			partKey = "parts"
 		}
-		if role != "user" && role != "assistant" && !(openAI(r.Source) && (role == "developer" || role == "system")) {
+		switch role {
+		case "user", "assistant":
+		case "developer":
+			if !openAI(r.Source) || !openAI(r.Target) {
+				return unsupported(p + "/role")
+			}
+		case "system":
+			if r.Source == gemini || !openAI(r.Target) && len(r.transcript) > 0 {
+				return unsupported(p + "/role")
+			}
+		default:
 			return unsupported(p + "/role")
 		}
 		ns, err := r.parts(body, p+"/"+partKey, role)
 		if err != nil {
 			return err
+		}
+		if role == "system" && !openAI(r.Target) {
+			r.instructions = append(r.instructions, ns...)
+			continue
 		}
 		if r.Source == gemini && a["role"] == "function" {
 			for _, n := range ns {
@@ -177,16 +182,7 @@ func (r *request) decodeTranscript(m object) error {
 				}
 			}
 		}
-		if r.Target == chat && role == "assistant" && len(r.transcript) > 0 {
-			last := &r.transcript[len(r.transcript)-1]
-			// The Gemini SDK stores streamed thoughts, text and calls as individual model frames.
-			frames := r.Source == gemini && (ns[0].kind != "reasoning" || last.nodes[len(last.nodes)-1].kind == "reasoning")
-			if last.nodes[0].kind == "reasoning" && (r.Source == responses && len(last.nodes) == 1 || frames) {
-				last.nodes = append(last.nodes, ns...)
-				continue
-			}
-		}
-		r.transcript = append(r.transcript, message{role, p, ns})
+		r.addTurn(message{role, p, ns})
 	}
 	if r.Source == gemini && r.Target == responses && r.Stream {
 		r.joinGeminiTextFrames(list(m[key]))
@@ -197,6 +193,43 @@ func (r *request) decodeTranscript(m object) error {
 		}
 	}
 	return r.checkCalls()
+}
+
+func omitDirectCaller(a object) {
+	caller := obj(a["caller"])
+	if a["caller"] == nil || len(caller) == 1 && caller["type"] == "direct" {
+		delete(a, "caller")
+	}
+}
+
+func (r *request) omitCacheControl(a object, path string) error {
+	if a["cache_control"] != nil {
+		if obj(a["cache_control"]) == nil {
+			return unsupported(path + "/cache_control")
+		}
+		r.lose(path+"/cache_control", "cache hint not supported")
+	}
+	delete(a, "cache_control")
+	return nil
+}
+
+func (r *request) addTurn(m message) {
+	if len(r.transcript) != 0 {
+		last := &r.transcript[len(r.transcript)-1]
+		prev, next := last.nodes[len(last.nodes)-1].kind, m.nodes[0].kind
+		// Responses splits a single assistant turn into reasoning, messages and calls.
+		join := r.Source == responses && last.role == "assistant" && m.role == "assistant" &&
+			(next == "call" || prev == "reasoning" || prev == "call" && r.Target == messages)
+		if r.Source == gemini && r.Target != responses && m.role == "assistant" && last.nodes[0].kind == "reasoning" {
+			// The Gemini SDK stores streamed thoughts, text and calls as individual model frames.
+			join = next != "reasoning" || prev == "reasoning"
+		}
+		if join || r.Target == messages && prev == "result" && next == "result" {
+			last.nodes = append(last.nodes, m.nodes...)
+			return
+		}
+	}
+	r.transcript = append(r.transcript, m)
 }
 
 func (r *request) itemMetadata(a object, p string) error {
@@ -220,7 +253,12 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 	for j, part := range list(v) {
 		a := obj(part)
 		q := index(p, j)
-		if r.Source == gemini && r.Target == chat && a["thought"] == false {
+		if r.Source == messages {
+			if err := r.omitCacheControl(a, q); err != nil {
+				return nil, err
+			}
+		}
+		if r.Source == gemini && a["thought"] == false {
 			delete(a, "thought")
 		}
 		if r.Source == gemini && a["text"] == nil {
@@ -238,20 +276,32 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 				return nil, unsupported(q + "/type")
 			}
 			n.kind = "text"
-			if r.Source == gemini && r.Target == chat && role == "assistant" && a["thought"] == true {
+			if r.Source == gemini && role == "assistant" && a["thought"] == true {
 				n.kind = "reasoning"
 				delete(a, "thought")
 			}
-			if r.Target == chat && r.Source == responses && a["type"] == "output_text" {
-				dropNull(a, "parsed")
+			if r.Source == responses && a["type"] == "output_text" {
+				if a["parsed"] != nil {
+					r.lose(q+"/parsed", "using original text instead of SDK parsing")
+				}
+				delete(a, "parsed")
+			}
+			if r.Source == messages && a["type"] == "text" {
+				if err := r.historyList(a, q, "citations"); err != nil {
+					return nil, err
+				}
+				delete(a, "citations")
+			}
+			for _, k := range []string{"annotations", "logprobs"} {
+				if r.Source != responses && len(list(a[k])) > 0 {
+					return nil, unsupported(q + "/" + k)
+				}
+				if err := r.historyList(a, q, k); err != nil {
+					return nil, err
+				}
 			}
 			if err := fields(a, q, "type", "text", "annotations", "logprobs"); err != nil {
 				return nil, err
-			}
-			for _, k := range []string{"annotations", "logprobs"} {
-				if a[k] != nil && (list(a[k]) == nil || len(list(a[k])) > 0) {
-					return nil, unsupported(q + "/" + k)
-				}
 			}
 			text, ok := a["text"].(string)
 			if !ok {
@@ -265,21 +315,29 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 			}
 			n.kind, n.media = "media", media
 		case "thinking":
-			if r.Source != messages || r.Target != chat || role != "assistant" {
+			if r.Source != messages || role != "assistant" {
 				return nil, unsupported(q)
 			}
-			if err := fields(a, q, "type", "thinking"); err != nil {
+			if err := fields(a, q, "type", "thinking", "signature"); err != nil {
 				return nil, err
 			}
 			text, ok := a["thinking"].(string)
 			if !ok {
 				return nil, unsupported(q + "/thinking")
 			}
+			if sig := a["signature"]; sig != nil && sig != "" {
+				if _, ok := sig.(string); !ok {
+					return nil, unsupported(q + "/signature")
+				}
+				r.lose(q+"/signature", "thinking signature not supported")
+			}
 			n.kind, n.value = "reasoning", text
 		case "tool_use":
 			if r.Source != messages || role != "assistant" || obj(a["input"]) == nil {
 				return nil, unsupported(q)
 			}
+			omitDirectCaller(a)
+			dropNull(a, "toolset_name")
 			if err := fields(a, q, "type", "id", "name", "input"); err != nil {
 				return nil, err
 			}
@@ -295,32 +353,15 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 			if err := fields(a, q, "type", "tool_use_id", "content", "is_error"); err != nil {
 				return nil, err
 			}
-			if a["is_error"] == true {
+			if a["is_error"] != nil && a["is_error"] != false {
 				return nil, unsupported(q + "/is_error")
 			}
-			if r.Target == chat {
-				n.kind, n.callID = "result", str(a["tool_use_id"])
+			n.kind, n.callID = "result", str(a["tool_use_id"])
+			if a["content"] != nil {
 				if err := r.resultContent(&n, a["content"], q+"/content"); err != nil {
 					return nil, err
 				}
-				break
 			}
-			text, ok := a["content"].(string)
-			if !ok {
-				parts := list(a["content"])
-				if len(parts) != 1 || obj(parts[0])["type"] != "text" {
-					return nil, unsupported(q + "/content")
-				}
-				t := obj(parts[0])
-				if err := fields(t, q+"/content/0", "type", "text"); err != nil {
-					return nil, err
-				}
-				text, ok = t["text"].(string)
-				if !ok {
-					return nil, unsupported(q + "/content/0/text")
-				}
-			}
-			n.kind, n.callID, n.value = "result", str(a["tool_use_id"]), text
 		case "refusal":
 			if !openAI(r.Target) || role != "assistant" {
 				return nil, unsupported(q)
@@ -342,10 +383,11 @@ func (r *request) encodeTranscript() error {
 	if len(r.instructions) > 0 {
 		switch r.Target {
 		case responses:
-			if len(r.instructions) != 1 || r.instructions[0].kind != "text" {
-				return unsupported(r.instructions[0].path)
+			if len(r.instructions) == 1 {
+				r.out["instructions"] = r.instructions[0].value
+				break
 			}
-			r.out["instructions"] = r.instructions[0].value
+			fallthrough
 		case chat:
 			r.transcript = append([]message{{role: "system", nodes: r.instructions}}, r.transcript...)
 		case messages:
@@ -353,21 +395,11 @@ func (r *request) encodeTranscript() error {
 		case gemini:
 			r.out["systemInstruction"] = object{"parts": textParts(r.instructions, true)}
 		}
-	} else if r.Provider == "codex" {
+	}
+	if r.Provider == "codex" && r.out["instructions"] == nil {
 		r.out["instructions"] = ""
 	}
-	for i, m := range r.transcript {
-		if !openAI(r.Target) && (m.role == "system" || m.role == "developer") {
-			if m.role != "system" || i != 0 || len(r.instructions) > 0 {
-				return unsupported(m.path + "/role")
-			}
-			if r.Target == messages {
-				r.out["system"] = textParts(m.nodes, false)
-			} else {
-				r.out["systemInstruction"] = object{"parts": textParts(m.nodes, true)}
-			}
-			continue
-		}
+	for _, m := range r.transcript {
 		switch r.Target {
 		case gemini:
 			role := m.role
@@ -463,21 +495,22 @@ func (r *request) openAIItems(m message) ([]object, error) {
 		calls = nil
 	}
 	for _, n := range m.nodes {
+		if len(calls) > 0 && n.kind != "call" {
+			return nil, unsupported(n.path)
+		}
 		switch n.kind {
 		case "reasoning":
-			if len(calls) > 0 || len(parts) > 0 {
+			if r.Provider == "codex" || r.Target == chat && len(parts) > 0 {
 				return nil, unsupported(n.path)
 			}
 			if r.Target == responses {
+				flush()
 				items = append(items, object{"type": "reasoning", "summary": []object{}, "content": []object{{"type": "reasoning_text", "text": n.value}}})
 			} else {
 				hasReasoning = true
 				reasoning.WriteString(n.value)
 			}
 		case "text":
-			if len(calls) > 0 {
-				return nil, unsupported(n.path)
-			}
 			kind := "text"
 			if r.Target == responses {
 				kind = "input_text"

@@ -14,22 +14,29 @@ func dropNull(m object, keys ...string) {
 	}
 }
 
+func (r *request) historyList(a object, path, key string) error {
+	if a[key] != nil && list(a[key]) == nil {
+		return unsupported(path + "/" + key)
+	}
+	if len(list(a[key])) > 0 {
+		r.lose(path+"/"+key, "history metadata not supported")
+	}
+	return nil
+}
+
 func (r *request) responseReasoning(a object, p string) (node, error) {
 	n := node{kind: "reasoning", path: p}
-	if r.Target != chat {
-		return n, unsupported(p + "/type")
-	}
 	if err := fields(a, p, "type", "id", "status", "summary", "content", "encrypted_content"); err != nil {
 		return n, err
 	}
-	if a["encrypted_content"] != nil {
+	if a["encrypted_content"] != nil && a["encrypted_content"] != "" {
 		return n, unsupported(p + "/encrypted_content")
-	}
-	if s := a["summary"]; s != nil && (list(s) == nil || len(list(s)) > 0) {
-		return n, unsupported(p + "/summary")
 	}
 	if len(list(a["content"])) == 0 {
 		return n, unsupported(p + "/content")
+	}
+	if err := r.historyList(a, p, "summary"); err != nil {
+		return n, err
 	}
 	var text strings.Builder
 	for i, part := range list(a["content"]) {
@@ -44,7 +51,7 @@ func (r *request) responseReasoning(a object, p string) (node, error) {
 		text.WriteString(v)
 	}
 	n.value = text.String()
-	return n, r.itemMetadata(a, p)
+	return n, nil
 }
 
 func (r *request) chatAssistant(a object, p string) ([]node, error) {
@@ -58,7 +65,7 @@ func (r *request) chatAssistant(a object, p string) ([]node, error) {
 	var ns []node
 	if a["reasoning_content"] != nil {
 		value, ok := a["reasoning_content"].(string)
-		if !ok || r.Provider == "codex" {
+		if !ok {
 			return nil, unsupported(p + "/reasoning_content")
 		}
 		ns = append(ns, node{kind: "reasoning", value: value, path: p + "/reasoning_content"})

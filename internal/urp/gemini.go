@@ -72,7 +72,7 @@ func (r *request) joinGeminiTextFrames(contents []any) {
 			j := i
 			for ; j < len(contents) && obj(contents[j])["role"] == "model"; j++ {
 				parts := list(obj(contents[j])["parts"])
-				if len(parts) != 1 || len(obj(parts[0])) != 1 || str(obj(parts[0])["text"]) == "" {
+				if len(parts) != 1 || r.transcript[j].nodes[0].kind != "text" || len(obj(parts[0])) != 1 || str(obj(parts[0])["text"]) == "" {
 					break
 				}
 				text.WriteString(str(obj(parts[0])["text"]))
@@ -129,7 +129,7 @@ func (r *request) geminiTurns() error {
 		for j := range next.nodes {
 			n := &next.nodes[j]
 			if j >= len(calls) {
-				if n.kind != "text" && !(r.Target == chat && n.kind == "media") {
+				if n.kind != "text" && n.kind != "media" {
 					return unsupported(n.path)
 				}
 				continue
@@ -203,11 +203,11 @@ func (r *request) geminiParts(nodes []node) ([]object, error) {
 }
 
 func (r *request) geminiHistoryPart(a object, path, role string) (node, error) {
-	if r.Target != chat || role != "user" {
+	if role != "user" {
 		return geminiFunction(a, path, role)
 	}
 	if a["inlineData"] != nil || a["inline_data"] != nil || a["fileData"] != nil || a["file_data"] != nil {
-		media, err := geminiImage(a, path)
+		media, err := r.geminiImage(a, path)
 		return node{kind: "media", media: media, path: path}, err
 	}
 	key := geminiKey(a, "functionResponse", "function_response")
@@ -233,10 +233,10 @@ func (r *request) geminiHistoryPart(a object, path, role string) (node, error) {
 		}
 	}
 	if n.value != "" {
-		n.blocks = append(n.blocks, object{"type": "text", "text": n.value})
+		n.blocks = append(n.blocks, r.resultText(n.value))
 	}
 	for i, raw := range media {
-		part, err := geminiImage(obj(raw), index(n.path+"/parts", i))
+		part, err := r.geminiImage(obj(raw), index(n.path+"/parts", i))
 		if err != nil {
 			return n, err
 		}
