@@ -53,13 +53,13 @@ func (e event) id() string {
 }
 
 type signal struct {
-	id, code                          string
-	status                            int
-	ack, metadata, created, stateLost bool
+	kind, id, code           string
+	status                   int
+	ack, metadata, stateLost bool
 }
 
 func (a Attempt) classify(e event) signal {
-	out := signal{id: e.id(), ack: e.ack(), metadata: e.metadata(), created: e.Type == "response.created", code: e.Error.Code, status: e.Status}
+	out := signal{kind: e.Type, id: e.id(), ack: e.ack(), metadata: e.metadata(), code: e.Error.Code, status: e.Status}
 	if out.status == 0 {
 		out.status = e.StatusCode
 	}
@@ -71,15 +71,6 @@ func (a Attempt) classify(e event) signal {
 	}
 	return out
 }
-
-type interruptState int
-
-const (
-	none interruptState = iota
-	pending
-	answered
-	rejected
-)
 
 func (r *Result) disconnect() {
 	r.DeliveryOutcome, r.Code, r.Status = "disconnected", "client_disconnected", 499
@@ -114,7 +105,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 	defer idle.Stop()
 	var created string
 
-	interrupt := none
+	interrupt := noInterrupt
 	var ackDeadline time.Time
 	waitAck := func() {
 		ackDeadline = time.Now().Add(min(timeout, 2*time.Second))
@@ -126,10 +117,9 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 	var limit time.Time
 	var timer *time.Timer
 	reason := "upstream_closed"
-	awaitingInterrupt := false
 	drainFacts := func() observation.Facts {
 		f := result.Facts
-		if awaitingInterrupt {
+		if interrupt == interruptedFirst {
 			// Final usage alone cannot confirm an interrupted turn.
 			f.UsageState = ""
 		}
@@ -144,12 +134,10 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 			d.Stop(drainFacts(), reason)
 			result.disconnect()
 		}
-		if awaitingInterrupt {
-			result.Facts.Terminal = "failed"
-		}
-		if s.Handler.ctx.Err() != nil && timer == nil && (awaitingInterrupt || result.Facts.Terminal == "") {
+		if s.Handler.ctx.Err() != nil && timer == nil && result.Facts.Terminal == "" {
 			result.disconnect()
 		}
+		result.Facts.Terminal = interrupt.end(result.Facts.Terminal)
 	}()
 	disconnect := func() bool {
 		result.disconnect()
@@ -190,7 +178,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				return false, false
 			}
 		case <-idle.C:
-			if !ackDeadline.IsZero() {
+			if interrupt.waitingAck() {
 				reason = "timeout"
 				return false, s.next != nil
 			}
@@ -222,15 +210,15 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				}
 				continue
 			}
-			if !ackDeadline.IsZero() && s.next == nil {
+			if interrupt.waitingAck() && s.next == nil {
 				s.next = &f
-				if result.Facts.Terminal == "completed" && parsed && msg.Type == "response.create" {
+				if interrupt == completedFirst && parsed && msg.Type == "response.create" {
 					clientFrames = nil
 					continue
 				}
 				return false, true
 			}
-			if !parsed || interrupt != none || msg.Type != "response.interrupt" || created == "" || msg.ResponseID != created {
+			if !parsed || interrupt != noInterrupt || msg.Type != "response.interrupt" || created == "" || msg.ResponseID != created {
 				f.release()
 				result.Code = "invalid_interrupt_event"
 				return false, false
@@ -283,7 +271,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				result.Code = "response_interrupt_send_failed"
 				return false, false
 			}
-			interrupt = pending
+			interrupt = interruptSent
 		case f, ok := <-u.frames:
 			if result.Timing.FirstByte.IsZero() {
 				result.Timing.FirstByte = f.firstByte
@@ -292,7 +280,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				if errors.Is(f.err, errDrainLimit) {
 					reason = "bytes"
 				}
-				if !ackDeadline.IsZero() {
+				if interrupt.waitingAck() {
 					return false, false
 				}
 				result.Code = "upstream_incomplete"
@@ -328,29 +316,25 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 			id := v.id
 			if err != nil || e.Type == "" || len(id) > 1024 || strings.IndexFunc(id, unicode.IsControl) >= 0 {
 				reason = "malformed"
-				if ackDeadline.IsZero() {
+				if !interrupt.waitingAck() {
 					result.Code = "invalid_upstream_websocket_message"
 				}
 				return false, false
 			}
-			if !ackDeadline.IsZero() {
+			if interrupt.waitingAck() {
 				if !time.Now().Before(ackDeadline) {
 					reason = "timeout"
 					return false, s.next != nil
 				}
-				if (!v.ack && !v.metadata) || (v.ack || id != "") && id != created {
+				next := interrupt.advance(v, created, "")
+				if next == invalidInterrupt {
 					reason = "invalid_interrupt_event"
 					return false, false
 				}
-				accepted := e.Type == "response.interrupt.accepted"
-				interrupted := awaitingInterrupt
-				if v.ack && interrupted {
-					awaitingInterrupt = false
-					result.Facts.Terminal = "failed"
-					if accepted {
-						result.Facts.Terminal = "interrupted"
-						result.Code = ""
-					}
+				interrupt = next
+				result.Facts.Terminal = interrupt.terminal(result.Facts.Terminal)
+				if interrupt == interruptConfirmed {
+					result.Code = ""
 				}
 				if timer != nil {
 					if v.ack || d.Done(drainFacts()) {
@@ -369,13 +353,13 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 					return false, false
 				}
 				if v.ack {
-					return accepted == interrupted, true
+					return interrupt.reusable(), true
 				}
 				continue
 			}
 			result.Dispatch = transport.Responded
 			idle.Reset(timeout)
-			if v.created && interrupt == none {
+			if v.kind == "response.created" && interrupt == noInterrupt {
 				if created != "" && created != id {
 					result.Code = "ambiguous_response_id"
 					return false, false
@@ -384,24 +368,12 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 			}
 			facts := a.Observer.WebSocket(f.data)
 			terminal := facts.Terminal != ""
-			completion := terminal && (e.Type == "response.completed" || e.Type == "response.failed" || e.Type == "response.incomplete" || e.Type == "response.cancelled")
-			if v.ack && (interrupt != pending || id != created) || interrupt != none && (completion || id != "") && id != created {
+			interrupt = interrupt.advance(v, created, facts.Terminal)
+			if interrupt == invalidInterrupt {
 				result.Code = "invalid_interrupt_event"
 				return false, false
 			}
-			if v.ack {
-				interrupt = answered
-				if e.Type == "response.interrupt.failed" {
-					interrupt = rejected
-				}
-			}
-			if e.Type == "response.incomplete" && (facts.Terminal == "interrupted" || facts.Terminal == "completed") {
-				if (interrupt == pending || interrupt == answered) && id == created {
-					facts.Terminal = "interrupted"
-				} else {
-					facts.Terminal = "failed"
-				}
-			}
+			facts.Terminal = interrupt.terminal(facts.Terminal)
 			success := !v.stateLost && (facts.Terminal == "completed" || facts.Terminal == "interrupted")
 			if success && created != "" && id != created {
 				result.Code = "invalid_interrupt_event"
@@ -428,8 +400,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				}
 			}
 
-			awaitingInterrupt = interrupt == pending && facts.Terminal == "interrupted"
-			if awaitingInterrupt {
+			if interrupt == interruptedFirst {
 				result.Facts.Terminal = ""
 				result.Code = "invalid_interrupt_event"
 				if timer != nil {
@@ -466,7 +437,7 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 				out = a.PostProcess(out)
 			}
 			err = s.client.write(s.ctx, out)
-			if awaitingInterrupt {
+			if interrupt == interruptedFirst {
 				waitAck()
 			}
 			if err != nil {
@@ -486,20 +457,22 @@ func (s *session) relay(u *upstream, a Attempt, result *Result, finish func()) (
 			if !success {
 				return false, true
 			}
-			if interrupt == pending {
-				if facts.Terminal == "completed" {
-					result.Timing.DeliveryEnd = time.Now()
-					finish()
-					tail := *result
-					result = &tail
-					waitAck()
-				}
+			switch interrupt {
+			case completedFirst:
+				result.Timing.DeliveryEnd = time.Now()
+				finish()
+				tail := *result
+				result = &tail
+				waitAck()
 				continue
+			case interruptedFirst:
+				continue
+			case noInterrupt:
+				if created != "" {
+					s.justCompleted = id
+				}
 			}
-			if interrupt == none && created != "" {
-				s.justCompleted = id
-			}
-			return interrupt != answered || facts.Terminal == "interrupted", true
+			return interrupt.reusable(), true
 		}
 	}
 }

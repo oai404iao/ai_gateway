@@ -526,6 +526,48 @@ func pendingInterrupt(t *testing.T, onDrain func(), gate *gatedDialer) (*fixture
 	}
 }
 
+func TestInterruptInvalidSuffix(t *testing.T) {
+	t.Parallel()
+	const rejected = `{"type":"response.interrupt.failed","response_id":"resp1"}`
+	const complete = `{"type":"response.completed","response":{"id":"resp1"}}`
+	const interrupted = `{"type":"response.incomplete","response":{"id":"resp1","incomplete_details":{"reason":"interrupted"}}}`
+	const metadata = `{"type":"response.metadata"}`
+	const invalid = "invalid_interrupt_event"
+	for _, tc := range []struct {
+		name                string
+		prefix              []string
+		bad, terminal, code string
+	}{
+		{"sent", nil, `{"type":"response.completed","response":{}}`, "", invalid},
+		{"accepted", []string{ack}, rejected, "", invalid},
+		{"rejected", []string{rejected}, ack, "", invalid},
+		{"completed", []string{complete}, interrupted, "completed", ""},
+		{"interrupted", []string{interrupted}, complete, "failed", invalid},
+	} {
+		for _, suffix := range []struct{ name, frame string }{
+			{"out_of_order", tc.bad},
+			{"missing_ack_id", `{"type":"response.interrupt.accepted"}`},
+			{"foreign_metadata", `{"type":"response.metadata","response_id":"other"}`},
+		} {
+			t.Run(tc.name+"/"+suffix.name, func(t *testing.T) {
+				f, c, up := pendingInterrupt(t, nil, nil)
+				for _, frame := range append(tc.prefix, metadata) {
+					f.send(t, up, frame)
+					f.expect(t, c, frame)
+				}
+				f.send(t, up, suffix.frame)
+				if _, b, err := c.Read(f.ctx); err == nil || f.ctx.Err() != nil {
+					t.Fatalf("expected close, got %q: %v", b, err)
+				}
+				r := f.finish(t, "delivered", tc.terminal)
+				if stats := f.handler.Stats(); r.Code != tc.code || stats.Discarded != 1 || stats.Idle != 0 {
+					t.Fatalf("result=%+v stats=%+v", r, stats)
+				}
+			})
+		}
+	}
+}
+
 func TestCompletedBeforeInterruptAck(t *testing.T) {
 	t.Parallel()
 	complete := func(t *testing.T) (*fixture, *websocket.Conn, *websocket.Conn) {
