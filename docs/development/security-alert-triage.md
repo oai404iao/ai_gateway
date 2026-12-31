@@ -10,7 +10,7 @@
 1. 固定告警编号、查询、analysis、提交 SHA 和 SARIF source/sink，读取当时源码。
 2. 沿数据流检查输入是否真的由 HTTP 客户端控制、是否经过范围/大小/权限屏障，以及 sink
    是否确实执行危险操作。不要仅凭变量名或 `State` 类型推断可控性。
-3. 需要修复的提交 PR 并运行相关回归，等默认分支新扫描标记 `fixed`。
+3. 修复后运行相关回归，按[交付流程](getting-started.md#提交与交付)推送到 `main`，等待新扫描标记 `fixed`，不手动 dismissal。
 4. 仅对证据充分的测试用途或误报逐条 dismissal，写明审查提交和边界，不使用宽泛 `won't fix`。
 5. 回读告警页的 reason/comment 或新 analysis，确认实际状态；API 写入成功不是完成证据。
 
@@ -21,7 +21,6 @@
   没有安全告警。
 - 合成测试凭据使用 `used in tests`，错误的数据流或 sink 建模使用 `false positive`。
   每条 dismissal comment 保留审查提交和具体依据，不使用宽泛的 `won't fix`。
-- 真正需要修改的代码由 PR 修复，等待默认分支重新扫描标记 `fixed`，不手动 dismissal。
 - 不停用 Go CodeQL、不排除整个测试目录、不全局屏蔽查询规则，也不改变生产鉴权或网络策略
   来迎合误报。后续告警仍需独立核查。
 
@@ -37,4 +36,4 @@
 | 数组操作改成日志输出 | source/sink 建模结论 |
 | FFI 对象生命周期或卸载改变 | 指针存活与 nullable 入口契约 |
 
-核查结论随数据流、权限或制品版本变化而失效。保存处置理由和验证依据到对应告警与修复 PR；[CI 配置](continuous-integration.md)说明默认分支何时重新扫描。
+核查结论随数据流、权限或制品版本变化而失效。在对应告警中记录处置理由、验证依据和相关修复提交；[CI 配置](continuous-integration.md)说明默认分支何时重新扫描。

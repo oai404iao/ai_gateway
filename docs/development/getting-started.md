@@ -22,8 +22,8 @@ go version
 go mod download
 ```
 
-修改前创建独立 worktree，不直接在主 checkout 的 `main` 开发。已有用户改动不得重置或覆盖。
-下面源码相关命令在任务 worktree 根目录运行。
+单人开发默认在 `main` 上修改。并行任务用独立 worktree 隔离，交付前在本地整合到 `main`。
+不要重置或覆盖已有用户改动。下面的源码命令在当前工作树根目录运行。
 
 ## 准备本地配置与数据库
 
@@ -126,5 +126,5 @@ make verify-parity
 
 ## 提交与交付
 
-检查 diff、只包含本任务文件，记录实际运行的命令及结果。推送、创建 PR、合并和发布须经明确授权。
-发布另见[版本发布](releasing.md)，不要把一般开发验证当成发行门禁。
+检查 diff，只提交本任务的改动，记录实际运行的命令及结果。本地验证通过并获明确授权后，运行 `git push origin main` 直接推送到 GitHub，无需创建 PR。推送后核对该提交的 [CI 结果](continuous-integration.md)。
+如需创建或合并 PR，须获明确授权。[版本发布](releasing.md)须另行授权。

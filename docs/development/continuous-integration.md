@@ -2,7 +2,7 @@
 
 > 状态：当前。
 
-本地检查当前工作树，PR 检查与目标分支合并后的候选，`main` push 重新检查实际提交。只有本地反馈会按文件缩小范围。[CI](../../.github/workflows/ci.yml) 的 `ci-gate` 不复用另一笔提交的结论。
+本地验证通过后按[交付流程](getting-started.md#提交与交付)直接推送到 GitHub `main`。[CI](../../.github/workflows/ci.yml) 检查推送后的提交。Dependabot 等 PR 仍检查与目标分支合并后的候选。只有本地反馈会按文件缩小范围。
 
 ## 本地反馈
 
@@ -30,11 +30,11 @@ Go 测试文件中有跳过条件或直接使用 PostgreSQL 测试助手时也�
 
 每次完整预检在 `target/verify-local/<运行>/result.json` 记录提交、差异摘要、各阶段状态和秒数。失败即停，保留未执行项。局部反馈不覆盖这些记录。工作树改变后要重新验证，旧报告只能用来排障。预检不运行平台依赖审查、Security、真实付费上游、性能压测或部署切换。
 
-## PR 和 main 的检查清单
+## main 和 PR 的检查清单
 
 | 独立作业 | 检查内容 |
 | --- | --- |
-| `changes` | 记录 PR、base、head、实际检出的 SHA 和运行号。对推送前后或 PR 两端检查空白和依赖变化，缺基线按有变化处理 |
+| `changes` | 记录 base、head、实际检出的 SHA、运行号和适用的 PR 编号。对推送前后或 PR 两端检查空白和依赖变化，缺基线按有变化处理 |
 | `dependency-review` | 只等待 `changes`。仅在 PR 依赖变化时运行，阻止 high 及以上风险 |
 | `static` | `make check-fast`，含文档、工作流约束、Go 格式与 vet、Console API 类型生成、格式、类型与 lint |
 | `console-unit` | `make test-console`，完整 Vitest |
@@ -52,8 +52,8 @@ Go 测试文件中有跳过条件或直接使用 PostgreSQL 测试助手时也�
 
 ## 如何判断结果
 
-同一 PR 新提交取消旧运行。`main` 每次 push 独立验证。`ci-gate` 直接检查上表所有作业，只有明确不适用的依赖审查允许跳过。失败、取消或结果缺失都不能放行。检查最新候选、分支保护和审查对话后再判断能否合并。[发布预检](releasing.md) 只认可同一 SHA 在 `main` 的成功 push 运行和成功的 `ci-gate`，CI 不自动发布。
+`main` 每次 push 独立验证。同一 PR 新提交取消旧运行。`ci-gate` 直接检查上表所有作业，只有明确不适用的依赖审查允许跳过。失败、取消或结果缺失都不能算通过。[发布预检](releasing.md) 只认可同一 SHA 在 `main` 的成功 push 运行和成功的 `ci-gate`，CI 不自动发布。
 
 汇总页列出作业状态、等待时间和失败步骤。系统浏览器按后端分别报告，一方失败后继续跑可执行的另一方和 parity。`system-*` 附件只收集 `report.json` 和运行器脱敏后的日志尾。SPA 摘要区分首轮通过、重试通过和最终失败。失败时从 `web/console/test-results/` 收集 `spa-*` 附件，包含可用的 trace。两类附件保留 7 天。
 
-[Security](../../.github/workflows/security.yml) 独立运行。按事件与路径另查适用的秘密扫描和 Go 漏洞检查。失败或结果不明时不要报告可合并。CodeQL 仅定时或手动运行。外部 Action 固定完整提交 SHA。
+[Security](../../.github/workflows/security.yml) 独立运行。按事件与路径另查适用的秘密扫描和 Go 漏洞检查。失败或结果不明时不要报告验证通过。CodeQL 仅定时或手动运行。外部 Action 固定完整提交 SHA。

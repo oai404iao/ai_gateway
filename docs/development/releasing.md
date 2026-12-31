@@ -2,7 +2,7 @@
 
 > 状态：当前。
 
-发布以 `main` 上的 annotated `v<version>` tag 为入口。版本准备 PR、该提交的 `ci-gate` 和 tag 构建分别验证源码、合并结果与发行产物。
+发布以 `main` 上的 annotated `v<version>` tag 为入口。版本准备提交须通过本地验证和 `main` 上的 `ci-gate`，再由 tag 构建验证发行产物。
 
 ## 准备版本
 
@@ -19,11 +19,11 @@ VERSION="$(./scripts/gateway-version.sh)"
 ./scripts/verify-release.sh "$VERSION"
 ```
 
-[验证脚本](../../scripts/verify-release.sh)检查 Go 和 Console、嵌入式 UI、Compose、容器版本与随附许可证。转发变更还需按[真实上游 smoke](real-upstream-smoke.md)验证。通过后提交版本准备 PR。
+[验证脚本](../../scripts/verify-release.sh)检查 Go 和 Console、嵌入式 UI、Compose、容器版本与随附许可证。转发变更还需按[真实上游 smoke](real-upstream-smoke.md)验证。通过后按[交付流程](getting-started.md#提交与交付)将版本准备提交推送到 `main`。
 
 ## 创建 tag
 
-确认发布准备 PR 已合入、工作树干净、`main` 与 `origin/main` 一致，并用已认证的 GitHub CLI 核对该 SHA 的检查。获准发布后执行：
+确认工作树干净、`main` 已包含版本准备提交且与 `origin/main` 一致，并用已认证的 GitHub CLI 核对 `main` 当前 SHA 的检查。获准发布后执行：
 
 ```sh
 ./scripts/release.sh "$VERSION" --push
