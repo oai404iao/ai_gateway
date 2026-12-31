@@ -55,6 +55,7 @@ func TestMessagesIncompleteEOF(t *testing.T) {
 		{"reason only", delta + `{"stop_reason":"refusal"}` + counts},
 		{"details only", delta + `{"stop_details":{"type":"refusal"}}` + counts},
 		{"wrong event", `data: {"type":"content_block_delta","delta":` + refusal + counts},
+		{"conflicting event", "event: content_block_delta\n" + delta + refusal + counts},
 		{"missing input", delta + refusal + `,"usage":{"output_tokens":3}}`},
 		{"subsequent output", delta + refusal + counts + `data: {"type":"content_block_delta","delta":{"text":"more"}}`},
 	} {

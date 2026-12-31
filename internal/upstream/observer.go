@@ -489,7 +489,8 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 	}
 	o.facts.ProtocolEvent = true
 	disposition := o.disposition(m, response, kind, eventName)
-	output := o.generated(m, cmp.Or(kind, eventName))
+	eventKind := cmp.Or(kind, eventName)
+	output := o.generated(m, eventKind)
 	switch o.format {
 	case gemini:
 		candidates := mediaFrom(m, "candidates")
@@ -642,8 +643,8 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 			present = true
 			if value != nil {
 				o.recordUsage(value, terminal)
-				if o.format == anthropic && o.usageReady && cmp.Or(kind, eventName) == "message_delta" {
-					o.streamComplete = refusalWithOutputCount(m)
+				if o.format == anthropic && o.usageReady && eventKind == "message_delta" {
+					o.streamComplete = (eventName == "" || eventName == eventKind) && refusalWithOutputCount(m)
 				}
 				if o.format == chat && o.sse && !chatDelta && terminal && m["choices"] != nil {
 					o.facts.ChatSummary = o.facts.UsageState == "final"
