@@ -1,6 +1,7 @@
 export const transformsZhCN = {
   "Gemini URL method": "Gemini URL 方法",
-  "This browser cannot preserve numeric literals in samples.": "当前浏览器无法保留样例中数字的原始写法。",
+  "This browser cannot preserve numeric literals in samples.":
+    "当前浏览器无法保留样例中数字的原始写法。",
   "Checking draft and bindings…": "正在校验草稿和绑定参数…",
   "Activate v{version}": "启用 v{version}",
   "Active script": "生效脚本",
