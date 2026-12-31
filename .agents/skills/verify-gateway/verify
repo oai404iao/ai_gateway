@@ -1,0 +1,96 @@
+#!/usr/bin/env -S python3 -I
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import signal
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[3]
+CASES = {
+    "gateway": {"e2e/go_parity": ["TestGatewaySQLiteParity"]},
+    "retry": {
+        "internal/relay": [
+            "TestRetryBoundaries", "TestRetryDispatchMatrix", "TestRetryDispatchBudget",
+            "TestRetryModelSlotsAndBudget", "TestRetrySoftAffinity", "TestRetrySSEDrainAdmission",
+            "TestFirstSSEErrorDoesNotReplay",
+        ],
+    },
+    "interrupt": {
+        "internal/ws": [
+            "TestInterrupt", "TestInterruptMetadata", "TestInterruptInvalidSuffix",
+            "TestInterruptDrain", "TestInterruptWriteDisconnect", "TestCompletedBeforeInterruptAck",
+            "TestCompletedInterruptAndShutdown", "TestTerminalDeliveryFailure",
+        ],
+        "internal/relay": [
+            "TestWSInterruptOrder", "TestWSCompletedDisconnectDuringAck",
+            "TestWSInterruptedDisconnectDuringAck", "TestWSContinuationBeforeAck",
+        ],
+    },
+    "refresh": {"internal/oauth": ["TestRefreshSQLite", "TestLateRefreshSQLite"]},
+}
+
+
+def run(args, env, log):
+    print("$", shlex.join(args), file=log, flush=True)
+    with subprocess.Popen(args, cwd=ROOT, env=env, start_new_session=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+        try:
+            output, _ = process.communicate()
+        finally:
+            if process.returncode != 0:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+    print(output, end="", file=log)
+    print("exit:", process.returncode, file=log, flush=True)
+    if process.returncode:
+        raise SystemExit(output)
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("case", choices=CASES)
+    case = parser.parse_args().case
+    scratch = Path.home() / ".local/state/agents/tmp"
+    scratch.mkdir(parents=True, exist_ok=True)
+    proof = Path(tempfile.mkdtemp(prefix=f"verify-{case}.", dir=scratch)) / "run.log"
+    print("Evidence:", proof, flush=True)
+    with proof.open("w") as log, tempfile.TemporaryDirectory(dir=proof.parent) as tmp:
+        work = Path(tmp)
+        env = dict(PATH=os.environ["PATH"], GOENV="off", GOPROXY="off", GOWORK="off",
+                   GOTOOLCHAIN="local", CGO_ENABLED="0", TMPDIR=tmp)
+        host = {**env, **{k: os.environ[k] for k in ("HOME", "GOPATH", "GOMODCACHE", "GOCACHE") if k in os.environ}}
+        env.update(json.loads(run(["go", "env", "-json", "GOMODCACHE", "GOCACHE"], host, log)), HOME=tmp)
+        run(["git", "rev-parse", "HEAD"], env, log)
+        run(["git", "status", "--short"], env, log)
+        if case == "gateway":
+            binary = str(work / "gateway")
+            run(["go", "build", "-mod=readonly", "-o", binary, "./cmd/gateway"], env, log)
+            run([binary, "--version"], env, log)
+            env["GATEWAY_PARITY_SQLITE_BIN"] = binary
+        for package, required in CASES[case].items():
+            pattern = "^(" + "|".join(required) + ")$"
+            output = run(["go", "test", "-mod=readonly", "-count=1", "-v",
+                          "-run", pattern, "./" + package], env, log)
+            passed = re.findall(r"^--- PASS: (\S+)", output, re.M)
+            missing = set(required) - set(passed)
+            skipped = re.findall(r"--- SKIP: (\S+)", output)
+            if missing or skipped:
+                reason = f"{package}: missing={sorted(missing)} skipped={skipped}"
+                print(reason, file=log)
+                raise SystemExit(reason)
+            print(package, *passed)
+    with proof.open("a") as log:
+        print("PASS", case, file=log)
+    print("PASS", case)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    main()

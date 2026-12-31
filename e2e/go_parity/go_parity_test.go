@@ -211,6 +211,35 @@ func TestGatewaySQLiteParity(t *testing.T) {
 	})
 }
 
+func checkParityCatalog(t *testing.T, client *http.Client, url string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url+"/v1/models", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer local-parity-only")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct{ Data []struct{ ID string } }
+	if err := json.Unmarshal(body, &catalog); err != nil {
+		t.Fatalf("doctor GET %s: %d: %v", req.URL, resp.StatusCode, err)
+	}
+	t.Logf("doctor GET %s: %d models=%v", req.URL, resp.StatusCode, catalog.Data)
+	for _, model := range catalog.Data {
+		if resp.StatusCode == http.StatusOK && model.ID == "parity-model" {
+			return
+		}
+	}
+	t.Fatal("seeded catalog unavailable")
+}
+
 func runParity(t *testing.T, bin, dir, dsn, seedFile, policyUpdate string, query func(string, string) string) {
 	var calls atomic.Int32
 	firstEvent := make(chan struct{})
@@ -269,8 +298,8 @@ reload_interval_seconds=3600
 	client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	t.Cleanup(client.CloseIdleConnections)
 	filter := "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
-	verbose := strings.HasPrefix(dsn, "sqlite:")
-	if verbose {
+	sqlite := strings.HasPrefix(dsn, "sqlite:")
+	if sqlite {
 		filter = "ai_gateway::application::proxy=debug,ai_gateway=error,ai_gateway::request_log_metrics=info"
 	}
 	conf += fmt.Sprintf("[observability]\nfilter=%q\n", filter)
@@ -285,6 +314,9 @@ reload_interval_seconds=3600
 	}
 	query(string(seed)+"\n"+policyUpdate, mock.URL)
 	stop = startGateway(t, client, bin, dir, url)
+	if sqlite {
+		checkParityCatalog(t, client, url)
+	}
 	for _, tc := range []struct {
 		path, body, token, contains string
 		status                      int
@@ -311,18 +343,20 @@ reload_interval_seconds=3600
 			if readErr != nil || !strings.Contains(first, "response.created") {
 				t.Errorf("first SSE data: %q, %v", first, readErr)
 			}
+			t.Logf("SSE first: %q", first)
 			close(firstEvent)
 		}
 		out, err := io.ReadAll(reader)
 		resp.Body.Close()
+		t.Logf("POST %s %s: %d %q mock_calls=%d", req.URL, tc.body, resp.StatusCode, out, calls.Load())
 		if err != nil || resp.StatusCode != tc.status || !bytes.Contains(out, []byte(tc.contains)) || bytes.Contains(out, []byte("attribution")) {
 			t.Errorf("%s: status=%d body=%q err=%v", tc.path, resp.StatusCode, out, err)
 		}
 	}
 	logs := stop()
 	for event, want := range map[string]bool{
-		"gateway ready": !verbose, "billing database ready": true,
-		"proxy_request_admitted": verbose, "proxy_request_completed": verbose,
+		"gateway ready": !sqlite, "billing database ready": true,
+		"proxy_request_admitted": sqlite, "proxy_request_completed": sqlite,
 		"local-parity-only": false, "local-mock-only": false, "hello": false,
 	} {
 		if strings.Contains(logs, event) != want {
@@ -346,9 +380,10 @@ reload_interval_seconds=3600
  FROM request_logs l JOIN request_metering_facts f ON l.id=f.id JOIN request_settlements s ON f.id=s.request_id ORDER BY l.api_operation;
  SELECT u.balance_amount,k.quota_used_amount FROM users u JOIN api_keys k ON k.user_id=u.id WHERE u.email='parity@example.test';`, "")
 	want := "chat_completion|non_stream|actual-chat|10|2|3|0.01500000\nresponses|sse|actual-responses|4|0|1|0.00600000\n9.97900000|0.02100000"
-	if strings.HasPrefix(dsn, "sqlite:") {
+	if sqlite {
 		want = "chat_completion|non_stream|actual-chat|10|2|3|0.015\nresponses|sse|actual-responses|4|0|1|0.006\n9.979|0.021"
 	}
+	t.Logf("after restart: %s", got)
 	if got != want {
 		t.Errorf("durable facts and settlement:\n%s\nwant:\n%s", got, want)
 	}
