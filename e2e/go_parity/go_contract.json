@@ -2,7 +2,7 @@
   "sha256": {
     "migrations/0001_baseline.sql": "36ff5cc1787506ae76dcdf604f19e213ff8399fdefcbe5590d1d04526257922c",
     "migrations/sqlite/0001_baseline.sql": "75e6400b08bea745d532ed706f0374d6cad199d163bb5b478ba758390b0405fc",
-    "docs/reference/request-allowlists.json": "327924449fa1601da516428f20032816832b3caa823f6467c551a2955ef59533",
+    "docs/reference/request-allowlists.json": "efa638f8e5318b5e78503e68081b9c11d421b13badbed3795498718dafa61f1c",
     "migrations/0002_session_identity_mapping.sql": "f50a5ccffde4bad959db5db19848bbb6cec8badea746cdde6a1f185c17bd90b2",
     "migrations/sqlite/0002_session_identity_mapping.sql": "2c04a06e3f9bd119b49815c91e36fecc6de74858fb10715e369504fe0e71707f",
     "migrations/0003_proxy_binding.sql": "7a33d6b96133f12f9105e210fea83686dfffe8d7a0a85174e3976f4044f1f898",

@@ -113,7 +113,8 @@ func (r *request) controls(m object) error {
 	allowed := []string{"model", "tools", "service_tier"}
 	switch r.Source {
 	case chat:
-		allowed = append(allowed, "messages", "max_tokens", "max_completion_tokens", "n", "response_format", "reasoning_effort", "stop", "verbosity")
+		omitChatDefaults(m)
+		allowed = append(allowed, "messages", "max_tokens", "max_completion_tokens", "n", "response_format", "thinking", "reasoning_effort", "stop", "verbosity")
 	case responses:
 		allowed = append(allowed, "input", "instructions", "max_output_tokens", "reasoning", "text", "background", "include", "truncation", "previous_response_id")
 		if m["previous_response_id"] != nil && m["previous_response_id"] != "" {
@@ -121,10 +122,14 @@ func (r *request) controls(m object) error {
 		}
 	case messages:
 		allowed = append(allowed, "messages", "system", "max_tokens", "stop_sequences", "top_k")
+		if r.Target == chat {
+			allowed = append(allowed, "thinking", "output_config")
+		}
 	case gemini:
 		allowed = append(allowed, "contents", "generationConfig", "generation_config", "systemInstruction", "system_instruction", "serviceTier", geminiKey(m, "toolConfig", "tool_config"))
 	}
 	if r.Source != gemini {
+		omitNullControls(m, "safety_check", "title")
 		allowed = append(allowed, "stream", "tool_choice", "metadata", "temperature", "top_p")
 	}
 	if openAI(r.Source) {
@@ -193,7 +198,11 @@ func (r *request) controls(m object) error {
 		}
 		count := geminiKey(cfg, "candidateCount", "candidate_count")
 		if m["generationConfig"] != nil || m["generation_config"] != nil {
-			if err := fields(cfg, "/generationConfig", "temperature", "topP", "top_p", "maxOutputTokens", "max_output_tokens", "topK", "top_k", "stopSequences", "stop_sequences", count); err != nil {
+			keys := []string{"temperature", "topP", "top_p", "maxOutputTokens", "max_output_tokens", "topK", "top_k", "stopSequences", "stop_sequences", count}
+			if r.Target == chat {
+				keys = append(keys, geminiKey(cfg, "thinkingConfig", "thinking_config"), geminiKey(cfg, "responseMimeType", "response_mime_type"))
+			}
+			if err := fields(cfg, "/generationConfig", keys...); err != nil {
 				return err
 			}
 		}
@@ -205,7 +214,7 @@ func (r *request) controls(m object) error {
 	if r.Target == gemini {
 		dest = object{}
 	}
-	maxKey := map[string]string{chat: "max_completion_tokens", responses: "max_output_tokens", messages: "max_tokens", gemini: "maxOutputTokens"}[r.Target]
+	maxKey := map[string]string{chat: "max_tokens", responses: "max_output_tokens", messages: "max_tokens", gemini: "maxOutputTokens"}[r.Target]
 	omitMessagesLimit := r.Source == messages && r.Target == responses && r.Provider == "codex"
 	for _, pair := range [][2]string{
 		{"max_tokens", maxKey}, {"max_completion_tokens", maxKey}, {"max_output_tokens", maxKey}, {"maxOutputTokens", maxKey},
@@ -258,31 +267,24 @@ func (r *request) controls(m object) error {
 	if r.Source == messages && !omitMessagesLimit && m["max_tokens"] == nil || r.Target == messages && dest[maxKey] == nil {
 		return &Unsupported{"/max_tokens", "Messages requires an explicit output limit"}
 	}
-	if r.Target == gemini && len(dest) > 0 {
-		r.out["generationConfig"] = dest
-	}
-	return r.openAIControls(m)
-}
-
-func (r *request) openAIControls(m object) error {
-	if !openAI(r.Target) {
-		for _, k := range []string{"reasoning", "reasoning_effort", "response_format", "text", "verbosity"} {
+	if r.Source == chat || r.Target == chat {
+		if err := r.chatControls(cfg, dest); err != nil {
+			return err
+		}
+	} else if r.Source == responses {
+		for _, k := range []string{"reasoning", "text"} {
 			if m[k] != nil {
 				return unsupported("/" + k)
 			}
 		}
-		return nil
 	}
-	if m["reasoning"] != nil {
-		v := obj(m["reasoning"])
-		if err := fields(v, "/reasoning", "effort"); err != nil {
-			return err
-		}
-		r.out["reasoning_effort"] = v["effort"]
+	if r.Target == gemini && len(dest) > 0 {
+		r.out["generationConfig"] = dest
 	}
-	if m["reasoning_effort"] != nil {
-		r.out["reasoning"] = object{"effort": m["reasoning_effort"]}
-	}
+	return nil
+}
+
+func (r *request) textControls(m, dest object) error {
 	f := obj(m["response_format"])
 	if m["response_format"] != nil && f == nil {
 		return unsupported("/response_format")
@@ -293,7 +295,7 @@ func (r *request) openAIControls(m object) error {
 			return err
 		}
 		if t["verbosity"] != nil {
-			r.out["verbosity"] = t["verbosity"]
+			dest["verbosity"] = t["verbosity"]
 		}
 		f = obj(t["format"])
 		if t["format"] != nil && f == nil {
@@ -302,6 +304,9 @@ func (r *request) openAIControls(m object) error {
 	}
 	text := object{}
 	if m["verbosity"] != nil {
+		if !openAI(r.Target) {
+			return unsupported("/verbosity")
+		}
 		text["verbosity"] = m["verbosity"]
 	}
 	if f != nil {
@@ -311,6 +316,9 @@ func (r *request) openAIControls(m object) error {
 				return err
 			}
 		case "json_schema":
+			if !openAI(r.Target) {
+				return unsupported("/response_format")
+			}
 			if r.Source == chat {
 				if err := fields(f, "/response_format", "type", "json_schema"); err != nil {
 					return err
@@ -331,14 +339,21 @@ func (r *request) openAIControls(m object) error {
 		default:
 			return unsupported("/format/type")
 		}
-		if r.Target == chat {
-			r.out["response_format"] = f
-		} else {
+		switch r.Target {
+		case chat:
+			dest["response_format"] = f
+		case responses:
 			text["format"] = f
+		case messages:
+			if f["type"] != "text" {
+				return unsupported("/response_format")
+			}
+		case gemini:
+			dest["responseMimeType"] = map[string]string{"text": "text/plain", "json_object": "application/json"}[str(f["type"])]
 		}
 	}
 	if len(text) > 0 {
-		r.out["text"] = text
+		dest["text"] = text
 	}
 	return nil
 }
@@ -356,12 +371,14 @@ func ValidateFinal(o Options, encoded, final []byte) error {
 	if err != nil {
 		return err
 	}
-	if o.Target == chat && b["n"] != nil && b["n"] != json.Number("1") {
-		return unsupported("/n")
+	if o.Source == chat || o.Target == chat {
+		if err := validateChatControls(o.Target, a, b); err != nil {
+			return err
+		}
 	}
 	for _, path := range []string{
 		"max_output_tokens", "max_tokens", "max_completion_tokens", "generationConfig/maxOutputTokens",
-		"response_format", "text/format", "tools", "tool_choice", "parallel_tool_calls", "toolConfig",
+		"response_format", "text/format", "generationConfig/responseMimeType", "tools", "tool_choice", "parallel_tool_calls", "toolConfig",
 		"stop_sequences", "generationConfig/stopSequences", "stop", "store", "stream",
 	} {
 		k, sub, nested := strings.Cut(path, "/")
@@ -384,7 +401,7 @@ func ValidateFinal(o Options, encoded, final []byte) error {
 		key = "contents"
 	}
 	if !reflect.DeepEqual(toolHistory(o.Target, list(a[key])), toolHistory(o.Target, list(b[key]))) {
-		return &Unsupported{"/" + key, "target policy changed a tool call or result"}
+		return &Unsupported{"/" + key, "target policy changed reasoning or tool history"}
 	}
 	return nil
 }

@@ -205,10 +205,11 @@ func (v *view) field(name string) []string {
 			return []string{"reasoning_effort"}
 		}
 		if name == "max_output_tokens" {
-			if v.root.get("max_tokens") != nil {
-				return []string{"max_tokens"}
+			limit, alias := v.root.get("max_tokens"), v.root.get("max_completion_tokens")
+			if (limit == nil || limit.kind() == 'n') && alias != nil && alias.kind() != 'n' {
+				return []string{"max_completion_tokens"}
 			}
-			return []string{"max_completion_tokens"}
+			return []string{"max_tokens"}
 		}
 	case "anthropic_messages":
 		switch name {

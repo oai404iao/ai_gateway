@@ -270,3 +270,19 @@ func TestConcurrentAttempts(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestChatLimitScript(t *testing.T) {
+	bs := prepare(t, `transform({request(req){req.set("max_output_tokens",(req.get("max_output_tokens")??40)+1)}})`)
+	for _, tc := range []struct{ input, want string }{
+		{`{}`, `{"max_tokens":41}`},
+		{`{"max_completion_tokens":7}`, `{"max_completion_tokens":8}`},
+		{`{"max_tokens":null,"max_completion_tokens":7}`, `{"max_tokens":null,"max_completion_tokens":8}`},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			out, err := js.Request(t.Context(), bs, js.Meta{Source: "chat_completion"}, []byte(tc.input))
+			if err != nil || string(out) != tc.want {
+				t.Fatalf("got %s, %v, want %s", out, err, tc.want)
+			}
+		})
+	}
+}
