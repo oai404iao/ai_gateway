@@ -119,9 +119,6 @@ func (s *Stream) responseItem(i int, a object) error {
 		return s.add(slot{i, 0}, "call", str(a["call_id"]), str(a["name"]), str(a["arguments"]), true)
 	case "reasoning":
 		s.unsafe = true
-		if s.Source != chat {
-			return nil
-		}
 		for j, v := range list(a["content"]) {
 			p := obj(v)
 			if p["type"] != "reasoning_text" {
@@ -143,9 +140,6 @@ func (s *Stream) responsePart(k slot, a object) error {
 	}
 	switch a["type"] {
 	case "reasoning_text":
-		if s.Source != chat {
-			return unsupported("/content/type")
-		}
 		return s.reasoning(k, a["text"], true)
 	case "output_text":
 		v, ok := a["text"].(string)
@@ -162,7 +156,7 @@ func (s *Stream) responsePart(k slot, a object) error {
 
 func (s *Stream) reasoning(k slot, value any, full bool) error {
 	s.unsafe = true
-	if s.Source != chat || value == nil {
+	if value == nil {
 		return nil
 	}
 	text, ok := value.(string)

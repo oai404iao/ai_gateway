@@ -217,6 +217,9 @@ func (s *Stream) google(parts []object, reason string) object {
 func (b *block) messageText(v, suffix string) object {
 	kind := "text"
 	if b.kind == "reasoning" {
+		if suffix == "" {
+			return object{"type": "thinking", "thinking": v, "signature": ""}
+		}
 		kind = "thinking"
 	}
 	return object{"type": kind + suffix, kind: v}

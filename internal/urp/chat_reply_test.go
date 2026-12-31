@@ -57,7 +57,7 @@ func TestChatReasoningOnly(t *testing.T) {
 func TestChatThinkingStreamWithCalls(t *testing.T) {
 	s := NewStream(Options{Source: messages, Target: chat})
 	e := push(t, s, `{"choices":[{"delta":{"reasoning_content":"A","content":"answer"}}]}`)
-	equal(t, decode(t, e[1].Data)["content_block"], object{"type": "thinking", "thinking": ""})
+	equal(t, decode(t, e[1].Data)["content_block"], object{"type": "thinking", "thinking": "", "signature": ""})
 	equal(t, decode(t, e[2].Data)["delta"], object{"type": "thinking_delta", "thinking": "A"})
 	equal(t, e[3].Name, "content_block_stop")
 	equal(t, decode(t, e[5].Data)["delta"], object{"type": "text_delta", "text": "answer"})
@@ -144,12 +144,6 @@ func TestChatHandOffBoundaries(t *testing.T) {
 	check(t, err)
 	equal(t, choice(t, out)["message"], object{"role": "assistant", "content": ""})
 	equal(t, decode(t, out)["usage"], decode(t, []byte(`{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}`)))
-	for _, source := range []string{messages, gemini} {
-		s := NewStream(Options{Source: source, Target: responses})
-		equal(t, len(push(t, s, `{"type":"response.reasoning_text.delta","delta":"why"}`)), 0)
-		push(t, s, `{"type":"response.completed","response":{"output":[{"type":"reasoning","content":[{"type":"reasoning_text","text":"why"}]}]}}`)
-		equal(t, s.Replayable(), false)
-	}
 	_, err = ConvertResponse(Options{Source: responses, Target: chat}, []byte(`{"choices":[{"message":{"server_tool_calls":[{"calls":[{"type":"deepseek_read_url","signature":"secret"}]}]},"finish_reason":"stop"}]}`))
 	equal(t, err.(*Unsupported).Path, "/choices/0/delta/server_tool_calls")
 }

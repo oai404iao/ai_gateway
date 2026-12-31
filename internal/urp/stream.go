@@ -40,7 +40,7 @@ type Stream struct {
 	callIDs                             map[string]bool
 	geminiSignature                     string
 	geminiPending                       []object
-	usage                               *usage
+	usage                               object
 	events                              []Event
 	failure                             object
 }
@@ -288,7 +288,7 @@ func (s *Stream) complete() ([]Event, error) {
 func (s *Stream) fail(a object) {
 	s.terminal = true
 	s.failure = errorBody(s.Source, 502, a)
-	if s.Source == responses && s.Target == chat {
+	if s.Source == responses {
 		s.start(a)
 		s.readUsage(obj(a["usage"]))
 		s.failure = s.response(true)
@@ -311,14 +311,8 @@ func (s *Stream) fail(a object) {
 		s.flushGemini("")
 	}
 	name := ""
-	if s.Source == messages || s.Source == responses {
+	if s.Source == messages {
 		name = "error"
-	}
-	if s.Source == responses {
-		e := obj(s.failure["error"])
-		e["type"] = "error"
-		s.emit(name, e)
-		return
 	}
 	s.emit(name, s.failure)
 }

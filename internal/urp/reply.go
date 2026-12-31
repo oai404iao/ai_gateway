@@ -7,72 +7,19 @@ import (
 )
 
 // Presentation counts only. Billing observes the original protocol separately.
-type usage struct {
-	raw                                  object
-	input, out, cached, reasoning, total int
-}
-
 func (s *Stream) readUsage(a object) {
 	if a == nil {
 		return
 	}
-	if s.usage == nil {
-		s.usage = &usage{}
-	}
-	u := s.usage
-	if s.Source == chat || s.Target == chat {
-		if s.Target == messages && u.raw != nil {
-			// Messages reports cumulative counters, sometimes only output_tokens.
-			for key, value := range a {
-				if value != nil {
-					u.raw[key] = value
-				}
-			}
-		} else {
-			u.raw = a
-		}
+	if s.Target != messages || s.usage == nil {
+		s.usage = a
 		return
 	}
-	switch s.Target {
-	case responses:
-		u.input = number(a["input_tokens"])
-		u.out = number(a["output_tokens"])
-		u.total = number(a["total_tokens"])
-		u.cached = number(obj(a["input_tokens_details"])["cached_tokens"])
-		u.reasoning = number(obj(a["output_tokens_details"])["reasoning_tokens"])
-	case messages:
-		if a["input_tokens"] != nil {
-			u.cached = number(a["cache_read_input_tokens"])
-			u.input = number(a["input_tokens"]) + number(a["cache_creation_input_tokens"]) + u.cached
+	// Messages reports cumulative counters, sometimes only output_tokens.
+	for key, value := range a {
+		if value != nil {
+			s.usage[key] = value
 		}
-		if a["output_tokens"] != nil {
-			u.out = number(a["output_tokens"])
-		}
-	case gemini:
-		u.input = cmp.Or(number(a["promptTokenCount"]), number(a["prompt_token_count"]))
-		u.reasoning = cmp.Or(number(a["thoughtsTokenCount"]), number(a["thoughts_token_count"]))
-		u.out = cmp.Or(number(a["candidatesTokenCount"]), number(a["candidates_token_count"])) + u.reasoning
-		u.total = cmp.Or(number(a["totalTokenCount"]), number(a["total_token_count"]))
-		u.cached = cmp.Or(number(a["cachedContentTokenCount"]), number(a["cached_content_token_count"]))
-	}
-}
-
-func (s *Stream) usageOutput() object {
-	if s.usage == nil && s.Target == chat {
-		return object{}
-	}
-	u := cmp.Or(s.usage, &usage{})
-	if u.raw != nil {
-		return s.chatUsage(u.raw)
-	}
-	total := cmp.Or(u.total, u.input+u.out)
-	switch s.Source {
-	case responses:
-		return object{"input_tokens": u.input, "output_tokens": u.out, "total_tokens": total, "input_tokens_details": object{"cached_tokens": u.cached}, "output_tokens_details": object{"reasoning_tokens": u.reasoning}}
-	case messages:
-		return object{"input_tokens": max(0, u.input-u.cached), "cache_read_input_tokens": u.cached, "output_tokens": u.out}
-	default:
-		return object{"promptTokenCount": u.input, "candidatesTokenCount": max(0, u.out-u.reasoning), "totalTokenCount": total, "cachedContentTokenCount": u.cached, "thoughtsTokenCount": u.reasoning}
 	}
 }
 
@@ -97,7 +44,8 @@ func (n count) put(m object, key string) {
 	}
 }
 
-func (s *Stream) chatUsage(a object) object {
+func (s *Stream) usageOutput() object {
+	a := s.usage
 	in, out, total := counter(a["input_tokens"]), counter(a["output_tokens"]), counter(a["total_tokens"])
 	cached := counter(obj(a["input_tokens_details"])["cached_tokens"])
 	details := obj(a["output_tokens_details"])
@@ -123,6 +71,9 @@ func (s *Stream) chatUsage(a object) object {
 			}
 		}
 	case messages:
+		if details["thinking_tokens"] != nil {
+			reasoning = counter(details["thinking_tokens"])
+		}
 		cached = counter(a["cache_read_input_tokens"])
 		if in >= 0 {
 			in += max(0, cached) + max(0, counter(a["cache_creation_input_tokens"]))
@@ -169,19 +120,20 @@ func (s *Stream) chatUsage(a object) object {
 			(in - cached).put(m, "prompt_cache_miss_tokens")
 		}
 	}
+	d := object{}
 	if s.Source == messages {
 		in -= max(0, cached)
 		cached.put(m, "cache_read_input_tokens")
+		reasoning.put(d, "thinking_tokens")
 	} else {
 		total.put(m, "total_tokens")
+		reasoning.put(d, "reasoning_tokens")
 		if cached >= 0 {
 			m[input+"_details"] = object{"cached_tokens": cached}
 		}
 	}
 	in.put(m, input)
 	out.put(m, output)
-	d := object{}
-	reasoning.put(d, "reasoning_tokens")
 	if s.Target != gemini {
 		counter(details["safety_tokens"]).put(d, "safety_tokens")
 		if use := obj(a["server_tool_use"]); use != nil {
