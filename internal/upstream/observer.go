@@ -629,6 +629,9 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 		}
 		return
 	}
+	if o.format == anthropic {
+		o.streamComplete = false
+	}
 	present := false
 	for _, src := range []object{m, response, message} {
 		if value, ok := src["usage"]; ok {
@@ -639,6 +642,9 @@ func (o *Observer) observe(m object, eventName string, done, oversized bool) {
 			present = true
 			if value != nil {
 				o.recordUsage(value, terminal)
+				if o.format == anthropic && o.usageReady && cmp.Or(kind, eventName) == "message_delta" {
+					o.streamComplete = refusalWithOutputCount(m)
+				}
 				if o.format == chat && o.sse && !chatDelta && terminal && m["choices"] != nil {
 					o.facts.ChatSummary = o.facts.UsageState == "final"
 				}

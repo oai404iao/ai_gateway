@@ -67,6 +67,14 @@ func (o *Observer) generated(m object, kind string) bool {
 	return false
 }
 
+// A refusal can end at EOF, but message_start's output count may be a placeholder.
+func refusalWithOutputCount(m object) bool {
+	delta, _ := m["delta"].(object)
+	details, _ := delta["stop_details"].(object)
+	usage, _ := m["usage"].(object)
+	return delta["stop_reason"] == "refusal" && details["type"] == "refusal" && usage["output_tokens"] != nil
+}
+
 func geminiBlocked(m object) bool {
 	if pf, _ := m["promptFeedback"].(object); hasText(pf["blockReason"]) || hasText(pf["block_reason"]) {
 		return true

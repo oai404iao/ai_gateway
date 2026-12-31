@@ -32,6 +32,41 @@ func TestAnthropicSSEThinkingAndNullCache(t *testing.T) {
 	}
 }
 
+func TestMessagesRefusalEOF(t *testing.T) {
+	const start = `data: {"type":"message_start","message":{"usage":{"input_tokens":2,"output_tokens":0}}}` + "\n\n"
+	const refusal = `data: {"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal"}},"usage":{"output_tokens":0}}` + "\n\n"
+	o := NewObserver("anthropic_messages", true)
+	o.Push([]byte(start + refusal))
+	if f := o.Snapshot(); f.Terminal != "" || f.UsageState != "partial" {
+		t.Fatalf("promoted before clean EOF: %+v", f)
+	}
+	f := o.Finish()
+	if f.Terminal != "completed" || f.MissingTerminal || f.UsageState != "final" || f.Usage == nil || *f.Usage != (Usage{InputTokens: 2}) {
+		t.Fatalf("explicit zero output: %+v usage=%+v", f, f.Usage)
+	}
+}
+
+func TestMessagesIncompleteEOF(t *testing.T) {
+	const counts = `,"usage":{"input_tokens":2,"output_tokens":3}}` + "\n\n"
+	const delta = `data: {"type":"message_delta","delta":`
+	const refusal = `{"stop_reason":"refusal","stop_details":{"type":"refusal"}}`
+	for _, tc := range []struct{ name, wire string }{
+		{"ordinary stop", delta + `{"stop_reason":"end_turn"}` + counts},
+		{"reason only", delta + `{"stop_reason":"refusal"}` + counts},
+		{"details only", delta + `{"stop_details":{"type":"refusal"}}` + counts},
+		{"wrong event", `data: {"type":"content_block_delta","delta":` + refusal + counts},
+		{"missing input", delta + refusal + `,"usage":{"output_tokens":3}}`},
+		{"subsequent output", delta + refusal + counts + `data: {"type":"content_block_delta","delta":{"text":"more"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fragmented("anthropic_messages", true, tc.wire)
+			if !f.MissingTerminal || f.UsageState != "partial" || f.Malformed {
+				t.Fatalf("unexpected facts: %+v", f)
+			}
+		})
+	}
+}
+
 func TestGeminiNonStreamAndSSE(t *testing.T) {
 	nonStream := `{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":100,"cachedContentTokenCount":25,"toolUsePromptTokenCount":10,"candidatesTokenCount":30,"thoughtsTokenCount":12,"totalTokenCount":152},"modelVersion":"gemini-2.5-pro-001","serviceTier":"PRIORITY"}`
 	f := fragmented("gemini_generate_content", false, nonStream)
