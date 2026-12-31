@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 func (s *Stream) responsesEvent(kind string, a object) error {
@@ -287,8 +289,28 @@ func (s *Stream) geminiEvent(a object) error {
 		return unsupported("/candidates")
 	}
 	c := obj(cs[0])
-	for _, part := range list(obj(c["content"])["parts"]) {
+	for i, part := range list(obj(c["content"])["parts"]) {
 		p := obj(part)
+		_, call := p[geminiKey(p, "functionCall", "function_call")]
+		if key := geminiKey(p, "thoughtSignature", "thought_signature"); p[key] != nil {
+			s.geminiSignature = index("/candidates/0/content/parts", i) + "/" + key
+		}
+		if s.geminiSignature != "" && (call || s.calls > 0) {
+			return unsupported(s.geminiSignature)
+		}
+		if call {
+			n, err := geminiFunction(p, index("/candidates/0/content/parts", i), "assistant")
+			if err != nil {
+				return err
+			}
+			if n.callID == "" {
+				n.callID = "call_" + uuid.NewString()
+			}
+			if err := s.add(slot{s.calls, 1}, "call", n.callID, n.name, n.value, true); err != nil {
+				return err
+			}
+			continue
+		}
 		if p["thought"] == true {
 			s.unsafe = true
 			continue
@@ -297,7 +319,10 @@ func (s *Stream) geminiEvent(a object) error {
 		if !ok {
 			return unsupported("/candidates/0/content/parts")
 		}
-		if err := s.add(slot{}, "text", "", "", text, false); err != nil {
+		if s.calls > 0 && s.Source == chat && text != "" {
+			return unsupported(index("/candidates/0/content/parts", i))
+		}
+		if err := s.add(slot{s.calls, 0}, "text", "", "", text, false); err != nil {
 			return err
 		}
 	}

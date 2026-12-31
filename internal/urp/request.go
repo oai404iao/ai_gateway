@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"reflect"
 	"slices"
@@ -19,10 +20,18 @@ func list(v any) []any { a, _ := v.([]any); return a }
 func str(v any) string { s, _ := v.(string); return s }
 
 func parse(b []byte) (object, error) {
+	return Options{}.parseWire(b)
+}
+
+func (o Options) parseWire(b []byte) (object, error) {
+	valid := json.Valid
+	if o.Source == gemini || o.Target == gemini {
+		valid = func(b []byte) bool { return jsontext.Value(b).IsValid() }
+	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
 	var m object
-	if !json.Valid(b) || d.Decode(&m) != nil || m == nil {
+	if !valid(b) || d.Decode(&m) != nil || m == nil {
 		return nil, &Unsupported{"/", "expected JSON object"}
 	}
 	return m, nil
@@ -72,7 +81,7 @@ func ConvertRequest(o Options, body []byte) ([]byte, []Loss, error) {
 	if !Supported(o.Source, o.Target) {
 		return nil, nil, unsupported("/operation")
 	}
-	m, err := parse(body)
+	m, err := o.parseWire(body)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -113,7 +122,7 @@ func (r *request) controls(m object) error {
 	case messages:
 		allowed = append(allowed, "messages", "system", "max_tokens", "stop_sequences", "top_k")
 	case gemini:
-		allowed = append(allowed, "contents", "generationConfig", "generation_config", "systemInstruction", "system_instruction", "serviceTier")
+		allowed = append(allowed, "contents", "generationConfig", "generation_config", "systemInstruction", "system_instruction", "serviceTier", geminiKey(m, "toolConfig", "tool_config"))
 	}
 	if r.Source != gemini {
 		allowed = append(allowed, "stream", "tool_choice", "metadata", "temperature", "top_p")
@@ -182,13 +191,14 @@ func (r *request) controls(m object) error {
 			}
 			cfg = obj(m["generation_config"])
 		}
+		count := geminiKey(cfg, "candidateCount", "candidate_count")
 		if m["generationConfig"] != nil || m["generation_config"] != nil {
-			if err := fields(cfg, "/generationConfig", "temperature", "topP", "top_p", "maxOutputTokens", "max_output_tokens", "topK", "top_k", "stopSequences", "stop_sequences", "candidateCount"); err != nil {
+			if err := fields(cfg, "/generationConfig", "temperature", "topP", "top_p", "maxOutputTokens", "max_output_tokens", "topK", "top_k", "stopSequences", "stop_sequences", count); err != nil {
 				return err
 			}
 		}
-		if cfg["candidateCount"] != nil && cfg["candidateCount"] != json.Number("1") {
-			return unsupported("/generationConfig/candidateCount")
+		if cfg[count] != nil && cfg[count] != json.Number("1") {
+			return unsupported("/generationConfig/" + count)
 		}
 	}
 	dest := r.out
@@ -196,6 +206,7 @@ func (r *request) controls(m object) error {
 		dest = object{}
 	}
 	maxKey := map[string]string{chat: "max_completion_tokens", responses: "max_output_tokens", messages: "max_tokens", gemini: "maxOutputTokens"}[r.Target]
+	omitMessagesLimit := r.Source == messages && r.Target == responses && r.Provider == "codex"
 	for _, pair := range [][2]string{
 		{"max_tokens", maxKey}, {"max_completion_tokens", maxKey}, {"max_output_tokens", maxKey}, {"maxOutputTokens", maxKey},
 		{"temperature", "temperature"}, {"top_p", "top_p"}, {"topP", "top_p"}, {"top_k", "top_k"}, {"topK", "top_k"},
@@ -204,6 +215,10 @@ func (r *request) controls(m object) error {
 		k, to := pair[0], pair[1]
 		v := cfg[k]
 		if v == nil {
+			continue
+		}
+		if omitMessagesLimit && k == "max_tokens" {
+			r.lose("/max_tokens", "Codex removes max_output_tokens")
 			continue
 		}
 		if r.Provider == "codex" && (to == maxKey || to == "temperature" || to == "top_p") {
@@ -240,7 +255,7 @@ func (r *request) controls(m object) error {
 		}
 		dest[to] = v
 	}
-	if r.Source == messages && m["max_tokens"] == nil || r.Target == messages && dest[maxKey] == nil {
+	if r.Source == messages && !omitMessagesLimit && m["max_tokens"] == nil || r.Target == messages && dest[maxKey] == nil {
 		return &Unsupported{"/max_tokens", "Messages requires an explicit output limit"}
 	}
 	if r.Target == gemini && len(dest) > 0 {
@@ -333,11 +348,11 @@ func ValidateFinal(o Options, encoded, final []byte) error {
 	if o.Source == o.Target || bytes.Equal(encoded, final) && o.Provider != "codex" {
 		return nil
 	}
-	a, err := parse(encoded)
+	a, err := o.parseWire(encoded)
 	if err != nil {
 		return err
 	}
-	b, err := parse(final)
+	b, err := o.parseWire(final)
 	if err != nil {
 		return err
 	}
@@ -346,7 +361,7 @@ func ValidateFinal(o Options, encoded, final []byte) error {
 	}
 	for _, path := range []string{
 		"max_output_tokens", "max_tokens", "max_completion_tokens", "generationConfig/maxOutputTokens",
-		"response_format", "text/format", "tools", "tool_choice", "parallel_tool_calls",
+		"response_format", "text/format", "tools", "tool_choice", "parallel_tool_calls", "toolConfig",
 		"stop_sequences", "generationConfig/stopSequences", "stop", "store", "stream",
 	} {
 		k, sub, nested := strings.Cut(path, "/")
@@ -362,14 +377,14 @@ func ValidateFinal(o Options, encoded, final []byte) error {
 	if o.Provider == "codex" && b["max_output_tokens"] != nil {
 		return &Unsupported{"/max_output_tokens", "Codex removes max_output_tokens"}
 	}
-	if o.Target != gemini {
-		key := "messages"
-		if o.Target == responses {
-			key = "input"
-		}
-		if !reflect.DeepEqual(toolHistory(o.Target, list(a[key])), toolHistory(o.Target, list(b[key]))) {
-			return &Unsupported{"/" + key, "target policy changed a tool call or result"}
-		}
+	key := "messages"
+	if o.Target == responses {
+		key = "input"
+	} else if o.Target == gemini {
+		key = "contents"
+	}
+	if !reflect.DeepEqual(toolHistory(o.Target, list(a[key])), toolHistory(o.Target, list(b[key]))) {
+		return &Unsupported{"/" + key, "target policy changed a tool call or result"}
 	}
 	return nil
 }

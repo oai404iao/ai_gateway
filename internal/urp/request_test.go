@@ -31,9 +31,34 @@ func TestChatToolHistory(t *testing.T) {
 	equal(t, decode(t, b), decode(t, []byte(`{"model":"up","instructions":"","stream":true,"store":false,"reasoning":{"effort":"high"},"tools":[{"type":"function","name":"lookup","parameters":{"type":"object"},"strict":false}],"input":[{"role":"system","type":"message","content":[{"type":"input_text","text":"Be terse"}]},{"role":"user","type":"message","content":[{"type":"input_text","text":"hi"}]},{"type":"function_call","call_id":"c","name":"lookup","arguments":"{ }"},{"type":"function_call_output","call_id":"c","output":"42"}]}`)))
 }
 
+func TestMessagesOutputLimit(t *testing.T) {
+	o := Options{Source: messages, Target: responses, Provider: "codex", Stream: true}
+	body := []byte(`{"max_tokens":42,"messages":[{"role":"user","content":"hi"}]}`)
+	b, losses, err := ConvertRequest(o, body)
+	check(t, err)
+	equal(t, losses, []Loss{{"/max_tokens", "Codex removes max_output_tokens"}})
+	m := decode(t, b)
+	equal(t, m["max_tokens"], nil)
+	equal(t, m["max_output_tokens"], nil)
+	withoutLimit := []byte(`{"messages":[{"role":"user","content":"hi"}]}`)
+	uncapped, losses, err := ConvertRequest(o, withoutLimit)
+	check(t, err)
+	equal(t, len(losses), 0)
+	equal(t, decode(t, uncapped), m)
+
+	o.Provider = "general"
+	b, losses, err = ConvertRequest(o, body)
+	check(t, err)
+	equal(t, len(losses), 0)
+	equal(t, decode(t, b)["max_output_tokens"], json.Number("42"))
+	_, _, err = ConvertRequest(o, withoutLimit)
+	equal(t, err.(*Unsupported).Path, "/max_tokens")
+}
+
 func TestConstraints(t *testing.T) {
 	for _, tc := range []struct{ source, body, path string }{
-		{messages, `{"messages":[],"max_tokens":42}`, "/max_tokens"},
+		{messages, `{"messages":[],"max_tokens":42,"temperature":0.5}`, "/temperature"},
+		{chat, `{"messages":[],"max_tokens":42}`, "/max_tokens"},
 		{chat, `{"messages":[{"role":"user","content":[{"type":"text","text":"a","custom":true}]}]}`, "/messages/0/content/0/custom"},
 		{chat, `{"messages":[{"role":"tool","content":"x","tool_call_id":"c"}]}`, "/messages/0"},
 		{chat, `{"messages":[],"stop":["end"]}`, "/stop"},

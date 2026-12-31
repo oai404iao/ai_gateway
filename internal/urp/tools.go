@@ -4,11 +4,19 @@ import "fmt"
 
 func (r *request) tools(m object) error {
 	if m["tools"] != nil {
-		if r.Source == gemini || r.Target == gemini || list(m["tools"]) == nil {
+		declarations := list(m["tools"])
+		if declarations == nil {
 			return unsupported("/tools")
 		}
+		if r.Source == gemini {
+			var err error
+			declarations, err = geminiDeclarations(declarations)
+			if err != nil {
+				return err
+			}
+		}
 		var tools []object
-		for i, v := range list(m["tools"]) {
+		for i, v := range declarations {
 			p := index("/tools", i)
 			t := obj(v)
 			if r.Source != messages && t["type"] != "function" {
@@ -35,6 +43,18 @@ func (r *request) tools(m object) error {
 			}
 			delete(t, "type")
 			switch r.Target {
+			case gemini:
+				if t["strict"] != nil && t["strict"] != false {
+					return unsupported(p + "/strict")
+				}
+				delete(t, "strict")
+				if t["parameters"] != nil {
+					if obj(t["parameters"]) == nil {
+						return unsupported(p + "/parameters")
+					}
+					t["parametersJsonSchema"] = t["parameters"]
+				}
+				delete(t, "parameters")
 			case chat:
 				t = object{"type": "function", "function": t}
 			case responses:
@@ -52,16 +72,23 @@ func (r *request) tools(m object) error {
 			tools = append(tools, t)
 		}
 		if len(tools) > 0 {
+			if r.Target == gemini {
+				tools = []object{{"functionDeclarations": tools}}
+			}
 			r.out["tools"] = tools
 		}
 	}
 	choice := m["tool_choice"]
+	if r.Source == gemini {
+		var err error
+		choice, err = geminiChoice(m)
+		if err != nil {
+			return err
+		}
+	}
 	parallel := m["parallel_tool_calls"]
 	if choice == nil && parallel == nil {
 		return nil
-	}
-	if r.Target == gemini {
-		return unsupported("/tool_choice")
 	}
 	mode, name := str(choice), ""
 	if c := obj(choice); c != nil {
@@ -82,6 +109,8 @@ func (r *request) tools(m object) error {
 			}
 			if v, ok := c["disable_parallel_tool_use"].(bool); ok {
 				parallel = !v
+			} else if r.Target == gemini && c["disable_parallel_tool_use"] != nil {
+				return unsupported("/tool_choice/disable_parallel_tool_use")
 			}
 		case chat:
 			if err := fields(c, "/tool_choice", "type", "function"); err != nil {
@@ -93,7 +122,7 @@ func (r *request) tools(m object) error {
 			}
 			mode = str(c["type"])
 			name = str(f["name"])
-		case responses:
+		case responses, gemini:
 			if err := fields(c, "/tool_choice", "type", "name"); err != nil {
 				return err
 			}
@@ -106,6 +135,22 @@ func (r *request) tools(m object) error {
 	}
 	if choice != nil && mode != "function" && mode != "auto" && mode != "none" && mode != "required" {
 		return unsupported("/tool_choice")
+	}
+	if r.Target == gemini {
+		if parallel != nil && parallel != true {
+			if r.Source == messages {
+				return unsupported("/tool_choice/disable_parallel_tool_use")
+			}
+			return unsupported("/parallel_tool_calls")
+		}
+		if mode != "" {
+			cfg := object{"mode": map[string]string{"auto": "AUTO", "none": "NONE", "function": "ANY", "required": "ANY"}[mode]}
+			if name != "" {
+				cfg["allowedFunctionNames"] = []string{name}
+			}
+			r.out["toolConfig"] = object{"functionCallingConfig": cfg}
+		}
+		return nil
 	}
 	if r.Target == messages {
 		if mode == "" {
@@ -168,9 +213,16 @@ func (r *request) checkCalls() error {
 
 func toolHistory(op string, items []any) []any {
 	var calls []any
-	for _, item := range items {
+	for i, item := range items {
 		m := obj(item)
 		switch op {
+		case gemini:
+			for j, part := range list(m["parts"]) {
+				p := obj(part)
+				if p["functionCall"] != nil || p["functionResponse"] != nil || p["function_call"] != nil || p["function_response"] != nil {
+					calls = append(calls, i, j, m["role"], part)
+				}
+			}
 		case responses:
 			if m["type"] == "function_call" || m["type"] == "function_call_output" {
 				calls = append(calls, item)

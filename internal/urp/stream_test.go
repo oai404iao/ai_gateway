@@ -47,6 +47,16 @@ func TestParallelCallsAndSnapshots(t *testing.T) {
 	equal(t, s.Replayable(), true)
 }
 
+func TestReplayableAfterResponsesCompletion(t *testing.T) {
+	for _, source := range []string{gemini, messages} {
+		s := NewStream(Options{Source: source, Target: responses})
+		push(t, s, `{"type":"response.output_text.delta","delta":"ok"}`)
+		equal(t, s.Replayable(), false)
+		push(t, s, `{"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}`)
+		equal(t, s.Replayable(), true)
+	}
+}
+
 func TestFailureIsNotEOF(t *testing.T) {
 	s := NewStream(Options{Source: chat, Target: responses})
 	push(t, s, `{"type":"response.output_text.delta","delta":"partial"}`)

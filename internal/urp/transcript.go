@@ -126,7 +126,7 @@ func (r *request) decodeTranscript(m object) error {
 			}
 			if role == "model" {
 				role = "assistant"
-			} else if role == "" {
+			} else if role == "" || role == "function" {
 				role = "user"
 			}
 			body = a["parts"]
@@ -171,7 +171,22 @@ func (r *request) decodeTranscript(m object) error {
 		if len(ns) == 0 {
 			return unsupported(p + "/" + partKey)
 		}
+		if r.Source == gemini && a["role"] == "function" {
+			for _, n := range ns {
+				if n.kind != "result" {
+					return unsupported(n.path)
+				}
+			}
+		}
 		r.transcript = append(r.transcript, message{role, p, ns})
+	}
+	if r.Source == gemini && r.Target == responses && r.Stream {
+		r.joinGeminiTextFrames(list(m[key]))
+	}
+	if r.Source == gemini || r.Target == gemini {
+		if err := r.geminiTurns(); err != nil {
+			return err
+		}
 	}
 	return r.checkCalls()
 }
@@ -197,6 +212,14 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 	for j, part := range list(v) {
 		a := obj(part)
 		q := index(p, j)
+		if r.Source == gemini && a["text"] == nil {
+			n, err := geminiFunction(a, q, role)
+			if err != nil {
+				return nil, err
+			}
+			ns = append(ns, n)
+			continue
+		}
 		n := node{path: q}
 		switch a["type"] {
 		case nil, "text", "input_text", "output_text":
@@ -334,12 +357,11 @@ func (r *request) encodeTranscript() error {
 			if role == "assistant" {
 				role = "model"
 			}
-			for _, n := range m.nodes {
-				if n.kind != "text" {
-					return unsupported(n.path)
-				}
+			parts, err := r.geminiParts(m.nodes)
+			if err != nil {
+				return err
 			}
-			items = append(items, object{"role": role, "parts": textParts(m.nodes, true)})
+			items = append(items, object{"role": role, "parts": parts})
 		case messages:
 			var parts []object
 			for _, n := range m.nodes {

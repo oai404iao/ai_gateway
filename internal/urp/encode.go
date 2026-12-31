@@ -72,12 +72,21 @@ func (s *Stream) delta(b *block, v string) {
 			s.emit("content_block_delta", object{"index": b.index, "delta": object{"type": "text_delta", "text": v}})
 		}
 	case gemini:
-		s.emit("", s.google(v, ""))
+		if b.kind == "text" {
+			if len(s.geminiPending) > 0 {
+				s.flushGemini("")
+			}
+			s.geminiPending = []object{{"text": v}}
+		}
 	}
 }
 
 func (s *Stream) endBlock(b *block) {
 	switch s.Source {
+	case gemini:
+		if b.kind == "call" {
+			s.geminiPending = append(s.geminiPending, b.googlePart())
+		}
 	case responses:
 		m := object{"item_id": s.itemID(b), "output_index": b.index}
 		if b.kind == "call" {
@@ -120,7 +129,7 @@ func (s *Stream) end() {
 		s.emit("message_delta", object{"delta": object{"stop_reason": s.anthropicStop(), "stop_sequence": nil}, "usage": s.usage.output(messages)})
 		s.emit("message_stop", object{})
 	case gemini:
-		s.emit("", s.google("", s.googleStop()))
+		s.flushGemini(s.googleStop())
 	}
 }
 
@@ -166,11 +175,25 @@ func (s *Stream) googleStop() string {
 	return "STOP"
 }
 
-func (s *Stream) google(text, reason string) object {
+func (b *block) googlePart() object {
+	if b.kind == "call" {
+		return geminiCall(b.callID, b.name, json.RawMessage(b.content.String()))
+	}
+	return object{"text": b.content.String()}
+}
+
+// Google Chat saves each chunk as one model turn and drops the history if any
+// chunk lacks content. Keep the last delta and parallel calls with the finish.
+func (s *Stream) flushGemini(reason string) {
+	s.emit("", s.google(s.geminiPending, reason))
+	s.geminiPending = nil
+}
+
+func (s *Stream) google(parts []object, reason string) object {
 	c := object{"index": 0}
 	m := object{"responseId": s.id, "modelVersion": s.Model, "candidates": []object{c}}
-	if text != "" {
-		c["content"] = object{"role": "model", "parts": []object{{"text": text}}}
+	if len(parts) > 0 {
+		c["content"] = object{"role": "model", "parts": parts}
 	}
 	if reason != "" {
 		c["finishReason"] = reason
@@ -284,6 +307,12 @@ func (s *Stream) result() object {
 		return s.message(true)
 	case responses:
 		return s.response(true)
+	case gemini:
+		var parts []object
+		for _, b := range s.blocks {
+			parts = append(parts, b.googlePart())
+		}
+		return s.google(parts, s.googleStop())
 	}
 	var text, refusal strings.Builder
 	var calls []object
@@ -296,9 +325,6 @@ func (s *Stream) result() object {
 		default:
 			text.WriteString(b.content.String())
 		}
-	}
-	if s.Source == gemini {
-		return s.google(text.String(), s.googleStop())
 	}
 	a := object{"role": "assistant", "content": text.String()}
 	if refusal.Len() > 0 {

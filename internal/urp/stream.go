@@ -36,6 +36,9 @@ type Stream struct {
 	seq, calls                          int
 	blocks                              []*block
 	bySlot                              map[slot]*block
+	callIDs                             map[string]bool
+	geminiSignature                     string
+	geminiPending                       []object
 	usage                               usage
 	events                              []Event
 	failure                             object
@@ -44,7 +47,7 @@ type Stream struct {
 func NewStream(o Options) *Stream { return &Stream{Options: o, bySlot: map[slot]*block{}} }
 
 func (s *Stream) Replayable() bool {
-	return s.terminal && !s.unsafe && s.failure == nil && s.finish == "stop" && len(s.blocks) > 0 && s.Target == responses && s.Source == chat
+	return s.terminal && !s.unsafe && s.failure == nil && s.finish == "stop" && len(s.blocks) > 0 && s.Target == responses && (s.Source == chat || s.Source == gemini || s.Source == messages)
 }
 
 // Finish signals clean EOF. Chat and Gemini may send usage after the stop reason.
@@ -76,7 +79,7 @@ func (s *Stream) Push(e Event) ([]Event, error) {
 	if s.terminal {
 		return nil, errors.New("event after terminal")
 	}
-	a, err := parse(e.Data)
+	a, err := s.parseWire(e.Data)
 	if err != nil {
 		return nil, err
 	}
@@ -140,19 +143,29 @@ func (s *Stream) start(a object) {
 
 func (s *Stream) add(k slot, kind, id, name, value string, full bool) error {
 	s.start(nil)
+	objectArgs := s.Source == messages || s.Source == gemini
 	b := s.bySlot[k]
 	if b == nil {
 		if kind == "call" && (id == "" || name == "") {
 			return unsupported("/tool_call")
 		}
-		if kind != "text" && s.Source == gemini || kind == "refusal" && s.Source == messages {
+		if kind == "refusal" && objectArgs {
 			return unsupported("/" + kind)
 		}
+		if kind == "call" && (s.Source == gemini || s.Target == gemini) {
+			if s.callIDs == nil {
+				s.callIDs = map[string]bool{}
+			}
+			if s.callIDs[id] {
+				return &Unsupported{"/tool_call/id", "duplicate call ID"}
+			}
+			s.callIDs[id] = true
+		}
 		b = &block{kind: kind, name: name, callID: id, index: len(s.blocks), tool: s.calls}
-		if !s.snapshot && s.Target == responses && !(s.Source == messages && kind == "call") {
+		if !s.snapshot && s.Target == responses && !(objectArgs && kind == "call") {
 			b.digest = sha256.New()
 		}
-		if !s.snapshot && s.Source == messages && len(s.blocks) > 0 {
+		if !s.snapshot && objectArgs && len(s.blocks) > 0 {
 			last := s.blocks[len(s.blocks)-1]
 			if last.kind != "call" {
 				if err := s.closeBlock(last); err != nil {
@@ -199,7 +212,7 @@ func (s *Stream) add(k slot, kind, id, name, value string, full bool) error {
 		b.sent += len(value)
 		if b.digest != nil {
 			io.WriteString(b.digest, value)
-		} else if s.snapshot || s.Source == responses || s.Source == messages && kind == "call" {
+		} else if s.snapshot || s.Source == responses || objectArgs && kind == "call" {
 			b.content.WriteString(value)
 		}
 		if !s.snapshot {
@@ -224,8 +237,8 @@ func (s *Stream) closeBlock(b *block) error {
 	if b == nil || b.closed {
 		return nil
 	}
-	if b.kind == "call" && s.Source == messages {
-		if _, err := parse([]byte(b.content.String())); err != nil {
+	if b.kind == "call" && (s.Source == messages || s.Source == gemini) {
+		if _, err := s.parseWire([]byte(b.content.String())); err != nil {
 			return unsupported("/arguments")
 		}
 	}
@@ -259,6 +272,9 @@ func (s *Stream) fail(a object) {
 	if s.snapshot {
 		return
 	}
+	if s.Source == gemini && len(s.geminiPending) > 0 {
+		s.flushGemini("")
+	}
 	name := ""
 	if s.Source == messages || s.Source == responses {
 		name = "error"
@@ -276,7 +292,7 @@ func ConvertResponse(o Options, body []byte) ([]byte, error) {
 	if o.Source == o.Target {
 		return body, nil
 	}
-	a, err := parse(body)
+	a, err := o.parseWire(body)
 	if err != nil {
 		return nil, err
 	}
