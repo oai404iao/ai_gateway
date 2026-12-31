@@ -117,16 +117,26 @@ func (s *Stream) endBlock(b *block) {
 	}
 }
 
+func (s *Stream) putTitle(m object) {
+	if s.title != nil {
+		m["title"] = *s.title
+	}
+}
+
 func (s *Stream) end() {
 	switch s.Source {
 	case chat:
-		s.chunk(object{}, s.chatStop())
+		delta := object{}
+		s.putTitle(delta)
+		s.chunk(delta, s.chatStop())
 		s.events = append(s.events, Event{Data: []byte("[DONE]")})
 	case responses:
 		r := s.response(true)
 		s.emit("response."+str(r["status"]), object{"response": r})
 	case messages:
-		s.emit("message_delta", object{"delta": object{"stop_reason": s.anthropicStop(), "stop_sequence": nil}, "usage": s.usageOutput()})
+		delta := object{"stop_reason": s.anthropicStop(), "stop_sequence": nil}
+		s.putTitle(delta)
+		s.emit("message_delta", object{"delta": delta, "usage": s.usageOutput()})
 		s.emit("message_stop", object{})
 	case gemini:
 		s.flushGemini(s.googleStop())
@@ -229,6 +239,7 @@ func (s *Stream) message(done bool) object {
 	parts := []object{}
 	m := object{"type": "message", "id": s.id, "role": "assistant", "model": s.Model, "usage": s.usageOutput(), "stop_reason": nil, "stop_sequence": nil}
 	if done {
+		s.putTitle(m)
 		m["stop_reason"] = s.anthropicStop()
 		for _, b := range s.blocks {
 			if b.kind == "call" {
@@ -314,6 +325,7 @@ func (s *Stream) response(done bool) object {
 	m := object{"id": s.id, "object": "response", "created_at": s.created, "status": "in_progress", "error": nil, "incomplete_details": nil, "model": s.Model, "usage": nil}
 	items := []object{}
 	if done {
+		s.putTitle(m)
 		m["status"] = "completed"
 		if s.failure != nil {
 			m["status"] = "failed"
@@ -367,6 +379,7 @@ func (s *Stream) result() object {
 		}
 	}
 	a := object{"role": "assistant", "content": text.String()}
+	s.putTitle(a)
 	if hasReasoning {
 		a["reasoning_content"] = reasoning.String()
 	}

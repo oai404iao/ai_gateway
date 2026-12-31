@@ -60,6 +60,15 @@ func (r *request) decodeTranscript(m object) error {
 		role := str(a["role"])
 		body := a["content"]
 		partKey := "content"
+		if (r.Source == chat || r.Source == messages) && role == "assistant" {
+			if a["title"] != nil {
+				if _, ok := a["title"].(string); !ok {
+					return unsupported(p + "/title")
+				}
+				r.lose(p+"/title", "conversation title is not part of the prompt")
+			}
+			delete(a, "title")
+		}
 		switch r.Source {
 		case responses:
 			if err := r.itemMetadata(a, p); err != nil {

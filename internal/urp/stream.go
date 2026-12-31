@@ -30,6 +30,7 @@ type block struct {
 type Stream struct {
 	Options
 	id                                  string
+	title                               *string
 	created                             int64
 	started, terminal, unsafe, snapshot bool
 	finish                              string
@@ -341,6 +342,7 @@ func ConvertResponse(o Options, body []byte) ([]byte, error) {
 			err = s.chatEvent(a)
 		case messages:
 			s.readUsage(obj(a["usage"]))
+			s.readTitle(a)
 			s.start(a)
 			for i, p := range list(a["content"]) {
 				if err = s.anthropicBlock(i, obj(p)); err != nil {

@@ -83,7 +83,7 @@ func TestChatGeminiControls(t *testing.T) {
 
 func TestUnsupportedChatControls(t *testing.T) {
 	for _, tc := range []struct{ from, to, body, path string }{
-		{chat, responses, `{"messages":[],"safety_check":{"level":"high"}}`, "/safety_check"},
+		{chat, gemini, `{"messages":[],"safety_check":{"level":"high"}}`, "/safety_check"},
 		{chat, messages, `{"messages":[],"max_tokens":20,"user_id":"u"}`, "/user_id"},
 		{chat, gemini, `{"messages":[],"title":{"enabled":true}}`, "/title"},
 		{chat, responses, `{"messages":[],"thinking":{"type":"invalid"}}`, "/thinking/type"},

@@ -10,6 +10,12 @@ import (
 	"github.com/google/uuid"
 )
 
+func (s *Stream) readTitle(m object) {
+	if title, ok := m["title"].(string); ok {
+		s.title = &title
+	}
+}
+
 func (s *Stream) responsesEvent(kind string, a object) error {
 	r := obj(a["response"])
 	k := slot{number(a["output_index"]), number(a["content_index"])}
@@ -65,6 +71,7 @@ func (s *Stream) responsesEvent(kind string, a object) error {
 			s.unsafe = true
 		}
 		s.start(r)
+		s.readTitle(r)
 		s.readUsage(obj(r["usage"]))
 		for i, v := range list(r["output"]) {
 			if err := s.responseItem(i, obj(v)); err != nil {
@@ -188,9 +195,10 @@ func (s *Stream) chatEvent(a object) error {
 		}
 	}
 	if d != nil {
-		if err := fields(d, "/choices/0/delta", "role", "content", "tool_calls", "refusal", "annotations", "reasoning_content"); err != nil {
+		if err := fields(d, "/choices/0/delta", "role", "content", "tool_calls", "refusal", "annotations", "reasoning_content", "title"); err != nil {
 			return err
 		}
+		s.readTitle(d)
 		if len(list(d["annotations"])) > 0 {
 			s.unsafe = true
 		}
@@ -266,7 +274,9 @@ func (s *Stream) messagesEvent(kind string, a object) error {
 		return s.closeBlock(b)
 	case "message_delta":
 		s.readUsage(obj(a["usage"]))
-		if reason := str(obj(a["delta"])["stop_reason"]); reason != "" {
+		d := obj(a["delta"])
+		s.readTitle(d)
+		if reason := str(d["stop_reason"]); reason != "" {
 			return s.stop(reason)
 		}
 	case "message_stop":

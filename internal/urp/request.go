@@ -109,6 +109,23 @@ func ConvertRequest(o Options, body []byte) ([]byte, []Loss, error) {
 	return b, r.losses, err
 }
 
+func (o Options) supportsConversationControls() bool {
+	return o.Target != gemini && o.Provider != "codex"
+}
+
+func (o Options) checkConversationControls(m object) error {
+	if o.supportsConversationControls() {
+		return nil
+	}
+	if v := m["safety_check"]; v != nil && !reflect.DeepEqual(v, object{"level": "low"}) {
+		return unsupported("/safety_check")
+	}
+	if v := m["title"]; v != nil && !reflect.DeepEqual(v, object{"enabled": false}) {
+		return unsupported("/title")
+	}
+	return nil
+}
+
 func (r *request) controls(m object) error {
 	allowed := []string{"model", "tools", "service_tier"}
 	switch r.Source {
@@ -137,14 +154,29 @@ func (r *request) controls(m object) error {
 		allowed = append(allowed, "contents", "generationConfig", "generation_config", "systemInstruction", "system_instruction", "serviceTier", geminiKey(m, "toolConfig", "tool_config"))
 	}
 	if r.Source != gemini {
-		dropNull(m, "safety_check", "title")
-		allowed = append(allowed, "stream", "tool_choice", "metadata", "temperature", "top_p")
+		allowed = append(allowed, "stream", "tool_choice", "metadata", "temperature", "top_p", "safety_check", "title")
 	}
 	if openAI(r.Source) {
 		allowed = append(allowed, "parallel_tool_calls", "stream_options", "store", "user", "safety_identifier", "prompt_cache_key", "prompt_cache_retention", "prompt_cache_options")
 	}
 	if err := fields(m, "", allowed...); err != nil {
 		return err
+	}
+	if err := r.checkConversationControls(m); err != nil {
+		return err
+	}
+	for _, key := range []string{"safety_check", "title"} {
+		if m[key] == nil {
+			continue
+		}
+		if obj(m[key]) == nil {
+			return unsupported("/" + key)
+		}
+		if r.supportsConversationControls() {
+			r.out[key] = m[key]
+		} else {
+			r.lose("/"+key, "target does not support this default setting")
+		}
 	}
 	for _, k := range []string{"metadata", "user", "safety_identifier"} {
 		if m[k] != nil {
@@ -409,10 +441,13 @@ func ValidateFinal(o Options, encoded, final []byte) error {
 	if err := validateGenerationControls(o.Target, a, b); err != nil {
 		return err
 	}
+	if err := o.checkConversationControls(b); err != nil {
+		return err
+	}
 	for _, path := range []string{
 		"max_output_tokens", "max_tokens", "max_completion_tokens", "generationConfig/maxOutputTokens",
 		"response_format", "text/format", "generationConfig/responseMimeType", "tools", "tool_choice", "parallel_tool_calls", "toolConfig",
-		"thinking/budget_tokens", "stop_sequences", "generationConfig/stopSequences", "stop", "store", "stream",
+		"thinking/budget_tokens", "stop_sequences", "generationConfig/stopSequences", "stop", "store", "stream", "safety_check", "title",
 	} {
 		k, sub, nested := strings.Cut(path, "/")
 		x, y := a[k], b[k]

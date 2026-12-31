@@ -38,6 +38,10 @@ func TestMessagesCodexOutputLimitAndErrors(t *testing.T) {
 	denied := post(start + `,"max_tokens":64,"thinking":{"type":"invalid"}}`)
 	checkSessionReply(t, denied, 400, `"type":"invalid_request_error"`)
 	checkSessionReply(t, denied, 400, `unsupported_conversion /thinking/type`)
+	denied = post(start + `,"safety_check":{"level":"high"}}`)
+	checkSessionReply(t, denied, 400, `unsupported_conversion /safety_check`)
+	denied = post(start + `,"title":{"enabled":true}}`)
+	checkSessionReply(t, denied, 400, `unsupported_conversion /title`)
 	codex.counts(t, 0, 0, 0)
 
 	reply := post(start + `,"max_tokens":64,"thinking":{"type":"adaptive"}}`)
