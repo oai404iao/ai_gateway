@@ -19,6 +19,58 @@
 
 请求日志记录入站 `api_operation`、实际 `target_operation` 和派发方式 `dispatch`。
 
+### Messages 转 Codex Responses
+
+网关在转换流式请求时剔除 `max_tokens`，预览的 `losses` 会列出 `/max_tokens`。字段缺省、为 `null` 或被 `request` 脚本删除时也能转换。网关不会因该字段拒绝请求、改选其他候选或阻止增量续接。
+
+Messages 转普通 Responses 仍需提供 `max_tokens`，网关将其映射为 `max_output_tokens`。Chat 带 `max_tokens` 或 `max_completion_tokens` 时不能转到 Codex。Messages 中的思考与签名历史、`is_error: true` 的工具结果以及 `temperature`、`top_p` 也不能转到 Codex。
+
+### Gemini 函数调用与回填
+
+- 在 `tools[].functionDeclarations` 中用 `parameters` 或 `parametersJsonSchema` 声明参数，二者不能同时使用。转换 `parameters` 时不支持 `propertyOrdering`。
+- `toolConfig.functionCallingConfig.mode` 支持 `AUTO`、`ANY` 和 `NONE`。要指定函数，用 `ANY` 并在 `allowedFunctionNames` 中填一个名称。转入 Gemini 时，网关无法保留禁用并行调用的设置。
+- `model` 返回 `functionCall` 后，下一条 `user` 消息要用 `functionResponse` 逐一回填，保留函数名和 `id`。若调用和结果都没有 `id`，网关按同轮顺序和名称配对，生成本地 ID，并在预览的 `losses` 中标明对应字段。这类请求只走全量 HTTP 转发。
+
+### 跨协议请求示例
+
+请替换下方模型名，确保两条模型规则分别将 `anthropic_messages` 和 `gemini_generate_content` 路由到 Codex `responses`。网关把默认的 curl 客户端识别为 `other`，用 `session-id` 区分这两段对话。
+
+Messages 声明工具。网关不会按示例中的 `1024` 截断输出：
+
+```bash
+curl -N --fail-with-body http://127.0.0.1:3000/v1/messages \
+	-H "Authorization: Bearer $GATEWAY_API_KEY" \
+	-H "session-id: messages-weather-demo" \
+	-H "Content-Type: application/json" \
+	-d '{
+		"model": "codex-via-messages",
+		"max_tokens": 1024,
+		"stream": true,
+		"tools": [{
+			"name": "lookup_weather",
+			"input_schema": {"type": "object", "properties": {"city": {"type": "string"}}}
+		}],
+		"messages": [{"role": "user", "content": "Check Beijing weather."}]
+	}'
+```
+
+Gemini 回填工具结果。实际调用时用上一轮返回的 `functionCall` 替换示例，并同步更新 `functionResponse`：
+
+```bash
+curl -N --fail-with-body "http://127.0.0.1:3000/v1beta/models/responses-via-gemini:streamGenerateContent?alt=sse" \
+	-H "Authorization: Bearer $GATEWAY_API_KEY" \
+	-H "session-id: gemini-weather-demo" \
+	-H "Content-Type: application/json" \
+	-d '{
+		"tools": [{"functionDeclarations": [{"name": "lookup_weather", "parameters": {"type": "OBJECT", "properties": {"city": {"type": "STRING"}}}}]}],
+		"contents": [
+			{"role": "user", "parts": [{"text": "Check Beijing weather."}]},
+			{"role": "model", "parts": [{"functionCall": {"id": "call_1", "name": "lookup_weather", "args": {"city": "Beijing"}}}]},
+			{"role": "user", "parts": [{"functionResponse": {"id": "call_1", "name": "lookup_weather", "response": {"temp": 22}}}]}
+		]
+	}'
+```
+
 ## 使用 QuickJS 变换脚本
 
 QuickJS 脚本运行在进程内的 QuickJS-NG WebAssembly 沙箱中，当前仅支持 `sdk_version: 1` 与同步 Hook。请求与响应的固定执行顺序如下：
@@ -70,30 +122,32 @@ transform({
 
 在 Console 左侧导航 **Templates** 关联的 `/admin/transforms/scripts` 页面管理脚本：
 
-1. **编辑草稿并离线预览**：调用 `POST /console/v1/transforms/script-previews`（或点击页面预览），传入示例请求、可选的 `events`、`next_request`、`client` 与 `config`。预览只读取配置、模板和倍率，不发起上游联网、不消耗真实令牌也不产生计费。
+1. **编辑草稿并离线预览**：调用 `POST /console/v1/transforms/script-previews`（或点击页面预览），传入示例请求、可选的 `events`、`next_request`、`client` 与 `config`。预览不调用上游，也不计费。
 2. **发布草稿**：向 `POST /console/v1/transforms/scripts/{id}/versions` 提交 `{}`。发布成功后，新版本不可修改且自动生效，无需再激活。
 3. **绑定能力**：在能力详情页按执行顺序绑定脚本并配置参数（`PUT /console/v1/routing/capabilities/{id}/scripts`）。只想停用某一处绑定时，将该绑定的 `enabled` 设为 `false`。
 4. **回滚或全局停用**：向 `PUT /console/v1/transforms/scripts/{id}/active-version` 提交 `{"version":1}` 可切回第 1 版，提交 `{"version":null}` 可停用脚本并保留绑定。该接口的响应和脚本详情用 `active_version` 表示当前生效版本。
 
 直接调用 API 时，发布和切换版本要用脚本详情的最新 `ETag` 作为 `If-Match`；更新绑定则用该能力绑定列表的最新 `ETag`。
 
-如果流式响应中的 `text` Hook 抛出异常或返回非字符串，网关会回退交付原始文本并禁用本轮续接。
-
 ## 开启 Responses 增量续接
 
-对于走 HTTP 入口（`POST /v1/responses` 或跨协议 `POST /v1/chat/completions`）的流式请求，网关支持将 Codex OAuth 的 `responses` 上游能力接入 WebSocket 增量续接。该功能仅在同时满足以下条件时生效：
+客户端通过 HTTP 发送完整历史，网关可通过 WebSocket 只向 Codex OAuth 的 `responses` 上游发送新增内容。支持以下流式入口：
 
-- 供应商为 `codex`、认证方式为 `oauth` 且能力 `target_operation` 为 `responses`。
-- 请求为流式（`stream: true`）、未携带 `previous_response_id`、入站与准备后均为合法 JSON 且无客户端冲突。
+- `POST /v1/responses`、`POST /v1/chat/completions`、`POST /v1/messages`，正文设 `stream: true`。
+- `POST /v1beta/models/{model}:streamGenerateContent?alt=sse`，也可用 `/v1/models/` 前缀。Gemini 由路径中的 `streamGenerateContent` 指定流式响应。
+
+同一对话每轮都要带上相同的[真实会话 ID](session-routing.md#核对客户端和会话来源)，不要传 `previous_response_id`。客户端识别不能有冲突，入站和准备后的请求体都须是合法 JSON。Pi 1.12.0 默认向普通网关发送 Messages 和 Gemini 请求时不带可用的会话 ID，开启 `auto` 也无法续接。
 
 在能力配置中设置 `settings.responses_continuation`：
 
-- `off`：关闭续接与旁路学习，保持普通 HTTP 全量转发。
-- `observe`：继续走 HTTP 全量转发，但运行历史摘要比对与完成证明，用于观测命中率与失配原因。
-- `auto`：在历史证明唯一匹配空闲上游连接时复用连接并仅发送增量后缀（`ws_delta`），冷启动或失配时发送完整请求（`ws_full`）或回退 HTTP。
+- `off`：只用 HTTP 全量转发。
+- `observe`：用 HTTP 全量转发，同时核对历史是否匹配。
+- `auto`：历史唯一匹配一条空闲上游连接时，只发送增量（`ws_delta`）。首轮、历史失配或连接过期时，发送全量（`ws_full`）或改用 HTTP。
 
-### 发送前决策与重试边界
+一旦开始向 WebSocket 写入请求，网关不会中途重发或换路。
 
-网关在向上游发送请求前（`createStarted` 之前）完成协议与可用性判断、续接模式选择及历史证明比对。只要历史证明匹配且连接可用，网关就使用增量发送；历史消息被修改、缺项、连接过期、脚本 `text` 触发回退或使用非支持的历史形态时，自动退回全量发送或 HTTP 转发。
+### 哪些响应能供下一轮续接
 
-一旦开始向 WebSocket 写入数据，本轮不会中途重发或换路；用量与结算仍按原有响应观测和财务流程处理。
+历史失配只影响本次发送。全量 WebSocket 请求正常完成后，若网关能核对上游输出与实际交付内容，仍可为下一轮保留新的续接点。
+
+如果 `replace` 或 `text` 改写了交付正文，或 `text` 抛出异常、返回非字符串导致网关回退到原文，本轮响应不留续接点。这不会改变已经发出的请求。

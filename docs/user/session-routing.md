@@ -61,9 +61,9 @@ General 开启过滤后，即使请求来自 Codex 客户端，也按下表处�
 | 应用与配置值 | 应用信号 | 用于绑定的真实会话 ID |
 | --- | --- | --- |
 | Codex `codex` | User-Agent 产品或 `Originator` 为 `codex_cli_rs`、`codex-tui`、`codex_vscode`，或以 `Codex` 加空格开头 | Responses 优先 `client_metadata.session_id`，再取 `x-codex-turn-metadata` 中的 `session_id`，最后取 `session-id`。子线程共享根 ID 时共用渠道。 |
-| Claude Code `claude_code` | `claude-cli/…` 或右列专用头 | `x-claude-code-session-id`。网关不提供原生 `/v1/messages`，转换后的请求须保留信号。 |
+| Claude Code `claude_code` | `claude-cli/…` 或右列专用头 | 原生转发和跨协议转换都读取 `x-claude-code-session-id`。 |
 | OpenCode `opencode` | `opencode/…` 或右列专用头 | 只认 `x-opencode-session-id`。分叉时，`x-opencode-session`、`x-session-affinity` 和 `x-session-id` 可能仍指向父会话。 |
-| Pi `pi` | `pi/…`，其他应用的专用信号优先 | Responses 取 `session-id`。Chat 取 `session_id`，若同时有 `x-session-affinity`，两值须相同。单独的亲和头不算。 |
+| Pi `pi` | `pi/…`，其他应用的专用信号优先 | Responses 取 `session-id`。Chat 取 `session_id`，若同时有 `x-session-affinity`，两值须相同。单独的亲和头不算。Messages 和 Gemini 不读取这些头作为 Pi 会话 ID。 |
 | Grok Build `grok_build` | `grok-shell/…` 或 `x-grok-client-identifier: grok-shell` | `x-grok-session-id`。摘要请求的 `x-grok-conv-id` 不算。 |
 | ZCode `zcode` | `ZCode/…`，或 `X-ZCode-App-Version` 配合 `X-Title`，后者取 `Z Code@cli` 或 `Z Code@electron` | `x-session-id`，保留前缀。不要为不同对话覆写成固定值。 |
 | OMP `omp` | `omp/…` | `x-session-id` 或 `session-id`。自定义其他头名不会自动成为来源。 |
