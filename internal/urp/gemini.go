@@ -129,7 +129,7 @@ func (r *request) geminiTurns() error {
 		for j := range next.nodes {
 			n := &next.nodes[j]
 			if j >= len(calls) {
-				if n.kind != "text" {
+				if n.kind != "text" && !(r.Target == chat && n.kind == "media") {
 					return unsupported(n.path)
 				}
 				continue
@@ -172,6 +172,10 @@ func (r *request) geminiParts(nodes []node) ([]object, error) {
 	parts := make([]object, 0, len(nodes))
 	for _, n := range nodes {
 		switch n.kind {
+		case "reasoning":
+			parts = append(parts, object{"thought": true, "text": n.value})
+		case "media":
+			parts = append(parts, n.media)
 		case "text":
 			parts = append(parts, object{"text": n.value})
 		case "call":
@@ -186,10 +190,57 @@ func (r *request) geminiParts(nodes []node) ([]object, error) {
 				result = object{"output": n.value}
 				r.lose(n.path, "wrapped the original tool result string in functionResponse.response.output")
 			}
-			parts = append(parts, object{"functionResponse": object{"id": n.callID, "name": n.name, "response": result}})
+			response := object{"id": n.callID, "name": n.name, "response": result}
+			if n.blocks != nil {
+				response["parts"] = n.blocks
+			}
+			parts = append(parts, object{"functionResponse": response})
 		default:
 			return nil, unsupported(n.path)
 		}
 	}
 	return parts, nil
+}
+
+func (r *request) geminiHistoryPart(a object, path, role string) (node, error) {
+	if r.Target != chat || role != "user" {
+		return geminiFunction(a, path, role)
+	}
+	if a["inlineData"] != nil || a["inline_data"] != nil || a["fileData"] != nil || a["file_data"] != nil {
+		media, err := geminiImage(a, path)
+		return node{kind: "media", media: media, path: path}, err
+	}
+	key := geminiKey(a, "functionResponse", "function_response")
+	f := obj(a[key])
+	if f["parts"] == nil {
+		return geminiFunction(a, path, role)
+	}
+	media := list(f["parts"])
+	if media == nil {
+		return node{}, unsupported(path + "/" + key + "/parts")
+	}
+	delete(f, "parts")
+	n, err := geminiFunction(a, path, role)
+	if err != nil || len(media) == 0 {
+		return n, err
+	}
+	value := obj(f["response"])
+	if text, ok := value["output"].(string); ok && len(value) == 1 {
+		// An object-shaped string would be reparsed as the result itself on replay.
+		if _, err := r.parseWire([]byte(text)); err != nil {
+			n.value = text
+			r.lose(n.path+"/response/output", "projected a single-key output object as tool result text")
+		}
+	}
+	if n.value != "" {
+		n.blocks = append(n.blocks, object{"type": "text", "text": n.value})
+	}
+	for i, raw := range media {
+		part, err := geminiImage(obj(raw), index(n.path+"/parts", i))
+		if err != nil {
+			return n, err
+		}
+		n.blocks = append(n.blocks, part)
+	}
+	return n, nil
 }

@@ -189,8 +189,14 @@ func (r *request) tools(m object) error {
 
 func (r *request) checkCalls() error {
 	calls := map[string]bool{}
+	adjacent := r.Source == chat || r.Target == chat
+	pending := 0
 	for _, m := range r.transcript {
-		for _, n := range m.nodes {
+		for i, n := range m.nodes {
+			parallel := n.kind == "call" && i > 0 && m.nodes[i-1].kind == "call"
+			if adjacent && pending > 0 && n.kind != "result" && !parallel {
+				return unsupported(n.path)
+			}
 			switch n.kind {
 			case "call":
 				if n.callID == "" || n.name == "" {
@@ -200,46 +206,65 @@ func (r *request) checkCalls() error {
 					return &Unsupported{n.path, "duplicate call ID"}
 				}
 				calls[n.callID] = true
+				pending++
 			case "result":
 				if !calls[n.callID] {
 					return &Unsupported{n.path, fmt.Sprintf("unmatched tool result %q", n.callID)}
 				}
 				calls[n.callID] = false
+				pending--
 			}
 		}
+	}
+	if adjacent && pending > 0 {
+		return unsupported(r.transcript[len(r.transcript)-1].path)
 	}
 	return nil
 }
 
+// Compare the role boundaries up to each protected item, not the text or a leading system prompt.
 func toolHistory(op string, items []any) []any {
-	var calls []any
+	var history, protected []any
 	for i, item := range items {
 		m := obj(item)
+		if role := str(m["role"]); role != "" && (role != "system" || len(history) > 0) {
+			history = append(history, role)
+		}
+		before := len(history)
 		switch op {
 		case gemini:
-			for j, part := range list(m["parts"]) {
+			for _, part := range list(m["parts"]) {
 				p := obj(part)
-				if p["functionCall"] != nil || p["functionResponse"] != nil || p["function_call"] != nil || p["function_response"] != nil {
-					calls = append(calls, i, j, m["role"], part)
+				if p["thought"] == true || p["functionCall"] != nil || p["functionResponse"] != nil || p["function_call"] != nil || p["function_response"] != nil {
+					history = append(history, part)
 				}
 			}
 		case responses:
-			if m["type"] == "function_call" || m["type"] == "function_call_output" {
-				calls = append(calls, item)
+			switch m["type"] {
+			case "reasoning":
+				// The next assistant message belongs to this reasoning item even without a call.
+				withAssistant := i+1 < len(items) && obj(items[i+1])["role"] == "assistant"
+				history = append(history, item, withAssistant)
+			case "function_call", "function_call_output":
+				history = append(history, item)
 			}
 		case chat:
 			if m["role"] == "tool" {
-				calls = append(calls, item)
-			} else if m["role"] == "assistant" {
-				calls = append(calls, list(m["tool_calls"])...)
+				history = append(history, item)
+			} else if m["role"] == "assistant" && (m["reasoning_content"] != nil || m["tool_calls"] != nil) {
+				history = append(history, m["reasoning_content"], m["tool_calls"])
 			}
 		case messages:
 			for _, part := range list(m["content"]) {
-				if kind := obj(part)["type"]; kind == "tool_use" || kind == "tool_result" {
-					calls = append(calls, m["role"], part)
+				switch obj(part)["type"] {
+				case "thinking", "tool_use", "tool_result":
+					history = append(history, part)
 				}
 			}
 		}
+		if len(history) > before {
+			protected = history
+		}
 	}
-	return calls
+	return protected
 }

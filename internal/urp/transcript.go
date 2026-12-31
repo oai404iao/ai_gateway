@@ -1,12 +1,19 @@
 package urp
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type message struct {
 	role, path string
 	nodes      []node
 }
-type node struct{ kind, value, path, callID, name, detail string }
+type node struct {
+	kind, value, path, callID, name string
+	media                           object
+	blocks                          []object
+}
 
 func (r *request) decodeTranscript(m object) error {
 	key, system := "messages", ""
@@ -56,6 +63,13 @@ func (r *request) decodeTranscript(m object) error {
 		switch r.Source {
 		case responses:
 			switch a["type"] {
+			case "reasoning":
+				n, err := r.responseReasoning(a, p)
+				if err != nil {
+					return err
+				}
+				r.transcript = append(r.transcript, message{"assistant", p, []node{n}})
+				continue
 			case "function_call", "function_call_output":
 				n := node{path: p, callID: str(a["call_id"])}
 				k := "arguments"
@@ -69,13 +83,23 @@ func (r *request) decodeTranscript(m object) error {
 					k = "output"
 					keys = []string{"type", "call_id", "output", "id", "status"}
 				}
+				if r.Target == chat && n.kind == "call" {
+					dropNull(a, "parsed_arguments")
+				}
 				if err := fields(a, p, keys...); err != nil {
 					return err
 				}
-				if _, ok := a[k].(string); !ok {
-					return unsupported(p + "/" + k)
+				if n.kind == "result" && r.Target == chat {
+					if err := r.resultContent(&n, a[k], p+"/"+k); err != nil {
+						return err
+					}
+				} else {
+					value, ok := a[k].(string)
+					if !ok {
+						return unsupported(p + "/" + k)
+					}
+					n.value = value
 				}
-				n.value = str(a[k])
 				if err := r.itemMetadata(a, p); err != nil {
 					return err
 				}
@@ -98,24 +122,31 @@ func (r *request) decodeTranscript(m object) error {
 				return unsupported(p + "/type")
 			}
 		case chat:
-			keys := []string{"role", "content"}
 			if role == "assistant" {
-				keys = append(keys, "tool_calls", "refusal")
-			}
-			if role == "tool" {
-				keys = append(keys, "tool_call_id")
-			}
-			if err := fields(a, p, keys...); err != nil {
-				return err
-			}
-			if role == "tool" {
-				value, ok := body.(string)
-				if !ok {
-					return unsupported(p + "/content")
+				ns, err := r.chatAssistant(a, p)
+				if err != nil {
+					return err
 				}
-				r.transcript = append(r.transcript, message{"user", p, []node{{kind: "result", value: value, callID: str(a["tool_call_id"]), path: p}}})
+				r.transcript = append(r.transcript, message{role, p, ns})
 				continue
 			}
+			if role == "tool" {
+				if err := fields(a, p, "role", "content", "tool_call_id"); err != nil {
+					return err
+				}
+				n := node{kind: "result", callID: str(a["tool_call_id"]), path: p}
+				if err := r.resultContent(&n, body, p+"/content"); err != nil {
+					return err
+				}
+				if r.Target == messages && len(r.transcript) > 0 && r.transcript[len(r.transcript)-1].nodes[0].kind == "result" {
+					last := &r.transcript[len(r.transcript)-1]
+					last.nodes = append(last.nodes, n)
+				} else {
+					r.transcript = append(r.transcript, message{"user", p, []node{n}})
+				}
+				continue
+			}
+			fallthrough
 		case messages:
 			if err := fields(a, p, "role", "content"); err != nil {
 				return err
@@ -135,47 +166,24 @@ func (r *request) decodeTranscript(m object) error {
 		if role != "user" && role != "assistant" && !(openAI(r.Source) && (role == "developer" || role == "system")) {
 			return unsupported(p + "/role")
 		}
-		var ns []node
-		if body != nil && !(body == "" && len(list(a["tool_calls"])) > 0) {
-			var err error
-			ns, err = r.parts(body, p+"/"+partKey, role)
-			if err != nil {
-				return err
-			}
-		}
-		if a["refusal"] != nil {
-			ns = append(ns, node{kind: "refusal", value: str(a["refusal"]), path: p + "/refusal"})
-		}
-		if a["tool_calls"] != nil && list(a["tool_calls"]) == nil {
-			return unsupported(p + "/tool_calls")
-		}
-		for j, v := range list(a["tool_calls"]) {
-			t := obj(v)
-			q := index(p+"/tool_calls", j)
-			if err := fields(t, q, "type", "id", "function"); err != nil {
-				return err
-			}
-			if t["type"] != "function" {
-				return unsupported(q + "/type")
-			}
-			f := obj(t["function"])
-			if err := fields(f, q+"/function", "name", "arguments"); err != nil {
-				return err
-			}
-			args, ok := f["arguments"].(string)
-			if !ok {
-				return unsupported(q + "/function/arguments")
-			}
-			ns = append(ns, node{kind: "call", callID: str(t["id"]), name: str(f["name"]), value: args, path: q})
-		}
-		if len(ns) == 0 {
-			return unsupported(p + "/" + partKey)
+		ns, err := r.parts(body, p+"/"+partKey, role)
+		if err != nil {
+			return err
 		}
 		if r.Source == gemini && a["role"] == "function" {
 			for _, n := range ns {
 				if n.kind != "result" {
 					return unsupported(n.path)
 				}
+			}
+		}
+		if r.Target == chat && role == "assistant" && len(r.transcript) > 0 {
+			last := &r.transcript[len(r.transcript)-1]
+			// The Gemini SDK stores streamed thoughts, text and calls as individual model frames.
+			frames := r.Source == gemini && (ns[0].kind != "reasoning" || last.nodes[len(last.nodes)-1].kind == "reasoning")
+			if last.nodes[0].kind == "reasoning" && (r.Source == responses && len(last.nodes) == 1 || frames) {
+				last.nodes = append(last.nodes, ns...)
+				continue
 			}
 		}
 		r.transcript = append(r.transcript, message{role, p, ns})
@@ -212,8 +220,11 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 	for j, part := range list(v) {
 		a := obj(part)
 		q := index(p, j)
+		if r.Source == gemini && r.Target == chat && a["thought"] == false {
+			delete(a, "thought")
+		}
 		if r.Source == gemini && a["text"] == nil {
-			n, err := geminiFunction(a, q, role)
+			n, err := r.geminiHistoryPart(a, q, role)
 			if err != nil {
 				return nil, err
 			}
@@ -225,6 +236,14 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 		case nil, "text", "input_text", "output_text":
 			if a["type"] == nil && r.Source != gemini {
 				return nil, unsupported(q + "/type")
+			}
+			n.kind = "text"
+			if r.Source == gemini && r.Target == chat && role == "assistant" && a["thought"] == true {
+				n.kind = "reasoning"
+				delete(a, "thought")
+			}
+			if r.Target == chat && r.Source == responses && a["type"] == "output_text" {
+				dropNull(a, "parsed")
 			}
 			if err := fields(a, q, "type", "text", "annotations", "logprobs"); err != nil {
 				return nil, err
@@ -238,34 +257,25 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 			if !ok {
 				return nil, unsupported(q + "/text")
 			}
-			n.kind, n.value = "text", text
-		case "image_url", "input_image":
-			if role != "user" || !openAI(r.Source) || !openAI(r.Target) {
+			n.value = text
+		case "image_url", "input_image", "image", "file", "input_file":
+			media, err := r.mediaPart(a, q, role)
+			if err != nil {
+				return nil, err
+			}
+			n.kind, n.media = "media", media
+		case "thinking":
+			if r.Source != messages || r.Target != chat || role != "assistant" {
 				return nil, unsupported(q)
 			}
-			if r.Source == chat {
-				if err := fields(a, q, "type", "image_url"); err != nil {
-					return nil, err
-				}
-				a = obj(a["image_url"])
-				if err := fields(a, q+"/image_url", "url", "detail"); err != nil {
-					return nil, err
-				}
-				n.value = str(a["url"])
-			} else {
-				if err := fields(a, q, "type", "image_url", "detail"); err != nil {
-					return nil, err
-				}
-				n.value = str(a["image_url"])
+			if err := fields(a, q, "type", "thinking"); err != nil {
+				return nil, err
 			}
-			if n.value == "" {
-				return nil, unsupported(q + "/image_url")
+			text, ok := a["thinking"].(string)
+			if !ok {
+				return nil, unsupported(q + "/thinking")
 			}
-			n.kind = "image"
-			n.detail = str(a["detail"])
-			if n.detail == "" {
-				n.detail = "auto"
-			}
+			n.kind, n.value = "reasoning", text
 		case "tool_use":
 			if r.Source != messages || role != "assistant" || obj(a["input"]) == nil {
 				return nil, unsupported(q)
@@ -287,6 +297,13 @@ func (r *request) parts(v any, p, role string) ([]node, error) {
 			}
 			if a["is_error"] == true {
 				return nil, unsupported(q + "/is_error")
+			}
+			if r.Target == chat {
+				n.kind, n.callID = "result", str(a["tool_use_id"])
+				if err := r.resultContent(&n, a["content"], q+"/content"); err != nil {
+					return nil, err
+				}
+				break
 			}
 			text, ok := a["content"].(string)
 			if !ok {
@@ -366,6 +383,10 @@ func (r *request) encodeTranscript() error {
 			var parts []object
 			for _, n := range m.nodes {
 				switch n.kind {
+				case "reasoning":
+					parts = append(parts, object{"type": "thinking", "thinking": n.value})
+				case "media":
+					parts = append(parts, n.media)
 				case "text":
 					parts = append(parts, object{"type": "text", "text": n.value})
 				case "call":
@@ -375,7 +396,7 @@ func (r *request) encodeTranscript() error {
 					}
 					parts = append(parts, object{"type": "tool_use", "id": n.callID, "name": n.name, "input": a})
 				case "result":
-					parts = append(parts, object{"type": "tool_result", "tool_use_id": n.callID, "content": n.value})
+					parts = append(parts, object{"type": "tool_result", "tool_use_id": n.callID, "content": n.result()})
 				default:
 					return unsupported(n.path)
 				}
@@ -416,16 +437,22 @@ func textParts(ns []node, google bool) []object {
 
 func (r *request) openAIItems(m message) ([]object, error) {
 	var items, parts, calls []object
+	var reasoning strings.Builder
+	hasReasoning := false
 	flush := func() {
-		if len(parts) == 0 && len(calls) == 0 {
+		if len(parts) == 0 && len(calls) == 0 && !hasReasoning {
 			return
 		}
 		a := object{"role": m.role, "content": parts}
 		if r.Target == responses {
 			a["type"] = "message"
 		} else {
-			if len(parts) == 1 && parts[0]["type"] == "text" {
-				a["content"] = parts[0]["text"]
+			a["content"] = chatContent(m.role, parts)
+			if hasReasoning {
+				a["reasoning_content"] = reasoning.String()
+				if len(parts) == 0 && len(calls) == 0 {
+					a["content"] = ""
+				}
 			}
 			if len(calls) > 0 {
 				a["tool_calls"] = calls
@@ -437,6 +464,16 @@ func (r *request) openAIItems(m message) ([]object, error) {
 	}
 	for _, n := range m.nodes {
 		switch n.kind {
+		case "reasoning":
+			if len(calls) > 0 || len(parts) > 0 {
+				return nil, unsupported(n.path)
+			}
+			if r.Target == responses {
+				items = append(items, object{"type": "reasoning", "summary": []object{}, "content": []object{{"type": "reasoning_text", "text": n.value}}})
+			} else {
+				hasReasoning = true
+				reasoning.WriteString(n.value)
+			}
 		case "text":
 			if len(calls) > 0 {
 				return nil, unsupported(n.path)
@@ -449,12 +486,8 @@ func (r *request) openAIItems(m message) ([]object, error) {
 				}
 			}
 			parts = append(parts, object{"type": kind, "text": n.value})
-		case "image":
-			if r.Target == responses {
-				parts = append(parts, object{"type": "input_image", "image_url": n.value, "detail": n.detail})
-			} else {
-				parts = append(parts, object{"type": "image_url", "image_url": object{"url": n.value, "detail": n.detail}})
-			}
+		case "media":
+			parts = append(parts, n.media)
 		case "refusal":
 			parts = append(parts, object{"type": "refusal", "refusal": n.value})
 		case "call":
@@ -467,9 +500,9 @@ func (r *request) openAIItems(m message) ([]object, error) {
 		case "result":
 			flush()
 			if r.Target == responses {
-				items = append(items, object{"type": "function_call_output", "call_id": n.callID, "output": n.value})
+				items = append(items, object{"type": "function_call_output", "call_id": n.callID, "output": n.result()})
 			} else {
-				items = append(items, object{"role": "tool", "tool_call_id": n.callID, "content": n.value})
+				items = append(items, object{"role": "tool", "tool_call_id": n.callID, "content": n.result()})
 			}
 		}
 	}
