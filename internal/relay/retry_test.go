@@ -102,7 +102,8 @@ func TestRetryDispatchMatrix(t *testing.T) {
 			first.stage, first.ev.UpstreamStatusCode = tt.stage, tt.status
 			next := plan.next(t.Context())
 			defer plan.current.releaseAttempt()
-			if next != (tt.stop == "") || (plan.current != first) != next || first.stopReason != tt.stop || plan.retries != tt.spent {
+			switched := plan.current.candidate.ID != first.candidate.ID
+			if next != (tt.stop == "") || switched != next || first.stopReason != tt.stop || plan.retries != tt.spent {
 				t.Fatalf("next=%t channel=%s stop=%q spent=%d", next, plan.current.candidate.ID, first.stopReason, plan.retries)
 			}
 			if (plan.lastResponse == first) != (next && tt.stage == transport.Responded) {
