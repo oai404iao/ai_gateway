@@ -6,7 +6,7 @@
 >
 > 权威来源：[DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)、[思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)、[联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools/)、[OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)。
 
-客户端向 `POST /v1/chat/completions` 发送 `model` 和 `messages`。需要 DeepSeek 联网、签名历史或 Beta 前缀续写时，选用原生 `chat_completion` 路由。只有管理员[显式绑定其他协议](../user/cross-protocol-and-scripts.md#chat-与其他协议互转)时，网关才转换请求和响应。
+客户端向 `POST /v1/chat/completions` 发送 `model` 和 `messages`。需要 DeepSeek 联网、回填网页签名或使用 Beta 前缀续写时，选用原生 `chat_completion` 路由。只有管理员[显式绑定其他协议](../user/cross-protocol-and-scripts.md#chat-与其他协议互转)时，网关才转换请求和响应。
 
 ## 最小请求
 
@@ -23,7 +23,7 @@ curl "$GATEWAY_BASE_URL/v1/chat/completions" \
 
 ## DeepSeek 原生请求
 
-将上例的 `-d` 内容替换为以下请求体，选择接入 `deepseek-flash` 的客户端模型。示例沿用 `model`、`messages`、`tools`、`thinking`、`reasoning_effort`、`stream` 和 `stream_options`。顶层白名单新增 `safety_check`、`title` 和 `user_id`。联网工具类型和 `latest_reminder` 写在已有数组内。
+将上例的 `-d` 内容替换为以下请求体，选择接入 `deepseek-flash` 的客户端模型。`safety_check`、`title` 和 `user_id` 放在顶层。联网工具类型和 `latest_reminder` 写在已有数组内。
 
 ```json
 {
@@ -60,6 +60,8 @@ curl "$GATEWAY_BASE_URL/v1/chat/completions" \
 按 `delta.tool_calls[].index` 保留各调用的 `id` 和函数名，拼接 `function.arguments` 字符串。收到 `finish_reason:"tool_calls"` 后，校验完整参数再执行。把原 `assistant` 消息追加到历史，紧接着为每个调用追加一条 `role:"tool"` 结果，用 `tool_call_id` 匹配调用 `id`。并行调用要回填齐全，中间不要插入其他消息。
 
 DeepSeek 思考模式下，请求带有 `tools` 时要回传所有历史 `assistant` 的 `reasoning_content`，包括没有调用工具的轮次。漏传可能返回 `400`。未带 `tools` 时可省略。不要把思考拼入正文。需要用 `tool_choice` 强制调用客户端函数时，先关闭思考。
+
+与普通 Messages、Responses 互转时，`reasoning_content` 对应 `thinking` 块和 `reasoning` 项中的 `reasoning_text`。Messages 思考块的签名不写入 Chat。详见[历史转换与损失](../user/cross-protocol-and-scripts.md#哪些历史可以转换)。
 
 下例沿用首轮的模型、工具声明、输出上限和用户问题，只在 `messages` 末尾新增 `assistant` 与 `tool`。实际使用时换成首轮返回的消息和对应的执行结果。
 

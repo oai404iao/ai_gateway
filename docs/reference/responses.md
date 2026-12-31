@@ -2,11 +2,12 @@
 
 > 类型：外部参考与网关兼容边界。
 >
-> 最近核对：2026-08-04。
+> 最近核对：DeepSeek 2026-12-31，OpenAI 2026-08-04。
 >
 > 权威来源：[Create a model response](https://developers.openai.com/api/reference/resources/responses/methods/create)、
 > [Streaming API responses](https://developers.openai.com/api/docs/guides/streaming-responses)、
-> [WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)。
+> [WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)、
+> [DeepSeek Responses API](https://api-docs.deepseek.com/zh-cn/api/create-response/)、[DeepSeek Responses 指南](https://api-docs.deepseek.com/zh-cn/guides/responses_api/)。
 
 ## 选择传输
 
@@ -41,22 +42,29 @@ Responses 以 `model`、`input` 为核心，instructions、tools 和结构化输
 非流式返回 Response 对象；SSE 返回有类型的事件，不能把每个 `data:` 当文本 delta。
 核对时成功流通常包含 `response.completed`，失败可能包含 `response.failed`。
 
-官方 WebSocket 模式发送 `response.create` 并接收 Responses 事件对象，一次只能有一个
+OpenAI WebSocket 模式发送 `response.create` 并接收 Responses 事件对象，一次只能有一个
 Response 在途。`previous_response_id` 的增量缓存属于具体连接，断线后不可假定仍存在；
 核对时官方连接最长 60 分钟。其他上游须单独确认这些约束。
+
+### DeepSeek 多轮对话
+
+DeepSeek 的 [HTTP Responses 接入](../user/cross-protocol-and-scripts.md#接入-deepseek-并回填历史)是无状态的。`input` 和 `instructions` 至少提供一个。多轮对话用数组保存 `input`，每轮依次追加 `output` 中的所有项，再追加函数结果或新问题。不要用 `previous_response_id` 代替历史。
+
+- 明文思考在 `reasoning` 项的 `content` 数组中，块类型为 `reasoning_text`。保留整项，不能只回传 `output_text`。联网时还要原样保留 `web_search_call` 及其 `signature`。
+- SSE 分别用 `response.reasoning_text.delta` 和 `response.output_text.delta` 传递思考与正文。读到 `response.completed`、`response.incomplete` 或 `response.failed` 后检查终态和 `response.usage`。若生成了会话标题，从终态事件的 `response.title` 读取。不要等待 `[DONE]`。
 
 ## ai-gateway 行为
 
 ### HTTP 与事件
 
 - HTTP 请求与 WS `response.create` 分别检查顶层白名单；未知字段在入口静默删除，允许字段内部由上游或供应商解释。`response.interrupt` 控制帧不接受额外字段。
-- 不在 `input` 与 Chat `messages` 之间转换。模型别名只改顶层 `model`；无任何 body
-  修改时保留原始字节。
+- 默认按原生协议转发。模型别名只改顶层 `model`，请求体无改动时保留原始字节。
+- [显式跨协议路由](../user/cross-protocol-and-scripts.md#显式跨协议路由)可在 HTTP Responses 与 Chat、Messages 或 Gemini 之间双向转换请求和 JSON、SSE 响应。例如，转入 Chat 时，`input` 转为 `messages`，明文思考写入 `assistant.reasoning_content`。指定非空 `previous_response_id` 时只走原生 Responses。`responses-ws` 不参与跨协议转换。
 - HTTP `Content-Encoding: zstd` 在大小限制内解码后才检查策略；其他 JSON 操作不因此获得 zstd 入口。
 - Responses HTTP 操作能力可显式选择出站 zstd：只编码适配后的最终 HTTP Responses JSON，
   不用于 WS、search 或 Images。
-- JSON/SSE 默认逐块转发；若响应包含 `usage.attribution`（或事件中的 `response.usage.attribution`），网关会在发往下游前仅剔除该字段，未出现时保持零改写快路径。Responses SSE 规则按事件类型选择；WS 可使用相同事件选择器和
-  JSON patch，但没有 SSE 文本 envelope。显式响应适配仍限定同格式。
+- 原生 JSON/SSE 默认逐块转发；若响应包含 `usage.attribution`（或事件中的 `response.usage.attribution`），网关会在发往下游前仅剔除该字段，未出现时保持零改写快路径。Responses SSE 规则按事件类型选择；WS 可使用相同事件选择器和
+  JSON patch，但没有 SSE 文本 envelope。
 - 内置 Responses usage 支持 `input_tokens`、`output_tokens`、缓存命中/写入和 reasoning
   细分；供应商解析见[usage 规范化](../development/usage-normalization.md)。
 - `response.completed` / `response.failed` 可在 EOF 前确定日志终态。2xx SSE 在没有终态时结束，仍按上游响应体错误记日志，不向流中补写成功或失败事件。

@@ -4,11 +4,29 @@
 
 你可以在模型规则中把客户端请求显式路由到不同协议的上游能力，用 QuickJS 脚本改写请求与响应，并为 Codex OAuth 的 `responses` 能力开启增量续接。
 
+## 接入 DeepSeek 并回填历史
+
+使用 `general` 时，按目标操作分别建接入。在「上游接入」和[凭证的允许范围](upstream-credentials.md#限定允许的目标地址)中填写相同的 Base URL。客户端仍请求网关的 `/v1` 路径。
+
+| 原生路由 | 客户端入口 | 上游 Base URL | 网关发送到 |
+| --- | --- | --- | --- |
+| `anthropic_messages` | `POST /v1/messages` | `https://api.deepseek.com/anthropic` | `/anthropic/v1/messages` |
+| `responses` | `POST /v1/responses` | `https://api.deepseek.com/responses` | `/responses` |
+
+HTTP Responses 把以 `/responses` 结尾的地址当作完整端点。只填 `https://api.deepseek.com` 会按默认规则请求 `/v1/responses`。完整端点规则不适用于 WebSocket 和模型发现。
+
+两种接口每轮都要发送完整历史。保留工具声明，按客户端协议回填。下面用 Python SDK 的 `reply` 表示完整回复。
+
+- [Messages](https://api-docs.deepseek.com/zh-cn/guides/anthropic_api/)：流式调用先取 `reply = stream.get_final_message()`。用 `messages.append({"role": "assistant", "content": reply.content})` 保留思考、签名、正文和工具调用。把同轮客户端函数的 `tool_result` 放在紧接着的一条 `user` 消息中，`tool_use_id` 填对应的 `tool_use.id`。
+- [Responses](../reference/responses.md#deepseek-多轮对话)：流式调用先取 `reply = stream.get_final_response()`。用 `history.extend(reply.output)` 追加全部输出项。为每个 `function_call` 追加一条 `function_call_output`，用 `call_id` 配对，不用条目 `id`。下一轮传 `input=history`。
+
+直接读取 Messages SSE 时，把 `signature_delta` 中的 `signature` 写回对应的思考块，读到 `message_stop` 再回填。不要用空串替换上游返回的签名。
+
 ## 显式跨协议路由
 
 网关只在模型操作规则中显式绑定目标能力时执行跨协议转换。默认路由仍要求源操作与目标操作一致。
 
-在 Console 的 **Model configuration**（`/admin/routing/operation-rules`）中，为模型规则的候选绑定目标 `capability_id` 和 `upstream_model`。候选的 `target_operation` 取自所选能力的操作类型。当前 `internal/urp` 支持在以下四类生成操作之间互转：
+在 Console 的 **Model configuration**（`/admin/routing/operation-rules`）中，为模型规则的候选绑定目标 `capability_id` 和 `upstream_model`。候选的 `target_operation` 取自所选能力的操作类型。网关支持以下四类生成操作互转：
 
 - `chat_completion`
 - `responses`
@@ -26,26 +44,38 @@
 | 协议 | 思考控制 | 与 `reasoning_content` 对应的明文 | 输出上限 |
 | --- | --- | --- | --- |
 | 普通 Responses | `reasoning.effort`，`none` 关闭 | `reasoning` 项的 `content[]` 中的 `reasoning_text` | `max_output_tokens` |
-| Messages | 开启用 `thinking.type: adaptive` 和 `output_config.effort`，关闭用 `disabled` | `thinking` 块 | `max_tokens`，必填 |
+| Messages | 开启用 `thinking.type: adaptive` 和 `output_config.effort`，关闭用 `disabled` | `thinking` 块 | `max_tokens` |
 | Gemini | `thinkingConfig.thinkingLevel`，关闭用 `thinkingConfig.thinkingBudget: 0` | `thought:true` 的文本块 | `maxOutputTokens` |
 
-Chat 接受 `max_tokens` 或 `max_completion_tokens`，转换时只填一个。转入 Chat 时，输出上限写入 `max_tokens`。QuickJS `request` 通过 `max_output_tokens` 读写上限，已有非空别名时沿用。`wire` 可以同值改名，不能删除、改值或同时写两个上限。脚本可以调节已开启的思考强度，不能在转换后反转开关。
+Chat 的 `max_tokens` 与 `max_completion_tokens` 二选一。转入 Chat 时写入 `max_tokens`，转入其他普通上游时按表映射。省略上限时网关不补值。直接调用 DeepSeek Messages HTTP 接口可以省略 `max_tokens`，用 Anthropic SDK 时仍需填写。
+
+Messages 转 Chat 时保留思考开关。转普通 Responses 时，`thinking.type` 为 `enabled` 或 `adaptive` 表示开启，强度缺省或为 `none` 时用 `high`。`disabled` 则覆盖 `output_config.effort`。`thinking.budget_tokens` 无法等价转换时，预览的 `losses` 会列出该字段。DeepSeek Messages 本身忽略这项预算。
+
+QuickJS `request` 通过 `max_output_tokens` 读写上限，已有非空别名时沿用。`wire` 可以同值改名，不能删除、改值或同时写两个上限。脚本可以调节已开启的思考强度，不能在转换后反转开关。
 
 跨协议只支持单个候选输出。Chat 的 `response_format.type: json_object` 对应 Responses 的 `text.format.type: json_object` 和 Gemini 的 `responseMimeType: application/json`，不能转到 Messages。OpenAI 的 `json_schema` 可在 Chat 和 Responses 间转换，使用前仍需确认目标模型支持。
 
 Gemini 的 `thinkingConfig`、`maxOutputTokens` 和 `responseMimeType` 都写在 `generationConfig` 下。Chat 开启 `max` 档思考时，网关跳过 Gemini 候选，不自动降档。
 
-转换 JSON、SSE 和历史时，网关把明文思考、正文、客户端函数调用分开处理。回填并行调用时，Responses 用 `call_id` 而非条目 `id`；Messages 把同轮 `tool_result` 放在紧随其后的一条 `user` 消息中。示例见 [Chat 函数回填](../reference/chat-completions.md#客户端函数)。
+普通 Chat、Messages 和 HTTP Responses 互转时，网关保留 `safety_check`、`title` 设置和上游返回的会话标题。上游不支持这些扩展时可能报错。指定 `safety_check.level: high` 或 `title.enabled: true` 时，网关会跳过 Gemini 和 Codex 转换候选。
 
 Chat 上游在 HTTP `200` 中返回 `aborted`、`insufficient_system_resource` 或顶层 `error` 时，Responses 客户端收到 `status:"failed"` 或 `response.failed` 事件，Messages 和 Gemini 客户端收到错误。反向转换时，Responses 生成失败会转为 Chat `error`，保留已知用量，不补成功的 `[DONE]`。
 
+### 哪些历史可以转换
+
+网关在 JSON、SSE 和回填历史中分别转换明文思考、正文和[客户端函数调用](../reference/chat-completions.md#客户端函数)。无需手动删除 SDK 回填的 `citations:null`、`parsed:null` 或 `parsed_arguments:null`。
+
+- Messages 的 `assistant` 思考块中，`signature` 可缺省、为 `null` 或空串。转出时保留 `thinking` 原文。跨协议不转发非空签名，预览的 `losses` 会列出路径，如 `/messages/1/content/0/signature`。转换生成的 Messages 回复用 `"signature":""` 占位，不代表上游签名。
+- Responses 的 `reasoning` 项同时含明文和摘要时，网关使用 `reasoning_text`，在 `losses` 中标出非空摘要。
+
 用户输入和工具结果可带图片。Chat 的 `image_url` 和内联图片 `file_data` 可转为 Responses `input_image`、Messages `image` 或 Gemini `inlineData` / `fileData`。指定非 `auto` 的 `detail` 或在 `system` 中放图时，只有 Responses 候选能保留。工具结果转到 Gemini 时，文字须在图片之前。网关不根据 `file_id` 猜测文件类型，也不会代为上传。
 
-以下请求应保留原生候选，避免所有候选都因 `unsupported_conversion` 被跳过：
+需要保留原签名或摘要时，选原生路由。以下请求也要保留原生候选：
 
-- Chat、Responses HTTP 或 Messages 请求指定了 `safety_check` 或 `title`，或 Chat 请求指定了 `user_id`。这些字段为 `null` 时按未指定处理。
-- Chat 请求含 `latest_reminder`、`prefix`、文件 ID 或联网工具，或历史 `assistant` 带 `server_tool_calls` 或非空 `annotations`。网关不会把服务端工具改成客户端函数或另一家的搜索服务。
-- 转入 Chat 的历史含非空思考摘要、密文或签名，或请求指定了 Chat 无法表达的思考预算。网关不从摘要还原原文，也不生成签名。
+- 请求使用服务端联网工具、网页签名、延迟加载的工具或文件 ID。网页签名携带上下文，不能当作空占位。
+- Messages 工具结果带 `is_error:true`，或历史含 `redacted_thinking`。
+- Responses 的 `reasoning` 项只有摘要或带非空 `encrypted_content`，或请求依赖 `previous_response_id`。网关不会从摘要或密文构造明文。
+- Chat 请求含非空 `user_id`、`latest_reminder` 或 `prefix`，或历史 `assistant` 带 `server_tool_calls` 或非空 `annotations`。
 
 转入 Chat 时，网关把 Responses 的 `user` 和 Messages 的 `metadata.user_id` 当作归因信息，不转发，也不映射为 Chat 的 `user_id`。预览的 `losses` 会标出 `/user` 或 `/metadata`。这些字段不能保证跨供应商的用户隔离。
 
@@ -53,7 +83,7 @@ Chat 上游在 HTTP `200` 中返回 `aborted`、`insufficient_system_resource` �
 
 转入 Codex Responses 的请求必须开启流式输出。来源为 Messages 时，网关剔除 `max_tokens`，预览的 `losses` 会列出 `/max_tokens`。字段缺省、为 `null` 或被 `request` 脚本删除时也能转换。网关不会因该字段拒绝请求、改选其他候选或阻止增量续接。
 
-Messages 转普通 Responses 仍需提供 `max_tokens`，网关将其映射为 `max_output_tokens`。Chat 带 `max_tokens`、`max_completion_tokens` 或 `reasoning_content` 历史时不能转到 Codex。Messages 中的思考与签名历史、`is_error: true` 的工具结果以及 `temperature`、`top_p` 也不能转到 Codex。
+Chat 带 `max_tokens`、`max_completion_tokens` 或 `reasoning_content` 历史时不能转到 Codex。Messages 中的思考块、`temperature` 和 `top_p` 也不能转到 Codex。
 
 ### Gemini 函数调用与回填
 
@@ -181,6 +211,6 @@ transform({
 
 历史失配只影响本次发送。全量 WebSocket 请求正常完成后，若网关能核对上游输出与实际交付内容，仍可为下一轮保留新的续接点。
 
-Chat 转 Codex 时，如果上游 Responses 返回 `reasoning` 项，网关即使向客户端交付了明文思考，也不为本轮响应保留续接点。
+跨协议转入 Codex 时，如果上游返回 `reasoning` 项，网关即使向客户端交付了明文思考，也不为本轮响应保留续接点。下一轮只要符合 [Codex 的转换限制](#messages-转-codex-responses)，仍可全量发送。
 
 如果 `replace` 或 `text` 改写了交付正文，或 `text` 抛出异常、返回非字符串导致网关回退到原文，本轮响应不留续接点。这不会改变已经发出的请求。

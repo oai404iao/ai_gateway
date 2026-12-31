@@ -4,7 +4,8 @@
 >
 > 最近核对：Chat Completions、Responses HTTP 和 Messages 的 DeepSeek 扩展 2026-12-31，其他字段 2026-11-20。
 >
-> 权威来源：[DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)、[DeepSeek 三种协议示例](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/)、[openai-node 请求类型](https://github.com/openai/openai-node/tree/854892a0580980449ce1ed04aa5e3831d3330383)、[Codex 请求构造](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/core/src/client.rs)、[百炼深度思考](https://help.aliyun.com/zh/model-studio/deep-thinking)。
+> 权威来源：[DeepSeek Chat Completions](https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/)、[DeepSeek Messages](https://api-docs.deepseek.com/zh-cn/api/create-message/)、[DeepSeek Responses](https://api-docs.deepseek.com/zh-cn/api/create-response/)、
+> [openai-node 请求类型](https://github.com/openai/openai-node/tree/854892a0580980449ce1ed04aa5e3831d3330383)、[Codex 请求构造](https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/codex-rs/core/src/client.rs)、[百炼深度思考](https://help.aliyun.com/zh/model-studio/deep-thinking)。
 
 要判断某个字段是否会到达上游，先在[机器契约](request-allowlists.json)查 `client_headers` 或操作的 `client_body`，再看模型 `service_tiers` 校验、管理员变换和所选供应商。`allow` 表示网关接收这个字段，其嵌套结构和模型支持范围仍取决于供应商或上游。
 
@@ -30,7 +31,9 @@
 | `reject` | 直接返回 `400 request_body_field_unsupported`。 |
 | 未列出 | 删除后继续。WebSocket 的字段表只适用于 create；`response.interrupt` 另有严格帧格式。 |
 
-[Chat Completions](chat-completions.md)、Responses HTTP 和 Messages 入口都保留顶层 `safety_check` 和 `title`。原生路由仍受供应商出站策略约束。无法保留这些设置的[跨协议候选](../user/cross-protocol-and-scripts.md#chat-与其他协议互转)会被跳过。
+[Chat Completions](chat-completions.md)、[Responses HTTP](responses.md) 和 Messages 入口都保留顶层 `safety_check` 和 `title`。这三种普通 HTTP 操作[互转](../user/cross-protocol-and-scripts.md#chat-与其他协议互转)时也保留这两个设置。`stream:null` 按非流式处理。原生路由仍受供应商出站策略约束。
+
+Responses WS 的 `response.create` 不保留 `safety_check` 和 `title`。`max_tool_calls` 只在 WS 白名单中，HTTP 入口会删除它。
 
 Chat 还允许顶层 `user_id`，它与 `user` 不互相替换。`reasoning_content`、`server_tool_calls` 和 `prefix` 属于 `messages` 中的 `assistant` 消息，写到顶层会被删除。
 
