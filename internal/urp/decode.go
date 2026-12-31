@@ -313,6 +313,15 @@ func (s *Stream) anthropicBlock(i int, b object) error {
 	}
 }
 
+// Gemini gives no part indices across frames. Only adjacent text of the same kind continues a block.
+func (s *Stream) geminiSlot(kind string) slot {
+	i := len(s.blocks)
+	if kind != "call" && i > 0 && s.blocks[i-1].kind == kind {
+		i--
+	}
+	return slot{i, 0}
+}
+
 func (s *Stream) geminiEvent(a object) error {
 	usage := obj(a["usageMetadata"])
 	if usage == nil {
@@ -352,13 +361,13 @@ func (s *Stream) geminiEvent(a object) error {
 			if n.callID == "" {
 				n.callID = "call_" + uuid.NewString()
 			}
-			if err := s.add(slot{s.calls, 1}, "call", n.callID, n.name, n.value, true); err != nil {
+			if err := s.add(s.geminiSlot("call"), "call", n.callID, n.name, n.value, true); err != nil {
 				return err
 			}
 			continue
 		}
 		if p["thought"] == true {
-			if err := s.reasoning(slot{s.calls, 2}, p["text"], false); err != nil {
+			if err := s.reasoning(s.geminiSlot("reasoning"), p["text"], false); err != nil {
 				return err
 			}
 			continue
@@ -370,7 +379,7 @@ func (s *Stream) geminiEvent(a object) error {
 		if s.calls > 0 && s.Source == chat && text != "" {
 			return unsupported(index("/candidates/0/content/parts", i))
 		}
-		if err := s.add(slot{s.calls, 0}, "text", "", "", text, false); err != nil {
+		if err := s.add(s.geminiSlot("text"), "text", "", "", text, false); err != nil {
 			return err
 		}
 	}

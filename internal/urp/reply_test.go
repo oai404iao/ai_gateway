@@ -58,14 +58,41 @@ func TestMessagesThinkingToResponses(t *testing.T) {
 	stop := push(t, s, `{"type":"content_block_stop","index":1}`)
 	equal(t, stop[0].Name, "response.reasoning_text.done")
 	equal(t, decode(t, stop[0].Data)["text"], "why")
-	push(t, s, `{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":7,"output_tokens_details":{"thinking_tokens":4}}}`)
+	push(t, s, `{"type":"message_delta","usage":{"output_tokens":6,"output_tokens_details":{"thinking_tokens":4,"safety_tokens":0}}}`)
+	push(t, s, `{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":7,"output_tokens_details":{"safety_tokens":1}}}`)
 	end := push(t, s, `{"type":"message_stop"}`)
 	equal(t, len(end), 1)
 	equal(t, end[0].Name, "response.incomplete")
 	r := obj(decode(t, end[0].Data)["response"])
 	equal(t, obj(r["incomplete_details"])["reason"], "max_output_tokens")
 	equal(t, obj(list(r["output"])[0])["content"], []any{object{"type": "reasoning_text", "text": "why"}})
-	equal(t, r["usage"], decode(t, []byte(`{"input_tokens":5,"input_tokens_details":{"cached_tokens":2},"output_tokens":7,"output_tokens_details":{"reasoning_tokens":4},"total_tokens":12}`)))
+	equal(t, r["usage"], decode(t, []byte(`{"input_tokens":5,"input_tokens_details":{"cached_tokens":2},"output_tokens":7,"output_tokens_details":{"reasoning_tokens":4,"safety_tokens":1},"total_tokens":12}`)))
+}
+
+func TestGeminiAlternatingTextToMessages(t *testing.T) {
+	out, err := ConvertResponse(Options{Source: messages, Target: gemini}, []byte(`{"candidates":[{"content":{"parts":[{"text":"A"},{"thought":true,"text":"pl"},{"thought":true,"text":"an"},{"text":"B"}]},"finishReason":"STOP"}]}`))
+	check(t, err)
+	equal(t, decode(t, out)["content"], []any{
+		object{"type": "text", "text": "A"},
+		object{"type": "thinking", "thinking": "plan", "signature": ""},
+		object{"type": "text", "text": "B"},
+	})
+}
+
+func TestGeminiAlternatingTextToMessagesStream(t *testing.T) {
+	s := NewStream(Options{Source: messages, Target: gemini})
+	first := push(t, s, `{"candidates":[{"content":{"parts":[{"text":"A"}]}}]}`)
+	equal(t, decode(t, first[2].Data)["delta"], object{"type": "text_delta", "text": "A"})
+	thought := push(t, s, `{"candidates":[{"content":{"parts":[{"thought":true,"text":"plan"}]}}]}`)
+	equal(t, decode(t, thought[2].Data)["delta"], object{"type": "thinking_delta", "thinking": "plan"})
+	last := push(t, s, `{"candidates":[{"content":{"parts":[{"text":"B"},{"functionCall":{"id":"c","name":"find","args":{}}}]},"finishReason":"STOP"}]}`)
+	equal(t, decode(t, last[2].Data)["delta"], object{"type": "text_delta", "text": "B"})
+	end, err := s.Finish()
+	check(t, err)
+	equal(t, len(end), 5)
+	equal(t, decode(t, end[0].Data)["content_block"], object{"type": "tool_use", "id": "c", "name": "find", "input": object{}})
+	equal(t, obj(decode(t, end[3].Data)["delta"])["stop_reason"], "tool_use")
+	equal(t, end[4].Name, "message_stop")
 }
 
 func TestResponsesThinkingToGemini(t *testing.T) {

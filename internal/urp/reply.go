@@ -15,9 +15,16 @@ func (s *Stream) readUsage(a object) {
 		s.usage = a
 		return
 	}
-	// Messages reports cumulative counters, sometimes only output_tokens.
+	// Messages may omit unchanged counters, including individual usage details.
 	for key, value := range a {
-		if value != nil {
+		prev, next := obj(s.usage[key]), obj(value)
+		if (key == "output_tokens_details" || key == "server_tool_use") && prev != nil && next != nil {
+			for k, v := range next {
+				if v != nil {
+					prev[k] = v
+				}
+			}
+		} else if value != nil {
 			s.usage[key] = value
 		}
 	}
