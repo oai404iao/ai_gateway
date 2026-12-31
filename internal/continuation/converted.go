@@ -13,7 +13,7 @@ type convertedStream struct {
 	expectedText  Digest
 	expectedCalls []toolEcho
 	text          fragment
-	calls         map[int]*toolDelta
+	calls         []toolDelta
 	finish        string
 	ended         bool
 }
@@ -21,6 +21,16 @@ type convertedStream struct {
 type toolDelta struct {
 	id, name Digest
 	args     fragment
+}
+
+func (r *Recorder) startCall(id, name any) *fragment {
+	var call toolDelta
+	if id == nil || name == nil || !r.reserve(512) || !bind(&call.id, id) || !bind(&call.name, name) {
+		return nil
+	}
+	c := &r.converted
+	c.calls = append(c.calls, call)
+	return &c.calls[len(c.calls)-1].args
 }
 
 func only(m object, keys ...string) bool {
@@ -32,7 +42,6 @@ func only(m object, keys ...string) bool {
 	return true
 }
 
-// Match URP's re-encoding of object-valued arguments without rounding numbers.
 func objectArguments(args object) (string, bool) {
 	if args == nil {
 		return "", false
@@ -41,8 +50,6 @@ func objectArguments(args object) (string, bool) {
 	return string(b), err == nil
 }
 
-// Prove one assistant text followed by ordered function calls. Derive
-// the exact Responses input URP will encode, not just a hash of visible text.
 func (r *Recorder) projectConverted(list []any) Reason {
 	d := initial
 	for i, v := range list {
@@ -135,28 +142,19 @@ func (r *Recorder) consumeChat(data []byte) bool {
 		call, _ := v.(object)
 		fn, _ := call["function"].(object)
 		idx := index(call, "index")
-		if idx < 0 || !only(call, "index", "type", "id", "function") || !only(fn, "name", "arguments") {
+		if idx < 0 || idx > len(c.calls) || !only(call, "index", "type", "id", "function") || !only(fn, "name", "arguments") {
 			return false
 		}
-		t := c.calls[idx]
-		if t == nil {
-			if idx != len(c.calls) || !r.reserve(512) || call["type"] != "function" || call["id"] == nil || fn["name"] == nil {
+		if idx == len(c.calls) {
+			if call["type"] != "function" || r.startCall(call["id"], fn["name"]) == nil {
 				return false
 			}
-			if c.calls == nil {
-				c.calls = map[int]*toolDelta{}
-			}
-			t = &toolDelta{}
-			c.calls[idx] = t
 		} else if call["id"] != nil || fn["name"] != nil || call["type"] != nil && call["type"] != "function" {
-			return false
-		}
-		if !bind(&t.id, call["id"]) || !bind(&t.name, fn["name"]) {
 			return false
 		}
 		if fn["arguments"] != nil {
 			s, ok := fn["arguments"].(string)
-			if !ok || !t.args.append(s) {
+			if !ok || !c.calls[idx].args.append(s) {
 				return false
 			}
 		}
@@ -174,8 +172,8 @@ func (c *convertedStream) matches(profile Profile) bool {
 		return false
 	}
 	for idx, want := range c.expectedCalls {
-		call := c.calls[idx]
-		if call == nil || call.args.delta == nil || call.id != want.id || call.name != want.name || Digest(call.args.delta.Sum(nil)) != want.args {
+		call := &c.calls[idx]
+		if call.args.delta == nil || call.id != want.id || call.name != want.name || Digest(call.args.delta.Sum(nil)) != want.args {
 			return false
 		}
 	}

@@ -34,19 +34,15 @@ func (r *Recorder) consumeGemini(data []byte) bool {
 			continue
 		}
 		fn, _ := part["functionCall"].(object)
-		if !only(part, "functionCall") || !only(fn, "id", "name", "args") || !r.reserve(512) {
+		if !only(part, "functionCall") || !only(fn, "id", "name", "args") {
 			return false
 		}
 		args, _ := fn["args"].(object)
 		encoded, ok := objectArguments(args)
-		call := &toolDelta{}
-		if !ok || !bind(&call.id, fn["id"]) || !bind(&call.name, fn["name"]) || !call.args.append(encoded) {
+		delta := r.startCall(fn["id"], fn["name"])
+		if !ok || delta == nil || !delta.append(encoded) {
 			return false
 		}
-		if c.calls == nil {
-			c.calls = map[int]*toolDelta{}
-		}
-		c.calls[len(c.calls)] = call
 	}
 	return true
 }

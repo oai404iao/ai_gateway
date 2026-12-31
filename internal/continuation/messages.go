@@ -45,16 +45,11 @@ func (r *Recorder) consumeMessages(data []byte) bool {
 			return s.next == 0 && ok && only(b, "type", "text") && s.block.append(v)
 		case "tool_use":
 			input, ok := b["input"].(object)
-			if !ok || len(input) != 0 || !only(b, "type", "id", "name", "input") || !r.reserve(512) {
+			if !ok || len(input) != 0 || !only(b, "type", "id", "name", "input") {
 				return false
 			}
-			if c.calls == nil {
-				c.calls = map[int]*toolDelta{}
-			}
-			call := &toolDelta{}
-			c.calls[len(c.calls)] = call
-			s.block = &call.args
-			return bind(&call.id, b["id"]) && bind(&call.name, b["name"])
+			s.block = r.startCall(b["id"], b["name"])
+			return s.block != nil
 		}
 	case "content_block_delta":
 		if s.block == nil || !only(m, "type", "index", "delta") {
