@@ -20,6 +20,10 @@ func (s *Stream) responsesEvent(kind string, a object) error {
 		return s.responseItem(k.item, obj(a["item"]))
 	case "response.content_part.added", "response.content_part.done":
 		return s.responsePart(k, obj(a["part"]))
+	case "response.reasoning_text.delta":
+		return s.reasoning(k, a["delta"], false)
+	case "response.reasoning_text.done":
+		return s.reasoning(k, a["text"], true)
 	case "response.output_text.delta", "response.refusal.delta", "response.function_call_arguments.delta":
 		typ := "text"
 		if kind == "response.refusal.delta" {
@@ -40,7 +44,7 @@ func (s *Stream) responsesEvent(kind string, a object) error {
 		return s.add(k, "call", str(a["call_id"]), str(a["name"]), str(a["arguments"]), true)
 	case "response.failed", "response.cancelled", "response.canceled":
 		if r["error"] == nil {
-			r = object{"code": kind, "message": kind}
+			r = object{"code": kind, "message": kind, "usage": r["usage"]}
 		}
 		s.fail(r)
 	case "response.completed", "response.incomplete":
@@ -61,7 +65,7 @@ func (s *Stream) responsesEvent(kind string, a object) error {
 			s.unsafe = true
 		}
 		s.start(r)
-		s.usage.read(responses, obj(r["usage"]))
+		s.readUsage(obj(r["usage"]))
 		for i, v := range list(r["output"]) {
 			if err := s.responseItem(i, obj(v)); err != nil {
 				return err
@@ -70,7 +74,7 @@ func (s *Stream) responsesEvent(kind string, a object) error {
 		if kind == "response.incomplete" || r["status"] == "incomplete" {
 			reason := str(obj(r["incomplete_details"])["reason"])
 			if reason != "content_filter" && reason != "max_output_tokens" {
-				s.fail(object{"code": "incomplete", "message": cmp.Or(reason, "response incomplete")})
+				s.fail(object{"code": "incomplete", "message": cmp.Or(reason, "response incomplete"), "usage": r["usage"]})
 				return nil
 			}
 			if err := s.stop(reason); err != nil {
@@ -115,6 +119,18 @@ func (s *Stream) responseItem(i int, a object) error {
 		return s.add(slot{i, 0}, "call", str(a["call_id"]), str(a["name"]), str(a["arguments"]), true)
 	case "reasoning":
 		s.unsafe = true
+		if s.Source != chat {
+			return nil
+		}
+		for j, v := range list(a["content"]) {
+			p := obj(v)
+			if p["type"] != "reasoning_text" {
+				continue
+			}
+			if err := s.reasoning(slot{i, j}, p["text"], true); err != nil {
+				return err
+			}
+		}
 	default:
 		return unsupported(index("/output", i) + "/type")
 	}
@@ -126,6 +142,11 @@ func (s *Stream) responsePart(k slot, a object) error {
 		s.unsafe = true
 	}
 	switch a["type"] {
+	case "reasoning_text":
+		if s.Source != chat {
+			return unsupported("/content/type")
+		}
+		return s.reasoning(k, a["text"], true)
 	case "output_text":
 		v, ok := a["text"].(string)
 		if !ok {
@@ -139,8 +160,20 @@ func (s *Stream) responsePart(k slot, a object) error {
 	}
 }
 
+func (s *Stream) reasoning(k slot, value any, full bool) error {
+	s.unsafe = true
+	if s.Source != chat || value == nil {
+		return nil
+	}
+	text, ok := value.(string)
+	if !ok {
+		return unsupported("/reasoning/text")
+	}
+	return s.add(k, "reasoning", "", "", text, full)
+}
+
 func (s *Stream) chatEvent(a object) error {
-	s.usage.read(chat, obj(a["usage"]))
+	s.readUsage(obj(a["usage"]))
 	s.start(a)
 	choices := list(a["choices"])
 	if len(choices) == 0 && a["usage"] != nil {
@@ -150,6 +183,9 @@ func (s *Stream) chatEvent(a object) error {
 		return unsupported("/choices")
 	}
 	c := obj(choices[0])
+	if c["server_tool_event"] != nil {
+		return unsupported("/choices/0/server_tool_event")
+	}
 	d := obj(c["delta"])
 	if s.snapshot {
 		d = obj(c["message"])
@@ -161,20 +197,22 @@ func (s *Stream) chatEvent(a object) error {
 		if err := fields(d, "/choices/0/delta", "role", "content", "tool_calls", "refusal", "annotations", "reasoning_content"); err != nil {
 			return err
 		}
-		if d["reasoning_content"] != nil || len(list(d["annotations"])) > 0 {
+		if len(list(d["annotations"])) > 0 {
 			s.unsafe = true
 		}
-		for i, k := range []string{"content", "refusal"} {
-			if d[k] != nil {
-				v, ok := d[k].(string)
-				if !ok {
-					return unsupported("/choices/0/" + k)
-				}
-				if v != "" {
-					if err := s.add(slot{-1, i}, []string{"text", "refusal"}[i], "", "", v, false); err != nil {
-						return err
-					}
-				}
+		for i, part := range []struct{ key, kind string }{{"reasoning_content", "reasoning"}, {"content", "text"}, {"refusal", "refusal"}} {
+			if d[part.key] == nil {
+				continue
+			}
+			v, ok := d[part.key].(string)
+			if !ok {
+				return unsupported("/choices/0/" + part.key)
+			}
+			if v == "" && !(part.kind == "reasoning" && s.snapshot) {
+				continue
+			}
+			if err := s.add(slot{-1, i}, part.kind, "", "", v, false); err != nil {
+				return err
 			}
 		}
 		for i, raw := range list(d["tool_calls"]) {
@@ -206,7 +244,7 @@ func (s *Stream) messagesEvent(kind string, a object) error {
 	switch kind {
 	case "message_start":
 		m := obj(a["message"])
-		s.usage.read(messages, obj(m["usage"]))
+		s.readUsage(obj(m["usage"]))
 		s.start(m)
 	case "content_block_start":
 		return s.anthropicBlock(i, obj(a["content_block"]))
@@ -217,7 +255,9 @@ func (s *Stream) messagesEvent(kind string, a object) error {
 			return s.add(k, "text", "", "", str(d["text"]), false)
 		case "input_json_delta":
 			return s.add(k, "call", "", "", str(d["partial_json"]), false)
-		case "thinking_delta", "signature_delta":
+		case "thinking_delta":
+			return s.reasoning(k, d["thinking"], false)
+		case "signature_delta":
 			s.unsafe = true
 		default:
 			return unsupported("/delta/type")
@@ -231,7 +271,7 @@ func (s *Stream) messagesEvent(kind string, a object) error {
 		}
 		return s.closeBlock(b)
 	case "message_delta":
-		s.usage.read(messages, obj(a["usage"]))
+		s.readUsage(obj(a["usage"]))
 		if reason := str(obj(a["delta"])["stop_reason"]); reason != "" {
 			return s.stop(reason)
 		}
@@ -259,7 +299,9 @@ func (s *Stream) anthropicBlock(i int, b object) error {
 			args = string(v)
 		}
 		return s.add(k, "call", str(b["id"]), str(b["name"]), args, true)
-	case "thinking", "redacted_thinking":
+	case "thinking":
+		return s.reasoning(k, b["thinking"], true)
+	case "redacted_thinking":
 		s.unsafe = true
 		return nil
 	default:
@@ -272,12 +314,12 @@ func (s *Stream) geminiEvent(a object) error {
 	if usage == nil {
 		usage = obj(a["usage_metadata"])
 	}
-	s.usage.read(gemini, usage)
+	s.readUsage(usage)
 	s.start(a)
 	cs := list(a["candidates"])
 	if len(cs) == 0 {
 		if reason := cmp.Or(str(obj(a["promptFeedback"])["blockReason"]), str(obj(a["prompt_feedback"])["block_reason"])); reason != "" {
-			s.fail(object{"message": reason, "code": "content_filter"})
+			s.fail(object{"message": reason, "code": "content_filter", "usage": usage})
 			return nil
 		}
 		if usage != nil {
@@ -312,7 +354,9 @@ func (s *Stream) geminiEvent(a object) error {
 			continue
 		}
 		if p["thought"] == true {
-			s.unsafe = true
+			if err := s.reasoning(slot{s.calls, 2}, p["text"], false); err != nil {
+				return err
+			}
 			continue
 		}
 		text, ok := p["text"].(string)

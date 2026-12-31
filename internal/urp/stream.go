@@ -35,11 +35,12 @@ type Stream struct {
 	finish                              string
 	seq, calls                          int
 	blocks                              []*block
+	pendingCalls                        []*block
 	bySlot                              map[slot]*block
 	callIDs                             map[string]bool
 	geminiSignature                     string
 	geminiPending                       []object
-	usage                               usage
+	usage                               *usage
 	events                              []Event
 	failure                             object
 }
@@ -145,6 +146,9 @@ func (s *Stream) add(k slot, kind, id, name, value string, full bool) error {
 	s.start(nil)
 	objectArgs := s.Source == messages || s.Source == gemini
 	b := s.bySlot[k]
+	if s.Target == chat && b != nil && b.closed && kind != "call" {
+		b = nil
+	}
 	if b == nil {
 		if kind == "call" && (id == "" || name == "") {
 			return unsupported("/tool_call")
@@ -180,10 +184,16 @@ func (s *Stream) add(k slot, kind, id, name, value string, full bool) error {
 			}
 		}
 		s.bySlot[k] = b
-		s.blocks = append(s.blocks, b)
+		// Chat can interleave argument fragments with later thinking. Messages
+		// and Gemini need complete objects, so emit these calls together at EOF.
+		if !s.snapshot && objectArgs && s.Target == chat && kind == "call" {
+			s.pendingCalls = append(s.pendingCalls, b)
+		} else {
+			s.blocks = append(s.blocks, b)
+		}
 		if kind == "call" {
 			s.calls++
-		} else if kind == "refusal" || len(s.blocks) > 1 {
+		} else if kind == "refusal" || kind == "reasoning" || len(s.blocks) > 1 {
 			s.unsafe = true
 		}
 		if !s.snapshot {
@@ -253,7 +263,16 @@ func (s *Stream) complete() ([]Event, error) {
 	if s.finish == "" {
 		return nil, io.ErrUnexpectedEOF
 	}
+	if s.finish == "aborted" || s.finish == "insufficient_system_resource" {
+		s.fail(object{"code": s.finish, "message": s.finish})
+		return s.events, nil
+	}
 	s.start(nil)
+	for _, b := range s.pendingCalls {
+		b.index = len(s.blocks)
+		s.blocks = append(s.blocks, b)
+	}
+	s.pendingCalls = nil
 	for _, b := range s.blocks {
 		if err := s.closeBlock(b); err != nil {
 			return nil, err
@@ -269,6 +288,22 @@ func (s *Stream) complete() ([]Event, error) {
 func (s *Stream) fail(a object) {
 	s.terminal = true
 	s.failure = errorBody(s.Source, 502, a)
+	if s.Source == responses && s.Target == chat {
+		s.start(a)
+		s.readUsage(obj(a["usage"]))
+		s.failure = s.response(true)
+		if !s.snapshot {
+			s.emit("response.failed", object{"response": s.failure})
+		}
+		return
+	}
+	if s.Source == chat && obj(a["usage"]) != nil {
+		s.readUsage(obj(a["usage"]))
+		s.failure["usage"] = s.usageOutput()
+		if !s.snapshot {
+			s.failure["choices"] = []object{}
+		}
+	}
 	if s.snapshot {
 		return
 	}
@@ -311,7 +346,7 @@ func ConvertResponse(o Options, body []byte) ([]byte, error) {
 		case chat:
 			err = s.chatEvent(a)
 		case messages:
-			s.usage.read(messages, obj(a["usage"]))
+			s.readUsage(obj(a["usage"]))
 			s.start(a)
 			for i, p := range list(a["content"]) {
 				if err = s.anthropicBlock(i, obj(p)); err != nil {
@@ -328,18 +363,22 @@ func ConvertResponse(o Options, body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.failure != nil {
-		return json.Marshal(s.failure)
-	}
 	if !s.terminal {
 		if _, err = s.complete(); err != nil {
 			return nil, err
 		}
 	}
+	if s.failure != nil {
+		return json.Marshal(s.failure)
+	}
 	return json.Marshal(s.result())
 }
 
 func (s *Stream) stop(reason string) error {
+	if s.Target == chat && (reason == "aborted" || reason == "insufficient_system_resource") {
+		s.finish = reason
+		return nil
+	}
 	switch reason {
 	case "end_turn", "stop_sequence", "stop", "STOP", "tool_calls", "tool_use":
 		s.finish = "stop"

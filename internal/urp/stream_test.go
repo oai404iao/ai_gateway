@@ -38,10 +38,10 @@ func TestParallelCallsAndSnapshots(t *testing.T) {
 	first := push(t, s, `{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"a","name":"lookup","arguments":"{}"}}`)
 	equal(t, obj(call(t, first[0])["function"])["arguments"], "}")
 	final := push(t, s, `{"type":"response.completed","response":{"id":"r","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]},{"type":"function_call","call_id":"a","name":"lookup","arguments":"{}"},{"type":"function_call","call_id":"b","name":"lookup","arguments":"{}"}],"usage":{"input_tokens":11,"output_tokens":2}}}`)
-	equal(t, len(final), 3)
+	equal(t, len(final), 2)
 	equal(t, choice(t, final[0].Data)["finish_reason"], "tool_calls")
-	equal(t, obj(decode(t, final[1].Data)["usage"])["total_tokens"], json.Number("13"))
-	equal(t, string(final[2].Data), "[DONE]")
+	equal(t, obj(decode(t, final[0].Data)["usage"])["total_tokens"], json.Number("13"))
+	equal(t, string(final[1].Data), "[DONE]")
 	_, err := s.Finish()
 	check(t, err)
 	equal(t, s.Replayable(), true)
@@ -126,11 +126,11 @@ func TestGeminiUsageAfterStop(t *testing.T) {
 	equal(t, len(push(t, s, `{"usageMetadata":{"promptTokenCount":8,"candidatesTokenCount":62,"thoughtsTokenCount":398,"totalTokenCount":468}}`)), 0)
 	end, err := s.Finish()
 	check(t, err)
-	equal(t, len(end), 3)
-	usage := obj(decode(t, end[1].Data)["usage"])
+	equal(t, len(end), 2)
+	usage := obj(decode(t, end[0].Data)["usage"])
 	equal(t, usage["completion_tokens"], json.Number("460"))
 	equal(t, usage["total_tokens"], json.Number("468"))
-	equal(t, string(end[2].Data), "[DONE]")
+	equal(t, string(end[1].Data), "[DONE]")
 }
 
 func TestMessagesAndGemini(t *testing.T) {

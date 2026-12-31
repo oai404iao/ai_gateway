@@ -45,7 +45,7 @@ func (s *Stream) open(b *block) {
 		}
 	case messages:
 		if b.kind != "call" {
-			s.emit("content_block_start", object{"index": b.index, "content_block": object{"type": "text", "text": ""}})
+			s.emit("content_block_start", object{"index": b.index, "content_block": b.messageText("", "")})
 		}
 	}
 }
@@ -54,6 +54,8 @@ func (s *Stream) delta(b *block, v string) {
 	switch s.Source {
 	case chat:
 		switch b.kind {
+		case "reasoning":
+			s.chunk(object{"reasoning_content": v}, nil)
 		case "text":
 			s.chunk(object{"content": v}, nil)
 		case "refusal":
@@ -69,14 +71,14 @@ func (s *Stream) delta(b *block, v string) {
 		s.emit(b.event()+".delta", m)
 	case messages:
 		if b.kind != "call" {
-			s.emit("content_block_delta", object{"index": b.index, "delta": object{"type": "text_delta", "text": v}})
+			s.emit("content_block_delta", object{"index": b.index, "delta": b.messageText(v, "_delta")})
 		}
 	case gemini:
-		if b.kind == "text" {
+		if b.kind == "text" || b.kind == "reasoning" {
 			if len(s.geminiPending) > 0 {
 				s.flushGemini("")
 			}
-			s.geminiPending = []object{{"text": v}}
+			s.geminiPending = []object{b.googleText(v)}
 		}
 	}
 }
@@ -94,7 +96,11 @@ func (s *Stream) endBlock(b *block) {
 			m["name"] = b.name
 		} else {
 			m["content_index"] = 0
-			m[b.kind] = b.content.String()
+			if b.kind == "refusal" {
+				m["refusal"] = b.content.String()
+			} else {
+				m["text"] = b.content.String()
+			}
 		}
 		s.emit(b.event()+".done", m)
 		if b.kind != "call" {
@@ -115,18 +121,12 @@ func (s *Stream) end() {
 	switch s.Source {
 	case chat:
 		s.chunk(object{}, s.chatStop())
-		if s.IncludeUsage && s.usage.seen {
-			m := s.chatBase()
-			m["choices"] = []object{}
-			m["usage"] = s.usage.output(chat)
-			s.emit("", m)
-		}
 		s.events = append(s.events, Event{Data: []byte("[DONE]")})
 	case responses:
 		r := s.response(true)
 		s.emit("response."+str(r["status"]), object{"response": r})
 	case messages:
-		s.emit("message_delta", object{"delta": object{"stop_reason": s.anthropicStop(), "stop_sequence": nil}, "usage": s.usage.output(messages)})
+		s.emit("message_delta", object{"delta": object{"stop_reason": s.anthropicStop(), "stop_sequence": nil}, "usage": s.usageOutput()})
 		s.emit("message_stop", object{})
 	case gemini:
 		s.flushGemini(s.googleStop())
@@ -140,7 +140,9 @@ func (s *Stream) chatBase() object {
 func (s *Stream) chunk(delta object, finish any) {
 	m := s.chatBase()
 	m["choices"] = []object{{"index": 0, "delta": delta, "finish_reason": finish}}
-	if s.IncludeUsage {
+	if finish != nil && s.usage != nil {
+		m["usage"] = s.usageOutput()
+	} else if s.IncludeUsage {
 		m["usage"] = nil
 	}
 	s.emit("", m)
@@ -179,7 +181,15 @@ func (b *block) googlePart() object {
 	if b.kind == "call" {
 		return geminiCall(b.callID, b.name, json.RawMessage(b.content.String()))
 	}
-	return object{"text": b.content.String()}
+	return b.googleText(b.content.String())
+}
+
+func (b *block) googleText(v string) object {
+	p := object{"text": v}
+	if b.kind == "reasoning" {
+		p["thought"] = true
+	}
+	return p
 }
 
 // Google Chat saves each chunk as one model turn and drops the history if any
@@ -197,23 +207,31 @@ func (s *Stream) google(parts []object, reason string) object {
 	}
 	if reason != "" {
 		c["finishReason"] = reason
-		if s.usage.seen {
-			m["usageMetadata"] = s.usage.output(gemini)
+		if s.usage != nil {
+			m["usageMetadata"] = s.usageOutput()
 		}
 	}
 	return m
 }
 
+func (b *block) messageText(v, suffix string) object {
+	kind := "text"
+	if b.kind == "reasoning" {
+		kind = "thinking"
+	}
+	return object{"type": kind + suffix, kind: v}
+}
+
 func (s *Stream) message(done bool) object {
 	parts := []object{}
-	m := object{"type": "message", "id": s.id, "role": "assistant", "model": s.Model, "usage": s.usage.output(messages), "stop_reason": nil, "stop_sequence": nil}
+	m := object{"type": "message", "id": s.id, "role": "assistant", "model": s.Model, "usage": s.usageOutput(), "stop_reason": nil, "stop_sequence": nil}
 	if done {
 		m["stop_reason"] = s.anthropicStop()
 		for _, b := range s.blocks {
 			if b.kind == "call" {
 				parts = append(parts, object{"type": "tool_use", "id": b.callID, "name": b.name, "input": json.RawMessage(b.content.String())})
 			} else {
-				parts = append(parts, object{"type": "text", "text": b.content.String()})
+				parts = append(parts, b.messageText(b.content.String(), ""))
 			}
 		}
 	}
@@ -223,6 +241,8 @@ func (s *Stream) message(done bool) object {
 
 func (b *block) event() string {
 	switch b.kind {
+	case "reasoning":
+		return "response.reasoning_text"
 	case "call":
 		return "response.function_call_arguments"
 	case "refusal":
@@ -239,6 +259,9 @@ func (b *block) part(done bool) object {
 	if b.kind == "refusal" {
 		return object{"type": "refusal", "refusal": v}
 	}
+	if b.kind == "reasoning" {
+		return object{"type": "reasoning_text", "text": v}
+	}
 	return object{"type": "output_text", "text": v, "annotations": []any{}}
 }
 
@@ -246,6 +269,8 @@ func (s *Stream) itemID(b *block) string {
 	prefix := "msg"
 	if b.kind == "call" {
 		prefix = "fc"
+	} else if b.kind == "reasoning" {
+		prefix = "rs"
 	}
 	return fmt.Sprintf("%s_%s_%d", prefix, s.id, b.index)
 }
@@ -254,7 +279,7 @@ func (s *Stream) item(b *block, done bool) object {
 	m := object{"id": s.itemID(b), "status": "in_progress"}
 	if done {
 		m["status"] = "completed"
-		if s.finish == "length" || s.finish == "content_filter" {
+		if s.finish == "length" || s.finish == "content_filter" || s.failure != nil {
 			m["status"] = "incomplete"
 		}
 	}
@@ -267,8 +292,13 @@ func (s *Stream) item(b *block, done bool) object {
 			m["arguments"] = b.content.String()
 		}
 	} else {
-		m["type"] = "message"
-		m["role"] = "assistant"
+		if b.kind == "reasoning" {
+			m["type"] = "reasoning"
+			m["summary"] = []any{}
+		} else {
+			m["type"] = "message"
+			m["role"] = "assistant"
+		}
 		m["content"] = []object{}
 		if done {
 			m["content"] = []object{b.part(true)}
@@ -282,7 +312,10 @@ func (s *Stream) response(done bool) object {
 	items := []object{}
 	if done {
 		m["status"] = "completed"
-		if s.finish != "stop" {
+		if s.failure != nil {
+			m["status"] = "failed"
+			m["error"] = s.failure["error"]
+		} else if s.finish != "stop" {
 			m["status"] = "incomplete"
 			why := s.finish
 			if why == "length" {
@@ -293,8 +326,8 @@ func (s *Stream) response(done bool) object {
 		for _, b := range s.blocks {
 			items = append(items, s.item(b, true))
 		}
-		if s.usage.seen {
-			m["usage"] = s.usage.output(responses)
+		if s.usage != nil {
+			m["usage"] = s.usageOutput()
 		}
 	}
 	m["output"] = items
@@ -314,7 +347,8 @@ func (s *Stream) result() object {
 		}
 		return s.google(parts, s.googleStop())
 	}
-	var text, refusal strings.Builder
+	var text, refusal, reasoning strings.Builder
+	hasReasoning := false
 	var calls []object
 	for _, b := range s.blocks {
 		switch b.kind {
@@ -322,11 +356,17 @@ func (s *Stream) result() object {
 			calls = append(calls, chatCall(b.callID, b.name, b.content.String()))
 		case "refusal":
 			refusal.WriteString(b.content.String())
+		case "reasoning":
+			hasReasoning = true
+			reasoning.WriteString(b.content.String())
 		default:
 			text.WriteString(b.content.String())
 		}
 	}
 	a := object{"role": "assistant", "content": text.String()}
+	if hasReasoning {
+		a["reasoning_content"] = reasoning.String()
+	}
 	if refusal.Len() > 0 {
 		a["refusal"] = refusal.String()
 	}
@@ -339,8 +379,8 @@ func (s *Stream) result() object {
 	m := s.chatBase()
 	m["object"] = "chat.completion"
 	m["choices"] = []object{{"index": 0, "message": a, "finish_reason": s.chatStop()}}
-	if s.usage.seen {
-		m["usage"] = s.usage.output(chat)
+	if s.usage != nil {
+		m["usage"] = s.usageOutput()
 	}
 	return m
 }

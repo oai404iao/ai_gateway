@@ -148,7 +148,7 @@ func TestGeminiStreamCallsAndUsage(t *testing.T) {
 	end, err := s.Finish()
 	check(t, err)
 	equal(t, choice(t, end[0].Data)["finish_reason"], "tool_calls")
-	equal(t, obj(decode(t, end[1].Data)["usage"])["total_tokens"], json.Number("9"))
+	equal(t, obj(decode(t, end[0].Data)["usage"])["total_tokens"], json.Number("9"))
 }
 
 func TestGeminiMessagesHistoryAndReply(t *testing.T) {
