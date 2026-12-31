@@ -144,7 +144,9 @@ func (t *textWriter) write(k nodeKey, m object, key string, snapshot bool, root 
 			t.modified = t.modified || result != text
 			t.set(m, key, result)
 		}
-	} else if !n.done {
+	} else if !n.done || t.op == "chat_completion" || t.op == "gemini_generate_content" {
+		// Chat and Gemini can resume ordinary text at the same key after a tool.
+		n.done = false
 		out := t.push(k, text, false)
 		t.remember(n, text, out)
 		t.set(m, key, out)
@@ -231,9 +233,10 @@ func (t *textWriter) rewrite(e urp.Event) ([]urp.Event, urp.Event) {
 			c := obj(v)
 			k := nodeKey{index(c["index"], i), 0}
 			if t.sse {
-				t.write(k, obj(c["delta"]), "content", false, m)
-				if c["finish_reason"] != nil {
-					t.finishDelta(k, obj(c["delta"]), "content")
+				delta := obj(c["delta"])
+				t.write(k, delta, "content", false, m)
+				if c["finish_reason"] != nil || len(arr(delta["tool_calls"])) > 0 {
+					t.finishDelta(k, delta, "content")
 				}
 			} else {
 				t.write(k, obj(c["message"]), "content", false, m)
@@ -266,22 +269,27 @@ func (t *textWriter) rewrite(e urp.Event) ([]urp.Event, urp.Event) {
 	case "gemini_generate_content":
 		for i, v := range arr(m["candidates"]) {
 			c := obj(v)
-			idx := index(c["index"], i)
+			k := nodeKey{index(c["index"], i), 0}
+			parts := arr(obj(c["content"])["parts"])
 			final := c["finishReason"] != nil || c["finish_reason"] != nil
-			for j, part := range arr(obj(c["content"])["parts"]) {
-				b := obj(part)
-				if b["thought"] != true && b["thoughtSignature"] == nil && b["thought_signature"] == nil {
-					t.write(nodeKey{idx, j}, b, "text", false, m)
-					if final && t.sse {
-						t.finishDelta(nodeKey{idx, j}, b, "text")
-					}
-				}
+			if t.sse && final && len(parts) == 0 {
+				t.flush(k)
 			}
-			if final {
-				for _, k := range t.order {
-					if k.output == idx {
+			for j, part := range parts {
+				b := obj(part)
+				if _, ok := b["text"].(string); !ok || b["thought"] == true || b["thoughtSignature"] != nil || b["thought_signature"] != nil {
+					if t.sse && j == 0 {
 						t.flush(k)
 					}
+					continue
+				}
+				if !t.sse {
+					k.part = j
+				}
+				t.write(k, b, "text", false, m)
+				// Only the last part can continue in the next frame.
+				if t.sse && (j+1 < len(parts) || final) {
+					t.finishDelta(k, b, "text")
 				}
 			}
 		}

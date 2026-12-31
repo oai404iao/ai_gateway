@@ -2,6 +2,7 @@ package pipeline_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -23,6 +24,83 @@ func check(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func replacedStream(t *testing.T, source, target string, frames ...string) string {
+	t.Helper()
+	p := script(t, `transform({replace:{"old.example":"NEW"}})`)
+	p.Options.Source, p.Options.Target = source, target
+	var out bytes.Buffer
+	w := p.Presentation(t.Context(), &out, true, 200)
+	defer w.Close()
+	for _, frame := range frames {
+		_, err := io.WriteString(w, "data: "+frame+"\n\n")
+		check(t, err)
+	}
+	check(t, w.Finish())
+	check(t, w.ScriptError)
+	return out.String()
+}
+
+func checkStreamOrder(t *testing.T, stream string, want ...string) {
+	t.Helper()
+	rest := stream
+	for _, part := range want {
+		var found bool
+		_, rest, found = strings.Cut(rest, part)
+		if !found {
+			t.Fatalf("want %q in order, got:\n%s", want, stream)
+		}
+	}
+}
+
+func checkToolMessage(t *testing.T, stream, want string) {
+	t.Helper()
+	first, rest, _ := strings.Cut(stream, "event: content_block_stop")
+	var text strings.Builder
+	for _, frame := range strings.Split(first, "\ndata: ")[1:] {
+		var event struct{ Delta struct{ Text string } }
+		check(t, json.NewDecoder(strings.NewReader(frame)).Decode(&event))
+		text.WriteString(event.Delta.Text)
+	}
+	if text.String() != want {
+		t.Fatalf("want %q before tool, got:\n%s", want, stream)
+	}
+	checkStreamOrder(t, rest, `"id":"c1"`, `"partial_json":"{}"`, `"stop_reason":"tool_use"`, "event: message_stop")
+}
+
+func TestReplaceBeforeChatTool(t *testing.T) {
+	for _, tc := range []struct{ content, want string }{
+		{"", "Aold"},
+		{`"content":".exampleBold",`, "ANEWBold"},
+	} {
+		stream := replacedStream(t, "anthropic_messages", "chat_completion",
+			`{"choices":[{"delta":{"content":"Aold"}}]}`,
+			`{"choices":[{"delta":{`+tc.content+`"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"find","arguments":"{}"}}]}}]}`,
+			`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`, `[DONE]`)
+		checkToolMessage(t, stream, tc.want)
+	}
+}
+
+func TestReplaceGeminiPartsInOrder(t *testing.T) {
+	stream := replacedStream(t, "anthropic_messages", "gemini_generate_content",
+		`{"candidates":[{"content":{"parts":[{"text":"Aold"},{"text":"Bold.ex"}]}}]}`,
+		`{"candidates":[{"content":{"parts":[{"text":"ampleCold"}]}}]}`,
+		`{"candidates":[{"content":{"parts":[{"functionCall":{"id":"c1","name":"find","args":{}}}]},"finishReason":"STOP"}]}`)
+	checkToolMessage(t, stream, "AoldBNEWCold")
+}
+
+func TestReplaceKeepsGeminiPartsSeparateBeforeTool(t *testing.T) {
+	stream := replacedStream(t, "anthropic_messages", "gemini_generate_content",
+		`{"candidates":[{"content":{"role":"model","parts":[{"text":"old"},{"text":".example"},{"functionCall":{"id":"c1","name":"find","args":{}}}]},"finishReason":"STOP"}]}`)
+	checkToolMessage(t, stream, "old.example")
+}
+
+func TestReplaceStopsAtGeminiFunction(t *testing.T) {
+	stream := replacedStream(t, "gemini_generate_content", "gemini_generate_content",
+		`{"candidates":[{"content":{"parts":[{"text":"Aold"},{"functionCall":{"name":"find","args":{}}}]}}]}`,
+		`{"candidates":[{"content":{"parts":[{"text":".example old.example"}]},"finishReason":"STOP"}]}`)
+	checkStreamOrder(t, stream, `"text":"Aold"`, `"functionCall"`, `"text":".example NEW"`, `"finishReason":"STOP"`)
 }
 
 func TestNativeSnapshotsReuseDeliveredTextAndFlushBeforeDone(t *testing.T) {
