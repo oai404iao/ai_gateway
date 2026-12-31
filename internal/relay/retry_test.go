@@ -58,6 +58,60 @@ func TestRetrySoftAffinity(t *testing.T) {
 	}
 }
 
+func TestRetryDispatchMatrix(t *testing.T) {
+	t.Parallel()
+	const previous = `{"previous_response_id":""}`
+	for _, tt := range []struct {
+		name, operation string
+		stage           transport.State
+		status          int
+		body            string
+		enabled         bool
+		stop            string
+		spent           int
+	}{
+		{"prepare disabled", "responses", prepareFailed, 0, `{}`, false, "", 0},
+		{"dial disabled", "responses", transport.NotSent, 0, `{}`, false, "disabled", 0},
+		{"dial enabled", "responses-ws", transport.NotSent, 0, `{}`, true, "", 1},
+		{"handshake", "responses-ws", transport.Responded, 503, `{}`, true, "ws_handshake", 0},
+		{"http rejection", "responses", transport.Responded, 503, `{"previous_response_id":null}`, true, "", 1},
+		{"before error range", "responses", transport.Responded, 399, `{}`, true, "response_started", 0},
+		{"unlisted rejection", "responses", transport.Responded, 400, `{}`, false, "status_not_configured", 0},
+		{"prepare upload", "images_edit", prepareFailed, 0, "", false, "", 0},
+		{"upload policy first", "images_edit", transport.NotSent, 0, "", false, "provider_policy", 0},
+		{"empty body first", "responses", transport.NotSent, 0, "", false, "body_not_replayable", 0},
+		{"prepare continuation", "responses", prepareFailed, 0, previous, false, "continuation", 0},
+		{"ws continuation", "responses-ws", transport.NotSent, 0, previous, true, "continuation", 0},
+		{"disabled before body scan", "responses", transport.NotSent, 0, previous, false, "disabled", 0},
+		{"invalid json", "responses", transport.Responded, 503, `{`, true, "continuation", 0},
+		{"non responses", "chat_completion", transport.Responded, 503, previous, true, "", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &Service{State: routing.NewState(), ProxyLog: slog.New(slog.DiscardHandler)}
+			cfg := new(routing.Settings)
+			cfg.Retry.Enabled, cfg.Retry.Max, cfg.Retry.Status = tt.enabled, 1, []int{503}
+			route := &routing.Route{Operation: tt.operation, Candidates: []*routing.Candidate{
+				{Provider: "general", ID: "a", Group: "g", Weight: 1},
+				{Provider: "general", ID: "b", Group: "g", Weight: 1, Priority: 1},
+			}}
+			req := &request{route: route, key: &routing.Key{Groups: []string{"g"}}}
+			req.intent.Operation, req.in.Body = tt.operation, []byte(tt.body)
+			plan := retryPlan{cfg: cfg, service: svc}
+			plan.start(req, svc.State.Pick(route, req.key, nil, routing.Preference{}), 1)
+			first := plan.current
+			first.stage, first.ev.UpstreamStatusCode = tt.stage, tt.status
+			next := plan.next(t.Context())
+			defer plan.current.releaseAttempt()
+			if next != (tt.stop == "") || (plan.current != first) != next || first.stopReason != tt.stop || plan.retries != tt.spent {
+				t.Fatalf("next=%t channel=%s stop=%q spent=%d", next, plan.current.candidate.ID, first.stopReason, plan.retries)
+			}
+			if (plan.lastResponse == first) != (next && tt.stage == transport.Responded) {
+				t.Fatal("incorrect fallback response")
+			}
+		})
+	}
+}
+
 func TestRetryDispatchBudget(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -84,34 +138,44 @@ func TestRetryDispatchBudget(t *testing.T) {
 		plan.current.stage = stage
 		return plan.next(ctx)
 	}
+	stop := func(ctx context.Context, stage transport.State, reason string) {
+		t.Helper()
+		if advance(ctx, stage) || plan.current.stopReason != reason || plan.retries != 0 || svc.State.Stats(snap).HalfOpen != 1 {
+			t.Fatalf("want stop %q with unused budget and held probe, got %q, retries=%d, stats=%+v", reason, plan.current.stopReason, plan.retries, svc.State.Stats(snap))
+		}
+	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if advance(cancelled, transport.NotSent) || advance(ctx, transport.Uncertain) {
-		t.Fatal("cancelled or uncertain dispatch retried")
-	}
-	if advance(ctx, transport.Responded) {
-		t.Fatal("replayed response without a retryable HTTP status")
-	}
+	svc.shutdown = cancelled
+	plan.current.createStarted = true
+	stop(cancelled, transport.Uncertain, "create_started")
+	plan.current.createStarted = false
+	plan.current.bridge = &ws.BridgeTurn{Rejected: &http.Response{StatusCode: 503}}
+	stop(cancelled, transport.Responded, "ws_handshake")
+	plan.current.bridge = nil
+	stop(cancelled, transport.NotSent, "shutdown")
+	svc.shutdown = nil
+	stop(cancelled, transport.NotSent, "cancelled")
+	stop(ctx, transport.Uncertain, "unknown_dispatch")
+	stop(ctx, transport.Responded, "response_started")
 	plan.current.ev.UpstreamStatusCode = 429
 	plan.current.committed = true
-	if advance(ctx, transport.Responded) {
-		t.Fatal("replayed committed rejection")
-	}
-	plan.current.committed = false
 	q.phase = draining
-	if advance(ctx, transport.Responded) {
-		t.Fatal("replayed while draining")
-	}
+	stop(ctx, transport.Responded, "committed")
+	plan.current.committed = false
+	stop(ctx, transport.Responded, "draining")
 	q.phase = preparing
 	q.in.edit = &body.Multipart{}
-	if advance(ctx, transport.NotSent) {
-		t.Fatal("non-replayable upload retried")
-	}
+	stop(ctx, transport.NotSent, "body_not_replayable")
 	q.in.edit = nil
 	q.session = &binding{hit: &cached{candidate: plan.current.candidate.Identity(), strict: true}}
-	if advance(ctx, prepareFailed) {
-		t.Fatal("prepare failure bypassed strict binding")
-	}
+	q.in.Previous = "resp_old"
+	stop(ctx, prepareFailed, "continuation")
+	q.in.Previous = ""
+	cfg.Retry.Enabled = false
+	stop(ctx, prepareFailed, "strict_binding")
+	stop(ctx, transport.NotSent, "strict_binding")
+	cfg.Retry.Enabled = true
 	q.session = nil
 	first := plan.current
 	first.upstreamHeaders = http.Header{"X-First": {"stale"}}
@@ -131,11 +195,15 @@ func TestRetryDispatchBudget(t *testing.T) {
 		t.Fatal("prepare failure consumed budget")
 	}
 	plan.current.ev.UpstreamStatusCode = 503
-	if advance(ctx, transport.Responded) || plan.current.candidate.ID != "three" {
+	if advance(ctx, transport.Responded) || plan.current.candidate.ID != "three" || plan.current.stopReason != "budget_exhausted" {
 		t.Fatal("connection failure did not consume budget")
 	}
 	if !advance(ctx, prepareFailed) || plan.current.candidate.ID != "four" {
 		t.Fatal("prepare failure required extra dispatch slot")
+	}
+	cfg.Retry.Max = 2
+	if advance(ctx, transport.NotSent) || plan.current.stopReason != "no_alternative" || plan.retries != 1 {
+		t.Fatal("failed selection spent a retry")
 	}
 }
 
