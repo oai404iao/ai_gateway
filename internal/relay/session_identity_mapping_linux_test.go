@@ -360,6 +360,7 @@ func TestSessionIdentityMappingFailClosedOnDBError(t *testing.T) {
 	}
 
 	// Verify P3-1: logged error_code must be session_identity_mapping_unavailable, not upstream_http_error.
+	svc.Logs.Drain(ctx)
 	var errCode, errSummary string
 	err = svc.DB.QueryRowContext(ctx, `SELECT coalesce(error_code,''), coalesce(error_summary,'') FROM request_logs ORDER BY started_at DESC LIMIT 1`).Scan(&errCode, &errSummary)
 	check(t, err)
