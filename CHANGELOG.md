@@ -7,6 +7,12 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.16.3] - 2027-01-01
+
+### Fixed
+
+- **Codex quota scientific-notation balance parsing:** Normalize scientific-notation decimals (such as `"0E-10"`) returned by `/wham/usage` before quota validation so credential quota maintenance does not fail with `quota_read_failed`.
+
 ## [0.16.2] - 2026-12-30
 
 ### Added

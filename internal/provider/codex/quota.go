@@ -138,8 +138,9 @@ func (Provider) Usage(ctx context.Context, s http.RoundTripper, a provider.Accou
 	if response.Credits != nil || response.Spend != nil {
 		extra := provider.FundingSource{ID: "extra_credits", Kind: "extra_credits", Scope: account, Availability: "unknown"}
 		if c := response.Credits; c != nil {
-			b := provider.Balance{ID: "credits", Scope: account, Kind: "unknown", Unit: codexCredit, Remaining: c.Balance, HasCredits: c.Has, Unlimited: c.Unlimited}
-			b.AllowsDebt = c.Balance != nil && strings.HasPrefix(*c.Balance, "-")
+			bal := normalizeDecimal(c.Balance)
+			b := provider.Balance{ID: "credits", Scope: account, Kind: "unknown", Unit: codexCredit, Remaining: bal, HasCredits: c.Has, Unlimited: c.Unlimited}
+			b.AllowsDebt = bal != nil && strings.HasPrefix(*bal, "-")
 			q.Balances = []provider.Balance{b}
 			extra.BalanceIDs = []string{b.ID}
 			extra.Availability = b.Availability()
@@ -205,11 +206,11 @@ func (s spendControl) limit(scope provider.Scope) provider.Limit {
 		t := time.Unix(*reset, 0).UTC()
 		l.Period.ResetAt = &t
 	}
-	l.Used = i.Used
+	l.Used = normalizeDecimal(i.Used)
 	l.Unlimited = i.Limit != nil && *i.Limit == "unlimited"
 	if !l.Unlimited {
-		l.Capacity = i.Limit
-		l.Remaining = i.Remaining
+		l.Capacity = normalizeDecimal(i.Limit)
+		l.Remaining = normalizeDecimal(i.Remaining)
 	}
 	if i.RemainingPercent != nil {
 		p := strconv.Itoa(*i.RemainingPercent)
@@ -236,4 +237,72 @@ func atCapacity(used *string, capacity string) bool {
 		return len(a) > len(c)
 	}
 	return a > c || a == c && strings.TrimRight(b, "0") >= strings.TrimRight(d, "0")
+}
+
+// normalizeDecimal converts scientific-notation decimals (e.g. "0E-10") to plain
+// decimal strings so downstream validation and string-based zero checks succeed.
+func normalizeDecimal(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	s := *v
+	idx := strings.IndexAny(s, "eE")
+	if idx < 0 {
+		return v
+	}
+	coeff, expStr := s[:idx], s[idx+1:]
+	exp, err := strconv.Atoi(expStr)
+	if err != nil || exp < -1000 || exp > 1000 {
+		return v
+	}
+	neg := strings.HasPrefix(coeff, "-")
+	if neg {
+		coeff = coeff[1:]
+	}
+	intPart, fracPart, hasDot := strings.Cut(coeff, ".")
+	if hasDot && strings.Contains(fracPart, ".") || (intPart == "" && fracPart == "") {
+		return v
+	}
+	raw := intPart + fracPart
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return v
+		}
+	}
+	if strings.Trim(raw, "0") == "" {
+		return new("0")
+	}
+	point := len(intPart) + exp
+	var out string
+	switch {
+	case point <= 0:
+		out = "0." + strings.Repeat("0", -point) + raw
+	case point >= len(raw):
+		out = raw + strings.Repeat("0", point-len(raw))
+	default:
+		out = raw[:point] + "." + raw[point:]
+	}
+	if strings.Contains(out, ".") {
+		out = strings.TrimRight(out, "0")
+		out = strings.TrimRight(out, ".")
+		intP, fracP, hasD := strings.Cut(out, ".")
+		intP = strings.TrimLeft(intP, "0")
+		if intP == "" {
+			intP = "0"
+		}
+		if hasD {
+			out = intP + "." + fracP
+		} else {
+			out = intP
+		}
+	} else {
+		out = strings.TrimLeft(out, "0")
+		if out == "" {
+			out = "0"
+		}
+	}
+	if neg && out != "0" {
+		out = "-" + out
+	}
+	return &out
 }

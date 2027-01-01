@@ -84,6 +84,9 @@ func TestCreditEvidence(t *testing.T) {
 		{`{"unlimited":false}`, "unknown"},
 		{`{"has_credits":false,"balance":"2"}`, "exhausted"},
 		{`{"has_credits":true,"unlimited":true,"balance":"0.00"}`, "exhausted"},
+		{`{"has_credits":false,"unlimited":false,"balance":"0E-10"}`, "exhausted"},
+		{`{"has_credits":true,"balance":"1.25e2"}`, "available"},
+		{`{"has_credits":true,"balance":"5e-3"}`, "available"},
 	} {
 		q := readUsage(t, `{"credits":`+tc.credits+`}`)
 		if len(q.Funding) != 1 || q.Funding[0].Availability != tc.want {
