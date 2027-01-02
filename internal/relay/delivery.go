@@ -159,7 +159,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		reject(w, problem(q.ev.ErrorCode))
 		return
 	}
-	convertedJSON := !sse && q.targetOperation() != q.ev.Operation
+	convertedJSON := !sse && q.ev.TargetOperation != q.ev.Operation
 	commit := func() {
 		for k, v := range res.Header {
 			w.Header()[k] = v
@@ -172,7 +172,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 		q.committed = true
 		w.WriteHeader(status)
 	}
-	obs := provider.ResponseObserver(q.provider, q.targetOperation(), sse, status, q.out)
+	obs := provider.ResponseObserver(q.provider, q.ev.TargetOperation, sse, status, q.out)
 	if q.capture != nil {
 		obs.CaptureDiagnostics()
 	}
@@ -302,7 +302,7 @@ func (s *Service) copyResponse(w http.ResponseWriter, r *http.Request, res *http
 			_, _ = q.raw.Write(chunk[:consumed])
 		}
 		used += consumed
-		waitingDone := sse && q.targetOperation() == "chat_completion" && (facts.ChatFinished || facts.ChatSummary)
+		waitingDone := sse && q.ev.TargetOperation == "chat_completion" && (facts.ChatFinished || facts.ChatSummary)
 		if waitingDone && tail == nil {
 			tailDeadline = time.Now().Add(2 * time.Second)
 			tail = time.AfterFunc(time.Until(tailDeadline), cancel)

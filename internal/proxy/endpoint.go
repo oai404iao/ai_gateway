@@ -12,27 +12,35 @@ func Endpoint(raw string) *url.URL {
 	if e != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Path != "" && u.Path != "/" || strings.ContainsAny(raw, "#\\") || strings.HasSuffix(u.Host, ":") {
 		return nil
 	}
-	port := u.Port()
-	if port == "" {
-		switch u.Scheme {
-		case "http":
-			port = "80"
-		case "https":
-			port = "443"
-		case "socks4", "socks4a", "socks5", "socks5h":
-			port = "1080"
-		}
-	}
+	var port uint64
 	switch u.Scheme {
-	case "http", "https", "socks4", "socks4a", "socks5", "socks5h":
+	case "http":
+		port = 80
+	case "https":
+		port = 443
+	case "socks4", "socks4a", "socks5", "socks5h":
+		port = 1080
 	default:
 		return nil
 	}
-	n, e := strconv.ParseUint(port, 10, 16)
-	if e != nil || n == 0 {
-		return nil
+	if rawPort := u.Port(); rawPort != "" {
+		port, e = strconv.ParseUint(rawPort, 10, 16)
+		if e != nil || port == 0 {
+			return nil
+		}
 	}
-	return &url.URL{Scheme: u.Scheme, Host: net.JoinHostPort(strings.ToLower(u.Hostname()), strconv.FormatUint(n, 10))}
+	return &url.URL{Scheme: u.Scheme, Host: net.JoinHostPort(strings.ToLower(u.Hostname()), strconv.FormatUint(port, 10))}
+}
+
+func Bypass(host string, rules []string) bool {
+	host = strings.ToLower(host)
+	for _, rule := range rules {
+		rule = strings.ToLower(strings.TrimSuffix(rule, "."))
+		if rule == host || strings.HasPrefix(rule, "*.") && strings.HasSuffix(host, rule[1:]) {
+			return true
+		}
+	}
+	return false
 }
 
 func WithCredentials(u *url.URL, user, pass *string) *url.URL {

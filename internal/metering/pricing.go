@@ -55,7 +55,7 @@ func (p Pricing) Apply(e *ledger.Event, f upstream.Facts, body []byte) error {
 		InputUnitPrice: price.Input, CachedInputUnitPrice: price.Cached,
 		CacheWriteUnitPrice: price.CacheWrite, OutputUnitPrice: price.Output,
 	}
-	switch billing.NormalizeMode(price.Mode) {
+	switch price.Mode {
 	case billing.ModePerRequest:
 		e.BillableUnits = "1"
 	case billing.ModePerImage:

@@ -150,12 +150,7 @@ impl Head {
     }
 }
 
-async fn acquire(
-    pool: &Pool,
-    key: &Key,
-    limit: Duration,
-    fresh: bool,
-) -> Result<Connection, dialer::DialError> {
+async fn acquire(pool: &Pool, key: &Key, fresh: bool) -> Result<Connection, dialer::DialError> {
     if !fresh {
         let mut idle = pool.lock().unwrap();
         idle.retain(|e| e.since.elapsed() < IDLE_TIMEOUT && !e.conn.sender.is_closed());
@@ -171,7 +166,7 @@ async fn acquire(
         .authority
         .port_u16()
         .unwrap_or(if tls { 443 } else { 80 });
-    let io = dialer::connect(key.authority.host(), port, tls, key.proxy.as_ref(), limit).await?;
+    let io = dialer::connect(key.authority.host(), port, tls, key.proxy.as_ref()).await?;
     let tracker = upload::Tracker::default();
     let io = upload::TrackedIo(io, tracker.clone());
     let (sender, driver) = http1::handshake(TokioIo::new(io))
@@ -204,9 +199,9 @@ async fn exchange(
         return reply(&mut output, 0, vec![], "not_sent").await;
     };
     frame(&mut output, b"c").await?;
-    let mut conn = match timeout(connect, acquire(&pool, &key, connect, fresh)).await {
+    let mut conn = match timeout(connect, acquire(&pool, &key, fresh)).await {
         Ok(Ok(conn)) => conn,
-        Err(_) | Ok(Err(dialer::DialError::ConnectTimeout)) => {
+        Err(_) => {
             return reply(&mut output, 0, vec![], "connect_timeout").await;
         }
         Ok(Err(_)) => return reply(&mut output, 0, vec![], "connect_failed").await,
@@ -392,8 +387,7 @@ async fn expired_connection_is_not_borrowed_between_sweeps() {
         scope: "fixture".into(),
     };
     let pool = Pool::default();
-    let limit = Duration::from_secs(2);
-    let mut conn = acquire(&pool, &key, limit, false).await.unwrap();
+    let mut conn = acquire(&pool, &key, false).await.unwrap();
     let (_peer, _) = listener.accept().await.unwrap();
     drop(listener);
     conn.sender.ready().await.unwrap();
@@ -407,6 +401,6 @@ async fn expired_connection_is_not_borrowed_between_sweeps() {
         since: Instant::now() - Duration::from_secs(90),
         conn,
     });
-    assert!(acquire(&pool, &key, limit, false).await.is_err());
+    assert!(acquire(&pool, &key, false).await.is_err());
     assert!(pool.lock().unwrap().is_empty());
 }

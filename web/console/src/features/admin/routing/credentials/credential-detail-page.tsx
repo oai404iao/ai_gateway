@@ -30,12 +30,12 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import {
   useLogicalChannels,
-  useProxies,
   useCreateUpstreamCredential,
   useDeleteUpstreamCredential,
   useUpdateUpstreamCredential,
   useUpstreamCredential,
-} from "@/features/admin/api";
+} from "@/entities/routing";
+import { useProxies } from "@/entities/network";
 import { useI18n } from "@/app/i18n";
 import { usePageOrigin, useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";

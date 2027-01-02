@@ -1,7 +1,7 @@
 import type { ErrorBody } from "@/api/types";
 import { translate } from "@/app/i18n";
 
-export interface ApiErrorOptions {
+interface ApiErrorOptions {
   fieldErrors?: Record<string, string>;
   details?: unknown;
 }

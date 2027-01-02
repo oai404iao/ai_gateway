@@ -11,6 +11,13 @@ import (
 	"time"
 )
 
+func TestBypass(t *testing.T) {
+	rules := []string{"LOCAL.test.", "*.example.test"}
+	if !Bypass("local.test", rules) || !Bypass("api.EXAMPLE.test", rules) || Bypass("example.test", rules) || Bypass("notexample.test", rules) {
+		t.Fatal("proxy exclusions must match an exact host or a subdomain")
+	}
+}
+
 func TestLocalSOCKS(t *testing.T) {
 	for _, scheme := range []string{"socks4", "socks5"} {
 		t.Run(scheme, func(t *testing.T) {

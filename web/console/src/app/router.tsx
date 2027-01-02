@@ -30,13 +30,8 @@ import {
   loadStatisticsPage,
   loadUsersPage,
 } from "@/app/route-loaders";
-import { ModelWorkspaceLayout } from "@/features/admin/models/model-workspace-layout";
 import { SETTINGS_SECTIONS } from "@/features/admin/system/settings-sections";
 
-export { ROUTE_CHUNK_LOADERS } from "@/app/route-loaders";
-
-// Page components are lazy-loaded so each route ships in its own chunk.
-// The shell (providers and navigation) stays eager for instant first paint.
 const LoginPage = lazy(() =>
   import("@/features/auth/login-page").then((m) => ({ default: m.LoginPage })),
 );
@@ -319,11 +314,10 @@ function appRouteElements() {
                 element={<RegistrationInvitationCodeDetailPage />}
               />
               <Route path="/admin/api-key-policies" element={<ApiKeyPoliciesPage />} />
-              {/* Detail pages use the "new" path segment as their create-mode sentinel. */}
               <Route path="/admin/api-key-policies/:id" element={<ApiKeyPolicyDetailPage />} />
               <Route path="/admin/routing/topology" element={<TopologyOverviewPage />} />
               <Route path="/admin/routing/channels" element={<ChannelConfigurationPage />} />
-              <Route path="/admin/models" element={<ModelWorkspaceLayout />}>
+              <Route path="/admin/models">
                 <Route index element={<ModelsPage />} />
                 <Route path="onboarding" element={<ModelOnboardingPage />} />
                 <Route path=":id/onboarding" element={<ModelOnboardingPage />} />

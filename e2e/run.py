@@ -81,11 +81,11 @@ def request(base, path, method="GET", body=None, token=None, etag=None, provider
         raise RuntimeError(f"{method} {path}: HTTP {error.code} ({code})") from None
 
 
-def wait_until(action, timeout=30):
-    deadline = time.monotonic() + timeout
+def wait_until(action):
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if action():
-            return
+        if result := action():
+            return result
         time.sleep(0.2)
     raise TimeoutError("condition did not become ready")
 
@@ -228,6 +228,19 @@ class Resources:
         check(process.returncode == 0, f"{name}: exit {process.returncode}")
         check(log.stat().st_size <= MAX_LOG, f"{name}: output limit exceeded")
         return log.read_text(errors="replace")
+
+    def start_gateway(self, binary, public, name):
+        self.gateway, _ = self.start([str(binary), str(self.directory / "gateway.toml")], name)
+
+        def ready():
+            check(self.gateway.poll() is None, f"{name} exited before readiness")
+            try:
+                request(public, "/health")
+                return True
+            except URLError:
+                return False
+
+        wait_until(ready)
 
     def docker(self, *args):
         result = subprocess.run(["docker", *args], capture_output=True, timeout=90)
@@ -388,20 +401,8 @@ shutdown_drain_seconds = 5
         str(binary), "reset-admin-password", "--config", str(config),
         "--email", "system-e2e@example.test", "--password-stdin",
     ], "reset-admin-password", stdin=(password + "\n").encode())
-    gateway, _ = resources.start([str(binary), str(config)], "gateway")
-    resources.gateway = gateway
-    console = f"http://localhost:{console_port}"
-
-    def ready():
-        check(gateway.poll() is None, "gateway exited before readiness")
-        try:
-            request(f"http://127.0.0.1:{public_port}", "/health")
-            return True
-        except URLError:
-            return False
-
-    wait_until(ready)
-    return console, password
+    resources.start_gateway(binary, f"http://127.0.0.1:{public_port}", "gateway")
+    return f"http://localhost:{console_port}", password
 
 
 def seed(console, password, upstream, transport):
@@ -682,18 +683,13 @@ def validate_pi_output(output, marker):
 
 
 def settled_request_logs(data, key_id, expected_count):
-    settled = []
-
     def ready():
-        nonlocal settled
         logs_page, _ = request(data["console"], f"/console/v1/request-logs?api_key_id={key_id}", token=data["token"])
         logs = logs_page["items"]
-        if len(logs) != expected_count or any(log["billed_at"] is None for log in logs):
-            return False
-        settled = logs
-        return True
+        if len(logs) == expected_count and all(log["billed_at"] for log in logs):
+            return logs
 
-    wait_until(ready)
+    settled = wait_until(ready)
     check(len({log["id"] for log in settled}) == expected_count, "duplicate settled request ID")
     return settled
 
@@ -751,7 +747,6 @@ def main():
     os.umask(0o077)
     output.mkdir(parents=True, exist_ok=False)
     report = {"version": 1, "status": "failed", "stage": "preflight", "scenarios": []}
-    secret_values = []
     interrupted = False
 
     def interrupt(_signum, _frame):
@@ -763,6 +758,7 @@ def main():
         try:
             check(args.binary.is_file(), "build the Go gateway or supply --binary")
             resources.browser = args.browser
+            binary = args.binary.resolve()
             if args.clients:
                 check(args.codex and args.pi, "install the pinned Codex and Pi CLIs")
             if args.transport_socket:
@@ -777,8 +773,8 @@ def main():
             report["client_mode"] = "cli" if args.clients else "python"
             report["source_commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT).decode().strip()
             report["working_tree_dirty"] = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT))
-            with args.binary.open("rb") as binary:
-                report["binary_sha256"] = hashlib.file_digest(binary, "sha256").hexdigest()
+            with binary.open("rb") as executable:
+                report["binary_sha256"] = hashlib.file_digest(executable, "sha256").hexdigest()
             harness = hashlib.sha256()
             for area in ("e2e", "mock"):
                 for path in sorted((ROOT / area).rglob("*")):
@@ -791,12 +787,12 @@ def main():
                 report["postgres_image"] = POSTGRES
             report["stage"] = "database"
             database, db_password = resources.database()
-            secret_values.extend([database, db_password])
+            resources.secret_values.extend([database, db_password])
             public_port, console_port = free_port(), free_port()
             check(public_port != console_port, "listener port collision")
             report["stage"] = "bootstrap"
-            console, password = configure(resources, args.binary.resolve(), database, public_port, console_port)
-            secret_values.append(password)
+            console, password = configure(resources, binary, database, public_port, console_port)
+            resources.secret_values.append(password)
             marker = secrets.token_hex(24)
             rotated_secret = secrets.token_urlsafe(24)
             with Upstream(marker, secret=rotated_secret) as upstream:
@@ -804,7 +800,7 @@ def main():
                 data = seed(console, password, upstream.url, report["transport"])
                 data["transport"] = report["transport"]
                 data["upstream_rotated_secret"] = rotated_secret
-                secret_values.extend([data["token"], data["api_key"], data["upstream_secret"], data["upstream_rotated_secret"]])
+                resources.secret_values.extend([data["token"], data["api_key"], data["upstream_secret"], rotated_secret])
                 data["public"] = f"http://127.0.0.1:{public_port}"
                 report["stage"] = "group-membership"
                 report["scenarios"].append(exercise_group_membership(data))
@@ -877,26 +873,22 @@ def main():
                 report["settlement"] = verify_settlement(data, protocols, warmup_id)
             report["stage"] = "durability-faults"
             from faults import exercise_faults
-            faults, settlement = exercise_faults(
-                resources, args.binary.resolve(), data, protocols, warmup_id,
-            )
+            faults, settlement = exercise_faults(resources, binary, data, protocols, warmup_id)
             report["scenarios"].extend(faults)
             report["settlement"] = settlement
             if args.backend == "sqlite":
                 report["stage"] = "sqlite-backup-restore"
                 from sqlite_recovery import exercise_backup
-                report["scenarios"].extend(exercise_backup(resources, args.binary.resolve(), data, protocols, warmup_id))
+                report["scenarios"].extend(exercise_backup(resources, binary, data, protocols, warmup_id))
             report["stage"] = "usage-normalization"
             scenarios, usage_settlement = exercise_usage_normalization(resources, data)
             report["scenarios"].extend(scenarios)
             report["usage_settlement"] = usage_settlement
-            report["verified_durable_logs"] = (
-                settlement["logs"] + usage_settlement["logs"]
-            )
+            report["verified_durable_logs"] = settlement["logs"] + usage_settlement["logs"]
             report["status"] = "passed"
         except Exception as error:
-            interrupted = isinstance(error, (InterruptedError, KeyboardInterrupt))
-            report["error"] = redact(str(error), secret_values + resources.secret_values)[:4000]
+            interrupted = isinstance(error, InterruptedError)
+            report["error"] = redact(str(error), resources.secret_values)[:4000]
         finally:
             for sig in previous:
                 signal.signal(sig, signal.SIG_IGN)
@@ -909,7 +901,7 @@ def main():
                     with path.open("rb") as file:
                         file.seek(max(0, path.stat().st_size - 16384))
                         text = file.read(16384).decode(errors="replace")
-                    (output / path.name).write_text(redact(text, secret_values + resources.secret_values))
+                    (output / path.name).write_text(redact(text, resources.secret_values))
             (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
             for sig, handler in previous.items():
                 signal.signal(sig, handler)

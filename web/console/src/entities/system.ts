@@ -1,10 +1,4 @@
-import {
-  keepPreviousData,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiGetDetail, apiPost, apiSend, buildQuery } from "@/api/client";
 import type {
   AuditLogPage,
@@ -13,29 +7,21 @@ import type {
   ReloadResponse,
   SessionAffinityCacheClearResponse,
   SessionAffinityCacheReport,
+  SystemModelsSyncSettings,
   SystemSettings,
-  SystemSettingsSectionPatch,
 } from "@/api/types";
 
-const SYSTEM_SETTINGS_KEY = ["console", "system-settings"] as const;
-const SESSION_AFFINITY_CACHE_KEY = ["console", "system", "session-affinity-cache"] as const;
-
-export const systemKeys = {
-  auditLogs: (params: AuditLogQuery = {}) => ["console", "audit-logs", params] as const,
-  settings: SYSTEM_SETTINGS_KEY,
-  sessionAffinityCache: SESSION_AFFINITY_CACHE_KEY,
+const systemKeys = {
+  settings: ["console", "system-settings"],
+  sessionAffinityCache: ["console", "system", "session-affinity-cache"],
 } as const;
 
-export function auditLogsQueryOptions(params: AuditLogQuery = {}) {
-  return queryOptions({
-    queryKey: systemKeys.auditLogs(params),
+export function useAuditLogs(params: AuditLogQuery = {}) {
+  return useQuery({
+    queryKey: ["console", "audit-logs", params],
     queryFn: ({ signal }) => apiGet<AuditLogPage>(`/audit-logs${buildQuery(params)}`, signal),
     placeholderData: keepPreviousData,
   });
-}
-
-export function useAuditLogs(params: AuditLogQuery = {}) {
-  return useQuery(auditLogsQueryOptions(params));
 }
 
 export function useReload() {
@@ -44,8 +30,8 @@ export function useReload() {
   });
 }
 
-export function systemSettingsQueryOptions() {
-  return queryOptions({
+export function useSystemSettings() {
+  return useQuery({
     queryKey: systemKeys.settings,
     queryFn: () => apiGetDetail<SystemSettings>("/system/settings"),
     staleTime: 0,
@@ -53,22 +39,25 @@ export function systemSettingsQueryOptions() {
   });
 }
 
-export function useSystemSettings() {
-  return useQuery(systemSettingsQueryOptions());
-}
+export type SystemSettingsPatch =
+  | { section: "general"; input: Pick<SystemSettings, "api_hosts"> }
+  | { section: "upstream"; input: SystemSettings["upstream"] }
+  | { section: "websocket"; input: SystemSettings["websocket"] }
+  | { section: "request-limits"; input: SystemSettings["request_limits"] }
+  | {
+      section: "reliability";
+      input: Pick<SystemSettings, "request_retry" | "passive_health" | "automatic_disable">;
+    }
+  | { section: "testing"; input: SystemSettings["scheduled_testing"] }
+  | { section: "affinity"; input: SystemSettings["session_affinity"] }
+  | { section: "diagnostics"; input: SystemSettings["diagnostics"] }
+  | { section: "models-sync"; input: SystemModelsSyncSettings };
 
 export function usePatchSystemSettingsSection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      section,
-      input,
-      ifMatch,
-    }: {
-      section: string;
-      input: SystemSettingsSectionPatch;
-      ifMatch: string;
-    }) => apiSend<MutationResponse>(`/system/settings/${section}`, "PATCH", input, { ifMatch }),
+    mutationFn: ({ section, input, ifMatch }: SystemSettingsPatch & { ifMatch: string }) =>
+      apiSend<MutationResponse>(`/system/settings/${section}`, "PATCH", input, { ifMatch }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: systemKeys.settings });
     },
@@ -77,24 +66,26 @@ export function usePatchSystemSettingsSection() {
 
 export function useResetSystemSettingsSection() {
   return useMutation({
-    mutationFn: ({ section, ifMatch }: { section: string; ifMatch: string }) =>
+    mutationFn: ({
+      section,
+      ifMatch,
+    }: {
+      section: SystemSettingsPatch["section"];
+      ifMatch: string;
+    }) =>
       apiSend<MutationResponse>(`/system/settings/${section}/reset`, "POST", undefined, {
         ifMatch,
       }),
   });
 }
 
-export function sessionAffinityCacheQueryOptions() {
-  return queryOptions({
+export function useSessionAffinityCache() {
+  return useQuery({
     queryKey: systemKeys.sessionAffinityCache,
     queryFn: ({ signal }) =>
       apiGet<SessionAffinityCacheReport>("/system/session-affinity/cache", signal),
     refetchInterval: 5_000,
   });
-}
-
-export function useSessionAffinityCache() {
-  return useQuery(sessionAffinityCacheQueryOptions());
 }
 
 export function useClearSessionAffinityCache() {

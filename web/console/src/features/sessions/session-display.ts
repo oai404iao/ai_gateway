@@ -1,6 +1,6 @@
 export type SessionDeviceKind = "desktop" | "mobile" | "tablet" | "terminal" | "unknown";
 
-export interface SessionDevice {
+interface SessionDevice {
   label: string;
   kind: SessionDeviceKind;
 }

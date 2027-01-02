@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from "react-router";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { ConfigurationSaveBar } from "@/features/admin/model-setup/configuration-save-bar";
 import { NavigationLink } from "@/components/shared/navigation-link";
-import { usePageOrigin, withReturnTo } from "@/lib/page-navigation";
+import { safeReturnPath, usePageOrigin, withReturnTo } from "@/lib/page-navigation";
 import { Calculator, Copy } from "lucide-react";
 import { z } from "zod";
 import { toast } from "sonner";
@@ -18,22 +18,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DecimalField } from "@/components/shared/decimal-field";
-import {
-  useCreateModel,
-  useDeleteModel,
-  useModel,
-  useRoutingProfiles,
-  useUpdateModel,
-} from "@/features/admin/api";
+import { useCreateModel, useDeleteModel, useModel, useUpdateModel } from "@/entities/models";
+import { useRoutingProfiles } from "@/entities/routing";
 import { ApiError } from "@/api/errors";
 import { parseModelJson } from "@/api/model-json";
 import type { ModelInput } from "@/api/types";
 import { useI18n } from "@/app/i18n";
-import {
-  adminPath,
-  safeAdminReturnPath,
-  validResourceId,
-} from "@/features/admin/model-setup/model-setup-navigation";
+import { adminPath, validResourceId } from "@/features/admin/model-setup/model-setup-navigation";
+import { formatDateTimeLocalInput } from "@/lib/dates";
 import { billingModeUnitLabel } from "@/lib/billing-mode";
 import { BillingModeField } from "./billing-mode-field";
 import {
@@ -73,20 +65,10 @@ const empty: FormState = {
   source_payload: "",
 };
 
-function toLocalInput(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}
-
 type ModelDetailProps = {
   id?: string;
   copyFromId?: string | null;
   embedded?: boolean;
-  inDrawer?: boolean;
   onDone?: () => void;
   onCopy?: (id: string) => void;
 };
@@ -101,14 +83,13 @@ function ModelEditor({
   id,
   copyFromId,
   embedded = false,
-  inDrawer = false,
   onDone,
   onCopy,
 }: ModelDetailProps & { id: string }) {
   const isNew = id === "new";
   const [searchParams] = useSearchParams();
   const copyFrom = isNew ? (copyFromId ?? validResourceId(searchParams.get("copyFrom"))) : null;
-  const returnTo = safeAdminReturnPath(searchParams.get("returnTo"), "/admin/models");
+  const returnTo = safeReturnPath(searchParams.get("returnTo"), "/admin/models");
   const origin = usePageOrigin();
   const { data, isLoading, error, refetch } = useModel(id);
   const copySource = useModel(copyFrom ?? "");
@@ -340,7 +321,7 @@ function ModelEditor({
         hasData={isNew ? !copyFrom || copyInitialized : Boolean(data)}
         headerActions={
           !isNew && data ? (
-            embedded || inDrawer ? (
+            embedded ? (
               onCopy ? (
                 <Button
                   type="button"
@@ -545,7 +526,7 @@ function ModelEditor({
                     <Input
                       id="price_effective_at"
                       type="datetime-local"
-                      value={toLocalInput(state.price_effective_at)}
+                      value={formatDateTimeLocalInput(state.price_effective_at)}
                       onChange={(event) =>
                         patch({ price_effective_at: fromLocalInput(event.target.value) })
                       }

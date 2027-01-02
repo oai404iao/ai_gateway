@@ -16,7 +16,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { controlPlaneMutationErrorMessage } from "@/api/errors";
-import { useDiscoverChannelModels, useModels } from "@/features/admin/api";
+import { useDiscoverChannelModels } from "@/entities/routing";
+import { useModels } from "@/entities/models";
 import { useI18n } from "@/app/i18n";
 import type { LogicalChannelView, UpstreamAccessView } from "@/api/types";
 import { modelDiscoveryInput } from "./model-discovery-input";

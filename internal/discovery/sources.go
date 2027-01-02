@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/oai404iao/ai_gateway/internal/billing"
+	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
 const (
@@ -21,8 +23,7 @@ const (
 )
 
 type sourceAdapter interface {
-	id() string
-	url(cfg config) string
+	url(cfg routing.Settings) string
 	parse(raw []byte, ids []string, maxMeta int) (catalog, error)
 }
 
@@ -30,14 +31,6 @@ var adapters = map[string]sourceAdapter{
 	SourceModelsDev: modelsDevAdapter{},
 	SourceVercel:    vercelAdapter{},
 	SourceLiteLLM:   litellmAdapter{},
-}
-
-func resolveAdapter(source string) (sourceAdapter, bool) {
-	if source == "" {
-		source = SourceModelsDev
-	}
-	a, ok := adapters[source]
-	return a, ok
 }
 
 func cleanDecimal(s string) string {
@@ -163,12 +156,9 @@ func addOffer(c *catalog, source, provID, provLabel, modelID, display string, fi
 	c.offers[k] = offer{fields, payload}
 }
 
-// --- models.dev adapter ---
-
 type modelsDevAdapter struct{}
 
-func (modelsDevAdapter) id() string            { return SourceModelsDev }
-func (modelsDevAdapter) url(cfg config) string { return cfg.Sync.URL }
+func (modelsDevAdapter) url(cfg routing.Settings) string { return cfg.Sync.URL }
 func (modelsDevAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, error) {
 	c := catalog{offers: map[key]offer{}}
 	var doc object
@@ -218,8 +208,6 @@ func (modelsDevAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, e
 	return c, nil
 }
 
-// --- Vercel AI Gateway adapter ---
-
 type vercelAdapter struct{}
 
 func vercelAdvanced(pricing, base object) object {
@@ -253,8 +241,7 @@ func vercelAdvanced(pricing, base object) object {
 	return rates.advanced(base)
 }
 
-func (vercelAdapter) id() string            { return SourceVercel }
-func (vercelAdapter) url(cfg config) string { return cfg.Sync.VercelURL }
+func (vercelAdapter) url(cfg routing.Settings) string { return cfg.Sync.VercelURL }
 func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, error) {
 	c := catalog{offers: map[key]offer{}}
 	var doc object
@@ -292,6 +279,10 @@ func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, erro
 			continue
 		}
 		var fields object
+		perSecond := cmp.Or(
+			pricing["realtime_session_duration_cost_per_second"], pricing["transcription_duration_cost_per_second"],
+			pricing["video_cost_per_second"], pricing["cost_per_second"],
+		)
 		adv := emptyAdvanced()
 		switch {
 		case pricing["input"] != nil && pricing["output"] != nil:
@@ -299,18 +290,8 @@ func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, erro
 			adv = vercelAdvanced(pricing, fields)
 		case pricing["image"] != nil:
 			fields = flatOfferFields(billing.ModePerImage, pricing["image"])
-		case pricing["realtime_session_duration_cost_per_second"] != nil || pricing["transcription_duration_cost_per_second"] != nil || pricing["video_cost_per_second"] != nil || pricing["cost_per_second"] != nil:
-			rawRate := pricing["realtime_session_duration_cost_per_second"]
-			if rawRate == nil {
-				rawRate = pricing["transcription_duration_cost_per_second"]
-			}
-			if rawRate == nil {
-				rawRate = pricing["video_cost_per_second"]
-			}
-			if rawRate == nil {
-				rawRate = pricing["cost_per_second"]
-			}
-			fields = flatOfferFields(billing.ModePerSecond, rawRate)
+		case perSecond != nil:
+			fields = flatOfferFields(billing.ModePerSecond, perSecond)
 		case pricing["request"] != nil:
 			fields = flatOfferFields(billing.ModePerRequest, pricing["request"])
 		default:
@@ -321,8 +302,6 @@ func (vercelAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, erro
 	}
 	return c, nil
 }
-
-// --- LiteLLM adapter ---
 
 type litellmAdapter struct{}
 
@@ -384,8 +363,7 @@ func liteAdvanced(m, base object, provider string) object {
 	return rates.advanced(base)
 }
 
-func (litellmAdapter) id() string            { return SourceLiteLLM }
-func (litellmAdapter) url(cfg config) string { return cfg.Sync.LiteLLMURL }
+func (litellmAdapter) url(cfg routing.Settings) string { return cfg.Sync.LiteLLMURL }
 func (litellmAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, error) {
 	c := catalog{offers: map[key]offer{}}
 	var doc object
@@ -416,54 +394,30 @@ func (litellmAdapter) parse(raw []byte, ids []string, maxMeta int) (catalog, err
 		if len(ids) > 0 && !selected[provID] {
 			continue
 		}
-		mode := text(m, "mode", "chat")
-		var fields object
-		switch mode {
+		var flatMode string
+		var flatRate any
+		input, output := m["input_cost_per_token"], m["output_cost_per_token"]
+		switch text(m, "mode", "chat") {
 		case "image_generation", "image_edit":
-			if m["output_cost_per_image"] != nil || m["input_cost_per_image"] != nil {
-				rawRate := m["output_cost_per_image"]
-				if rawRate == nil {
-					rawRate = m["input_cost_per_image"]
-				}
-				fields = flatOfferFields(billing.ModePerImage, rawRate)
-			} else if m["input_cost_per_token"] != nil && (m["output_cost_per_image_token"] != nil || m["output_cost_per_token"] != nil) {
-				outRaw := m["output_cost_per_image_token"]
-				if outRaw == nil {
-					outRaw = m["output_cost_per_token"]
-				}
-				fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], outRaw)
-			} else {
-				c.missing++
-				continue
-			}
+			flatMode, flatRate = billing.ModePerImage, cmp.Or(m["output_cost_per_image"], m["input_cost_per_image"])
+			output = cmp.Or(m["output_cost_per_image_token"], output)
 		case "video_generation", "audio_transcription", "audio_speech", "realtime":
-			if m["output_cost_per_second"] != nil || m["input_cost_per_second"] != nil {
-				rawRate := m["output_cost_per_second"]
-				if rawRate == nil {
-					rawRate = m["input_cost_per_second"]
-				}
-				fields = flatOfferFields(billing.ModePerSecond, rawRate)
-			} else if m["input_cost_per_token"] != nil && m["output_cost_per_token"] != nil {
-				fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], m["output_cost_per_token"])
-			} else {
-				c.missing++
-				continue
-			}
+			flatMode, flatRate = billing.ModePerSecond, cmp.Or(m["output_cost_per_second"], m["input_cost_per_second"])
 		case "embedding", "rerank":
-			if m["input_cost_per_token"] != nil {
-				fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], "0")
-			} else if m["input_cost_per_query"] != nil {
-				fields = flatOfferFields(billing.ModePerRequest, m["input_cost_per_query"])
+			if input != nil {
+				output = "0"
 			} else {
-				c.missing++
-				continue
+				flatMode, flatRate = billing.ModePerRequest, m["input_cost_per_query"]
 			}
-		default:
-			if m["input_cost_per_token"] == nil || m["output_cost_per_token"] == nil {
-				c.missing++
-				continue
-			}
-			fields = tokenOfferFields(m["input_cost_per_token"], m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], m["output_cost_per_token"])
+		}
+		var fields object
+		if flatRate != nil {
+			fields = flatOfferFields(flatMode, flatRate)
+		} else if input != nil && output != nil {
+			fields = tokenOfferFields(input, m["cache_read_input_token_cost"], m["cache_creation_input_token_cost"], output)
+		} else {
+			c.missing++
+			continue
 		}
 		adv := emptyAdvanced()
 		if fields["billing_mode"] == billing.ModeToken {

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Navigate } from "react-router";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { useForm } from "react-hook-form";
@@ -36,11 +35,10 @@ export function RegisterPage() {
       message: t("Passwords do not match."),
     });
   type FormValues = z.infer<typeof schema>;
-  const [submitting, setSubmitting] = useState(false);
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
@@ -55,7 +53,6 @@ export function RegisterPage() {
   if (isAuthenticated) return <Navigate to="/" replace />;
 
   const onSubmit = async (values: FormValues) => {
-    setSubmitting(true);
     try {
       await registerAccount({
         invitation_code: values.invitation_code,
@@ -72,8 +69,6 @@ export function RegisterPage() {
       } else {
         toast.error(error instanceof Error ? error.message : t("Registration failed"));
       }
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -139,8 +134,8 @@ export function RegisterPage() {
             ) : null}
           </Field>
         </FieldGroup>
-        <Button type="submit" disabled={submitting}>
-          {submitting ? <Spinner data-icon="inline-start" /> : null}
+        <Button type="submit" disabled={isSubmitting}>
+          {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
           {t("Create account")}
         </Button>
       </form>

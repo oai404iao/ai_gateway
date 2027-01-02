@@ -1,24 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
 import type { UserUpdateInput } from "@/api/types";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import { API_KEY_POLICY, CONTROL_PLANE_USER } from "@/test/fixtures";
-
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
 
 describe("UserDetailPage", () => {
   it("keeps the assigned disabled policy visible until the administrator chooses inheritance", async () => {
@@ -37,7 +24,7 @@ describe("UserDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/users/${CONTROL_PLANE_USER.id}`);
+    renderConsoleApp(`/admin/users/${CONTROL_PLANE_USER.id}`);
     const policy = await screen.findByRole("combobox", { name: "API policy override" });
     expect(policy).toHaveTextContent(API_KEY_POLICY.name);
     await user.click(policy);
@@ -71,7 +58,7 @@ describe("UserDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/users/${managedUser.id}`);
+    renderConsoleApp(`/admin/users/${managedUser.id}`);
 
     expect(await screen.findByDisplayValue(managedUser.display_name)).toBeInTheDocument();
     const balance = screen.getByDisplayValue("12.5");
@@ -112,7 +99,7 @@ describe("UserDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/users/${invitedUser.id}`);
+    renderConsoleApp(`/admin/users/${invitedUser.id}`);
 
     expect(await screen.findByText("Pending invitation activation")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /update status/i })).not.toBeInTheDocument();
@@ -159,7 +146,7 @@ describe("UserDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/users/${disabledInvitee.id}`);
+    renderConsoleApp(`/admin/users/${disabledInvitee.id}`);
 
     expect(await screen.findByText("Invitation recovery available")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /reissue invitation/i }));
@@ -195,7 +182,7 @@ describe("UserDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/users/${managedUser.id}`);
+    renderConsoleApp(`/admin/users/${managedUser.id}`);
 
     await user.click(await screen.findByRole("button", { name: "Delete user" }));
     const confirmation = await screen.findByRole("alertdialog");
@@ -245,7 +232,7 @@ describe("UserDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/users/${managedUser.id}`);
+    renderConsoleApp(`/admin/users/${managedUser.id}`);
 
     await user.click(await screen.findByRole("button", { name: "Generate temporary password" }));
     const confirmation = await screen.findByRole("alertdialog");

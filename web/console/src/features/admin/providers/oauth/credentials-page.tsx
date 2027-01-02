@@ -21,7 +21,7 @@ import { ResourceTable } from "@/components/shared/resource-table";
 import OAuthImportPage from "./import-page";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useProxies } from "@/features/admin/api";
+import { useProxies } from "@/entities/network";
 import {
   useBatchUpdateOAuthCredentials,
   useOAuthCredentials,

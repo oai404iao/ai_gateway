@@ -195,6 +195,38 @@ func TestSQLite(t *testing.T) {
 	}
 }
 
+func TestSQLiteReader(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	dsn := "sqlite://" + filepath.Join(dir, "db")
+	db, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	reader, err := OpenSQLiteReader(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	if _, err := reader.Exec(`INSERT INTO users(id,display_name) VALUES(ag_md5_uuid('user'),'test')`); !errors.Is(err, sqlite.READONLY) {
+		t.Fatalf("expected read-only database, got %v", err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if duplicate, err := Open(ctx, dsn); err == nil {
+		duplicate.Close()
+		t.Fatal("closing the reader released the writer's file locks")
+	}
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSQLiteIntegrity(t *testing.T) {
 	t.Parallel()
 	d := t.TempDir()

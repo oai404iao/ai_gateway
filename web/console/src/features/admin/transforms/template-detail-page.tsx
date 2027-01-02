@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useReducer, useState } from "react";
 import { useParams } from "react-router";
 import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
@@ -11,14 +11,16 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
+import { useDetailDraft, type DetailEditorProps } from "@/features/admin/use-detail-draft";
 import { TransformDocumentEditor } from "@/features/admin/transforms/transform-document-editor";
+import { ErrorAlert } from "@/components/shared/async-resource";
 import { DetailField } from "@/components/shared/detail-field";
 import { StatusBadge } from "@/components/shared/status-badge";
 import {
   useConfigTemplate,
   useCreateConfigTemplate,
   useUpdateConfigTemplate,
-} from "@/features/admin/api";
+} from "@/entities/network";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import type { ConfigTemplateCreateInput, ConfigTemplateInput } from "@/api/types";
 import { useI18n } from "@/app/i18n";
@@ -39,16 +41,17 @@ const empty: FormState = {
   enabled: true,
 };
 
-export function ConfigTemplateDetailPage({
-  id: propId,
-  embedded = false,
-  onDone,
-}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+export function ConfigTemplateDetailPage(props: Partial<DetailEditorProps> = {}) {
   const params = useParams();
-  const id = propId ?? params.id ?? "";
+  const id = props.id ?? params.id ?? "";
+  return <ConfigTemplateDetail key={id} {...props} id={id} />;
+}
+
+function ConfigTemplateDetail({ id, embedded = false, onDone }: DetailEditorProps) {
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/transforms/templates");
-  const { data, etag, isLoading, error } = useConfigTemplate(id);
+  const detail = useConfigTemplate(id);
+  const { data, isLoading } = detail;
   const create = useCreateConfigTemplate();
   const update = useUpdateConfigTemplate(id);
   const { t } = useI18n();
@@ -56,25 +59,20 @@ export function ConfigTemplateDetailPage({
   const [submitting, setSubmitting] = useState(false);
   const [validation, setValidation] = useState<z.ZodError | null>(null);
   const [documentValidation, setDocumentValidation] = useState<string | null>(null);
+  const [documentRevision, resetDocument] = useReducer((revision: number) => revision + 1, 0);
   const draft = useConfigurationDraft(submitting);
-  const baselineRef = useRef<typeof data>(undefined);
-
-  useEffect(() => {
-    baselineRef.current = undefined;
-  }, [id]);
-
-  useEffect(() => {
-    if (data && data !== baselineRef.current && !draft.dirty) {
-      baselineRef.current = data;
-      setState({
-        name: data.data.name,
-        description: data.data.description,
-        document: JSON.stringify(data.data.document, null, 2) ?? "{}",
-        enabled: data.data.enabled,
-      });
-      setDocumentValidation(null);
-    }
-  }, [data, draft.dirty]);
+  const editor = useDetailDraft(detail, draft.dirty, submitting, (record) => {
+    setState({
+      name: record.name,
+      description: record.description,
+      document: JSON.stringify(record.document, null, 2) ?? "{}",
+      enabled: record.enabled,
+    });
+    setValidation(null);
+    setDocumentValidation(null);
+    resetDocument();
+    draft.markSaved();
+  });
 
   const patch = (partial: Partial<FormState>) => {
     draft.markDirty();
@@ -82,6 +80,7 @@ export function ConfigTemplateDetailPage({
   };
 
   const submit = async () => {
+    if (editor.blocked) return;
     if (documentValidation) {
       toast.error(t(documentValidation));
       return;
@@ -124,7 +123,7 @@ export function ConfigTemplateDetailPage({
         draft.markSaved();
         if (embedded) onDone?.();
         else draft.navigate(returnTo, { replace: true });
-      } else {
+      } else if (editor.baseline) {
         const input: ConfigTemplateInput = {
           name: parsed.data.name,
           description: parsed.data.description,
@@ -133,13 +132,14 @@ export function ConfigTemplateDetailPage({
         if (document !== undefined) {
           input.document = document;
         }
-        await update.mutateAsync({ input, ifMatch: etag });
+        await update.mutateAsync({ input, ifMatch: editor.baseline.etag });
         draft.markSaved();
+        await editor.refreshAfterSave();
         toast.success(t("Template updated"));
       }
     } catch (error) {
-      if (error instanceof ApiError && error.isConflict) {
-        toast.error(t("This template was changed elsewhere. Reloading."));
+      if (!isNew && error instanceof ApiError && error.isConflict) {
+        editor.showConflict();
       } else {
         toast.error(controlPlaneMutationErrorMessage(error, t("Save failed")));
       }
@@ -161,8 +161,8 @@ export function ConfigTemplateDetailPage({
       backPath={returnTo}
       navigationGuard={draft.navigationGuard}
       isLoading={isLoading}
-      error={error}
-      hasData={isNew || Boolean(data)}
+      error={draft.dirty ? null : editor.error}
+      hasData={isNew || Boolean(editor.baseline)}
       detailCard={
         !isNew && data ? (
           <Card>
@@ -194,7 +194,11 @@ export function ConfigTemplateDetailPage({
                 void submit();
               }}
             >
-              <FieldGroup className="grid gap-5 xl:grid-cols-2">
+              {editor.conflict}
+              {editor.error && (
+                <ErrorAlert error={editor.error} onRetry={() => void detail.refetch()} />
+              )}
+              <FieldGroup className="grid gap-5 xl:grid-cols-2" inert={editor.pending}>
                 <Field data-invalid={Boolean(fieldError("name"))}>
                   <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
                   <Input
@@ -217,9 +221,11 @@ export function ConfigTemplateDetailPage({
                   <FieldLabel>{t("Document (JSON)")}</FieldLabel>
                   <FieldDescription>{t("Constrained transform document.")}</FieldDescription>
                   <TransformDocumentEditor
+                    key={documentRevision}
                     value={state.document}
                     onChange={(document) => patch({ document })}
-                    defaultApiFormat={data?.data.api_format ?? undefined}
+                    onIncompleteEdit={draft.markDirty}
+                    defaultApiFormat={editor.baseline?.data.api_format ?? undefined}
                     onVisualValidationChange={setDocumentValidation}
                   />
                 </Field>
@@ -232,7 +238,7 @@ export function ConfigTemplateDetailPage({
                   />
                 </Field>
               </FieldGroup>
-              <Button type="submit" className="self-start" disabled={submitting}>
+              <Button type="submit" className="self-start" disabled={editor.blocked}>
                 {submitting ? <Spinner data-icon="inline-start" /> : null}
                 {isNew ? t("Create template") : t("Save template")}
               </Button>

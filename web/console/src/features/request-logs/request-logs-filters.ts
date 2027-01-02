@@ -6,11 +6,11 @@ export const LIMITS = [25, 50, 100] as const;
 export const OUTCOMES = ["succeeded", "failed", "rejected", "cancelled"] as const;
 export const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
-export type ApiFormatFilter = NonNullable<AdminRequestLogQuery["api_format"]>;
-export type ApiOperationFilter = NonNullable<AdminRequestLogQuery["api_operation"]>;
-export type OutcomeFilter = NonNullable<AdminRequestLogQuery["outcome"]>;
+type ApiFormatFilter = NonNullable<AdminRequestLogQuery["api_format"]>;
+type ApiOperationFilter = NonNullable<AdminRequestLogQuery["api_operation"]>;
+type OutcomeFilter = NonNullable<AdminRequestLogQuery["outcome"]>;
 
-export interface RequestLogListResult {
+interface RequestLogListResult {
   data: RequestLogPage | undefined;
   isLoading: boolean;
   isFetching: boolean;
@@ -19,7 +19,7 @@ export interface RequestLogListResult {
   refetch: () => Promise<unknown>;
 }
 
-export type UseRequestLogs = (filters: AdminRequestLogQuery) => RequestLogListResult;
+type UseRequestLogs = (filters: AdminRequestLogQuery) => RequestLogListResult;
 
 export interface RequestLogFilterDraft {
   limit: (typeof LIMITS)[number];
@@ -109,7 +109,7 @@ export interface RequestLogsViewProps {
   scope: "own" | "system";
 }
 
-export function optionalText(value: string): string | undefined {
+function optionalText(value: string): string | undefined {
   const trimmed = value.trim();
   return trimmed || undefined;
 }

@@ -1,20 +1,14 @@
-import {
-  keepPreviousData,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiGetDetail, apiPost, apiPut } from "@/api/client";
 import type { MutationResponse } from "@/api/types";
 
-export function makeListQueryOptions<T, const TKey extends readonly unknown[]>(
+export function makeList<T>(
   basePath: string,
-  queryKey: TKey,
+  queryKey: readonly unknown[],
   parse?: (text: string) => unknown,
 ) {
   return (enabled = true) =>
-    queryOptions({
+    useQuery({
       queryKey,
       queryFn: () => apiGet<T[]>(basePath, undefined, parse),
       placeholderData: keepPreviousData,
@@ -22,34 +16,19 @@ export function makeListQueryOptions<T, const TKey extends readonly unknown[]>(
     });
 }
 
-export function makeList<T, const TKey extends readonly unknown[]>(
-  optionsFactory: (
-    enabled?: boolean,
-  ) => ReturnType<ReturnType<typeof makeListQueryOptions<T, TKey>>>,
-) {
-  return (enabled = true) => useQuery(optionsFactory(enabled));
-}
-
-export function makeDetailQueryOptions<T, const TKey extends readonly unknown[]>(
+export function makeDetail<T>(
   basePath: string,
-  detailKey: (id: string) => TKey,
+  detailKey: (id: string) => readonly unknown[],
   parse?: (text: string) => unknown,
 ) {
-  return (id: string) =>
-    queryOptions({
+  return (id: string) => {
+    const query = useQuery({
       queryKey: detailKey(id),
       queryFn: ({ signal }) => apiGetDetail<T>(`${basePath}/${id}`, signal, parse),
       enabled: Boolean(id) && id !== "new",
       staleTime: 0,
       refetchOnWindowFocus: true,
     });
-}
-
-export function makeDetail<T, const TKey extends readonly unknown[]>(
-  optionsFactory: (id: string) => ReturnType<ReturnType<typeof makeDetailQueryOptions<T, TKey>>>,
-) {
-  return (id: string) => {
-    const query = useQuery(optionsFactory(id));
     return {
       data: query.data,
       etag: query.data?.etag ?? "",

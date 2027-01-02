@@ -47,9 +47,6 @@ type mutation struct {
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error) {
 	register := func(path, method, suffix, action string) {
 		m.HandleFunc(method+" /console/v1/routing/"+path+suffix, func(w http.ResponseWriter, r *http.Request) {
-			fail := func(status int, msg string) {
-				consolehttp.Error(w, status, msg)
-			}
 			user, admitted := auth.RequireAdmin(w, r, svc.Authenticate)
 			if !admitted {
 				return
@@ -63,7 +60,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 				var matched bool
 				expected, matched = consolehttp.IfMatch(r)
 				if !matched || !consolehttp.ValidID(id) {
-					fail(422, "invalid version")
+					consolehttp.Error(w, 422, "invalid version")
 					return
 				}
 			}
@@ -78,7 +75,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 			routing.Writing(ctx)
 			write, err := routing.BeginWrite(ctx, db, &sql.TxOptions{Isolation: sql.LevelSerializable})
 			if err != nil {
-				fail(503, "database unavailable")
+				consolehttp.Error(w, 503, "database unavailable")
 				return
 			}
 			defer write.Rollback()
@@ -88,27 +85,27 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 			if err = x.apply(b, user, expected, correlation); err != nil {
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
-					fail(404, "not found")
+					consolehttp.Error(w, 404, "not found")
 				case errors.Is(err, conflict) || store.IsConflict(err):
-					fail(409, "conflict")
+					consolehttp.Error(w, 409, "conflict")
 				case errors.Is(err, auth.ErrForbidden):
-					fail(403, "forbidden")
+					consolehttp.Error(w, 403, "forbidden")
 				case errors.Is(err, invalid), errors.Is(err, routing.ErrInvalidConfig):
-					fail(422, "invalid routing configuration")
+					consolehttp.Error(w, 422, "invalid routing configuration")
 				default:
-					fail(500, "operation failed")
+					consolehttp.Error(w, 500, "operation failed")
 				}
 				return
 			}
 			if routing.Commit(ctx, write) != nil {
-				fail(503, "commit failed")
+				consolehttp.Error(w, 503, "commit failed")
 				return
 			}
 			if reload != nil {
 				publish, cancel := routing.CompletionContext(ctx, 15*time.Second)
 				defer cancel()
 				if reload(publish) != nil {
-					fail(503, "committed; reload failed")
+					consolehttp.Error(w, 503, "committed; reload failed")
 					return
 				}
 			}

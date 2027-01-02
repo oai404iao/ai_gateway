@@ -33,11 +33,8 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
 			require = auth.RequireAdmin
 		}
 		m.HandleFunc("GET "+route.path, func(w http.ResponseWriter, r *http.Request) {
-			reject := func(code int, msg string) {
-				consolehttp.Error(w, code, msg)
-			}
 			if route.path == quotaPath && r.PathValue("resource") != "quota" {
-				reject(404, "not found")
+				consolehttp.Error(w, 404, "not found")
 				return
 			}
 			principal, admitted := require(w, r, svc.Authenticate)
@@ -50,9 +47,9 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
 				u, err := uuid.Parse(id)
 				if err != nil {
 					if generic {
-						reject(422, "invalid_id")
+						consolehttp.Error(w, 422, "invalid_id")
 					} else {
-						reject(422, "request rejected")
+						consolehttp.Error(w, 422, "request rejected")
 					}
 					return
 				}
@@ -64,7 +61,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
 				if values, provided := r.URL.Query()["limit"]; provided {
 					limit, err = strconv.Atoi(values[0])
 					if err != nil || len(values) != 1 || limit < 1 || limit > 500 {
-						reject(422, "request rejected")
+						consolehttp.Error(w, 422, "request rejected")
 						return
 					}
 				}
@@ -82,13 +79,13 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service) {
 			}
 			switch {
 			case errors.Is(err, errUnsupported):
-				reject(422, "unsupported_operation")
+				consolehttp.Error(w, 422, "unsupported_operation")
 				return
 			case errors.Is(err, sql.ErrNoRows):
-				reject(404, "not found")
+				consolehttp.Error(w, 404, "not found")
 				return
 			case err != nil:
-				reject(500, "Console operation failed")
+				consolehttp.Error(w, 500, "Console operation failed")
 				return
 			}
 			if tag != "" {

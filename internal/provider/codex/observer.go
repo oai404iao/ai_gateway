@@ -27,7 +27,7 @@ func failureCode(code, typ string) string {
 	if typ == "" || typ == code {
 		return code
 	}
-	kind := provider.ClassifyError(Provider{}, 0, code)
+	kind := provider.ClassifyError(Provider{}, 0, code, nil)
 	typeKind := (Provider{}).ClassifyError(0, typ, nil)
 	specific := typeKind == "credits" || typeKind == "subscription" || typeKind == "spend_cap"
 	if kind == "" && typeKind != "" || kind == "quota" && specific {
@@ -65,7 +65,7 @@ func classify(m map[string]any, ws bool) upstream.Disposition {
 		if code == "" {
 			code, _ = m["code"].(string)
 		}
-		if provider.ClassifyError(Provider{}, 0, code) != "" {
+		if provider.ClassifyError(Provider{}, 0, code, nil) != "" {
 			return upstream.Failed
 		}
 		switch code {

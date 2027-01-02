@@ -236,11 +236,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('web/console/pnpm-lock.yaml') }}
-      - &chromium
-        id: chromium
+      - name: Install Chromium
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: bash
-        run: |
+        run: &install_chromium |
           set -euo pipefail
           if [[ "${{ steps.pw_cache.outputs.cache-hit }}" == "true" ]]; then
             bin=$(find ~/.cache/ms-playwright -maxdepth 4 -type f \( -name chrome -o -name chrome-headless-shell \) 2>/dev/null | head -n 1 || true)
@@ -305,6 +304,8 @@ jobs:
       - id: prep
         name: Build console, install E2E deps & Chromium, and pull Postgres in parallel
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          INSTALL_CHROMIUM: *install_chromium
         shell: bash
         run: |
           set -uo pipefail
@@ -321,16 +322,7 @@ jobs:
           pid_console=$!
           run_timed pip bash -c 'python3 -m venv "$RUNNER_TEMP/checks" && "$RUNNER_TEMP/checks/bin/python" -m pip install --require-hashes -r e2e/requirements.txt' &
           pid_pip=$!
-          run_timed playwright bash -c '
-            if [[ "${{ steps.pw_cache.outputs.cache-hit }}" == "true" ]]; then
-              bin=$(find ~/.cache/ms-playwright -maxdepth 4 -type f \( -name chrome -o -name chrome-headless-shell \) 2>/dev/null | head -n 1 || true)
-              if [[ -n "$bin" ]] && ! ldd "$bin" 2>/dev/null | grep -q "not found"; then
-                echo "Playwright Chromium cache hit and shared libraries OK: $bin"
-                exit 0
-              fi
-            fi
-            pnpm --dir web/console exec playwright install --with-deps chromium
-          ' &
+          run_timed playwright bash -c "$INSTALL_CHROMIUM" &
           pid_pw=$!
           run_timed postgres-pull bash -c 'docker pull "$PG_IMAGE" && docker tag "$PG_IMAGE" postgres:18.4-alpine' &
           pid_pg=$!
@@ -417,8 +409,7 @@ jobs:
       - *resources
       - *node
       - *restore_pip
-      - id: python
-        name: Install system E2E dependencies
+      - name: Install system E2E dependencies
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: |
           python3 -m venv "$RUNNER_TEMP/checks"
@@ -492,9 +483,7 @@ jobs:
           push: false
           load: true
           tags: ai-gateway:ci
-          cache-from: |
-            type=gha,scope=ci-image-amd64
-            type=gha,scope=release-image-amd64
+          cache-from: type=gha,scope=ci-image-amd64
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=ci-image-amd64' || '' }}
           build-args: |
             VERSION=ci

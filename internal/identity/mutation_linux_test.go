@@ -1,18 +1,12 @@
 package identity
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
-	"github.com/oai404iao/ai_gateway/internal/auth"
-	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
@@ -25,62 +19,12 @@ func TestAdminWritesPostgres(t *testing.T) {
 }
 
 func testAdminWrites(t *testing.T, db *sql.DB, sqlite bool) {
-	ctx := t.Context()
-	cfg := testutil.AuthConfig(t)
-	must(t, auth.BootstrapAdmin(ctx, db, sqlite, "owner@example.test", "Owner", "test login credentials"))
-	exec := func(q string, args ...any) { t.Helper(); _, err := db.Exec(q, args...); must(t, err) }
-	user, group, channel, access, policy := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
-	exec(`INSERT INTO api_key_policies(id,name) VALUES($1,'Policy')`, policy)
-	exec(`INSERT INTO users(id,email,display_name,password_hash,default_api_key_policy_id) SELECT $1,'user@example.test','Test%User',password_hash,$2 FROM users WHERE role='admin'`, user, policy)
-	exec(`INSERT INTO routing_groups(id,name) VALUES($1,'Test')`, group)
-	exec(`INSERT INTO upstream_accesses(id,name,provider_kind,base_url) VALUES($1,'Test','general','https://example.test')`, access)
-	exec(`INSERT INTO upstream_channels(id,group_id,access_id,name) VALUES($1,$2,$3,'Test')`, channel, group, access)
-	svc := testutil.Auth(t, db, sqlite, cfg)
-	m := http.NewServeMux()
-	svc.Register(m)
-	var runtime routing.Runtime
-	reloads := 0
-	Register(m, db, sqlite, svc, func(ctx context.Context) error { reloads++; return runtime.Reload(ctx, db, sqlite) })
-	call := func(path, token, body string, status int) *httptest.ResponseRecorder {
-		t.Helper()
-		method := "GET"
-		if body != "" {
-			method = "POST"
-		}
-		r := httptest.NewRequest(method, "/console/v1/"+path, strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		if token != "" {
-			r.Header.Set("Authorization", "Bearer "+token)
-		}
-		w := httptest.NewRecorder()
-		m.ServeHTTP(w, r)
-		if w.Code != status || w.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("%s %s: status %d, want %d", method, path, w.Code, status)
-		}
-		return w
-	}
-	login := func(name string) string {
-		var res struct {
-			Token string `json:"access_token"`
-		}
-		w := call("auth/login", "", fmt.Sprintf(`{"email":"%s@example.test","password":"test login credentials"}`, name), 200)
-		must(t, json.Unmarshal(w.Body.Bytes(), &res))
-		return res.Token
-	}
-	admin, member := login("owner"), login("user")
+	f := setupAdmin(t, db, sqlite)
+	user, group, channel := f.user, f.group, f.channel
+	admin, member, call, exec := f.admin, f.member, f.call, f.exec
 	write := func(method, path, body, etag, token string, status int) map[string]any {
 		t.Helper()
-		req := httptest.NewRequest(method, "/console/v1/"+path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
-		if etag != "" {
-			req.Header.Set("If-Match", etag)
-		}
-		w := httptest.NewRecorder()
-		m.ServeHTTP(w, req)
-		if w.Code != status {
-			t.Fatalf("%s %s got %d want %d: %s", method, path, w.Code, status, w.Body.String())
-		}
+		w := f.request(method, path, body, etag, token, status)
 		var v map[string]any
 		must(t, json.Unmarshal(w.Body.Bytes(), &v))
 		return v
@@ -92,7 +36,7 @@ func testAdminWrites(t *testing.T, db *sql.DB, sqlite bool) {
 		exec(`CREATE TRIGGER abort_admin_audit BEFORE INSERT ON audit_logs BEGIN SELECT RAISE(ABORT,'test'); END`)
 		write("PATCH", userPath, `{"balance_amount":"123.12345678"}`, initial, admin, 500)
 		exec(`DROP TRIGGER abort_admin_audit`)
-		if tag(userPath) != initial || reloads != 0 {
+		if tag(userPath) != initial || f.reloads != 0 {
 			t.Fatal("audit failure committed user change")
 		}
 	}
@@ -127,22 +71,22 @@ func testAdminWrites(t *testing.T, db *sql.DB, sqlite bool) {
 	write("DELETE", groupPath, "", tag(groupPath), admin, 200)
 	write("DELETE", "user-groups/"+defaultUser, "", tag("user-groups/"+defaultUser), admin, 409)
 	keyBody := fmt.Sprintf(`{"name":"key","user_id":"%s","allowed_group_ids":["%s"],"allowed_channel_ids":[]}`, user, group)
-	beforeCreate := reloads
+	beforeCreate := f.reloads
 	var key struct{ ID, Secret string }
 	must(t, json.Unmarshal(call("api-keys", admin, keyBody, 201).Body.Bytes(), &key))
-	if reloads != beforeCreate+1 {
-		t.Fatalf("key creation published %d times", reloads-beforeCreate)
+	if f.reloads != beforeCreate+1 {
+		t.Fatalf("key creation published %d times", f.reloads-beforeCreate)
 	}
 	keyPath := "api-keys/" + key.ID
 	update := fmt.Sprintf(`{"name":"changed","status":"active","allowed_group_ids":[],"allowed_channel_ids":["%s"],"quota_limit_amount":"1.1000"}`, channel)
 	write("PUT", keyPath, strings.Replace(update, `"status":`, `"permissions":["proxy"],"status":`, 1), tag(keyPath), admin, 422)
 	write("PUT", keyPath, update, tag(keyPath), admin, 200)
-	current := runtime.Current().Authenticate(key.Secret)
+	current := f.runtime.Current().Authenticate(key.Secret)
 	if current == nil || len(current.Channels) != 1 || current.Channels[0] != channel || len(current.Groups) != 0 {
 		t.Fatal("grants not published")
 	}
 	write("DELETE", keyPath, "", tag(keyPath), admin, 200)
-	if runtime.Current().Authenticate(key.Secret) != nil {
+	if f.runtime.Current().Authenticate(key.Secret) != nil {
 		t.Fatal("deleted key authenticates")
 	}
 	write("PATCH", userPath, `{"status":"suspended"}`, tag(userPath), admin, 200)
@@ -154,7 +98,7 @@ func testAdminWrites(t *testing.T, db *sql.DB, sqlite bool) {
 	if n != 0 {
 		t.Fatal("audit leaked secret")
 	}
-	if reloads != 13 {
-		t.Fatal(reloads)
+	if f.reloads != 13 {
+		t.Fatal(f.reloads)
 	}
 }

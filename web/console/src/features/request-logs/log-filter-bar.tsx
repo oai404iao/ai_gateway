@@ -21,7 +21,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useAdminApiKey, useUser } from "@/features/admin/api";
+import { useAdminApiKey, useUser } from "@/entities/users";
 import { useOwnApiKey } from "@/features/api-keys/api";
 import { formatDateTime } from "@/lib/dates";
 import { apiFormatLabel, apiOperationLabel, outcomeLabel } from "@/lib/permissions";
@@ -37,7 +37,7 @@ const TIME_RANGE_PRESETS = [
   { key: "7d", label: "7d", ariaLabel: "Last 7d", ms: 7 * 24 * 60 * 60_000 },
 ] as const;
 
-export interface LogFilterBarProps {
+interface LogFilterBarProps {
   scope: "own" | "system";
   isMobile: boolean;
   searchKey: string;

@@ -12,7 +12,7 @@ export type PatchRuleKind =
   | "merge";
 export type PatchValueMode = "literal" | "current" | "template";
 export type PatchConditionKind = "always" | "exists" | "missing" | "type" | "equals";
-export type JsonValueType = "object" | "array" | "string" | "number" | "boolean" | "null";
+type JsonValueType = "object" | "array" | "string" | "number" | "boolean" | "null";
 export type EditorMode = "visual" | "json" | "reference";
 export type HeaderScope = "request" | "response";
 export type PatchScope = "request" | "sse";
@@ -35,7 +35,7 @@ export interface PatchRule {
   conditionValue: string;
 }
 
-export interface SseRule {
+interface SseRule {
   id: string;
   event: string;
   patches: PatchRule[];
@@ -61,6 +61,7 @@ interface ParseFailure {
 export interface TransformDocumentEditorProps {
   value: string;
   onChange: (value: string) => void;
+  onIncompleteEdit?: () => void;
   operation?: ApiOperation;
   defaultApiFormat?: ApiFormat;
   preserveWhenBlank?: boolean;
@@ -174,7 +175,7 @@ export function patchRequiresExistingTarget(kind: PatchRuleKind): boolean {
   return kind !== "add";
 }
 
-export function patchRequiresV2(rule: PatchRule): boolean {
+function patchRequiresV2(rule: PatchRule): boolean {
   return (
     patchIsArrayOperation(rule.kind) ||
     rule.kind === "merge" ||

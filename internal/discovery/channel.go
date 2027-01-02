@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +16,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/protocol"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	"github.com/oai404iao/ai_gateway/internal/proxy"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/target"
 	"github.com/oai404iao/ai_gateway/internal/transform"
@@ -59,12 +59,8 @@ func (s service) proxy(ctx context.Context, id *string, base string) (*routing.P
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	host := strings.ToLower(u.Hostname())
-	for _, r := range rules {
-		r = strings.TrimSuffix(strings.ToLower(r), ".")
-		if r == host || strings.HasPrefix(r, "*.") && strings.HasSuffix(host, r[1:]) {
-			return nil, nil
-		}
+	if proxy.Bypass(u.Hostname(), rules) {
+		return nil, nil
 	}
 	return &p, nil
 }

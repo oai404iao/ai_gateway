@@ -1,7 +1,7 @@
 .NOTPARALLEL:
 .PHONY: help check-docs check-go check-console check-fast verify-console verify-go verify-parity verify-cutover build
 .PHONY: test-core test-critical build-transport verify-transport
-.PHONY: feedback verify-local require-postgres test-go-normal test-go-race test-sqlite
+.PHONY: feedback verify-local require-postgres require-test-image test-go-normal test-go-race test-sqlite
 .PHONY: test-console build-console check-embedded build-gateway test-parity
 
 help:
@@ -78,9 +78,10 @@ verify-parity: build test-parity
 test-parity:
 	GATEWAY_PARITY_BIN="$(CURDIR)/bin/ai-gateway" GATEWAY_PARITY_SQLITE_BIN="$(CURDIR)/bin/ai-gateway" go test -count=1 -v ./e2e/go_parity
 
-verify-cutover: build
+require-test-image:
 	@test -n "$(GATEWAY_TEST_IMAGE)" || { echo "Set GATEWAY_TEST_IMAGE" >&2; exit 1; }
-	GATEWAY_PARITY_BIN="$(CURDIR)/bin/ai-gateway" GATEWAY_PARITY_SQLITE_BIN="$(CURDIR)/bin/ai-gateway" go test -count=1 -v ./e2e/go_parity
+
+verify-cutover: require-test-image verify-parity
 	go test -race -count=1 ./cmd/gateway ./internal/provider/... ./internal/transport ./internal/relay ./internal/provideradmin ./internal/probe
 	uv run --no-project python scripts/verify-local-cutover.py --binary bin/ai-gateway --image "$(GATEWAY_TEST_IMAGE)"
 	uv run --no-project --with-requirements e2e/requirements.txt python e2e/run.py --backend sqlite --browser

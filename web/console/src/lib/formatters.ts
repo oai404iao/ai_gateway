@@ -2,7 +2,7 @@
 
 import { currentLocale, translate, type ConsoleLocale } from "@/app/i18n";
 
-export type DecimalInput = string | number | null | undefined;
+type DecimalInput = string | number | null | undefined;
 
 /** Decimal text for exact quantities and inputs, without grouping or rounding. */
 export function formatExactDecimal(value: string | null | undefined, missing = "—"): string {
@@ -265,9 +265,4 @@ export function formatBoolean(value: boolean | null | undefined): string {
 export function formatList(values: string[] | null | undefined, fallback = "—"): string {
   if (!values || values.length === 0) return fallback;
   return values.join(", ");
-}
-
-export function truncate(value: string, max = 48): string {
-  if (value.length <= max) return value;
-  return `${value.slice(0, max - 1)}…`;
 }

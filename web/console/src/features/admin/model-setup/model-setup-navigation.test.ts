@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  adminPath,
-  safeAdminReturnPath,
-  validResourceId,
-} from "@/features/admin/model-setup/model-setup-navigation";
+import { adminPath, validResourceId } from "@/features/admin/model-setup/model-setup-navigation";
 
 describe("model setup navigation", () => {
   it("accepts only UUID resource identifiers", () => {
@@ -12,13 +8,6 @@ describe("model setup navigation", () => {
     );
     expect(validResourceId("../../../models")).toBeNull();
     expect(validResourceId(null)).toBeNull();
-  });
-
-  it("keeps return navigation inside administrator routes", () => {
-    expect(safeAdminReturnPath("/admin/models?q=chat", "/admin/models")).toBe(
-      "/admin/models?q=chat",
-    );
-    expect(safeAdminReturnPath("/account", "/admin/models")).toBe("/admin/models");
   });
 
   it("encodes setup query parameters without serializing empty values", () => {

@@ -34,4 +34,4 @@ uv run --with-requirements e2e/requirements.txt python e2e/run.py --backend post
 
 ## 覆盖边界与维护
 
-报告要列出实际启用的后端、客户端、浏览器、供应商及跳过的用例。回环测试不证明真实供应商可用。旧版的原生插件、C 故障注入和客户端场景记录见[历史系统测试](https://github.com/oai404iao/ai_gateway/blob/d6a69b2/docs/development/system-e2e.md)，不能将历史记录算作本轮验收。
+报告要列出本次实际启用的后端、客户端、浏览器、供应商及跳过的用例。回环测试不证明真实供应商可用。

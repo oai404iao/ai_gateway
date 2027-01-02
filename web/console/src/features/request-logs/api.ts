@@ -57,7 +57,7 @@ export function useRequestLog(basePath: string, id: string | null) {
   });
 }
 
-export async function getRequestLogDiagnostics(
+async function getRequestLogDiagnostics(
   id: string,
   signal?: AbortSignal,
 ): Promise<RequestLogDiagnostics | null> {

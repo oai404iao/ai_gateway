@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import {
   LOGICAL_CHANNEL,
@@ -40,14 +38,7 @@ function serveChannel(channel: LogicalChannelView) {
 
 function renderAt(path: string) {
   seedAuthenticatedSession();
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp(path);
 }
 
 describe("logical channels", () => {

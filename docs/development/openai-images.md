@@ -2,7 +2,7 @@
 
 > 状态：当前。
 
-Images 接口支持非流式 JSON generation 和 multipart edit。两者都是 `OpenAiImages`，但按操作分别匹配能力、候选与上游目标；`stream: true` 不受支持。
+图片生成和编辑共用 [`open_ai_images` 格式](../../internal/protocol/format.go)，分别匹配能力、候选与上游目标。请求指定 `stream: true` 时，网关在派发前返回 `400 image_streaming_unsupported`。
 
 ## 本页内容
 
@@ -20,7 +20,7 @@ Images 接口支持非流式 JSON generation 和 multipart edit。两者都是 `
 | `POST /v1/images/generations` | `images_generation` | JSON | 非流式 JSON |
 | `POST /v1/images/edits` | `images_edit` | 带 boundary 的 multipart/form-data | 非流式 JSON |
 
-格式固定为 `OpenAiImages`，选路和日志按操作区分，edit 不能借 generation 或 Responses 候选。导入 Codex 凭证不产生渠道、能力、授权或规则；需要显式配置的关系见[上游身份与能力](upstream-identity-capabilities.md)。
+选路和日志按操作区分，edit 不能借 generation 或 Responses 候选。导入 Codex 凭证不产生渠道、能力、授权或规则；需要显式配置的关系见[上游身份与能力](upstream-identity-capabilities.md)。
 
 ## JSON generation
 
@@ -34,8 +34,7 @@ JSON body within proxy_body_bytes
   -> streamed JSON usage scan + response pass-through
 ```
 
-`model` 必须是非空字符串，最多 300 字符。`stream: true` 在联系上游前返回
-`400 invalid_body`。入口使用 `images_generation.client_body` 白名单；没有字段
+`model` 必须是非空字符串，最多 300 字符。入口使用 `images_generation.client_body` 白名单；没有字段
 删除、别名或 body 变换时保留原始请求字节。
 
 `general` 沿用 `/v1/images/generations`、query 和通用 Header/鉴权顺序。上下游独立协商
@@ -51,16 +50,7 @@ content coding：上游支持 gzip、RFC 1950 deflate、Brotli、Zstandard 和�
 
 ### 捕获与回放
 
-```text
-downstream multipart
-  -> Memory until min(image_edit_memory_bytes, image_edit_body_bytes)
-  -> anonymous TempFile above threshold
-  -> bounded inspection: model, fields, parts, sizes
-  -> exact replay or streamed equivalent rebuild
-  -> Go HTTP request body or IPC upload
-```
-
-`ReplayableRequestBody` 从内存开始，超过阈值后将已有与后续字节写入配置的 spool。
+[`Spool.Edit`](../../internal/body/edit.go) 先在内存中接收 multipart，超过阈值后将已有与后续字节写入配置的 spool，再检查各 part 的字段与大小。
 Unix 目录和文件权限分别收紧为 `0700`、`0600`；只保留匿名句柄，不保留客户端文件名对应路径。
 正常结束、错误或取消时随最后一个句柄关闭而释放 inode。
 
@@ -99,7 +89,7 @@ multipart edit 不执行请求 JSON Transform。选中能力配置该规则时�
 
 ## Codex Images
 
-`provider_kind = codex`、凭证类型 `oauth`，没有独立的 `codex_images_oauth`。
+`provider_kind = codex`，凭证类型为 `oauth`。
 Codex 是[内置供应商](connector-plugins.md)，provider 白名单、协议 Header、隐私投影和
 安全补全由供应商维护，宿主不复制 provider 字段表。
 
@@ -142,14 +132,11 @@ image parts
 | Images 上游尝试已开始 | 不自动重试、不切换候选，包括响应头前错误或超时 |
 | Codex 凭证在派发前 draining/unavailable/disabled | 排除当前候选，按显式操作路由选择其他合格凭证 |
 | 已派发 Codex 请求收到 401 | 不重放图片请求；检查凭证状态 |
-| 能力未显式设置响应头超时 | 使用 Images 专用系统超时，默认 300 秒 |
-| 能力显式设置响应头超时 | 覆盖系统默认；建连与 stream-idle 仍使用通用策略 |
+| 等待响应头 | 优先使用接入的 `response_header_timeout_ms`，留空则使用[图片专用系统超时](../user/production-configuration.md#上游超时)，默认 300 秒 |
 | spool 创建、写入或初始 seek 失败 | 拒绝请求，不派发 |
 | 派发期间文件读取失败 | 终止当前尝试，计入存储失败，不重试 |
 
-Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled probe；测试模型配置
-在写入/编译边界拒绝。没有重复生成或重复扣费的可靠证明时，不能借普通 pre-header retry
-重新发送 Images。
+Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled probe；测试模型配置在写入/编译边界拒绝。
 
 监控图片临时目录所在文件系统的可用空间。若与数据库共用文件系统，还要为数据库提交和恢复留出空间。
 
@@ -173,7 +160,7 @@ Images 不使用 Session affinity、WebSocket、SSE Transform 或 scheduled prob
 
 | 主题 | 来源 |
 | --- | --- |
-| 格式与操作 | `internal/policy/request.go` |
+| 公共请求白名单 | `internal/policy/request.go` |
 | 公共路径与代理 | `internal/relay/` |
 | replayable body 与 multipart | `internal/body/edit.go` |
 | usage 与响应适配 | `internal/upstream/`、`internal/provider/` |

@@ -20,7 +20,7 @@ func TestPassiveErrors(t *testing.T) {
 		{200, "workspace_owner_credits_depleted", "credits"}, {429, "workspace_member_credits_depleted", "credits"},
 		{429, "credit_balance_exhausted", "credits"}, {429, "spend_limit_reached", "spend_cap"}, {401, "invalid_token", "auth"}, {503, "", ""},
 	} {
-		if got := provider.ClassifyError(p, tc.status, tc.code); got != tc.want {
+		if got := provider.ClassifyError(p, tc.status, tc.code, nil); got != tc.want {
 			t.Errorf("%d %s: %s", tc.status, tc.code, got)
 		}
 	}
@@ -37,7 +37,7 @@ func TestPassiveErrors(t *testing.T) {
 		t.Fatalf("workspace credits: %s", got)
 	}
 	f := p.Observer("responses-ws", true).WebSocket([]byte(`{"type":"error","error":{"type":"usage_limit_reached","code":"spend_limit_reached"}}`))
-	if f.Terminal != "failed" || provider.ClassifyError(p, 200, f.FailureCode()) != "spend_cap" {
+	if f.Terminal != "failed" || provider.ClassifyError(p, 200, f.FailureCode(), nil) != "spend_cap" {
 		t.Fatalf("missed WS limit: %+v", f)
 	}
 }
@@ -55,7 +55,7 @@ func TestSpecificQuotaTypePreservesErrorCode(t *testing.T) {
 	t.Parallel()
 	p := Provider{}
 	f := p.Observer("responses-ws", true).WebSocket([]byte(`{"type":"error","error":{"type":"workspace_member_credits_depleted","code":"usage_limit_reached"}}`))
-	if f.Terminal != "failed" || f.ErrorCode != "usage_limit_reached" || provider.ClassifyError(p, 429, f.FailureCode()) != "credits" {
+	if f.Terminal != "failed" || f.ErrorCode != "usage_limit_reached" || provider.ClassifyError(p, 429, f.FailureCode(), nil) != "credits" {
 		t.Fatalf("lost quota scope or original code: %+v", f)
 	}
 }
@@ -68,7 +68,7 @@ func TestUsageLimitTypeWithUnknownCode(t *testing.T) {
 	obs.SetStatus(429)
 	obs.Push(body)
 	f := obs.Finish()
-	if f.ErrorCode != "different_code" || provider.ClassifyError(p, 429, f.FailureCode()) != "quota" {
+	if f.ErrorCode != "different_code" || provider.ClassifyError(p, 429, f.FailureCode(), nil) != "quota" {
 		t.Fatalf("lost HTTP error detail or type: %+v", f)
 	}
 	f = p.Observer("responses-ws", true).WebSocket(body)

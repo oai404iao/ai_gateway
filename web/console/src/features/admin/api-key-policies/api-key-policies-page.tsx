@@ -1,6 +1,6 @@
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { useApiKeyPolicies } from "@/features/admin/api";
+import { useApiKeyPolicies } from "@/entities/users";
 import { formatRelative } from "@/lib/dates";
 import { formatInteger } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";

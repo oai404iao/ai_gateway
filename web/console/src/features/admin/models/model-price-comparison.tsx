@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useModels } from "@/features/admin/api";
+import { useModels } from "@/entities/models";
 import { isNonNegativeDecimal, multiplyDecimal } from "@/lib/decimal";
 import { formatUsd } from "@/lib/formatters";
 import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";

@@ -44,7 +44,7 @@ func (s *Service) handleReset(w http.ResponseWriter, r *http.Request) {
 		fail(w, errUnauthorized)
 		return
 	}
-	if verifyPassword(old, in.NewPassword) {
+	if VerifyPassword(old, in.NewPassword) {
 		consolehttp.Error(w, 422, "new_password_matches_temporary")
 		return
 	}

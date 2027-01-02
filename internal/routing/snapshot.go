@@ -110,6 +110,7 @@ type Snapshot struct {
 	inactive   map[healthOwner]bool
 	Models     []ListedModel
 	keys       map[[32]byte]*Key
+	keysByID   map[string]*Key
 	Routes     map[[2]string]*Route
 	Settings   Settings
 }

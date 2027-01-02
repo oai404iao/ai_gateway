@@ -1,23 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
 import { describe, expect, it } from "vitest";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { seedAuthenticatedSession, server } from "@/test/msw";
 import { OWN_QUOTA, OWN_QUOTA_HISTORY } from "@/test/fixtures";
-
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
 
 describe("QuotasPage", () => {
   it("distinguishes anonymous accounts with the same plan and opens the corresponding history", async () => {
@@ -33,7 +20,7 @@ describe("QuotasPage", () => {
         return HttpResponse.json({ ...OWN_QUOTA_HISTORY, credential_id: id, name: id });
       }),
     );
-    renderAppAt("/quotas");
+    renderConsoleApp("/quotas");
     const name = `Subscription account · plus · ${id.slice(-7)}`;
     const historyButton = await screen.findByRole("button", {
       name: `View quota history for ${name}`,
@@ -64,7 +51,7 @@ describe("QuotasPage", () => {
     server.use(
       http.get("/console/v1/me/quotas", () => HttpResponse.json([{ ...OWN_QUOTA, limits }])),
     );
-    renderAppAt("/quotas");
+    renderConsoleApp("/quotas");
 
     expect(await screen.findByRole("progressbar", { name: "5h rolling window" })).toHaveAttribute(
       "aria-valuenow",
@@ -83,7 +70,7 @@ describe("QuotasPage", () => {
   it("explains when the user group has no quota visibility", async () => {
     seedAuthenticatedSession();
     server.use(http.get("/console/v1/me/quotas", () => HttpResponse.json([])));
-    renderAppAt("/quotas");
+    renderConsoleApp("/quotas");
 
     expect(await screen.findByText("No subscription quota access")).toBeInTheDocument();
     expect(

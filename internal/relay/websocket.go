@@ -221,10 +221,7 @@ func (s *Service) wsAttempt(ctx context.Context, retry *retryPlan) (ws.Attempt, 
 		case err == ws.ErrConnect:
 			q.pathFailed = true
 			c.ConnectionFailed(retry.cfg)
-		case errors.Is(err, transport.ErrUpstreamResponse), transport.Classify(err) == transport.Responded:
-			c.ExecutionFailed(retry.cfg)
-			return lockedHandshake()
-		case isTimeout(err):
+		case errors.Is(err, transport.ErrUpstreamResponse), transport.Classify(err) == transport.Responded, isTimeout(err):
 			c.ExecutionFailed(retry.cfg)
 			return lockedHandshake()
 		}

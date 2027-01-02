@@ -17,7 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useAdminApiKey, useRoutingGroups, useLogicalChannels } from "@/features/admin/api";
+import { useAdminApiKey } from "@/entities/users";
+import { useRoutingGroups, useLogicalChannels } from "@/entities/routing";
 import { formatDateTime } from "@/lib/dates";
 import { resourceLabels } from "@/lib/resource-labels";
 import { toast } from "sonner";

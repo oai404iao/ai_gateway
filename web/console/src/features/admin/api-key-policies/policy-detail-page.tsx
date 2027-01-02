@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
@@ -16,16 +16,11 @@ import {
   type RoutingTargetGroup,
 } from "@/components/shared/routing-target-fields";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
+import { useDetailDraft, type DetailEditorProps } from "@/features/admin/use-detail-draft";
 import { DetailField } from "@/components/shared/detail-field";
 import { StatusBadge } from "@/components/shared/status-badge";
-import {
-  useApiKeyPolicy,
-  useRoutingGroups,
-  useLogicalChannels,
-  useChannelCapabilities,
-  useCreateApiKeyPolicy,
-  useUpdateApiKeyPolicy,
-} from "@/features/admin/api";
+import { useApiKeyPolicy, useCreateApiKeyPolicy, useUpdateApiKeyPolicy } from "@/entities/users";
+import { useRoutingGroups, useLogicalChannels, useChannelCapabilities } from "@/entities/routing";
 import { ApiError } from "@/api/errors";
 import type { ApiKeyPolicyInput } from "@/api/types";
 import { formatRelative } from "@/lib/dates";
@@ -57,16 +52,17 @@ const empty: FormState = {
   enabled: true,
 };
 
-export function ApiKeyPolicyDetailPage({
-  id: propId,
-  embedded = false,
-  onDone,
-}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+export function ApiKeyPolicyDetailPage(props: Partial<DetailEditorProps> = {}) {
   const params = useParams();
-  const id = propId ?? params.id ?? "";
+  const id = props.id ?? params.id ?? "";
+  return <ApiKeyPolicyDetail key={id} {...props} id={id} />;
+}
+
+function ApiKeyPolicyDetail({ id, embedded = false, onDone }: DetailEditorProps) {
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/api-key-policies");
-  const { data, etag, isLoading, error } = useApiKeyPolicy(id);
+  const detail = useApiKeyPolicy(id);
+  const { data, isLoading } = detail;
   const groups = useRoutingGroups();
   const channels = useLogicalChannels();
   const capabilities = useChannelCapabilities();
@@ -77,23 +73,16 @@ export function ApiKeyPolicyDetailPage({
   const [submitting, setSubmitting] = useState(false);
   const [validation, setValidation] = useState<z.ZodError | null>(null);
   const draft = useConfigurationDraft(submitting);
-  const baselineRef = useRef<typeof data>(undefined);
-
-  useEffect(() => {
-    baselineRef.current = undefined;
-  }, [id]);
-
-  useEffect(() => {
-    if (data && data !== baselineRef.current && !draft.dirty) {
-      baselineRef.current = data;
-      setState({
-        name: data.data.name,
-        allowed_group_ids: data.data.allowed_group_ids,
-        allowed_channel_ids: data.data.allowed_channel_ids,
-        enabled: data.data.enabled,
-      });
-    }
-  }, [data, draft.dirty]);
+  const editor = useDetailDraft(detail, draft.dirty, submitting, (record) => {
+    setState({
+      name: record.name,
+      allowed_group_ids: record.allowed_group_ids,
+      allowed_channel_ids: record.allowed_channel_ids,
+      enabled: record.enabled,
+    });
+    setValidation(null);
+    draft.markSaved();
+  });
 
   const targetGroups = useMemo<RoutingTargetGroup[]>(
     () =>
@@ -131,6 +120,7 @@ export function ApiKeyPolicyDetailPage({
   };
 
   const submit = async () => {
+    if (editor.blocked) return;
     const parsed = schema.safeParse(state);
     if (!parsed.success) {
       setValidation(parsed.error);
@@ -146,14 +136,15 @@ export function ApiKeyPolicyDetailPage({
         draft.markSaved();
         if (embedded) onDone?.();
         else draft.navigate(returnTo, { replace: true });
-      } else {
-        await update.mutateAsync({ input, ifMatch: etag });
+      } else if (editor.baseline) {
+        await update.mutateAsync({ input, ifMatch: editor.baseline.etag });
         draft.markSaved();
+        await editor.refreshAfterSave();
         toast.success(t("Policy updated"));
       }
     } catch (error) {
-      if (error instanceof ApiError && error.isConflict) {
-        toast.error(t("This policy was changed elsewhere. Reloading."));
+      if (!isNew && error instanceof ApiError && error.isConflict) {
+        editor.showConflict();
       } else {
         toast.error(error instanceof Error ? error.message : t("Save failed"));
       }
@@ -176,8 +167,8 @@ export function ApiKeyPolicyDetailPage({
       backPath={returnTo}
       navigationGuard={draft.navigationGuard}
       isLoading={isLoading || groups.isLoading || channels.isLoading || capabilities.isLoading}
-      error={error ?? groups.error ?? channels.error ?? capabilities.error}
-      hasData={isNew || Boolean(data)}
+      error={editor.error ?? groups.error ?? channels.error ?? capabilities.error}
+      hasData={isNew || Boolean(editor.baseline)}
       detailCard={
         !isNew && data ? (
           <Card>
@@ -222,7 +213,8 @@ export function ApiKeyPolicyDetailPage({
                 void submit();
               }}
             >
-              <FieldGroup className="grid gap-5 xl:grid-cols-2">
+              {editor.conflict}
+              <FieldGroup className="grid gap-5 xl:grid-cols-2" inert={editor.pending}>
                 <Field data-invalid={Boolean(fieldError("name"))}>
                   <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
                   <Input
@@ -256,7 +248,7 @@ export function ApiKeyPolicyDetailPage({
                   error={targetError}
                 />
               </FieldGroup>
-              <Button type="submit" className="self-start" disabled={submitting}>
+              <Button type="submit" className="self-start" disabled={editor.blocked}>
                 {submitting ? <Spinner data-icon="inline-start" /> : null}
                 {isNew ? t("Create policy") : t("Save policy")}
               </Button>

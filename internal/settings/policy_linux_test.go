@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -99,6 +100,78 @@ func TestAutomaticDisableStatuses(t *testing.T) {
 	if got := rt.View().Settings.Disable.Status; !reflect.DeepEqual(got, []int{300, 403, 503, 599}) {
 		t.Fatal("unexpected disable policy", got)
 	}
+}
+
+func TestModelsSyncRequiresAllURLs(t *testing.T) {
+	for _, key := range []string{"api_url", "vercel_api_url", "litellm_api_url"} {
+		t.Run(key, func(t *testing.T) {
+			db := testutil.SQLite(t)
+			call := policyClient(t, db, true, new(routing.Runtime))
+			get := call("GET", "", "", "", 200)
+			var policy struct {
+				Sync object `json:"models_sync"`
+			}
+			require(t, json.Unmarshal(get.Body.Bytes(), &policy))
+			delete(policy.Sync, key)
+			patch, err := json.Marshal(policy.Sync)
+			require(t, err)
+			var before, after, at, next string
+			require(t, db.QueryRow(getSettings).Scan(&before, &at))
+			call("PATCH", "/models-sync", get.Header().Get("ETag"), string(patch), 422)
+			require(t, db.QueryRow(getSettings).Scan(&after, &next))
+			if before != after || at != next {
+				t.Fatal("incomplete replacement changed stored policy")
+			}
+		})
+	}
+}
+
+func TestLegacyModelsSync(t *testing.T) {
+	db := testutil.SQLite(t)
+	const legacy = `{"api_url":"https://custom.example/models","request_timeout_seconds":15,"max_response_bytes":10485760,"max_model_metadata_bytes":65536,"max_selections":100}`
+	_, err := db.Exec(`UPDATE system_settings SET value=json_set(value,'$.models_sync',json(?)),updated_at=ag_now() WHERE setting_key='forwarding_policy'`, legacy)
+	require(t, err)
+	rt := new(routing.Runtime)
+	require(t, rt.Reload(t.Context(), db, true))
+	call := policyClient(t, db, true, rt)
+	var want object
+	require(t, json.Unmarshal([]byte(legacy), &want))
+	var effective forwarding.Settings
+	require(t, json.Unmarshal([]byte(forwarding.Defaults()), &effective))
+	require(t, json.Unmarshal([]byte(legacy), &effective.Sync))
+	check := func() string {
+		t.Helper()
+		get := call("GET", "", "", "", 200)
+		var view struct {
+			Sync object `json:"models_sync"`
+		}
+		require(t, json.Unmarshal(get.Body.Bytes(), &view))
+		if !reflect.DeepEqual(view.Sync, want) {
+			t.Errorf("GET models_sync = %v, want %v", view.Sync, want)
+		}
+		var raw []byte
+		require(t, db.QueryRow(`SELECT json_extract(value,'$.models_sync') FROM system_settings WHERE setting_key='forwarding_policy'`).Scan(&raw))
+		var stored object
+		require(t, json.Unmarshal(raw, &stored))
+		if !reflect.DeepEqual(stored, want) {
+			t.Errorf("stored models_sync = %v, want %v", stored, want)
+		}
+		if sync := rt.View().Settings.Sync; sync != effective.Sync {
+			t.Errorf("runtime models_sync = %+v, want %+v", sync, effective.Sync)
+		}
+		return get.Header().Get("ETag")
+	}
+	call("PATCH", "/general", check(), `{"api_hosts":["https://gateway.example"]}`, 200)
+	call("POST", "/general/reset", check(), "", 200)
+	tag := check()
+	effective.Sync.VercelURL = "https://custom.example/vercel"
+	effective.Sync.LiteLLMURL = "https://custom.example/litellm"
+	want["vercel_api_url"] = effective.Sync.VercelURL
+	want["litellm_api_url"] = effective.Sync.LiteLLMURL
+	patch, err := json.Marshal(want)
+	require(t, err)
+	call("PATCH", "/models-sync", tag, string(patch), 200)
+	check()
 }
 
 func TestEffectiveTimeouts(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/billing"
 	"github.com/oai404iao/ai_gateway/internal/routing"
@@ -234,13 +235,11 @@ func TestCodexSessionIdentityMappingHTTPAndWS(t *testing.T) {
 	if mappedTurn2 == "" || mappedTurn2 == clientTurn2 {
 		t.Fatalf("turn_id not mapped: %q", mappedTurn2)
 	}
-	// History turn_id must be mapped too.
 	inArr, _ := b["input"].([]any)
 	pt, _ := inArr[0].(map[string]any)["internal_chat_message_metadata_passthrough"].(map[string]any)
 	if pt["turn_id"] == clientTurn1 || pt["turn_id"] == "" {
 		t.Fatalf("history turn_id not mapped: %v", pt["turn_id"])
 	}
-	// Client SSE response must have turn_id restored back to clientTurn2, and preserve unknown turn_id and create_time.
 	sseText := string(respBytes)
 	if !strings.Contains(sseText, `"turn_id":"`+clientTurn2+`"`) {
 		t.Fatalf("SSE response did not restore client turn_id: %s", sseText)
@@ -252,7 +251,6 @@ func TestCodexSessionIdentityMappingHTTPAndWS(t *testing.T) {
 		t.Fatalf("SSE response altered unknown turn_id or create_time: %s", sseText)
 	}
 
-	// Now verify WebSocket on the same credential reuses the same mappedSession and restores WS response turn_id.
 	wsURL := "ws" + strings.TrimPrefix(url, "http")
 	wsConn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 		HTTPHeader: http.Header{
@@ -359,7 +357,6 @@ func TestSessionIdentityMappingFailClosedOnDBError(t *testing.T) {
 		t.Fatal("upstream was contacted despite session identity mapping DB error")
 	}
 
-	// Verify P3-1: logged error_code must be session_identity_mapping_unavailable, not upstream_http_error.
 	svc.Logs.Drain(ctx)
 	var errCode, errSummary string
 	err = svc.DB.QueryRowContext(ctx, `SELECT coalesce(error_code,''), coalesce(error_summary,'') FROM request_logs ORDER BY started_at DESC LIMIT 1`).Scan(&errCode, &errSummary)
@@ -466,7 +463,6 @@ func TestCodexPreservesMappedCacheKeyWithoutSessionAndBodyOnlyNativeCodex(t *tes
 		}
 	})
 
-	// P1-2: Pi without Session-Id, distinct prompt_cache_key values must remain distinct upstream.
 	for _, key := range []string{"cache-A", "cache-B"} {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"model":"client-model","stream":true,"prompt_cache_key":"`+key+`","input":[]}`))
 		check(t, err)
@@ -490,7 +486,6 @@ func TestCodexPreservesMappedCacheKeyWithoutSessionAndBodyOnlyNativeCodex(t *tes
 		t.Fatalf("expected distinct mapped prompt_cache_key values, got A=%q B=%q", pckA, pckB)
 	}
 
-	// Boundary 2: native Codex with body-only client_metadata.session_id must get stable Session-Id/Thread-Id across requests.
 	for range 2 {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"model":"client-model","stream":true,"client_metadata":{"session_id":"body-only-sess"},"input":[]}`))
 		check(t, err)
@@ -535,12 +530,10 @@ func TestGeneralHeaderRenameAndHistoryRestoreAndWSResume(t *testing.T) {
 			}
 			defer c.CloseNow()
 			for {
-				_, data, err := c.Read(r.Context())
+				_, _, err := c.Read(r.Context())
 				if err != nil {
 					return
 				}
-				var reqObj map[string]any
-				_ = json.Unmarshal(data, &reqObj)
 				mu.Lock()
 				wsTurn++
 				respID := "resp_gen_" + string(rune('0'+wsTurn))
@@ -611,7 +604,6 @@ func TestGeneralHeaderRenameAndHistoryRestoreAndWSResume(t *testing.T) {
 		}
 	})
 
-	// P1-3 Case 1 + P2-3: General header rename maps before rename, and SSE restores turn_id.
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"model":"client-model","stream":true,"prompt_cache_key":"shared","client_metadata":{"turn_id":"orig-turn-1"},"input":[]}`))
 	check(t, err)
 	req.Header.Set("Authorization", "Bearer local-parity-only")
@@ -636,73 +628,50 @@ func TestGeneralHeaderRenameAndHistoryRestoreAndWSResume(t *testing.T) {
 		t.Fatalf("General SSE response did not restore turn_id: %s", respBytes)
 	}
 
-	// P2-1 + P2-2: General WS resume with UpstreamSessionHeader + transient DB failure preserves continuation.
 	wsURL := "ws" + strings.TrimPrefix(url, "http")
-	wsConn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
-		HTTPHeader: http.Header{
-			"Authorization": {"Bearer local-parity-only"},
-			"User-Agent":    {"codex_cli_rs/0.118.0"},
-			"Originator":    {"codex_cli_rs"},
-		},
-	})
-	check(t, err)
-	defer wsConn.CloseNow()
-
-	// Turn 1: session only in body.
-	check(t, wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"client-model","client_metadata":{"session_id":"ws-body-sess"},"input":[]}`)))
-	var respID1 string
-	for {
-		_, data, err := wsConn.Read(ctx)
-		check(t, err)
-		var ev map[string]any
-		_ = json.Unmarshal(data, &ev)
-		if ev["type"] == "response.completed" {
-			respID1, _ = ev["response"].(map[string]any)["id"].(string)
-			break
+	opts := &websocket.DialOptions{HTTPHeader: http.Header{
+		"Authorization": {"Bearer local-parity-only"},
+		"User-Agent":    {"codex_cli_rs/0.118.0"},
+		"Originator":    {"codex_cli_rs"},
+	}}
+	completedID := func(c *websocket.Conn) string {
+		t.Helper()
+		for {
+			var event wsReply
+			check(t, wsjson.Read(ctx, c, &event))
+			switch event.Type {
+			case "response.completed":
+				return event.Response.ID
+			case "error":
+				t.Fatalf("WS request failed: %+v", event)
+			}
 		}
 	}
+	wsConn, _, err := websocket.Dial(ctx, wsURL, opts)
+	check(t, err)
+	defer wsConn.CloseNow()
+	check(t, wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"client-model","client_metadata":{"session_id":"ws-body-sess"},"input":[]}`)))
+	respID1 := completedID(wsConn)
 	if respID1 == "" {
 		t.Fatal("missing respID1")
 	}
 
-	// P2-2: Simulate temporary DB failure on turn 2, expect 503 session_identity_mapping_unavailable and preserved continuation.
 	_, err = svc.DB.ExecContext(ctx, `ALTER TABLE credential_identity_mappings RENAME TO credential_identity_mappings_bak`)
 	check(t, err)
 	check(t, wsConn.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"client-model","previous_response_id":"`+respID1+`","prompt_cache_key":"new-key-trigger-db","input":[]}`)))
-	_, errFrame, err := wsConn.Read(ctx)
-	check(t, err)
-	if !strings.Contains(string(errFrame), "session_identity_mapping_unavailable") {
-		t.Fatalf("expected session_identity_mapping_unavailable, got %s", errFrame)
+	var failure wsReply
+	check(t, wsjson.Read(ctx, wsConn, &failure))
+	if failure.Status != http.StatusServiceUnavailable || failure.Error.Code != "session_identity_mapping_unavailable" {
+		t.Fatalf("unexpected WS rejection: %+v", failure)
 	}
 
-	// Recover DB and reconnect to retry turn 2 without repeating session_id -> P2-1 + P2-2 must succeed (not 404).
 	_, err = svc.DB.ExecContext(ctx, `ALTER TABLE credential_identity_mappings_bak RENAME TO credential_identity_mappings`)
 	check(t, err)
-	wsConn2, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
-		HTTPHeader: http.Header{
-			"Authorization": {"Bearer local-parity-only"},
-			"User-Agent":    {"codex_cli_rs/0.118.0"},
-			"Originator":    {"codex_cli_rs"},
-		},
-	})
+	wsConn2, _, err := websocket.Dial(ctx, wsURL, opts)
 	check(t, err)
 	defer wsConn2.CloseNow()
 	check(t, wsConn2.Write(ctx, websocket.MessageText, []byte(`{"type":"response.create","model":"client-model","previous_response_id":"`+respID1+`","input":[]}`)))
-	var completed2 bool
-	for {
-		_, data, err := wsConn2.Read(ctx)
-		check(t, err)
-		if strings.Contains(string(data), `"response.completed"`) {
-			completed2 = true
-			break
-		}
-		if strings.Contains(string(data), `"error"`) {
-			t.Fatalf("WS resume failed after DB recovery: %s", data)
-		}
-	}
-	if !completed2 {
-		t.Fatal("turn 2 did not complete")
-	}
+	completedID(wsConn2)
 }
 
 func TestMappedWSClientRequestIDContinuation(t *testing.T) {

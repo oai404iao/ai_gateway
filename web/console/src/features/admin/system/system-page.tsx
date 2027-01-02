@@ -17,18 +17,18 @@ import { PageHeader } from "@/components/shared/page-header";
 import { DetailField } from "@/components/shared/detail-field";
 import { ApiError } from "@/api/errors";
 import {
+  type SystemSettingsPatch,
   usePatchSystemSettingsSection,
   useReload,
   useResetSystemSettingsSection,
   useSystemSettings,
-} from "@/features/admin/api";
+} from "@/entities/system";
 import { useI18n } from "@/app/i18n";
 import { cn } from "@/lib/utils";
-import type { SystemSettingsSectionPatch } from "@/api/types";
 import { SETTINGS_NAV_GROUPS, type SettingsSection } from "./settings-sections";
 import {
   parseStatusCodes,
-  sectionSettingsSchema,
+  systemSettingsSchema,
   settingsToFormValues,
   type SystemSettingsValues,
   type SystemSettingsVersion,
@@ -43,19 +43,73 @@ import {
 import { ReliabilitySettings, TestingSettings, DiagnosticsSettings } from "./health-settings";
 import { SessionAffinityCard } from "./session-affinity-card";
 import { ModelSyncSettings } from "./model-sync-settings";
+import type { SettingsFormProps } from "./settings-fields";
 
-const sectionForms = {
-  general: ApiHostsSettings,
-  upstream: TransportSettings,
-  websocket: WebSocketSettings,
-  "request-limits": RequestLimitSettings,
-  reliability: ReliabilitySettings,
-  testing: TestingSettings,
-  diagnostics: DiagnosticsSettings,
-  affinity: SessionAffinityCard,
-  "models-sync": ModelSyncSettings,
-  maintenance: null,
-};
+function fieldEditor<S extends SettingsSection, K extends keyof SystemSettingsValues>(
+  section: S,
+  Form: React.ComponentType<SettingsFormProps>,
+  key: K,
+) {
+  return {
+    Form,
+    schema: z.object({ [key]: systemSettingsSchema.shape[key] }),
+    patch: (values: SystemSettingsValues) => ({ section, input: values[key] }),
+  };
+}
+
+function sectionEditor(section: SettingsSection): {
+  Form: React.ComponentType<SettingsFormProps>;
+  schema: z.ZodObject;
+  patch: (values: SystemSettingsValues) => SystemSettingsPatch;
+} | null {
+  switch (section) {
+    case "general":
+      return {
+        Form: ApiHostsSettings,
+        schema: systemSettingsSchema.pick({ api_hosts: true }),
+        patch: ({ api_hosts }) => ({ section, input: { api_hosts } }),
+      };
+    case "upstream":
+      return fieldEditor(section, TransportSettings, "upstream");
+    case "websocket":
+      return fieldEditor(section, WebSocketSettings, "websocket");
+    case "request-limits":
+      return fieldEditor(section, RequestLimitSettings, "request_limits");
+    case "reliability":
+      return {
+        Form: ReliabilitySettings,
+        schema: systemSettingsSchema.pick({
+          request_retry: true,
+          passive_health: true,
+          automatic_disable: true,
+        }),
+        patch: ({ request_retry, passive_health, automatic_disable }) => ({
+          section,
+          input: {
+            request_retry: {
+              ...request_retry,
+              retryable_status_codes: parseStatusCodes(request_retry.retryable_status_codes),
+            },
+            passive_health,
+            automatic_disable: {
+              ...automatic_disable,
+              error_status_codes: parseStatusCodes(automatic_disable.error_status_codes),
+            },
+          },
+        }),
+      };
+    case "testing":
+      return fieldEditor(section, TestingSettings, "scheduled_testing");
+    case "affinity":
+      return fieldEditor(section, SessionAffinityCard, "session_affinity");
+    case "diagnostics":
+      return fieldEditor(section, DiagnosticsSettings, "diagnostics");
+    case "models-sync":
+      return fieldEditor(section, ModelSyncSettings, "models_sync");
+    case "maintenance":
+      return null;
+  }
+}
 
 function SettingsNavigation({ section }: { section: SettingsSection }) {
   const { t } = useI18n();
@@ -105,44 +159,6 @@ function SettingsNavigation({ section }: { section: SettingsSection }) {
   );
 }
 
-function buildSectionPatch(
-  section: Exclude<SettingsSection, "maintenance">,
-  values: SystemSettingsValues,
-): SystemSettingsSectionPatch {
-  switch (section) {
-    case "general":
-      return { api_hosts: values.api_hosts };
-    case "upstream":
-      return values.upstream;
-    case "websocket":
-      return values.websocket;
-    case "request-limits":
-      return values.request_limits;
-    case "reliability":
-      return {
-        request_retry: {
-          enabled: values.request_retry.enabled,
-          max_retries: values.request_retry.max_retries,
-          retryable_status_codes: parseStatusCodes(values.request_retry.retryable_status_codes),
-        },
-        passive_health: values.passive_health,
-        automatic_disable: {
-          enabled: values.automatic_disable.enabled,
-          error_status_codes: parseStatusCodes(values.automatic_disable.error_status_codes),
-          error_message_keywords: values.automatic_disable.error_message_keywords,
-        },
-      };
-    case "testing":
-      return values.scheduled_testing;
-    case "affinity":
-      return values.session_affinity;
-    case "diagnostics":
-      return values.diagnostics;
-    case "models-sync":
-      return values.models_sync;
-  }
-}
-
 export function SystemPage({ section, label }: { section: SettingsSection; label: string }) {
   const formId = useId();
   const { t } = useI18n();
@@ -157,11 +173,16 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   const [reloadingLatest, setReloadingLatest] = useState(false);
   const activeBaselineRef = useRef(settings.data);
   const [initialValues] = useState(() => settings.data && settingsToFormValues(settings.data.data));
+  const editor = sectionEditor(section);
   const form = useForm<SystemSettingsValues>({
-    resolver: (values, context, options) =>
-      zodResolver(
-        sectionSettingsSchema(section) as z.ZodType<SystemSettingsValues, SystemSettingsValues>,
-      )(values, context, options),
+    resolver: editor
+      ? (values, context, options) => {
+          const schema = z
+            .preprocess((input: SystemSettingsValues) => input, editor.schema)
+            .transform((active) => ({ ...values, ...active }));
+          return zodResolver(schema)(values, context, options);
+        }
+      : undefined,
     defaultValues: initialValues,
   });
   const {
@@ -169,7 +190,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     formState: { defaultValues, isDirty, isSubmitting },
   } = form;
   const hasSettings = Boolean(settings.data && defaultValues && Object.keys(defaultValues).length);
-  const SectionForm = hasSettings ? sectionForms[section] : null;
+  const SectionForm = hasSettings ? editor?.Form : null;
   const reloadRequired = conflict || Boolean(hasSettings && settings.error);
   const fieldsLocked = isSubmitting || reloadingLatest || resetSection.isPending;
   const writeBlocked =
@@ -230,12 +251,10 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
 
   const save = async (values: SystemSettingsValues) => {
     const activeBaseline = activeBaselineRef.current ?? settings.data;
-    if (section === "maintenance" || !activeBaseline || writeBlocked) return;
+    if (!editor || !activeBaseline || writeBlocked) return;
     try {
-      const input = buildSectionPatch(section, values);
       await patchSection.mutateAsync({
-        section,
-        input,
+        ...editor.patch(values),
         ifMatch: activeBaseline.etag,
       });
       form.reset(values);

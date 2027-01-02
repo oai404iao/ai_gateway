@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -35,7 +36,7 @@ func (p *retryPlan) start(req *request, c *routing.Lease, number int) bool {
 	p.current = &attempt{request: req, number: number, started: time.Now(),
 		candidate: c, leaveSession: leave, stage: prepareFailed, ev: req.intent,
 		capture: p.service.Diagnostics.Begin(p.cfg.Diagnostics, req.intent.Operation)}
-	p.current.ev.TargetOperation = p.current.targetOperation()
+	p.current.ev.TargetOperation = cmp.Or(c.TargetOperation, req.intent.Operation)
 	p.current.ev.Dispatch = "http_full"
 	if req.intent.Operation == "responses-ws" {
 		p.current.ev.Dispatch = "websocket"
@@ -56,7 +57,7 @@ func (q *attempt) leaveChannel() {
 }
 
 func (q *attempt) spec() provider.OperationSpec {
-	spec, _ := q.route.Providers().Operation(q.candidate.Provider, q.targetOperation())
+	spec, _ := q.route.Providers().Operation(q.candidate.Provider, q.ev.TargetOperation)
 	return spec
 }
 

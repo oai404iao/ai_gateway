@@ -87,7 +87,11 @@ func (s *Service) handleLogin(w http.ResponseWriter, r *http.Request) {
 		consolehttp.Error(w, 422, "request rejected")
 		return
 	}
-	i, err := s.login(r.Context(), in.Email, in.Password, sessionAgent(r))
+	s.Login(w, r, in.Email, in.Password)
+}
+
+func (s *Service) Login(w http.ResponseWriter, r *http.Request, email, password string) {
+	i, err := s.login(r.Context(), email, password, sessionAgent(r))
 	respondSession(w, i, err)
 }
 
@@ -140,8 +144,4 @@ func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 		amount = whole + "." + frac + strings.Repeat("0", 8-len(frac))
 	}
 	consolehttp.Write(w, 200, map[string]any{"id": p.UserID, "email": email, "display_name": name, "role": p.Role, "status": status, "balance_amount": amount, "created_at": created, "updated_at": updated})
-}
-func (s *Service) Login(w http.ResponseWriter, r *http.Request, email, password string) {
-	i, err := s.login(r.Context(), email, password, sessionAgent(r))
-	respondSession(w, i, err)
 }

@@ -167,13 +167,9 @@ func (r *Response) Push(ctx context.Context, node Node, chunk string, final bool
 				r.budget.io += len(out.text)
 			}
 			cancel()
-			elapsed := time.Since(start)
-			r.budget.elapsed += elapsed
+			r.budget.elapsed += time.Since(start)
 			if err == nil && r.budget.io > maxIO {
 				err = errors.New("replace I/O budget exceeded")
-			}
-			if !v.meta.Preview {
-				p.record("replace", elapsed, err)
 			}
 			if err != nil {
 				return fallback(&Error{Stage: "replace", cause: err})

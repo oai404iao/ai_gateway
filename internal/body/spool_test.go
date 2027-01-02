@@ -37,7 +37,7 @@ func TestSpoolReadFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _, err := m.Open("m")
+	r, _, err := m.OpenForChannel("m", false)
 	if err != nil {
 		t.Fatal(err)
 	}

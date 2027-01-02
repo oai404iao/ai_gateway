@@ -39,13 +39,11 @@ import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell
 import {
   useApiKeyPolicies,
   useCreateUserGroup,
-  useRoutingGroups,
-  useLogicalChannels,
-  useUpstreamAccesses,
   useDeleteUserGroup,
   useUpdateUserGroup,
   useUserGroup,
-} from "@/features/admin/api";
+} from "@/entities/users";
+import { useRoutingGroups, useLogicalChannels, useUpstreamAccesses } from "@/entities/routing";
 import { useI18n } from "@/app/i18n";
 import { roleLabel } from "@/lib/permissions";
 

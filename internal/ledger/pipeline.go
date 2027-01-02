@@ -86,7 +86,8 @@ func (p *Pipeline) CanDispatch() bool { return p.DatabaseID() != "" && p.Stats()
 func (p *Pipeline) Stats() Stats {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return Stats{p.committed.Load(), p.settled.Load(), p.settlementFailures.Load(), len(p.retry), len(p.retry) == 0 && len(p.unknownAdmissions) == 0 && !p.blocked.Load()}
+	available := !p.sealed && len(p.retry) == 0 && len(p.unknownAdmissions) == 0 && !p.blocked.Load()
+	return Stats{p.committed.Load(), p.settled.Load(), p.settlementFailures.Load(), len(p.retry), available}
 }
 
 func (p *Pipeline) checkFailure(err error) {
@@ -159,7 +160,7 @@ func (p *Pipeline) Finish(ctx context.Context, db *sql.DB, sqlite bool, e Event)
 	}
 	if _, exists := p.retry[e.ID]; !exists {
 		if len(p.retry) == retryCapacity {
-			p.blocked.Store(true)
+			p.sealed = true
 			p.mu.Unlock()
 			slog.Error("accounting_retry_capacity_exhausted", "id", e.ID)
 			return err

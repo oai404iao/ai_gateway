@@ -91,26 +91,31 @@ func (c *Candidate) ConfigureExecution(cfg *Settings, dial, head, idle sql.NullI
 	}
 	c.executionHash = sha256.Sum256(fingerprint)
 
+	connectMS, headMS, idleMS := channelTimeoutsMS(cfg, c.UpstreamOperation(), dial, head, idle)
+	c.Connect = time.Duration(connectMS) * time.Millisecond
+	c.Head = time.Duration(headMS) * time.Millisecond
+	c.Idle = time.Duration(idleMS) * time.Millisecond
+	if c.Connect <= 0 || c.Head <= 0 || c.Idle <= 0 {
+		return errors.New("invalid channel limits")
+	}
+	return nil
+}
+
+func channelTimeoutsMS(cfg *Settings, operation string, dial, head, idle sql.NullInt64) (int64, int64, int64) {
 	h := cfg.Upstream.Head
-	switch c.UpstreamOperation() {
+	switch operation {
 	case "web_search":
 		h = cfg.Upstream.Search
 	case "images_generation", "images_edit":
 		h = cfg.Upstream.Images
 	}
-	timeout := func(v sql.NullInt64, d int) time.Duration {
+	timeout := func(v sql.NullInt64, seconds int) int64 {
 		if v.Valid {
-			return time.Duration(v.Int64) * time.Millisecond
+			return v.Int64
 		}
-		return time.Duration(d) * time.Second
+		return int64(seconds) * 1000
 	}
-	c.Connect = timeout(dial, cfg.Upstream.Connect)
-	c.Head = timeout(head, h)
-	c.Idle = timeout(idle, cfg.Upstream.Idle)
-	if c.Connect <= 0 || c.Head <= 0 || c.Idle <= 0 {
-		return errors.New("invalid channel limits")
-	}
-	return nil
+	return timeout(dial, cfg.Upstream.Connect), timeout(head, h), timeout(idle, cfg.Upstream.Idle)
 }
 
 func (r *Route) compileRotation() {

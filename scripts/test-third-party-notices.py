@@ -83,7 +83,10 @@ class NoticeTests(unittest.TestCase):
         (self.root / "production-dependencies.json").write_text(json.dumps(listing))
         with patch.object(NOTICES, "run", side_effect=AssertionError):
             packages = NOTICES.npm_packages(self.root, self.output)
-        self.assertEqual(packages[0][4], ["LICENSES/npm/example_1/UPSTREAM_package.json"])
+        NOTICES.write_index(self.output, [], packages)
+        manifest = "LICENSES/npm/example_1/UPSTREAM_package.json"
+        self.assertIn(manifest, (self.output / "THIRD_PARTY_NOTICES.md").read_text())
+        self.assertEqual((self.output / manifest).read_bytes(), (self.source / "package.json").read_bytes())
 
 
 if __name__ == "__main__":

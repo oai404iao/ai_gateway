@@ -215,3 +215,61 @@ func TestRetryBudget(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestRetryOverflowDrainsFrozenEvents(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := testutil.SQLite(t)
+	e := seedTerminal(t, db)
+	var p Pipeline
+	events := make([]Event, retryCapacity+1)
+	for i := range events {
+		e.ID = uuid.NewString()
+		faultCheck(t, p.Admit(ctx, db, true, e))
+		faultCheck(t, e.Meter())
+		events[i] = e
+	}
+	execFixture(t, db, `CREATE TRIGGER offline BEFORE DELETE ON request_intents BEGIN SELECT RAISE(ABORT,'offline'); END`)
+	for _, event := range events {
+		if p.Finish(ctx, db, true, event) == nil {
+			t.Fatal("ignored failed settlement")
+		}
+	}
+	execFixture(t, db, `DROP TRIGGER offline`)
+	if s := p.Stats(); s.Pending != retryCapacity || s.Available || p.CanDispatch() {
+		t.Fatal(s)
+	}
+	if err := p.Drain(ctx, db, true); !errors.Is(err, errUnavailable) {
+		t.Fatalf("unresolved overflow: %v", err)
+	}
+	stats := p.Stats()
+	t.Logf("after drain: %+v", stats)
+	if stats.Pending != 0 || stats.Settled != retryCapacity || stats.Available || p.CanDispatch() {
+		t.Fatal("expected all queued settlements to finish without reopening admission")
+	}
+	overflow := events[retryCapacity].ID
+	if outstanding := p.Outstanding(); len(outstanding.First) != 1 || outstanding.First[0] != overflow {
+		t.Fatalf("outstanding: %+v", outstanding)
+	}
+	e.ID = uuid.NewString()
+	if err := p.Admit(ctx, db, true, e); !errors.Is(err, errUnavailable) {
+		t.Fatalf("admission after overflow: %v", err)
+	}
+	for _, event := range events[:retryCapacity] {
+		var matches bool
+		faultCheck(t, db.QueryRow(`SELECT f.terminal_digest=$1 FROM request_metering_facts f
+ JOIN request_settlements s ON s.request_id=f.id WHERE f.id=$2`, event.frozen[:], event.ID).Scan(&matches))
+		if !matches {
+			t.Fatalf("changed terminal: %s", event.ID)
+		}
+	}
+	faultCheck(t, new(Pipeline).Start(ctx, db, true))
+	var unresolved bool
+	faultCheck(t, db.QueryRow(`SELECT (SELECT count(*) FROM request_intents)=1
+ AND EXISTS(SELECT 1 FROM request_intents WHERE id=$1 AND failure_code='orphaned' AND failed_terminal IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM request_metering_facts WHERE id=$1)
+ AND NOT EXISTS(SELECT 1 FROM request_settlements WHERE request_id=$1)`, overflow).Scan(&unresolved))
+	if !unresolved {
+		t.Fatalf("expected only overflow intent %s to remain for reconciliation", overflow)
+	}
+}

@@ -42,6 +42,7 @@ func register(m *http.ServeMux, authenticate func(*http.Request) (auth.Principal
 		if admin {
 			require = auth.RequireAdmin
 		}
+		keys := strings.Fields(allowed)
 		m.HandleFunc("GET /console/v1/"+path, func(w http.ResponseWriter, r *http.Request) {
 			fail := func(code int, msg string) { consolehttp.Error(w, code, msg) }
 			p, admitted := require(w, r, authenticate)
@@ -55,11 +56,7 @@ func register(m *http.ServeMux, authenticate func(*http.Request) (auth.Principal
 				return
 			}
 			for k, v := range params {
-				if len(v) != 1 || !slices.Contains(strings.Fields(allowed), k) {
-					fail(422, "invalid query")
-					return
-				}
-				if strings.HasSuffix(k, "_id") && uuid.Validate(v[0]) != nil {
+				if len(v) != 1 || !slices.Contains(keys, k) || strings.HasSuffix(k, "_id") && uuid.Validate(v[0]) != nil {
 					fail(422, "invalid query")
 					return
 				}
@@ -68,9 +65,7 @@ func register(m *http.ServeMux, authenticate func(*http.Request) (auth.Principal
 			switch err {
 			case nil:
 				consolehttp.Write(w, 200, result)
-			case invalid:
-				fail(422, err.Error())
-			case validation:
+			case invalid, validation:
 				fail(422, err.Error())
 			case sql.ErrNoRows:
 				fail(404, "not found")

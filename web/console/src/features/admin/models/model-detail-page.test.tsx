@@ -1,24 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import type { ModelInput } from "@/api/types";
 import { MODEL } from "@/test/fixtures";
 import { server, seedAuthenticatedSession } from "@/test/msw";
-
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
 
 describe("ModelDetailPage", () => {
   it("shows the saved flat rate and validates a new billing unit before saving", async () => {
@@ -35,7 +22,7 @@ describe("ModelDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}`);
+    renderConsoleApp(`/admin/models/${MODEL.id}`);
     expect(await screen.findByLabelText(/^Flat unit price \(USD \/ image\)/)).toHaveValue("0.04");
     expect(screen.getByText("USD / image")).toBeVisible();
     expect(screen.queryByLabelText(/^Input unit price/)).not.toBeInTheDocument();
@@ -79,7 +66,7 @@ describe("ModelDetailPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}`);
+    renderConsoleApp(`/admin/models/${MODEL.id}`);
     const editor = await screen.findByLabelText<HTMLTextAreaElement>("Advanced billing");
     expect(editor.value).toMatch(/"value":\s*1\.0,/);
     const nested =
@@ -92,7 +79,7 @@ describe("ModelDetailPage", () => {
   it("initializes copy mode when navigating from the existing detail route", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}`);
+    renderConsoleApp(`/admin/models/${MODEL.id}`);
 
     await user.click(
       await screen.findByRole("link", {
@@ -139,7 +126,7 @@ describe("ModelDetailPage", () => {
     );
 
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}`);
+    renderConsoleApp(`/admin/models/${MODEL.id}`);
 
     expect(await screen.findByLabelText("Client model id")).toBeDisabled();
     expect(
@@ -167,7 +154,7 @@ describe("ModelDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}`);
+    renderConsoleApp(`/admin/models/${MODEL.id}`);
     const source = await screen.findByLabelText("Source payload (JSON, optional)");
     expect(source).toHaveValue("");
     fireEvent.change(source, { target: { value: JSON.stringify(payload) } });
@@ -178,7 +165,7 @@ describe("ModelDetailPage", () => {
   it("reports separate JSON parse errors for source payload and advanced billing", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}`);
+    renderConsoleApp(`/admin/models/${MODEL.id}`);
 
     const source = await screen.findByLabelText("Source payload (JSON, optional)");
     const advanced = screen.getByLabelText(/advanced billing/i);
@@ -233,7 +220,7 @@ describe("ModelDetailPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt(`/admin/models/${MODEL.id}`);
+    renderConsoleApp(`/admin/models/${MODEL.id}`);
     const name = await screen.findByLabelText("Display name");
     fireEvent.change(name, { target: { value: "Local draft" } });
     const save = screen.getByRole("button", { name: "Save client model" });

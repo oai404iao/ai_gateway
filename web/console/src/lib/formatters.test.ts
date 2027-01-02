@@ -19,7 +19,6 @@ import {
   formatTps,
   formatUsd,
   formatUsdAmount,
-  truncate,
 } from "@/lib/formatters";
 
 afterEach(() => {
@@ -146,11 +145,10 @@ describe("formatters", () => {
     expect(formatUsd("12.50000")).toBe("12.5 USD");
   });
 
-  it("formats booleans, lists, and truncates", () => {
+  it("formats booleans and lists", () => {
     expect(formatBoolean(true)).toBe("Yes");
     expect(formatBoolean(false)).toBe("No");
     expect(formatList(["a", "b"])).toBe("a, b");
     expect(formatList([], "none")).toBe("none");
-    expect(truncate("abcdefghij", 5)).toBe("abcd…");
   });
 });

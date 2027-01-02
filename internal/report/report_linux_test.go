@@ -87,8 +87,8 @@ func checkReports(t *testing.T, db *sql.DB, sqlite bool) {
 		w := httptest.NewRecorder()
 		m.ServeHTTP(w, httptest.NewRequest("GET", "/console/v1/"+path, nil))
 		var out object
-		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &out) != nil {
-			t.Fatalf("%s %d %s", path, w.Code, w.Body.String())
+		if w.Code != status || w.Header().Get("Content-Type") != "application/json" || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("%s %d %s %s", path, w.Code, w.Header().Get("Content-Type"), w.Body.String())
 		}
 		return out
 	}
@@ -111,7 +111,27 @@ func checkReports(t *testing.T, db *sql.DB, sqlite bool) {
 	}
 	get("system/statistics/costs", 200)
 	get("audit-logs?q=test", 200)
-	get("request-logs?outcome=bad", 422)
+	for _, path := range []string{
+		"request-logs?unknown=1",
+		"request-logs?model=%zz",
+		"request-logs?limit=1&limit=2",
+		"request-logs?limit=abc",
+		"request-logs/" + e.ID + "?limit=1",
+		"audit-logs?q=a&q=b",
+		"statistics/channel-group-status?unknown=1",
+		"statistics/spend-leaderboard?limit=%zz",
+		"statistics/costs?started_after=bad",
+		"statistics/costs/summary",
+		"statistics/costs/summary?started_after=2026-01-01T00:00:00Z&started_before=2026-01-02T00:00:00Z&unknown=1",
+		"system/statistics/costs?user_id=bad",
+	} {
+		if got := get(path, 422); got["error"] != "invalid query" {
+			t.Fatalf("%s: %v", path, got)
+		}
+	}
+	if got := get("request-logs?outcome=bad", 422); got["error"] != "validation failed" {
+		t.Fatal(got)
+	}
 	get("request-logs?model=", 422)
 	get("request-logs?started_after=2026-01-01T00:00:00Z&started_before=2025-01-01T00:00:00Z", 422)
 	log := get("request-logs/"+e.ID, 200)

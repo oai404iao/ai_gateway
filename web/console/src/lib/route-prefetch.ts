@@ -16,21 +16,21 @@ import { API_KEY_STATUSES } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
 
 /** Short pointer dwell (ms) before triggering hover prefetch to ignore casual sweeps. */
-export const HOVER_PREFETCH_DELAY_MS = 65;
+const HOVER_PREFETCH_DELAY_MS = 65;
 
-export interface PrefetchContext {
+interface PrefetchContext {
   queryClient: QueryClient | undefined;
   user: ConsoleUser | null;
   isAuthenticated: boolean;
 }
 
-export function isSaveDataEnabled(): boolean {
+function isSaveDataEnabled(): boolean {
   if (typeof navigator === "undefined") return false;
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   return connection?.saveData === true;
 }
 
-export function canPrefetchPath(
+function canPrefetchPath(
   pathname: string,
   { user, isAuthenticated }: Pick<PrefetchContext, "user" | "isAuthenticated">,
 ): boolean {

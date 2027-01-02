@@ -42,9 +42,6 @@ type change struct {
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error) {
 	for route, res := range resources {
 		serve := func(w http.ResponseWriter, r *http.Request) {
-			reject := func(code int, msg string) {
-				consolehttp.Error(w, code, msg)
-			}
 			p, admitted := auth.RequireAdmin(w, r, svc.Authenticate)
 			if !admitted {
 				return
@@ -66,7 +63,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 				var matched bool
 				expected, matched = consolehttp.IfMatch(r)
 				if !matched || !consolehttp.ValidID(x.id) {
-					reject(422, "invalid version")
+					consolehttp.Error(w, 422, "invalid version")
 					return
 				}
 			}
@@ -78,13 +75,13 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 				}
 			}
 			if reload == nil {
-				reject(503, "reload unavailable")
+				consolehttp.Error(w, 503, "reload unavailable")
 				return
 			}
 			routing.Writing(x.ctx)
 			write, err := routing.BeginWrite(x.ctx, db, &sql.TxOptions{Isolation: sql.LevelSerializable})
 			if err != nil {
-				reject(503, "database unavailable")
+				consolehttp.Error(w, 503, "database unavailable")
 				return
 			}
 			defer write.Rollback()
@@ -93,22 +90,22 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, relo
 			if err = x.apply(body, p, expected, correlation); err != nil {
 				switch {
 				case errors.Is(err, sql.ErrNoRows):
-					reject(404, "not found")
+					consolehttp.Error(w, 404, "not found")
 				case errors.Is(err, auth.ErrForbidden):
-					reject(403, "forbidden")
+					consolehttp.Error(w, 403, "forbidden")
 				case errors.Is(err, proxyInUse), errors.Is(err, credentialInUse):
-					reject(409, err.Error())
+					consolehttp.Error(w, 409, err.Error())
 				case errors.Is(err, conflict), store.IsConflict(err):
-					reject(409, "conflict")
+					consolehttp.Error(w, 409, "conflict")
 				case errors.Is(err, invalid), errors.Is(err, routing.ErrInvalidConfig):
-					reject(422, "invalid configuration")
+					consolehttp.Error(w, 422, "invalid configuration")
 				default:
-					reject(500, "operation failed")
+					consolehttp.Error(w, 500, "operation failed")
 				}
 				return
 			}
 			if routing.Commit(x.ctx, write) != nil {
-				reject(503, "commit failed")
+				consolehttp.Error(w, 503, "commit failed")
 				return
 			}
 			status := 200

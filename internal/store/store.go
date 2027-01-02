@@ -89,20 +89,14 @@ func loadMigrations(sqlite bool) ([]migration, error) {
 	return entries, nil
 }
 
-func migrate(ctx context.Context, tx *sql.Tx, sqlite, empty bool) error {
-	entries, err := loadMigrations(sqlite)
-	if err != nil {
-		return err
-	}
+func appliedMigrations(ctx context.Context, tx *sql.Tx, sqlite bool, entries []migration) (int, error) {
 	query := `SELECT version,description,checksum,success FROM public._sqlx_migrations ORDER BY version`
-	insert := `INSERT INTO public._sqlx_migrations(version,description,checksum,success,execution_time) VALUES($1,$2,$3,true,$4)`
 	if sqlite {
 		query = `SELECT version,description,checksum,1 FROM _gateway_sqlite_migrations ORDER BY version`
-		insert = `INSERT INTO _gateway_sqlite_migrations(version,description,checksum) VALUES(?,?,?)`
 	}
 	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer rows.Close()
 	applied := 0
@@ -112,43 +106,20 @@ func migrate(ctx context.Context, tx *sql.Tx, sqlite, empty bool) error {
 		var sum []byte
 		var ok bool
 		if err := rows.Scan(&version, &desc, &sum, &ok); err != nil {
-			return err
+			return 0, err
 		}
 		if !ok || version != applied+1 || applied >= len(entries) || desc != entries[applied].description || !bytes.Equal(sum, entries[applied].checksum) {
-			return ErrHistory
+			return 0, ErrHistory
 		}
 		applied++
 	}
 	if err := rows.Err(); err != nil {
-		return err
-	}
-	if applied == 0 && !empty {
-		return ErrHistory
-	}
-	if !empty {
-		if err := checkBaseline(ctx, tx, sqlite, applied); err != nil {
-			return err
-		}
-	}
-	for i := applied; i < len(entries); i++ {
-		m := entries[i]
-		start := time.Now()
-		if _, err = tx.ExecContext(ctx, m.statement); err != nil {
-			return migrationError(i+1, err)
-		}
-		args := []any{i + 1, m.description, m.checksum}
-		if !sqlite {
-			args = append(args, time.Since(start).Nanoseconds())
-		}
-		if _, err = tx.ExecContext(ctx, insert, args...); err != nil {
-			return err
-		}
+		return 0, err
 	}
 	if applied == 0 {
-		_, err = tx.ExecContext(ctx, `INSERT INTO system_settings(setting_key,value) VALUES('forwarding_policy',$1)`, forwarding.Defaults())
-		return err
+		return 0, ErrHistory
 	}
-	return nil
+	return applied, checkBaseline(ctx, tx, sqlite, applied)
 }
 
 // The two 0001 schemas share business column order and widths. Only a verified
@@ -233,7 +204,13 @@ func preparePostgres(ctx context.Context, db *sql.DB) error {
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE relnamespace='public'::regnamespace AND relname='_sqlx_migrations' AND relkind='r')`).Scan(&history); err != nil {
 		return err
 	}
-	if !history {
+	applied := 0
+	if history {
+		applied, err = appliedMigrations(ctx, tx, false, entries)
+		if err != nil {
+			return err
+		}
+	} else {
 		var empty bool
 		if err = tx.QueryRowContext(ctx, emptyPostgres).Scan(&empty); err != nil {
 			return err
@@ -242,39 +219,6 @@ func preparePostgres(ctx context.Context, db *sql.DB) error {
 			return ErrHistory
 		}
 		if _, err = tx.ExecContext(ctx, createPostgresHistory); err != nil {
-			return err
-		}
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT version,description,checksum,success FROM public._sqlx_migrations ORDER BY version`)
-	if err != nil {
-		return err
-	}
-	applied := 0
-	for rows.Next() {
-		var version int
-		var desc string
-		var sum []byte
-		var ok bool
-		if err := rows.Scan(&version, &desc, &sum, &ok); err != nil {
-			rows.Close()
-			return err
-		}
-		if !ok || version != applied+1 || applied >= len(entries) || desc != entries[applied].description || !bytes.Equal(sum, entries[applied].checksum) {
-			rows.Close()
-			return ErrHistory
-		}
-		applied++
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return err
-	}
-	rows.Close()
-	if applied == 0 && history {
-		return ErrHistory
-	}
-	if history {
-		if err := checkBaseline(ctx, tx, false, applied); err != nil {
 			return err
 		}
 	}

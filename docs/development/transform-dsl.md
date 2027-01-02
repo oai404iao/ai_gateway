@@ -31,12 +31,6 @@ Transform DSL 在编译配置时生成有界规则，用于请求 JSON、请求/
 
 ## 执行顺序与边界
 
-DSL 内部顺序固定：
-
-```text
-模板默认规则 → 渠道覆写规则
-```
-
 网关先过滤客户端请求体和 Header，按模型 `service_tiers` 校验档位并选路，再依次执行：
 
 1. QuickJS `request` Hook（若能力绑定了生效脚本，作用于源请求语义）。
@@ -75,7 +69,7 @@ installation/workspace 指纹，或重新引入被公共 Header policy 禁止的
 
 ### 版本 1
 
-版本 1 保持原有 RFC 6902 子集：
+版本 1 支持以下 RFC 6902 操作：
 
 ```json
 {
@@ -185,7 +179,7 @@ JSON 表示。若需要字面量对象恰好为标记形状，可使用：
 
 ## 仍明确不支持的高级能力
 
-为避免脚本执行、隐式数据泄露和不可预测的资源消耗，当前不支持：
+[QuickJS 脚本](../user/cross-protocol-and-scripts.md)单独配置。DSL 不支持：
 
 - 任意 JavaScript、Shell、WASM 或正则脚本；
 - 跨路径复制、读取请求头、路由上下文、环境变量、凭据或任意外部变量；

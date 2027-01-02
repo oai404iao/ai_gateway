@@ -1,7 +1,6 @@
 package relay
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,12 +12,9 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/ws"
 )
 
-func (q *attempt) targetOperation() string {
-	return cmp.Or(q.candidate.TargetOperation, q.ev.Operation)
-}
 func (q *attempt) pipeline() pipeline.Plan {
 	c := q.candidate
-	o := urp.Options{Source: q.ev.Operation, Target: q.targetOperation(), Model: q.in.Model, UpstreamModel: c.Model, Provider: c.Provider, Stream: q.in.Stream}
+	o := urp.Options{Source: q.ev.Operation, Target: q.ev.TargetOperation, Model: q.in.Model, UpstreamModel: c.Model, Provider: c.Provider, Stream: q.in.Stream}
 	plan := pipeline.Plan{Options: o, Client: string(q.in.client.Kind), DSL: c.Plan}
 	if urp.Supported(o.Source, o.Target) {
 		plan.Scripts = c.Scripts

@@ -3,12 +3,9 @@
 import signal
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from urllib.error import URLError
 
 from run import check, request, set_upstream, verify_settlement, wait_until
 from mock.upstream import Upstream
-
-
 
 
 def stop_gateway(resources):
@@ -17,23 +14,6 @@ def stop_gateway(resources):
     process.wait(timeout=5)
     resources.collectors[process.pid].join(timeout=5)
     check(process.returncode == -signal.SIGKILL, "gateway was not killed at requested boundary")
-
-
-def start_gateway(resources, binary, data, name):
-    resources.gateway, _ = resources.start(
-        [str(binary), str(resources.directory / "gateway.toml")],
-        name,
-    )
-
-    def ready():
-        check(resources.gateway.poll() is None, "restarted gateway exited")
-        try:
-            request(data["public"], "/health")
-            return True
-        except URLError:
-            return False
-
-    wait_until(ready)
 
 
 def restore_postgres_pair(resources):
@@ -81,7 +61,7 @@ def exercise_faults(resources, binary, data, protocols, warmup_id):
         stop_gateway(resources)
         if resources.backend == "postgres":
             restore_postgres_pair(resources)
-        start_gateway(resources, binary, data, "gateway-recovered")
+        resources.start_gateway(binary, data["public"], "gateway-recovered")
         verify_settlement(data, protocols, warmup_id)
         check(upstream.post_count == 1, "recovery redispatched a model request")
         results.append({"id": "db-admission-recovery", "status": "passed"})
@@ -105,7 +85,7 @@ def exercise_faults(resources, binary, data, protocols, warmup_id):
             pass
         else:
             raise AssertionError("request completed before the forced pre-terminal crash")
-        start_gateway(resources, binary, data, "gateway-unknown-pending")
+        resources.start_gateway(binary, data["public"], "gateway-unknown-pending")
         check(intents <= resources.intents(), "unknown request intent was lost on restart")
         verify_settlement(data, protocols, warmup_id)
         check(upstream.post_count == 1, "unknown request was redispatched")

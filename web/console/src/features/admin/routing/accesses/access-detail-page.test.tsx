@@ -1,24 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import { PROVIDERS, SUBSCRIPTION, UPSTREAM_ACCESS } from "@/test/fixtures";
 import type { UpstreamAccessInput } from "@/api/types";
 
 function renderAt(id: string) {
   seedAuthenticatedSession();
-  window.history.replaceState({}, "", `/admin/routing/accesses/${id}`);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp(`/admin/routing/accesses/${id}`);
 }
 
 describe("upstream accesses", () => {

@@ -3,7 +3,7 @@ import type { CostStatisticsFilters, CostStatisticsScope } from "@/features/stat
 import { dateTimeLocalToIso, formatDateTimeLocalInput } from "@/lib/dates";
 import { overviewEndTimestamp, overviewWindow } from "./usage-window";
 
-export interface CostFilterDraft {
+interface CostFilterDraft {
   started_after: string;
   started_before: string;
   granularity: StatisticsGranularity;

@@ -1,10 +1,8 @@
 import { expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import type { AuditLogView } from "@/api/types";
 import { seedAuthenticatedSession, server } from "@/test/msw";
 
@@ -37,14 +35,7 @@ it("identifies deleted objects by their recorded name and retains exact IDs for 
       return HttpResponse.json({ items: [event], next_cursor: "page-2" });
     }),
   );
-  window.history.replaceState({}, "", "/admin/audit-logs");
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp("/admin/audit-logs");
   const user = userEvent.setup();
   await user.type(
     await screen.findByRole("searchbox", { name: "Search records" }),

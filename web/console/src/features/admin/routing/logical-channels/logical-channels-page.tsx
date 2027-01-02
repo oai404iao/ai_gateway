@@ -7,7 +7,7 @@ import {
   useRoutingGroups,
   useUpstreamAccesses,
   useUpstreamCredentials,
-} from "@/features/admin/api";
+} from "@/entities/routing";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
 import { LogicalChannelDetailPage } from "./logical-channel-detail-page";

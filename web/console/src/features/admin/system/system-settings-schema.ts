@@ -1,14 +1,9 @@
 import { z } from "zod";
 import type { SystemSettings } from "@/api/types";
-import type { SettingsSection } from "./settings-sections";
 
 function disableStatusCodesAreValid(value: string): boolean {
-  const codes = parseStatusCodes(value);
-  return (
-    codes.every(
-      (code) =>
-        Number.isInteger(code) && code >= 300 && code <= 599 && code !== 401 && code !== 429,
-    ) && new Set(codes).size === codes.length
+  return parseStatusCodes(value).every(
+    (code) => Number.isInteger(code) && code >= 300 && code <= 599 && code !== 401 && code !== 429,
   );
 }
 
@@ -101,15 +96,14 @@ const automaticDisableSchema = z.object({
     .string()
     .refine(
       disableStatusCodesAreValid,
-      "Enter unique HTTP status codes from 300 through 599, excluding 401 and 429.",
+      "Enter HTTP status codes from 300 through 599, excluding 401 and 429.",
     ),
-  error_message_keywords: z
-    .array(z.string().trim().min(1, "Keyword cannot be blank.").max(200))
-    .refine(
-      (keywords) =>
-        new Set(keywords.map((keyword) => keyword.toLocaleLowerCase())).size === keywords.length,
-      "Error keywords must be unique.",
-    ),
+  error_message_keywords: z.array(
+    z
+      .string()
+      .regex(/\P{White_Space}/u, "Keyword cannot be blank.")
+      .max(200),
+  ),
 });
 
 const scheduledTestingSchema = z.object({
@@ -279,7 +273,7 @@ const modelsSyncSchema = z.object({
     .max(10_000, "Max selections must be between 1 and 10000."),
 });
 
-const systemSettingsSchema = z.object({
+export const systemSettingsSchema = z.object({
   api_hosts: apiHostsSchema,
   upstream: upstreamSchema,
   request_retry: requestRetrySchema,
@@ -292,50 +286,6 @@ const systemSettingsSchema = z.object({
   diagnostics: diagnosticsSchema,
   models_sync: modelsSyncSchema,
 });
-
-const passthroughSystemShape = {
-  api_hosts: z.any(),
-  upstream: z.any(),
-  request_retry: z.any(),
-  passive_health: z.any(),
-  automatic_disable: z.any(),
-  scheduled_testing: z.any(),
-  session_affinity: z.any(),
-  websocket: z.any(),
-  request_limits: z.any(),
-  diagnostics: z.any(),
-  models_sync: z.any(),
-};
-
-export function sectionSettingsSchema(section: SettingsSection) {
-  switch (section) {
-    case "general":
-      return z.object({ ...passthroughSystemShape, api_hosts: apiHostsSchema });
-    case "upstream":
-      return z.object({ ...passthroughSystemShape, upstream: upstreamSchema });
-    case "reliability":
-      return z.object({
-        ...passthroughSystemShape,
-        request_retry: requestRetrySchema,
-        passive_health: passiveHealthSchema,
-        automatic_disable: automaticDisableSchema,
-      });
-    case "testing":
-      return z.object({ ...passthroughSystemShape, scheduled_testing: scheduledTestingSchema });
-    case "websocket":
-      return z.object({ ...passthroughSystemShape, websocket: websocketSchema });
-    case "request-limits":
-      return z.object({ ...passthroughSystemShape, request_limits: requestLimitsSchema });
-    case "affinity":
-      return z.object({ ...passthroughSystemShape, session_affinity: sessionAffinitySchema });
-    case "diagnostics":
-      return z.object({ ...passthroughSystemShape, diagnostics: diagnosticsSchema });
-    case "models-sync":
-      return z.object({ ...passthroughSystemShape, models_sync: modelsSyncSchema });
-    case "maintenance":
-      return z.object(passthroughSystemShape);
-  }
-}
 
 export type SystemSettingsValues = z.infer<typeof systemSettingsSchema>;
 
@@ -359,6 +309,10 @@ export function settingsToFormValues(data: SystemSettings): SystemSettingsValues
     websocket: data.websocket,
     request_limits: data.request_limits,
     diagnostics: data.diagnostics,
-    models_sync: data.models_sync,
+    models_sync: {
+      ...data.models_sync,
+      vercel_api_url: data.models_sync.vercel_api_url ?? "",
+      litellm_api_url: data.models_sync.litellm_api_url ?? "",
+    },
   };
 }

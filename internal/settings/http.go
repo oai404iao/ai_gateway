@@ -141,22 +141,13 @@ func providers(reg *provider.Registry) []object {
 
 func read(row *sql.Row) (object, string, error) {
 	var raw []byte
-	var at any
+	var at string
 	if err := row.Scan(&raw, &at); err != nil {
 		return nil, "", err
 	}
-	var t time.Time
-	switch v := at.(type) {
-	case time.Time:
-		t = v
-	case string:
-		var err error
-		t, err = time.Parse(time.RFC3339Nano, v)
-		if err != nil {
-			return nil, "", err
-		}
-	default:
-		return nil, "", errors.New("invalid settings time")
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return nil, "", err
 	}
 	_, values, err := forwarding.Parse(raw)
 	return values, t.UTC().Format(consolehttp.Micros), err
@@ -212,11 +203,11 @@ func (s *service) mutate(ctx context.Context, p auth.Principal, section string, 
 			return nil, 409
 		}
 		action, kind, id, before = "update", "system_settings", objectID, auditSettings(v)
-		if !forwarding.Replace(v, section, patch) {
+		encoded := forwarding.Replace(v, section, patch)
+		if encoded == nil {
 			return nil, 422
 		}
 		after = auditSettings(v)
-		encoded, _ := json.Marshal(v)
 		update := `UPDATE system_settings SET value=$1 WHERE setting_key='forwarding_policy' AND updated_at=$2`
 		if s.sqlite {
 			update = `UPDATE system_settings SET value=$1,updated_at=ag_now() WHERE setting_key='forwarding_policy' AND updated_at=$2`

@@ -88,7 +88,7 @@ export function PageFinder({
 
   const debouncedQuery = useDebouncedValue(query, 180);
   const providers = useProviders(open && admin);
-  const search = useConsoleSearch(debouncedQuery, { enabled: open && admin });
+  const search = useConsoleSearch(debouncedQuery, open && admin);
 
   const trimmedQuery = query.trim();
   const normalizedQuery = trimmedQuery.toLocaleLowerCase();

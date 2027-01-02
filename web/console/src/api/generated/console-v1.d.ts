@@ -289,10 +289,9 @@ export interface paths {
         };
         /**
          * @description Logs may be incomplete if storage fails. Settlement records determine charges.
-         *     Returns only request logs owned by the authenticated user. Channel and
-         *     channel group fields are omitted and user_name is null for every
-         *     self-service caller, including administrators. The owner comes from the
-         *     authenticated session. A `user_id` query parameter returns `400`.
+         *     Returns only the authenticated user's logs, even for administrators.
+         *     Channel and channel group fields are omitted and `user_name` is null.
+         *     Passing `user_id` returns `422` with `{"error":"invalid query"}`.
          */
         get: operations["listOwnRequestLogs"];
         put?: never;
@@ -2030,11 +2029,9 @@ export interface components {
         StatisticsGranularity: "hour" | "day";
         /** Format: date-time */
         DateTime: string;
-        /** @description rust_decimal::Decimal serialized as a string. */
         Decimal: string;
         /** Format: date-time */
         DateTimeNullable: string | null;
-        /** @description rust_decimal::Decimal serialized as a string, or null. */
         DecimalNullable: string | null;
         /** @description Arbitrary JSON; typed as `unknown`. */
         JsonValue: unknown;
@@ -2308,7 +2305,9 @@ export interface components {
         BillingMode: "token" | "per_image" | "per_second" | "per_request";
         /** @enum {string} */
         ModelSyncSource: "models.dev" | "vercel" | "litellm";
-        SystemModelsSyncSettings: {
+        SystemModelsSyncSettings: WithRequired<components["schemas"]["SystemModelsSyncSettingsView"], "vercel_api_url" | "litellm_api_url">;
+        /** @description Older settings may omit `vercel_api_url` or `litellm_api_url`. A replacement must include both. */
+        SystemModelsSyncSettingsView: {
             /**
              * Format: uri
              * @description HTTPS models.dev catalog URL without credentials, fragments or surrounding whitespace.
@@ -2318,12 +2317,12 @@ export interface components {
              * Format: uri
              * @description HTTPS Vercel AI Gateway catalog URL without credentials, fragments or surrounding whitespace.
              */
-            vercel_api_url: string;
+            vercel_api_url?: string;
             /**
              * Format: uri
              * @description HTTPS LiteLLM catalog URL without credentials, fragments or surrounding whitespace.
              */
-            litellm_api_url: string;
+            litellm_api_url?: string;
             request_timeout_seconds: number;
             max_response_bytes: number;
             max_model_metadata_bytes: number;
@@ -2462,7 +2461,7 @@ export interface components {
             websocket: components["schemas"]["SystemWebSocketSettings"];
             request_limits: components["schemas"]["SystemRequestLimitsSettings"];
             diagnostics: components["schemas"]["SystemDiagnosticsSettings"];
-            models_sync: components["schemas"]["SystemModelsSyncSettings"];
+            models_sync: components["schemas"]["SystemModelsSyncSettingsView"];
         };
         SystemSettings: components["schemas"]["SystemSettingsInput"] & {
             updated_at: components["schemas"]["DateTime"];
@@ -4792,13 +4791,16 @@ export interface components {
                 "application/json": components["schemas"]["ErrorBody"];
             };
         };
-        /** @description Malformed or unrecognized query parameter. */
-        InvalidQuery: {
+        /**
+         * @description Unknown, repeated or malformed query parameters return `{"error":"invalid query"}`.
+         *     Invalid filter values or ranges can also return `{"error":"validation failed"}`.
+         */
+        InvalidReportQuery: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                "text/plain": string;
+                "application/json": components["schemas"]["ErrorBody"];
             };
         };
         /** @description Unauthorized. */
@@ -5277,7 +5279,6 @@ export interface operations {
                     "application/json": components["schemas"]["ApiKeyPage"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["Unprocessable"];
         };
@@ -5552,7 +5553,6 @@ export interface operations {
                     "application/json": components["schemas"]["RequestLogPage"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["Unprocessable"];
         };
@@ -5678,7 +5678,6 @@ export interface operations {
                     "application/json": components["schemas"]["UserPage"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];
@@ -6552,7 +6551,6 @@ export interface operations {
                     "application/json": components["schemas"]["AdminApiKeyPage"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];
@@ -8065,7 +8063,8 @@ export interface operations {
     getQuotaHistory: {
         parameters: {
             query?: {
-                limit?: number;
+                /** @description Maximum number of periods returned. */
+                limit?: components["parameters"]["QuotaHistoryLimit"];
             };
             header?: never;
             path: {
@@ -8897,10 +8896,9 @@ export interface operations {
                     "application/json": components["schemas"]["RequestLogPage"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            422: components["responses"]["Unprocessable"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     getRequestLog: {
@@ -8926,6 +8924,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     getRequestLogDiagnostics: {
@@ -8984,7 +8983,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            422: components["responses"]["Unprocessable"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     getOwnCostStatistics: {
@@ -9013,9 +9012,8 @@ export interface operations {
                     "application/json": components["schemas"]["CostStatisticsReport"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
-            422: components["responses"]["Unprocessable"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     getOwnCostSummary: {
@@ -9041,9 +9039,8 @@ export interface operations {
                     "application/json": components["schemas"]["CostStatisticsSummary"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
-            422: components["responses"]["Unprocessable"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     getSpendLeaderboard: {
@@ -9074,7 +9071,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            422: components["responses"]["Unprocessable"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     getSystemCostStatistics: {
@@ -9107,10 +9104,9 @@ export interface operations {
                     "application/json": components["schemas"]["CostStatisticsReport"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            422: components["responses"]["Unprocessable"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     listAuditLogs: {
@@ -9137,10 +9133,9 @@ export interface operations {
                     "application/json": components["schemas"]["AuditLogPage"];
                 };
             };
-            400: components["responses"]["InvalidQuery"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            422: components["responses"]["Unprocessable"];
+            422: components["responses"]["InvalidReportQuery"];
         };
     };
     listProviders: {
@@ -9359,6 +9354,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description The server clamps unsigned integers to the range 1 to 20. */
                 limit?: number;
             };
             header?: never;
@@ -9378,6 +9374,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     getSystemSettings: {

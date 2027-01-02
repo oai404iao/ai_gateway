@@ -32,7 +32,7 @@
 
 ## 个人使用情况
 
-端点从 JWT 取 user ID，不接受 user_id。
+端点从当前会话取用户 ID，查询参数不能改变用户范围。
 固定返回截至当前 UTC 日期的 365 个连续自然日，包含首尾日期；
 只统计 request_source=client，scheduled_test 不进入贡献图。
 
@@ -54,9 +54,7 @@
 模型目录来自纳入能力的 available_models 并集；空闲模型也显示无数据。
 开关不影响路由、被动健康、日志采集或自动禁用。
 
-只纳入当前未删除组/渠道/能力且统计开关开启的记录。
-
-渠道组状态衡量上游健康，因此使用 COALESCE(upstream_model,client_model)，保留 api_format。
+只统计当前未删除且纳入统计的组、渠道和能力。按 `COALESCE(target_operation, api_operation)` 匹配能力，按 `COALESCE(upstream_model, client_model)` 归属模型，保留能力的 `api_format`。
 指标定义：
 
 | 指标 | 口径 |
@@ -104,12 +102,12 @@ SQLite 使用相邻秩与 PG 插值公式实现百分位，见[精确查询](sql
 | 平均 RPM / TPM | 请求数 / 区间分钟，或总 Token / 区间分钟 |
 | USD 花费 | 确定 cost_amount 的精确和；无币种选择或换算 |
 | 模型 | 按 client_model 和 API format 聚合（包括时间桶内的模型行）；与日志的精确模型筛选一致 |
-| 渠道 | 系统视图按逻辑渠道聚合，请求身份通过不可变注册表归属；不再按能力、组或格式拆行 |
+| 渠道 | 系统视图按逻辑渠道聚合，通过不可变注册表确定归属，不按能力、组或格式拆行 |
 
 个人概览的上期对比只读 `GET /statistics/costs/summary`；当期趋势和明细仍读完整个人报表。两个端点的摘要口径相同。
 
 渠道费用行使用逻辑渠道的名称，重命名不拆分费用；不按同名渠道推断归属。个人响应不返回渠道明细。
-费用来源是事实而非日志或回执，不把 amount_state/结算资格过滤偷偷加入统计。
+费用统计读取计量事实，不按 `amount_state` 或结算资格过滤。
 金额必须精确聚合；SQLite 禁止原生 SUM/浮点，最终报告遵守既有 Decimal 结果边界。
 
 ## 凭证额度与扣费
@@ -118,10 +116,7 @@ SQLite 使用相邻秩与 PG 插值公式实现百分位，见[精确查询](sql
 
 ## 花费排行榜
 
-SpendLeaderboardWorker 在 Console 开启时启动，立即刷新，之后每 15 分钟重建。
-PG 用事务 advisory lock 避免并发刷新；SQLite 用共享非阻塞 guard/单写事务。
-刷新失败保留上一版，取消释放 guard。
-API 只读周期/条目快照，不在页面请求时扫描事实。
+[网关启动](../../cmd/gateway/run.go)时立即[刷新排行榜](../../internal/rankings/refresh.go)，之后每 15 分钟刷新一次，不依赖 Console 是否启用。同一连接池已有刷新任务时跳过本轮。PostgreSQL 还会获取事务级 advisory lock；[SQLite](sqlite-backend.md#连接与事务) 在独立只读连接上聚合，再由主连接发布。刷新失败保留上一版，API 只读快照。
 
 每次重新计算保留周期，只更新数值/名次变化的条目。
 名称/email 不复制进快照，响应 JOIN 当前用户，使匿名化继续生效。
@@ -157,7 +152,7 @@ API 只读周期/条目快照，不在页面请求时扫描事实。
 | GET /statistics/spend-leaderboard | period=day/week/month（默认 day）、可选 period_start、limit |
 | GET /system/load | 管理员，实时单实例指标，不是统计历史 |
 
-无效时间范围、粒度、周期或 limit 返回 422。个人完整报表拒绝系统级筛选（422）；摘要接口缺少时间边界或含未知参数返回 400。
+无效时间范围、粒度、周期或 limit 返回 422。个人完整报表拒绝系统级筛选（422）。摘要接口缺少时间边界，或统计查询含未知、重复或格式错误的参数时，返回 422 和 JSON 错误体 `{"error":"invalid query"}`。
 响应类型由 OpenAPI 生成，不能在前端手改。
 
 维护验证重点：

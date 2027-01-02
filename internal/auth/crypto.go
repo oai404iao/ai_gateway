@@ -35,7 +35,7 @@ func HashPassword(password string) (string, error) {
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=1$", memory, rounds) + base64.RawStdEncoding.EncodeToString(salt[:]) + "$" + base64.RawStdEncoding.EncodeToString(key), nil
 }
 
-func verifyPassword(encoded, password string) bool {
+func VerifyPassword(encoded, password string) bool {
 	if len(encoded) > 512 {
 		return false
 	}
@@ -140,7 +140,6 @@ func (s *Service) issue(u user, sid string) (issued, error) {
 		}
 	}
 	c := claims{RegisteredClaims: jwt.RegisteredClaims{Subject: u.ID, Issuer: s.cfg.Issuer, ID: uuid.NewString(), IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(access)}, SessionID: sid, Role: u.Role, AuthVersion: u.version, Purpose: u.purpose()}
-	// Rust's AccessClaims expects aud to be a string rather than an array.
 	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, struct {
 		claims
 		Audience string `json:"aud"`
@@ -154,4 +153,3 @@ func (s *Service) issue(u user, sid string) (issued, error) {
 	rand.Read(secret[:])
 	return issued{Token: signed, TokenType: "Bearer", ExpiresIn: access.Unix() - now.Unix(), User: u, refresh: sid + "." + hex.EncodeToString(secret[:]), refreshExpiry: refresh}, nil
 }
-func VerifyPassword(encoded, password string) bool { return verifyPassword(encoded, password) }

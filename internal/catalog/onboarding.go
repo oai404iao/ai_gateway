@@ -8,9 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-var ErrConflict = errConflict
-var ErrInvalid = errInvalid
-
 func CreateTx(ctx context.Context, tx *sql.Tx, sqlite bool, raw json.RawMessage, imported bool) (string, error) {
 	var in modelInput
 	if err := in.decode(raw); err != nil {

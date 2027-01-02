@@ -34,7 +34,7 @@ export interface NavItem {
   related?: string[];
 }
 export const overview = { label: "Overview", path: "/", icon: LayoutDashboard };
-export const usage = { label: "Usage", path: "/statistics", icon: ChartNoAxesCombined };
+const usage = { label: "Usage", path: "/statistics", icon: ChartNoAxesCombined };
 export const logs = { label: "Request logs", path: "/usage/request-logs", icon: ListTree };
 export const keys = { label: "API keys", path: "/api-keys", icon: KeyRound };
 export const workspace = [overview, usage, logs, keys];
@@ -53,14 +53,14 @@ export const models = {
   icon: Route,
   related: ["/admin/routing/operation-rules"],
 };
-export const users = { label: "Users", path: "/admin/users", icon: Users };
+const users = { label: "Users", path: "/admin/users", icon: Users };
 export const globalLogs = {
   label: "Global request logs",
   path: "/admin/request-logs",
   icon: ListTree,
 };
-export const audit = { label: "Audit Logs", path: "/admin/audit-logs", icon: ShieldCheck };
-export interface NavGroup {
+const audit = { label: "Audit Logs", path: "/admin/audit-logs", icon: ShieldCheck };
+interface NavGroup {
   label: string;
   items: (NavGroup | NavItem)[];
 }

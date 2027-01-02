@@ -17,8 +17,8 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
-var errConflict = errors.New("stale model version")
-var errInvalid = errors.New("invalid model")
+var ErrConflict = errors.New("stale model version")
+var ErrInvalid = errors.New("invalid model")
 
 type mutation struct {
 	ID          string `json:"id"`
@@ -33,10 +33,6 @@ func (c catalog) mutate(ctx context.Context, user auth.Principal, id string, ver
 	}
 	defer write.Rollback()
 	ctx, tx := write.SQL, write.Tx
-	lock := " FOR UPDATE"
-	if c.sqlite {
-		lock = ""
-	}
 	if err := auth.CheckAdmin(ctx, tx, c.sqlite, user, auth.UpdateAdmin); err != nil {
 		return mutation{}, err
 	}
@@ -45,7 +41,7 @@ func (c catalog) mutate(ctx context.Context, user auth.Principal, id string, ver
 	if method == http.MethodPost {
 		id = uuid.NewString()
 	} else {
-		old, err = scan(tx.QueryRowContext(ctx, selectModel+` WHERE id=$1 AND deleted_at IS NULL`+lock, id))
+		old, err = ModelTx(ctx, tx, id, !c.sqlite)
 		if err != nil {
 			return mutation{}, err
 		}
@@ -54,7 +50,7 @@ func (c catalog) mutate(ctx context.Context, user auth.Principal, id string, ver
 			return mutation{}, err
 		}
 		if !current.Equal(version) {
-			return mutation{}, errConflict
+			return mutation{}, ErrConflict
 		}
 		before, err = json.Marshal(old)
 		if err != nil {
@@ -113,7 +109,7 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 			return err
 		}
 		if duplicate {
-			return errConflict
+			return ErrConflict
 		}
 	}
 	if old.ID != "" && old.Source != in.Source {
@@ -122,7 +118,7 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 			return err
 		}
 		if routed {
-			return errInvalid
+			return ErrInvalid
 		}
 	}
 	parsePolicy := billing.ParseAdvancedInput
@@ -135,11 +131,11 @@ func (c catalog) save(ctx context.Context, tx *sql.Tx, id string, in modelInput,
 	}
 	policy, err := parsePolicy(in.Advanced)
 	if err != nil {
-		return errInvalid
+		return ErrInvalid
 	}
 	p, err := in.price(old)
 	if err != nil || policy.ValidatePrice(p, "1") != nil {
-		return errInvalid
+		return ErrInvalid
 	}
 	if old.ID != "" {
 		if err = validateChannels(ctx, tx, id, p, policy); err != nil {
@@ -181,7 +177,7 @@ func validateChannels(ctx context.Context, tx *sql.Tx, id string, p billing.Pric
 			return err
 		}
 		if policy.ValidatePrice(p, f) != nil {
-			return errInvalid
+			return ErrInvalid
 		}
 	}
 	return rows.Err()

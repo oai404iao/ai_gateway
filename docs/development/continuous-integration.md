@@ -37,11 +37,11 @@ Go 测试文件中有跳过条件或直接使用 PostgreSQL 测试助手时也�
 | `changes` | 记录 base、head、实际检出的 SHA、运行号和适用的 PR 编号。对推送前后或 PR 两端检查空白和依赖变化，缺基线按有变化处理 |
 | `dependency-review` | 只等待 `changes`。仅在 PR 依赖变化时运行，阻止 high 及以上风险 |
 | `static` | `make check-fast`，含文档、工作流约束、Go 格式与 vet、Console API 类型生成、格式、类型与 lint |
-| `console-unit` | `make test-console`，完整 Vitest |
-| `console-browser` | 独立 Vite、Chromium 和模拟管理 API，运行全部 SPA spec |
+| `console-unit` | 分 3 片运行全部 Vitest 测试 |
+| `console-browser` | 分 4 片运行全部 SPA spec，使用独立 Vite、Chromium 和模拟管理 API |
 | `go-normal` | 禁用 cgo 跑全仓，取消账本 PG 变量后补 SQLite 启停与 Relay 回归 |
-| `go-race` | 独立 PostgreSQL，全仓 Race，不分片 |
-| `embedded` | 新建一次 Console 产物，检查嵌入资源并构建 Gateway。用同一程序依次跑 SQLite、PostgreSQL [系统浏览器](system-e2e.md)和 parity |
+| `go-race` | 两个分片各用独立 PostgreSQL。`relay` 只测 `./internal/relay`，`other` 测其余 Go 包 |
+| `embedded` | 构建一次 Console，并行检查嵌入资源和构建 Gateway。用同一程序并行运行 SQLite 和 PostgreSQL 的[系统浏览器测试](system-e2e.md)及 parity |
 | `scripts` | 门禁、发布自动化、第三方声明、Python E2E 单测和 Node 浏览器辅助测试 |
 | `transport` | `make verify-transport`，含 Rust、套接字通信和业务 Race |
 | `image` | 构建并加载 linux/amd64 镜像，断网检查版本，不推送 |
@@ -54,6 +54,6 @@ Go 测试文件中有跳过条件或直接使用 PostgreSQL 测试助手时也�
 
 `main` 每次 push 独立验证。同一 PR 新提交取消旧运行。`ci-gate` 直接检查上表所有作业，只有明确不适用的依赖审查允许跳过。失败、取消或结果缺失都不能算通过。[发布预检](releasing.md) 只认可同一 SHA 在 `main` 的成功 push 运行和成功的 `ci-gate`，CI 不自动发布。
 
-汇总页列出作业状态、等待时间和失败步骤。系统浏览器按后端分别报告，一方失败后继续跑可执行的另一方和 parity。`system-*` 附件只收集 `report.json` 和运行器脱敏后的日志尾。SPA 摘要区分首轮通过、重试通过和最终失败。失败时从 `web/console/test-results/` 收集 `spa-*` 附件，包含可用的 trace。两类附件保留 7 天。
+汇总页列出作业状态、等待时间和失败步骤。`embedded` 分别报告 SQLite、PostgreSQL 和 parity 的结果，任一失败则作业失败。`system-*` 附件只收集 `report.json` 和运行器脱敏后的日志尾。SPA 摘要区分首轮通过、重试通过和最终失败。失败时从 `web/console/test-results/` 收集 `spa-*` 附件，包含可用的 trace。两类附件保留 7 天。
 
 [Security](../../.github/workflows/security.yml) 独立运行。按事件与路径另查适用的秘密扫描和 Go 漏洞检查。失败或结果不明时不要报告验证通过。CodeQL 仅定时或手动运行。外部 Action 固定完整提交 SHA。

@@ -30,7 +30,7 @@ Key 的额度是软上限：只检查已结算金额，不为在途请求预留�
 | 长上下文档位 `advanced_billing.long_context_tiers` | 按严格递增的输入 Token 阈值选择。达到档位后，对**整次请求**使用该档输入、缓存命中、缓存写入价；可另设该档输出价。 |
 | 服务档位 `advanced_billing.service_tiers` | 请求指定 `auto` 或未指定档位时按 `default` 校验。`default` 未配置时启用，倍率为 `1`。无效或禁用的档位在派发前返回 `400 unsupported_service_tier`。渠道不能通过 `request_json` 或 `request_headers` 注入或改写档位。上游回报具体档位时按该档位计费；省略、非法或返回 `auto` 时沿用入口校验后的档位。 |
 | 请求倍率 `advanced_billing.request_multipliers` | 对渠道变换和元数据过滤后的 JSON 使用 JSON Pointer 精确匹配。供应商后续改写或生成的身份不参与匹配；**所有命中项相乘**。同一指针只能命中一个值，保存时按该指针的最大倍率与 `1` 中的较大值预检，不同指针的上限相乘。不支持 `/service_tier`，服务档位请使用 `advanced_billing.service_tiers`。 |
-| 时段倍率 `advanced_billing.time_multipliers` | 按请求开始的 UTC 时间选至多一项。最多 32 个不重叠的周循环窗口；起点包含、终点不含。跨午夜时使用开始日的星期。未命中倍率为 `1`，流式响应或重试跨时段不改价。 |
+| 时段倍率 `advanced_billing.time_multipliers` | 按请求开始的 UTC 时间选至多一项。最多 32 个不重叠的周循环窗口；起点包含、终点不含。省略 `weekdays` 表示每天生效，跨午夜时按开始日判断。未命中倍率为 `1`，流式响应或重试跨时段不改价。 |
 | 能力倍率 `billing_multiplier` | 按最终选定能力取非负倍率，默认 `1`，不按上游模型名重新选择计价模型。 |
 
 请求倍率按 JSON 类型匹配。数字按精确十进制数值比较，数组和对象里的数字也一样。例如，`1e-7` 和 `0.0000001` 相等，但都不等于字符串 `"1e-7"`。同一指针不能重复配置等值条件。字段缺失不匹配 `null`。

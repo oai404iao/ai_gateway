@@ -83,17 +83,14 @@ func (c catalog) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := c.mutate(r.Context(), user, id, version, input, r.Method)
 	if err != nil {
-
 		switch {
 		case errors.Is(err, auth.ErrForbidden):
 			reject(w, 403)
-		case store.IsConflict(err):
+		case store.IsConflict(err), errors.Is(err, ErrConflict):
 			reject(w, 409)
 		case errors.Is(err, sql.ErrNoRows):
 			reject(w, 404)
-		case errors.Is(err, errConflict):
-			reject(w, 409)
-		case errors.Is(err, errInvalid), errors.Is(err, routing.ErrInvalidConfig):
+		case errors.Is(err, ErrInvalid), errors.Is(err, routing.ErrInvalidConfig):
 			reject(w, 422)
 		default:
 			reject(w, 500)
@@ -241,7 +238,7 @@ type modelInput struct {
 
 func (in *modelInput) decode(raw []byte) error {
 	if bytes.Contains(raw, []byte(`\u0000`)) || !consolehttp.Decode(raw, in) || in.Enabled == nil || in.Effective == nil || in.Unit <= 0 || strings.TrimSpace(in.Source) == "" || strings.TrimSpace(in.Name) == "" || utf8.RuneCountInString(in.Source) > 300 || utf8.RuneCountInString(in.Name) > 300 || in.Provider != nil && utf8.RuneCountInString(*in.Provider) > 200 {
-		return errInvalid
+		return ErrInvalid
 	}
 	if bytes.Equal(in.Payload, []byte("null")) {
 		in.Payload = nil
@@ -251,12 +248,12 @@ func (in *modelInput) decode(raw []byte) error {
 	} else if in.Advanced != nil {
 		normalized, err := normalizeAdvanced(in.Advanced)
 		if err != nil {
-			return errInvalid
+			return err
 		}
 		in.Advanced = normalized
 	}
 	if in.Payload != nil && in.Payload[0] != '{' {
-		return errInvalid
+		return ErrInvalid
 	}
 	return nil
 }
@@ -266,13 +263,13 @@ func (in modelInput) price(old model) (billing.Price, error) {
 	if in.Mode == nil {
 		p.Mode = billing.NormalizeMode(old.Mode)
 	} else if json.Unmarshal(in.Mode, &p.Mode) != nil || !billing.ValidMode(p.Mode) {
-		return billing.Price{}, errInvalid
+		return billing.Price{}, ErrInvalid
 	}
 	switch {
 	case in.FlatUnit != nil:
 		var flat json.Number
 		if json.Unmarshal(in.FlatUnit, &flat) != nil || flat == "" {
-			return billing.Price{}, errInvalid
+			return billing.Price{}, ErrInvalid
 		}
 		p.FlatUnitPrice = flat.String()
 	case p.Mode == old.Mode:
@@ -280,7 +277,7 @@ func (in modelInput) price(old model) (billing.Price, error) {
 	case p.Mode == billing.ModeToken:
 		p.FlatUnitPrice = "0"
 	default:
-		return billing.Price{}, errInvalid
+		return billing.Price{}, ErrInvalid
 	}
 	for _, field := range []*string{&p.FlatUnitPrice, &p.Input, &p.Cached, &p.CacheWrite, &p.Output} {
 		s := *field
@@ -289,7 +286,7 @@ func (in modelInput) price(old model) (billing.Price, error) {
 		}
 		whole, frac, _ := strings.Cut(s, ".")
 		if len(whole) > 12 || len(frac) > 12 {
-			return billing.Price{}, errInvalid
+			return billing.Price{}, ErrInvalid
 		}
 		*field = s
 	}

@@ -10,7 +10,8 @@ import { type Column } from "@/components/shared/resource-table";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useModels, useOperationRules, useRoutingProfiles } from "@/features/admin/api";
+import { useModels } from "@/entities/models";
+import { useOperationRules, useRoutingProfiles } from "@/entities/routing";
 import { ResourceDirectory } from "@/features/admin/components/resource-directory";
 import { CatalogPage } from "@/features/admin/catalog/catalog-page";
 import type { ControlPlaneModel } from "@/api/types";
@@ -19,6 +20,7 @@ import { formatPricingTokens } from "./pricing-tokens";
 import { PRICE_FIELDS } from "./model-pricing-schema";
 import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
 import { ServiceTierBadges } from "./service-tier-badges";
+import { ModelDetailPage } from "./model-detail-page";
 import { ModelWorkspaceEditor } from "./model-workspace-drawer";
 
 function providerLabel(name: string) {
@@ -41,18 +43,8 @@ export function ModelsPage() {
   const hasLists = Boolean(models.data && profiles.data && rules.data);
   const listError = models.error ?? profiles.error ?? rules.error;
   const view = params.get("view") === "prices" ? "prices" : "models";
-  const [createCopyFrom, setCreateCopyFrom] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-
-  const openCreate = (copyFromId: string | null = null) => {
-    setCreateCopyFrom(copyFromId);
-    setCreateOpen(true);
-  };
-
-  const closeCreate = () => {
-    setCreateOpen(false);
-    setCreateCopyFrom(null);
-  };
+  const [creation, setCreation] = useState<{ copyFromId?: string } | null>(null);
+  const closeCreate = () => setCreation(null);
 
   const ruleSummary = (modelId: string) => {
     const profile = profiles.data?.find((item) => item.model_id === modelId);
@@ -165,7 +157,7 @@ export function ModelsPage() {
         title={t("Model configuration")}
         actions={
           <>
-            <Button type="button" variant="outline" onClick={() => openCreate(null)}>
+            <Button type="button" variant="outline" onClick={() => setCreation({})}>
               <Plus data-icon="inline-start" />
               {t("New client model")}
             </Button>
@@ -221,7 +213,7 @@ export function ModelsPage() {
                   onDone={close}
                   onCopy={(sourceId) => {
                     close();
-                    openCreate(sourceId);
+                    setCreation({ copyFromId: sourceId });
                   }}
                 />
               )}
@@ -230,16 +222,16 @@ export function ModelsPage() {
         </TabsContent>
       </Tabs>
       <ContextDrawer
-        open={createOpen}
+        open={creation !== null}
         onClose={closeCreate}
-        title={createCopyFrom ? t("Copy client model") : t("New client model")}
+        title={creation?.copyFromId ? t("Copy client model") : t("New client model")}
         size="xl"
       >
-        {createOpen ? (
-          <ModelWorkspaceEditor
-            key={`new:${createCopyFrom ?? ""}`}
-            modelId="new"
-            copyFromId={createCopyFrom}
+        {creation ? (
+          <ModelDetailPage
+            id="new"
+            embedded
+            copyFromId={creation.copyFromId}
             onDone={closeCreate}
           />
         ) : null}

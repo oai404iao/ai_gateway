@@ -80,7 +80,8 @@ func DisableBindings(ctx context.Context, tx *sql.Tx, sqlite bool, cfg *Settings
 		var template, hosts, settings, data, override []byte
 		var base, transport, compression string
 		var proxy, user, password *string
-		var providerRev, connect, head, idle *int64
+		var providerRev *int64
+		var connect, head, idle sql.NullInt64
 		if err = rows.Scan(&v.ID, &v.Channel, &v.Group, &v.Access, &v.Credential, &v.Template, &v.Proxy, &v.Provider, &ch, &v.CapabilityRevision, &a, &k, &v.UpstreamSessionHeader, &v.UpstreamUserAgent, &v.FilterClientMetadata, &b.Allowed, &b.Disabled, &b.TestModel, &b.PricingModel, &b.Operation, &b.Threshold, &template, &proxy, &user, &password, &hosts, &providerRev, &settings, &data, &connect, &head, &idle, &base, &transport, &compression, &override, &expiry); err != nil {
 			return nil, err
 		}
@@ -93,20 +94,8 @@ func DisableBindings(ctx context.Context, tx *sql.Tx, sqlite bool, cfg *Settings
 			return nil, err
 		}
 		v.Revision = ch + ":" + v.CapabilityRevision + ":" + a + ":" + k
-		timeout := func(ms *int64, seconds int) int64 {
-			if ms != nil {
-				return *ms
-			}
-			return int64(seconds) * 1000
-		}
-		h := cfg.Upstream.Head
-		switch b.Operation {
-		case "web_search":
-			h = cfg.Upstream.Search
-		case "images_generation", "images_edit":
-			h = cfg.Upstream.Images
-		}
-		raw, err := json.Marshal([]any{b.Policy, base, b.Transport, compression, override, template, proxy, user, password, hosts, providerRev, settings, data, timeout(connect, cfg.Upstream.Connect), timeout(head, h), timeout(idle, cfg.Upstream.Idle)})
+		connectMS, headMS, idleMS := channelTimeoutsMS(cfg, b.Operation, connect, head, idle)
+		raw, err := json.Marshal([]any{b.Policy, base, b.Transport, compression, override, template, proxy, user, password, hosts, providerRev, settings, data, connectMS, headMS, idleMS})
 		if err != nil {
 			return nil, err
 		}

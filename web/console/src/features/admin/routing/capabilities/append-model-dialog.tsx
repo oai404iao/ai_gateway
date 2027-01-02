@@ -29,7 +29,7 @@ import {
   useDiscoverChannelModels,
   useUpstreamAccesses,
   useUpstreamCredentials,
-} from "@/features/admin/api";
+} from "@/entities/routing";
 import { apiOperationLabel } from "@/lib/permissions";
 import { resourceLabels } from "@/lib/resource-labels";
 import { modelDiscoveryInput } from "./model-discovery-input";

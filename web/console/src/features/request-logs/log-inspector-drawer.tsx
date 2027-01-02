@@ -14,7 +14,7 @@ import { RequestLogDiagnosticsPanel } from "./log-diagnostics-panel";
 import { LogOverview } from "./log-overview";
 import { useLogCopy } from "./use-log-copy";
 
-export interface LogInspectorDrawerProps {
+interface LogInspectorDrawerProps {
   basePath: string;
   selectedId: string | null;
   isSystemView: boolean;

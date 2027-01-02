@@ -76,9 +76,7 @@ Key 名称可以重新使用，旧 secret 不能再认证；额度修改、撤�
 删除一个渠道不连带删除共享接入或凭证。
 Codex 额度历史与 SQLite 未决维护 intent 不能通过删除或重启当作财务重置。
 
-早期普通组/渠道的级联删除、影响预览 token 以及“能力被候选引用就拒绝删除”
-均不是当前契约。依赖顺序见[上游拓扑](upstream-identity-capabilities.md)；
-当前资源路径见[运维接口](../user/console.md)。
+依赖顺序见[上游拓扑](upstream-identity-capabilities.md#删除与依赖)，操作入口见[管理接口](../user/console.md#保存并发与删除)。
 
 ## 计价模型
 

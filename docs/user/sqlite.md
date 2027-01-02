@@ -35,7 +35,7 @@ connect_timeout_seconds = 5
   必须是同 UID、单硬链接的 `0600` 普通文件。已有权限错误不会自动修复。
 - 每个数据库使用专属目录。
 - 图片暂存应使用另一个受限的本地磁盘卷。若与 SQLite 共用文件系统，按[图片临时目录](production-configuration.md#图片临时目录)核对配置的预留空间，默认 5 GiB，另计 WAL、提交和恢复空间。卷名不同不代表磁盘隔离。
-- 网关共用一条 SQLite 连接。`max_connections` 不会增加读连接。`connect_timeout_seconds` 限制启动时打开数据库和迁移的时间，SQLite busy timeout 固定 5 秒。
+- SQLite 主连接池只有一条读写连接。刷新排行榜时，网关另开一条只读连接做聚合。`max_connections` 仅适用于 PostgreSQL。`connect_timeout_seconds` 限制启动时打开数据库和迁移的时间，SQLite busy timeout 固定 5 秒。
 - 仅接受本地 ext 系列、XFS、Btrfs、overlay 和测试 tmpfs。生产不可使用 tmpfs；
   overlay 下层同样必须是本地持久存储。NFS/SMB、多实例共享或绕过应用直接写库不受支持。
 
@@ -64,9 +64,9 @@ connect_timeout_seconds = 5
 
 SQLite 不使用 `password_file`。entrypoint 在降权到 UID/GID 10001 前准备 `0700` 数据库目录；该卷只供一个容器运行。保持 Compose 项目名不变。只有选择 [Rust 传输](connector-plugins.md)时才需要挂载套接字目录。
 
-默认镜像名指向正式发行版（自 `v0.16.0` 起为 Go 网关；早期的 `v0.15.3` 对应旧 Rust 网关）。按交付方式准备镜像，后续命令在同一终端执行。
+Compose 默认使用发行镜像。按交付方式准备镜像，后续命令在同一终端执行。
 
-源码候选版：先覆盖整个镜像名，再从源码构建。
+使用源码时，指定本地镜像名和标签后再构建：
 
 ```bash
 export AI_GATEWAY_SQLITE_IMAGE=local/ai-gateway:go-candidate.1

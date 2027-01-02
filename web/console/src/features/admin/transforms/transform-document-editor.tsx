@@ -40,6 +40,7 @@ import { TransformDocumentReference } from "./transform-document-reference";
 export function TransformDocumentEditor({
   value,
   onChange,
+  onIncompleteEdit,
   operation,
   defaultApiFormat,
   preserveWhenBlank = false,
@@ -129,7 +130,10 @@ export function TransformDocumentEditor({
     setVisualError(error);
     setReportedError(error);
     onVisualValidationChange?.(error);
-    if (error || (!writeNoop && !hasRules(next))) return;
+    if (error || (!writeNoop && !hasRules(next))) {
+      onIncompleteEdit?.();
+      return;
+    }
 
     const nextValue = serializeDocument(next, nextApiFormat);
     setLastEmitted({ value: nextValue, format: fallbackApiFormat, operation });

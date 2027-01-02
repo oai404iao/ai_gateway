@@ -3,7 +3,6 @@
 use std::{
     borrow::Cow,
     collections::VecDeque,
-    future::Future,
     io,
     net::SocketAddr,
     pin::Pin,
@@ -18,7 +17,7 @@ use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf},
     net::TcpStream,
-    time::{Instant, sleep_until, timeout},
+    time::sleep,
 };
 use tokio_rustls::TlsConnector;
 use tokio_socks::{
@@ -41,7 +40,6 @@ pub struct Proxy {
 pub(super) enum DialError {
     InvalidConfiguration,
     Network,
-    ConnectTimeout,
 }
 
 const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
@@ -52,11 +50,10 @@ pub async fn connect(
     port: u16,
     tls: bool,
     proxy: Option<&Proxy>,
-    connect_timeout: Duration,
 ) -> Result<Box<dyn AsyncIo>, DialError> {
     let stream = match proxy {
-        Some(proxy) => connect_via_proxy(proxy, host, port, connect_timeout).await?,
-        None => Box::new(connect_tcp(host, port, connect_timeout).await?) as Box<dyn AsyncIo>,
+        Some(proxy) => connect_via_proxy(proxy, host, port).await?,
+        None => Box::new(connect_tcp(host, port).await?) as Box<dyn AsyncIo>,
     };
 
     if !tls {
@@ -75,24 +72,6 @@ async fn connect_via_proxy(
     proxy: &Proxy,
     target_host: &str,
     target_port: u16,
-    connect_timeout: Duration,
-) -> Result<Box<dyn AsyncIo>, DialError> {
-    match proxy.url.scheme() {
-        "http" | "https" => {
-            connect_http_proxy(proxy, target_host, target_port, connect_timeout).await
-        }
-        "socks4" | "socks4a" | "socks5" | "socks5h" => {
-            connect_socks_proxy(proxy, target_host, target_port, connect_timeout).await
-        }
-        _ => Err(DialError::InvalidConfiguration),
-    }
-}
-
-async fn connect_http_proxy(
-    proxy: &Proxy,
-    target_host: &str,
-    target_port: u16,
-    connect_timeout: Duration,
 ) -> Result<Box<dyn AsyncIo>, DialError> {
     let proxy_host = proxy
         .url
@@ -102,23 +81,23 @@ async fn connect_http_proxy(
         .url
         .port_or_known_default()
         .ok_or(DialError::InvalidConfiguration)?;
-    let stream = connect_tcp(proxy_host, proxy_port, connect_timeout).await?;
-    let stream: Box<dyn AsyncIo> = if proxy.url.scheme() == "https" {
-        let server_name = ServerName::try_from(
-            proxy_host
-                .strip_prefix('[')
-                .and_then(|host| host.strip_suffix(']'))
-                .unwrap_or(proxy_host)
-                .to_owned(),
-        )
-        .map_err(|_| DialError::InvalidConfiguration)?;
-        let tls = TlsConnector::from(tls_config())
-            .connect(server_name, stream)
-            .await
-            .map_err(|_| DialError::Network)?;
-        Box::new(tls)
-    } else {
-        Box::new(stream)
+    let socket = connect_tcp(proxy_host, proxy_port);
+    let stream: Box<dyn AsyncIo> = match proxy.url.scheme() {
+        "http" => Box::new(socket.await?),
+        "https" => {
+            let stream = socket.await?;
+            let server_name = ServerName::try_from(unbracket(proxy_host).to_owned())
+                .map_err(|_| DialError::InvalidConfiguration)?;
+            let tls = TlsConnector::from(tls_config())
+                .connect(server_name, stream)
+                .await
+                .map_err(|_| DialError::Network)?;
+            Box::new(tls)
+        }
+        "socks4" | "socks4a" | "socks5" | "socks5h" => {
+            return connect_socks_proxy(socket.await?, proxy, target_host, target_port).await;
+        }
+        _ => return Err(DialError::InvalidConfiguration),
     };
     establish_http_tunnel(stream, proxy, target_host, target_port).await
 }
@@ -133,7 +112,7 @@ async fn establish_http_tunnel(
     let mut request = Zeroizing::new(format!(
         "CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\nProxy-Connection: Keep-Alive\r\n"
     ));
-    if proxy.username.as_deref().is_some() || proxy.password.as_deref().is_some() {
+    if proxy.username.is_some() || proxy.password.is_some() {
         let credentials = Zeroizing::new(format!(
             "{}:{}",
             proxy.username.as_deref().unwrap_or_default(),
@@ -196,36 +175,23 @@ async fn establish_http_tunnel(
 }
 
 async fn connect_socks_proxy(
+    socket: TcpStream,
     proxy: &Proxy,
     target_host: &str,
     target_port: u16,
-    connect_timeout: Duration,
 ) -> Result<Box<dyn AsyncIo>, DialError> {
-    let proxy_host = proxy
-        .url
-        .host_str()
-        .ok_or(DialError::InvalidConfiguration)?;
-    let proxy_port = proxy
-        .url
-        .port_or_known_default()
-        .ok_or(DialError::InvalidConfiguration)?;
-    let socket = connect_tcp(proxy_host, proxy_port, connect_timeout).await?;
     let remote_dns = matches!(proxy.url.scheme(), "socks4a" | "socks5h");
-    let normalized_target_host = target_host
-        .strip_prefix('[')
-        .and_then(|host| host.strip_suffix(']'))
-        .unwrap_or(target_host);
-    let target = if let Ok(address) = normalized_target_host.parse() {
+    let target = if let Ok(address) = unbracket(target_host).parse() {
         TargetAddr::Ip(SocketAddr::new(address, target_port))
     } else if remote_dns {
         TargetAddr::Domain(Cow::Owned(target_host.to_owned()), target_port)
     } else {
-        TargetAddr::Ip(resolve_target(target_host, target_port, connect_timeout).await?)
+        TargetAddr::Ip(resolve_target(target_host, target_port).await?)
     };
 
     match proxy.url.scheme() {
         "socks4" | "socks4a" => {
-            if proxy.username.as_deref().is_some() || proxy.password.as_deref().is_some() {
+            if proxy.username.is_some() || proxy.password.is_some() {
                 return Err(DialError::InvalidConfiguration);
             }
             Socks4Stream::connect_with_socket(socket, target)
@@ -250,55 +216,19 @@ async fn connect_socks_proxy(
     }
 }
 
-async fn resolve_target(
-    host: &str,
-    port: u16,
-    connect_timeout: Duration,
-) -> Result<SocketAddr, DialError> {
-    timeout(
-        connect_timeout,
-        tokio::net::lookup_host(host_port(host, port)),
-    )
-    .await
-    .map_err(|_| DialError::ConnectTimeout)?
-    .map_err(|_| DialError::Network)?
-    .next()
-    .ok_or(DialError::Network)
+async fn resolve_target(host: &str, port: u16) -> Result<SocketAddr, DialError> {
+    tokio::net::lookup_host(host_port(host, port))
+        .await
+        .map_err(|_| DialError::Network)?
+        .next()
+        .ok_or(DialError::Network)
 }
 
-async fn connect_tcp(
-    host: &str,
-    port: u16,
-    connect_timeout: Duration,
-) -> Result<TcpStream, DialError> {
-    let stream = timeout(connect_timeout, async {
-        let addresses = tokio::net::lookup_host(host_port(host, port))
-            .await?
-            .collect::<Vec<_>>();
-        connect_happy_eyeballs(addresses, TcpStream::connect).await
-    })
-    .await
-    .map_err(|_| DialError::ConnectTimeout)?
-    .map_err(|_| DialError::Network)?;
-    stream.set_nodelay(true).map_err(|_| DialError::Network)?;
-    Ok(stream)
-}
-
-async fn connect_happy_eyeballs<T, F, Fut>(
-    addresses: Vec<SocketAddr>,
-    mut connect: F,
-) -> io::Result<T>
-where
-    F: FnMut(SocketAddr) -> Fut,
-    Fut: Future<Output = io::Result<T>>,
-{
-    let mut addresses = addresses.into_iter();
-    let Some(first_address) = addresses.next() else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "could not resolve upstream target",
-        ));
-    };
+async fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, DialError> {
+    let mut addresses = tokio::net::lookup_host(host_port(host, port))
+        .await
+        .map_err(|_| DialError::Network)?;
+    let first_address = addresses.next().ok_or(DialError::Network)?;
     let first_is_ipv4 = first_address.is_ipv4();
     let mut preferred = VecDeque::new();
     let mut alternate = VecDeque::new();
@@ -320,54 +250,30 @@ where
     }
 
     let mut attempts = FuturesUnordered::new();
-    attempts.push(connect(first_address));
-    let mut next_attempt_at = Instant::now() + HAPPY_EYEBALLS_DELAY;
-    let mut last_error = None;
-    loop {
-        if addresses.is_empty() {
-            match attempts.next().await {
-                Some(Ok(stream)) => return Ok(stream),
-                Some(Err(error)) => {
-                    if attempts.is_empty() {
-                        return Err(error);
-                    }
-                    last_error = Some(error);
-                }
-                None => {
-                    return Err(last_error.unwrap_or_else(|| {
-                        io::Error::other("upstream connection attempts ended")
-                    }));
-                }
-            }
-            continue;
-        }
+    attempts.push(TcpStream::connect(first_address));
+    let stream = loop {
         tokio::select! {
             result = attempts.next() => {
-                match result {
-                    Some(Ok(stream)) => return Ok(stream),
-                    Some(Err(error)) => {
-                        last_error = Some(error);
-                        attempts.push(connect(take_next_address(&mut addresses)?));
-                        next_attempt_at = Instant::now() + HAPPY_EYEBALLS_DELAY;
-                    }
-                    None => {
-                        attempts.push(connect(take_next_address(&mut addresses)?));
-                        next_attempt_at = Instant::now() + HAPPY_EYEBALLS_DELAY;
-                    }
+                if let Some(Ok(stream)) = result {
+                    break stream;
                 }
             }
-            _ = sleep_until(next_attempt_at) => {
-                attempts.push(connect(take_next_address(&mut addresses)?));
-                next_attempt_at = Instant::now() + HAPPY_EYEBALLS_DELAY;
-            }
+            _ = sleep(HAPPY_EYEBALLS_DELAY), if !addresses.is_empty() => {}
         }
-    }
+        if let Some(next) = addresses.pop_front() {
+            attempts.push(TcpStream::connect(next));
+        } else if attempts.is_empty() {
+            return Err(DialError::Network);
+        }
+    };
+    stream.set_nodelay(true).map_err(|_| DialError::Network)?;
+    Ok(stream)
 }
 
-fn take_next_address(addresses: &mut VecDeque<SocketAddr>) -> io::Result<SocketAddr> {
-    addresses
-        .pop_front()
-        .ok_or_else(|| io::Error::other("upstream address queue is empty"))
+fn unbracket(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(host)
 }
 
 fn host_port(host: &str, port: u16) -> String {

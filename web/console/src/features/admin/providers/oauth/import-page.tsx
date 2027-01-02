@@ -18,7 +18,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { useProxies } from "@/features/admin/api";
+import { useProxies } from "@/entities/network";
 import {
   type OAuthCredentialImportDraft,
   type OAuthImportDocument,

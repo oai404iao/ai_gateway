@@ -1,11 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import type { TopologySummaryResponse } from "@/api/types";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { seedAuthenticatedSession, server } from "@/test/msw";
 
 const TOPOLOGY_FIXTURE: TopologySummaryResponse = {
@@ -123,14 +121,7 @@ const TOPOLOGY_FIXTURE: TopologySummaryResponse = {
 
 function renderTopologyPage() {
   seedAuthenticatedSession();
-  window.history.replaceState({}, "", "/admin/routing/topology");
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp("/admin/routing/topology");
 }
 
 describe("TopologyOverviewPage", () => {

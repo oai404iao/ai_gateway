@@ -6,7 +6,9 @@ Linux 版 Go 网关支持 SQLite 单机部署。`database.url` 选择后端；�
 
 ## 连接与事务
 
-[`store.Open`](../../internal/store/store.go) 通过 `database/sql` 打开一个 SQLite 连接，读写共享它。`database.max_connections` 不会增加 SQLite 连接数。驱动使用立即事务、WAL、`synchronous=FULL`、外键和递归触发器。每条连接注册约束函数并关闭可信 schema。不要在持有事务或未关闭结果集时向连接池申请第二条连接。
+[`store.Open`](../../internal/store/store.go) 的主连接池只有一条读写连接，`database.max_connections` 不会增加连接数。主连接使用立即事务、WAL、`synchronous=FULL`、外键和递归触发器。每条连接注册约束函数并关闭可信 schema。不要在持有事务或未关闭结果集时向主连接池申请第二条连接。
+
+[排行榜刷新](../../internal/rankings/refresh.go)每轮在独立的只读连接上扫描一次计量事实，用临时表计算周期总额、排名和变更条目。它复用主库的文件锁和身份检查，只在发布快照时通过主连接开启写事务。每轮的超时预算为 2 分钟，其中等待主连接、写入和 `COMMIT` 共用 1 秒的发布预算。驱动无法中断的磁盘 I/O 可能超出预算。发布回滚时保留上一版快照，每轮结束时关闭只读连接。
 
 PostgreSQL 可用行锁保护同一请求的结算。SQLite 在事务开始时取得写锁，不使用 `FOR UPDATE`。受事务时钟保护的列用 `updated_at=ag_now()` 更新，不用 `CURRENT_TIMESTAMP`。余额和额度以规范十进制文本写入，不从审计 JSON 或浮点数还原。调用供应商前要结束写事务，见[维护操作](sqlite-codex.md)。
 

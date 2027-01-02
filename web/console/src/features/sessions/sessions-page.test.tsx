@@ -1,23 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import { ACTIVE_SESSION, OTHER_ACTIVE_SESSION } from "@/test/fixtures";
-
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  return render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
 
 describe("LoginPage", () => {
   it("shows a server error toast on 401", async () => {
@@ -30,7 +17,7 @@ describe("LoginPage", () => {
       ),
     );
     const user = userEvent.setup();
-    renderAppAt("/login");
+    renderConsoleApp("/login");
     const email = await screen.findByLabelText(/email/i);
     await user.type(email, "admin@example.com");
     await user.type(screen.getByLabelText("Password"), "a-very-long-password");
@@ -60,7 +47,7 @@ describe("SessionsPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt("/account/sessions");
+    renderConsoleApp("/account/sessions");
 
     await screen.findByRole("button", { name: /sign out firefox/i });
     await user.click(screen.getByRole("button", { name: "Sign out other devices" }));
@@ -98,7 +85,7 @@ describe("SessionsPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt("/account/sessions");
+    renderConsoleApp("/account/sessions");
 
     await user.click(await screen.findByRole("button", { name: "Sign out this device" }));
     const dialog = screen.getByRole("alertdialog");
@@ -112,7 +99,7 @@ describe("SessionsPage", () => {
   it("shows expired and revoked sessions only after history is expanded", async () => {
     seedAuthenticatedSession();
     const user = userEvent.setup();
-    renderAppAt("/account/sessions");
+    renderConsoleApp("/account/sessions");
 
     expect(await screen.findByRole("button", { name: "Show history" })).toBeVisible();
     expect(screen.queryByText("Revoked session")).not.toBeInTheDocument();
@@ -126,7 +113,7 @@ describe("SessionsPage", () => {
   it("renders the empty state when there are no sessions", async () => {
     seedAuthenticatedSession();
     server.use(http.get("/console/v1/me/sessions", () => HttpResponse.json([])));
-    renderAppAt("/account/sessions");
+    renderConsoleApp("/account/sessions");
     expect(await screen.findByText("No login sessions", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 });

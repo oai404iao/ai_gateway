@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,17 +10,16 @@ import { AuthFormPage } from "./auth-form-page";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { completePasswordReset, logout } from "@/api/session";
+import { completePasswordReset } from "@/api/session";
 import { formatDateTime } from "@/lib/dates";
-import { useSession } from "@/lib/use-session";
+import { useSession, useSignOut } from "@/lib/use-session";
 import { useI18n } from "@/app/i18n";
 
 export function CompletePasswordResetPage() {
   const { user: sessionUser } = useSession();
   const navigate = useNavigate();
   const { t } = useI18n();
-  const [submitting, setSubmitting] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
+  const { signOut, signingOut } = useSignOut();
   const schema = z
     .object({
       new_password: z.string().min(12, t("Password must be at least 12 characters.")),
@@ -40,8 +38,8 @@ export function CompletePasswordResetPage() {
     },
   });
 
+  const { isSubmitting } = form.formState;
   const onSubmit = async (values: FormValues) => {
-    setSubmitting(true);
     try {
       await completePasswordReset({ new_password: values.new_password });
       toast.success(t("Password updated"));
@@ -54,18 +52,6 @@ export function CompletePasswordResetPage() {
             ? error.message
             : t("Password change failed"),
       );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const onSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await logout();
-      navigate("/login", { replace: true });
-    } finally {
-      setSigningOut(false);
     }
   };
 
@@ -111,15 +97,15 @@ export function CompletePasswordResetPage() {
           </Field>
         </FieldGroup>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={submitting || signingOut}>
-            {submitting ? <Spinner data-icon="inline-start" /> : null}
+          <Button type="submit" disabled={isSubmitting || signingOut}>
+            {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
             {t("Save new password")}
           </Button>
           <Button
             type="button"
             variant="outline"
-            disabled={submitting || signingOut}
-            onClick={() => void onSignOut()}
+            disabled={isSubmitting || signingOut}
+            onClick={signOut}
           >
             {signingOut ? <Spinner data-icon="inline-start" /> : null}
             {t("Sign out")}

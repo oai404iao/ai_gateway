@@ -6,9 +6,9 @@
 
 ## 准备版本
 
-Go 网关首次正式发行须选用未使用的新版本号。`v0.15.3` 已指向旧 Rust 网关，不能移动或复用。版本检查通过只说明文件一致，不代表该版本可发布。
+选择未使用的版本号。版本检查只核对文件中的版本是否一致。
 
-在分支上更新 `cmd/gateway/main.go` 的 `const version`、`web/console/package.json`、`docker-compose.prd.yaml` 的镜像和构建版本、`docker-compose.sqlite.yaml` 的镜像标签、`deploy/compose/env.example` 以及 `CHANGELOG.md` 的带日期条目。同步更新两份 README 和部署指南的候选版说明。
+在分支上更新 `cmd/gateway/main.go` 的 `const version`、`web/console/package.json`、`docker-compose.prd.yaml` 的镜像和构建版本、`docker-compose.sqlite.yaml` 的镜像标签、`deploy/compose/env.example` 以及 `CHANGELOG.md` 的带日期条目。同步更新两份 README 和部署指南中的镜像说明。
 
 先按[测试准备步骤](getting-started.md)导出 `AI_GATEWAY_LEDGER_TEST_POSTGRES`。本地需要 Docker 与 Compose、匹配的 Go 和 Console 工具链。
 

@@ -1,22 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { seedUserSession, server } from "@/test/msw";
 import { SPEND_LEADERBOARD_REPORT } from "@/test/fixtures";
 
 function renderApp() {
-  window.history.replaceState({}, "", "/leaderboard");
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp("/leaderboard");
 }
 
 describe("SpendLeaderboardPage", () => {

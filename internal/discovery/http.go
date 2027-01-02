@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -76,7 +77,7 @@ func (s service) register(m *http.ServeMux, authenticate func(*http.Request) (au
 }
 
 func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply bool) (object, error) {
-	cfg, err := load(ctx, s.db)
+	cfg, err := routing.LoadPolicy(ctx, s.db)
 	if err != nil {
 		return nil, err
 	}
@@ -103,13 +104,7 @@ func (s service) sync(ctx context.Context, p auth.Principal, raw []byte, apply b
 	} else if !consolehttp.Decode(raw, &preview) {
 		return nil, ErrInvalid
 	}
-	source := preview.Source
-	if apply {
-		source = in.Source
-	}
-	if source == "" {
-		source = SourceModelsDev
-	}
+	source := cmp.Or(preview.Source, in.Source, SourceModelsDev)
 	c, err := fetch(ctx, cfg, source, preview.IDs, s.transport)
 	if err != nil {
 		return nil, err

@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,34 +51,26 @@ func SQLite(t *testing.T) *sql.DB {
 const pgTemplateSlots = 4
 
 var (
-	pgAdminMu   sync.Mutex
-	pgAdmins    = map[string]*sql.DB{}
-	pgTplReady  = map[string]bool{}
-	pgTplHash   sync.Once
-	pgTplBase   string
-	pgTplLockID int64
-	pgTplSlot   atomic.Uint64
+	pgAdminMu  sync.Mutex
+	pgAdmins   = map[string]*sql.DB{}
+	pgTplReady = map[string]bool{}
+	pgTplSlot  atomic.Uint64
 )
 
-func pgTemplateInfo() (string, int64) {
-	pgTplHash.Do(func() {
-		names, _ := fs.Glob(migrations.Files, "*.sql")
-		sort.Strings(names)
-		h := sha256.New()
-		for _, name := range names {
-			h.Write([]byte(name))
-			h.Write([]byte{0})
-			if data, err := migrations.Files.ReadFile(name); err == nil {
-				h.Write(data)
-			}
-			h.Write([]byte{0})
+var pgTemplateInfo = sync.OnceValues(func() (string, int64) {
+	names, _ := fs.Glob(migrations.Files, "*.sql")
+	h := sha256.New()
+	for _, name := range names {
+		h.Write([]byte(name))
+		h.Write([]byte{0})
+		if data, err := migrations.Files.ReadFile(name); err == nil {
+			h.Write(data)
 		}
-		sum := h.Sum(nil)
-		pgTplBase = "gateway_test_tpl_" + hex.EncodeToString(sum[:6])
-		pgTplLockID = int64(binary.BigEndian.Uint64(sum[:8]))
-	})
-	return pgTplBase, pgTplLockID
-}
+		h.Write([]byte{0})
+	}
+	sum := h.Sum(nil)
+	return "gateway_test_tpl_" + hex.EncodeToString(sum[:6]), int64(binary.BigEndian.Uint64(sum[:8]))
+})
 
 func pgAdminDB(raw string) (*sql.DB, error) {
 	pgAdminMu.Lock()
@@ -117,16 +108,6 @@ func ensurePGTemplates(t *testing.T, admin *sql.DB, raw string, u *url.URL, tplB
 		_, _ = conn.ExecContext(context.Background(), "SELECT pg_advisory_unlock($1)", masterLock)
 	}()
 
-	// Best-effort non-durable tuning for disposable local/CI test Postgres instances.
-	for _, stmt := range []string{
-		"ALTER SYSTEM SET fsync = off",
-		"ALTER SYSTEM SET synchronous_commit = off",
-		"ALTER SYSTEM SET full_page_writes = off",
-		"SELECT pg_reload_conf()",
-	} {
-		_, _ = conn.ExecContext(ctx, stmt)
-	}
-
 	rootTpl := fmt.Sprintf("%s_0", tplBase)
 	var exists bool
 	check(t, conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = $1)", rootTpl).Scan(&exists))
@@ -138,7 +119,6 @@ func ensurePGTemplates(t *testing.T, admin *sql.DB, raw string, u *url.URL, tplB
 		tplDB, err := store.Open(ctx, tplURL.String())
 		check(t, err)
 		check(t, tplDB.Close())
-		_, _ = conn.ExecContext(ctx, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()", rootTpl)
 	}
 
 	for i := 1; i < pgTemplateSlots; i++ {

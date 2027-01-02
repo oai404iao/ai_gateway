@@ -15,6 +15,7 @@ import (
 
 const (
 	turnMetadataHeader    = "x-codex-turn-metadata"
+	parentThreadHeader    = "x-codex-parent-thread-id"
 	windowIDHeader        = "x-codex-window-id"
 	clientRequestIDHeader = "x-client-request-id"
 	passthroughKey        = "internal_chat_message_metadata_passthrough"
@@ -36,7 +37,7 @@ var headerIdentityTypes = map[string]Type{
 	"x-grok-session-id":             TypeSession,
 	"x-grok-conv-id":                TypeSession,
 	"x-deepseek-harness-session-id": TypeSession,
-	"x-codex-parent-thread-id":      TypeSession,
+	parentThreadHeader:              TypeSession,
 	"x-codex-image-turn-id":         TypeTurn,
 }
 
@@ -49,18 +50,6 @@ var turnMetaFieldTypes = map[string]Type{
 	"parent_turn_id":        TypeTurn,
 	"root_turn_id":          TypeTurn,
 	"context_window_id":     TypeContextWindow,
-}
-
-var clientMetaFieldTypes = map[string]Type{
-	"session_id":               TypeSession,
-	"thread_id":                TypeSession,
-	"parent_thread_id":         TypeSession,
-	"x-codex-parent-thread-id": TypeSession,
-	"forked_from_thread_id":    TypeSession,
-	"turn_id":                  TypeTurn,
-	"parent_turn_id":           TypeTurn,
-	"root_turn_id":             TypeTurn,
-	"context_window_id":        TypeContextWindow,
 }
 
 // Handshake holds the mapping decisions that can depend on the first WS create.
@@ -83,10 +72,9 @@ type Mapping struct {
 	forward        map[Key]string
 	mappedCacheKey bool
 
-	mu           sync.RWMutex
-	reverseTurn  map[string]string
-	reverseMiss  map[string]bool
-	hasTurnCount int
+	mu          sync.RWMutex
+	reverseTurn map[string]string
+	reverseMiss map[string]bool
 }
 
 func (m *Mapping) MappedCacheKey() bool {
@@ -97,11 +85,8 @@ func (m *Mapping) Session(clientID string) string {
 	if m == nil {
 		return ""
 	}
-	norm, ok := NormalizeID(clientID)
-	if !ok {
-		return ""
-	}
-	return m.forward[Key{Type: TypeSession, ClientID: norm}]
+	id, _ := m.lookup(TypeSession, clientID)
+	return id
 }
 
 func (m *Mapping) lookup(typ Type, raw string) (string, bool) {
@@ -111,15 +96,6 @@ func (m *Mapping) lookup(typ Type, raw string) (string, bool) {
 	}
 	v, ok := m.forward[Key{Type: typ, ClientID: norm}]
 	return v, ok && v != ""
-}
-
-func (m *Mapping) HasTurnMappings() bool {
-	if m == nil {
-		return false
-	}
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.hasTurnCount > 0
 }
 
 func splitWindowID(raw string) (threadID, suffix string, compound bool) {
@@ -198,15 +174,12 @@ func (c *collector) addTurnMeta(m map[string]any) {
 }
 
 func (c *collector) addClientMeta(m map[string]any) {
-	for field, typ := range clientMetaFieldTypes {
-		if v, ok := m[field].(string); ok {
-			c.add(typ, v)
-		}
+	c.addTurnMeta(m)
+	if v, ok := m[parentThreadHeader].(string); ok {
+		c.add(TypeSession, v)
 	}
-	for _, wk := range []string{"window_id", windowIDHeader} {
-		if v, ok := m[wk].(string); ok {
-			c.addWindow(v)
-		}
+	if v, ok := m[windowIDHeader].(string); ok {
+		c.addWindow(v)
 	}
 	if raw, ok := m[turnMetadataHeader].(string); ok {
 		if nested, valid := parseJSONObject(raw); valid {
@@ -257,7 +230,6 @@ func RewriteRequest(
 		col.add(TypeSession, opts.SessionID)
 	}
 
-	// Collect from headers.
 	type parsedTurnHeader struct {
 		key string
 		idx int
@@ -290,7 +262,6 @@ func RewriteRequest(
 		}
 	}
 
-	// Collect from JSON body (skip multipart images_edit).
 	var bodyObj map[string]any
 	parseBody := operation != "images_edit" && len(body) > 0 && bytes.HasPrefix(bytes.TrimSpace(body), []byte("{"))
 	if parseBody {
@@ -308,19 +279,12 @@ func RewriteRequest(
 			if cm, ok := bodyObj["client_metadata"].(map[string]any); ok {
 				col.addClientMeta(cm)
 			}
-			if input, ok := bodyObj["input"].([]any); ok {
-				for _, elem := range input {
-					item, ok := elem.(map[string]any)
-					if !ok {
-						continue
-					}
-					pt, ok := item[passthroughKey].(map[string]any)
-					if !ok {
-						continue
-					}
-					if tid, ok := pt["turn_id"].(string); ok {
-						col.add(TypeTurn, tid)
-					}
+			input, _ := bodyObj["input"].([]any)
+			for _, elem := range input {
+				item, _ := elem.(map[string]any)
+				pt, _ := item[passthroughKey].(map[string]any)
+				if tid, ok := pt["turn_id"].(string); ok {
+					col.add(TypeTurn, tid)
 				}
 			}
 		} else {
@@ -347,11 +311,9 @@ func RewriteRequest(
 	for k, gid := range resolved {
 		if k.Type == TypeTurn {
 			m.reverseTurn[gid] = k.ClientID
-			m.hasTurnCount++
 		}
 	}
 
-	// Apply to headers.
 	for k, vals := range headers {
 		if len(vals) == 0 {
 			continue
@@ -387,7 +349,6 @@ func RewriteRequest(
 		}
 	}
 
-	// Apply to body.
 	if bodyObj != nil {
 		changed := false
 		if pck, ok := bodyObj["prompt_cache_key"].(string); ok {
@@ -399,35 +360,18 @@ func RewriteRequest(
 				}
 			}
 		}
-		if operation == "web_search" {
-			if id, ok := bodyObj["id"].(string); ok {
-				if mapped, ok := m.lookup(TypeSession, id); ok && mapped != id {
-					bodyObj["id"] = mapped
-					changed = true
-				}
-			}
+		if operation == "web_search" && m.rewriteID(bodyObj, "id", TypeSession) {
+			changed = true
 		}
-		if cm, ok := bodyObj["client_metadata"].(map[string]any); ok {
-			if m.rewriteClientMeta(cm) {
+		if cm, ok := bodyObj["client_metadata"].(map[string]any); ok && m.rewriteClientMeta(cm) {
+			changed = true
+		}
+		input, _ := bodyObj["input"].([]any)
+		for _, elem := range input {
+			item, _ := elem.(map[string]any)
+			pt, _ := item[passthroughKey].(map[string]any)
+			if m.rewriteID(pt, "turn_id", TypeTurn) {
 				changed = true
-			}
-		}
-		if input, ok := bodyObj["input"].([]any); ok {
-			for _, elem := range input {
-				item, ok := elem.(map[string]any)
-				if !ok {
-					continue
-				}
-				pt, ok := item[passthroughKey].(map[string]any)
-				if !ok {
-					continue
-				}
-				if tid, ok := pt["turn_id"].(string); ok {
-					if mapped, ok := m.lookup(TypeTurn, tid); ok && mapped != tid {
-						pt["turn_id"] = mapped
-						changed = true
-					}
-				}
 			}
 		}
 		if changed {
@@ -468,14 +412,24 @@ func (m *Mapping) rewriteCacheKey(raw string) (string, bool) {
 	return raw, false
 }
 
+func (m *Mapping) rewriteID(obj map[string]any, field string, typ Type) bool {
+	v, ok := obj[field].(string)
+	if !ok {
+		return false
+	}
+	mapped, ok := m.lookup(typ, v)
+	if !ok || mapped == v {
+		return false
+	}
+	obj[field] = mapped
+	return true
+}
+
 func (m *Mapping) rewriteTurnMeta(obj map[string]any) bool {
 	changed := false
 	for field, typ := range turnMetaFieldTypes {
-		if v, ok := obj[field].(string); ok {
-			if mapped, ok := m.lookup(typ, v); ok && mapped != v {
-				obj[field] = mapped
-				changed = true
-			}
+		if m.rewriteID(obj, field, typ) {
+			changed = true
 		}
 	}
 	if v, ok := obj["window_id"].(string); ok {
@@ -488,21 +442,14 @@ func (m *Mapping) rewriteTurnMeta(obj map[string]any) bool {
 }
 
 func (m *Mapping) rewriteClientMeta(cm map[string]any) bool {
-	changed := false
-	for field, typ := range clientMetaFieldTypes {
-		if v, ok := cm[field].(string); ok {
-			if mapped, ok := m.lookup(typ, v); ok && mapped != v {
-				cm[field] = mapped
-				changed = true
-			}
-		}
+	changed := m.rewriteTurnMeta(cm)
+	if m.rewriteID(cm, parentThreadHeader, TypeSession) {
+		changed = true
 	}
-	for _, wk := range []string{"window_id", windowIDHeader} {
-		if v, ok := cm[wk].(string); ok {
-			if next := m.rewriteWindow(v); next != v {
-				cm[wk] = next
-				changed = true
-			}
+	if v, ok := cm[windowIDHeader].(string); ok {
+		if next := m.rewriteWindow(v); next != v {
+			cm[windowIDHeader] = next
+			changed = true
 		}
 	}
 	if raw, ok := cm[turnMetadataHeader].(string); ok {

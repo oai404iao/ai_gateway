@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, apiPut, apiSend } from "@/api/client";
 import type {
   CapabilityBatchUpdateInput,
@@ -26,14 +26,7 @@ import type {
   UpstreamCredentialInput,
   UpstreamCredentialView,
 } from "@/api/types";
-import {
-  makeCreate,
-  makeDetail,
-  makeDetailQueryOptions,
-  makeList,
-  makeListQueryOptions,
-  makeUpdate,
-} from "./query-helpers";
+import { makeCreate, makeDetail, makeList, makeUpdate } from "./query-helpers";
 
 const ACCESSES_KEY = ["console", "upstream-accesses"] as const;
 const ROUTING_GROUPS_KEY = ["console", "routing-groups"] as const;
@@ -44,6 +37,7 @@ const ROUTING_PROFILES_KEY = ["console", "routing-profiles"] as const;
 const CREDENTIALS_KEY = ["console", "upstream-credentials"] as const;
 
 export const routingKeys = {
+  topologySummary: ["console", "routing-topology-summary"],
   accesses: ACCESSES_KEY,
   accessDetail: (id: string) => [...ACCESSES_KEY, id] as const,
   routingGroups: ROUTING_GROUPS_KEY,
@@ -59,21 +53,16 @@ export const routingKeys = {
   credentialDetail: (id: string) => [...CREDENTIALS_KEY, id] as const,
 } as const;
 
-// ---- Upstream accesses ----
 const ACCESSES_PATH = "/routing/accesses";
 
-export const upstreamAccessesQueryOptions = makeListQueryOptions<
-  UpstreamAccessView,
-  typeof routingKeys.accesses
->(ACCESSES_PATH, routingKeys.accesses);
-
-export const upstreamAccessQueryOptions = makeDetailQueryOptions<
-  UpstreamAccessView,
-  ReturnType<typeof routingKeys.accessDetail>
->(ACCESSES_PATH, routingKeys.accessDetail);
-
-export const useUpstreamAccesses = makeList(upstreamAccessesQueryOptions);
-export const useUpstreamAccess = makeDetail(upstreamAccessQueryOptions);
+export const useUpstreamAccesses = makeList<UpstreamAccessView>(
+  ACCESSES_PATH,
+  routingKeys.accesses,
+);
+export const useUpstreamAccess = makeDetail<UpstreamAccessView>(
+  ACCESSES_PATH,
+  routingKeys.accessDetail,
+);
 export const useCreateUpstreamAccess = makeCreate<UpstreamAccessInput, MutationResponse>(
   ACCESSES_PATH,
   routingKeys.accesses,
@@ -84,21 +73,16 @@ export const useUpdateUpstreamAccess = makeUpdate<UpstreamAccessInput>(
   routingKeys.accessDetail,
 );
 
-// ---- Routing groups ----
 const ROUTING_GROUPS_PATH = "/routing/groups";
 
-export const routingGroupsQueryOptions = makeListQueryOptions<
-  RoutingGroupView,
-  typeof routingKeys.routingGroups
->(ROUTING_GROUPS_PATH, routingKeys.routingGroups);
-
-export const routingGroupQueryOptions = makeDetailQueryOptions<
-  RoutingGroupView,
-  ReturnType<typeof routingKeys.routingGroupDetail>
->(ROUTING_GROUPS_PATH, routingKeys.routingGroupDetail);
-
-export const useRoutingGroups = makeList(routingGroupsQueryOptions);
-export const useRoutingGroup = makeDetail(routingGroupQueryOptions);
+export const useRoutingGroups = makeList<RoutingGroupView>(
+  ROUTING_GROUPS_PATH,
+  routingKeys.routingGroups,
+);
+export const useRoutingGroup = makeDetail<RoutingGroupView>(
+  ROUTING_GROUPS_PATH,
+  routingKeys.routingGroupDetail,
+);
 export const useCreateRoutingGroup = makeCreate<RoutingGroupInput, MutationResponse>(
   ROUTING_GROUPS_PATH,
   routingKeys.routingGroups,
@@ -130,23 +114,21 @@ export function useDeleteRoutingGroup(id: string) {
   });
 }
 
-// ---- Logical channels ----
 const LOGICAL_CHANNELS_PATH = "/routing/logical-channels";
 
-export const logicalChannelsQueryOptions = makeListQueryOptions<
-  LogicalChannelView,
-  typeof routingKeys.logicalChannels
->(LOGICAL_CHANNELS_PATH, routingKeys.logicalChannels);
-
-export const logicalChannelQueryOptions = makeDetailQueryOptions<
-  LogicalChannelView,
-  ReturnType<typeof routingKeys.logicalChannelDetail>
->(LOGICAL_CHANNELS_PATH, routingKeys.logicalChannelDetail);
-
 export function useLogicalChannels(enabled = true) {
-  return useQuery({ ...logicalChannelsQueryOptions(enabled), refetchInterval: 30_000 });
+  return useQuery({
+    queryKey: routingKeys.logicalChannels,
+    queryFn: () => apiGet<LogicalChannelView[]>(LOGICAL_CHANNELS_PATH),
+    placeholderData: keepPreviousData,
+    enabled,
+    refetchInterval: 30_000,
+  });
 }
-export const useLogicalChannel = makeDetail(logicalChannelQueryOptions);
+export const useLogicalChannel = makeDetail<LogicalChannelView>(
+  LOGICAL_CHANNELS_PATH,
+  routingKeys.logicalChannelDetail,
+);
 export function useLogicalChannelWorkspace(id?: string) {
   return useQuery({
     queryKey: [...routingKeys.logicalChannelDetail(id ?? ""), "workspace"] as const,
@@ -172,7 +154,7 @@ export function useUpdateLogicalChannel(id: string) {
         queryKey: routingKeys.logicalChannelDetail(id),
         refetchType: "none",
       });
-      void queryClient.invalidateQueries({ queryKey: TOPOLOGY_SUMMARY_KEY });
+      void queryClient.invalidateQueries({ queryKey: routingKeys.topologySummary });
       void queryClient.invalidateQueries({ queryKey: routingKeys.capabilities });
     },
   });
@@ -191,21 +173,16 @@ export function useDeleteLogicalChannel(id: string) {
   });
 }
 
-// ---- Channel capabilities ----
 const CAPABILITIES_PATH = "/routing/capabilities";
 
-export const channelCapabilitiesQueryOptions = makeListQueryOptions<
-  ChannelCapabilityView,
-  typeof routingKeys.capabilities
->(CAPABILITIES_PATH, routingKeys.capabilities);
-
-export const channelCapabilityQueryOptions = makeDetailQueryOptions<
-  ChannelCapabilityView,
-  ReturnType<typeof routingKeys.capabilityDetail>
->(CAPABILITIES_PATH, routingKeys.capabilityDetail);
-
-export const useChannelCapabilities = makeList(channelCapabilitiesQueryOptions);
-export const useChannelCapability = makeDetail(channelCapabilityQueryOptions);
+export const useChannelCapabilities = makeList<ChannelCapabilityView>(
+  CAPABILITIES_PATH,
+  routingKeys.capabilities,
+);
+export const useChannelCapability = makeDetail<ChannelCapabilityView>(
+  CAPABILITIES_PATH,
+  routingKeys.capabilityDetail,
+);
 export const useCreateChannelCapability = makeCreate<ChannelCapabilityInput, MutationResponse>(
   CAPABILITIES_PATH,
   routingKeys.capabilities,
@@ -262,32 +239,25 @@ export function useDeleteChannelCapability(id: string) {
   });
 }
 
-// ---- Routing profiles & operation rules ----
 const OPERATION_RULES_PATH = "/routing/operation-rules";
 
-export const routingProfilesQueryOptions = makeListQueryOptions<
-  RoutingProfileView,
-  typeof routingKeys.routingProfiles
->("/routing/profiles", routingKeys.routingProfiles);
-
-export const useRoutingProfiles = makeList(routingProfilesQueryOptions);
+export const useRoutingProfiles = makeList<RoutingProfileView>(
+  "/routing/profiles",
+  routingKeys.routingProfiles,
+);
 export const useCreateRoutingProfile = makeCreate<ModelRuleCreateInput, MutationResponse>(
   "/routing/profiles",
   routingKeys.routingProfiles,
 );
 
-export const operationRulesQueryOptions = makeListQueryOptions<
-  OperationRuleView,
-  typeof routingKeys.operationRules
->(OPERATION_RULES_PATH, routingKeys.operationRules);
-
-export const operationRuleQueryOptions = makeDetailQueryOptions<
-  OperationRuleView,
-  ReturnType<typeof routingKeys.operationRuleDetail>
->(OPERATION_RULES_PATH, routingKeys.operationRuleDetail);
-
-export const useOperationRules = makeList(operationRulesQueryOptions);
-export const useOperationRule = makeDetail(operationRuleQueryOptions);
+export const useOperationRules = makeList<OperationRuleView>(
+  OPERATION_RULES_PATH,
+  routingKeys.operationRules,
+);
+export const useOperationRule = makeDetail<OperationRuleView>(
+  OPERATION_RULES_PATH,
+  routingKeys.operationRuleDetail,
+);
 export const useCreateOperationRule = makeCreate<OperationRuleInput, MutationResponse>(
   OPERATION_RULES_PATH,
   routingKeys.operationRules,
@@ -305,21 +275,16 @@ export function useUpdateOperationRule(id: string) {
   });
 }
 
-// ---- Upstream credentials ----
 const CREDENTIALS_PATH = "/routing/upstream-credentials";
 
-export const upstreamCredentialsQueryOptions = makeListQueryOptions<
-  UpstreamCredentialView,
-  typeof routingKeys.credentials
->(CREDENTIALS_PATH, routingKeys.credentials);
-
-export const upstreamCredentialQueryOptions = makeDetailQueryOptions<
-  UpstreamCredentialDetail,
-  ReturnType<typeof routingKeys.credentialDetail>
->(CREDENTIALS_PATH, routingKeys.credentialDetail);
-
-export const useUpstreamCredentials = makeList(upstreamCredentialsQueryOptions);
-export const useUpstreamCredential = makeDetail(upstreamCredentialQueryOptions);
+export const useUpstreamCredentials = makeList<UpstreamCredentialView>(
+  CREDENTIALS_PATH,
+  routingKeys.credentials,
+);
+export const useUpstreamCredential = makeDetail<UpstreamCredentialDetail>(
+  CREDENTIALS_PATH,
+  routingKeys.credentialDetail,
+);
 export const useCreateUpstreamCredential = makeCreate<
   UpstreamCredentialCreateInput,
   MutationResponse
@@ -342,7 +307,6 @@ export function useDeleteUpstreamCredential(id: string) {
   });
 }
 
-// ---- Model discovery ----
 export function useDiscoverChannelModels() {
   return useMutation({
     mutationFn: (input: ChannelModelDiscoveryInput) =>
@@ -350,17 +314,11 @@ export function useDiscoverChannelModels() {
   });
 }
 
-// ---- Topology summary BFF ----
-const TOPOLOGY_SUMMARY_KEY = ["console", "routing-topology-summary"] as const;
-
-export function topologySummaryQueryOptions() {
-  return queryOptions({
-    queryKey: TOPOLOGY_SUMMARY_KEY,
+export function useTopologySummary() {
+  return useQuery({
+    queryKey: routingKeys.topologySummary,
     staleTime: 0,
     queryFn: ({ signal }) => apiGet<TopologySummaryResponse>("/routing/topology-summary", signal),
+    refetchInterval: 30_000,
   });
-}
-
-export function useTopologySummary(enabled = true) {
-  return useQuery({ ...topologySummaryQueryOptions(), enabled, refetchInterval: 30_000 });
 }

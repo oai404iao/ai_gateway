@@ -32,18 +32,12 @@ export const adminSystemProvidersUsersZhCN = {
     "以逗号分隔的 4xx/5xx 状态码；留空则仅重试确认未发出的请求。",
   "Automatically disable a capability on repeated matching errors (excludes auth, rate-limit, and quota errors).":
     "连续匹配错误时自动禁用该能力（不含鉴权、限流与额度错误）。",
-  "Failover requires a replayable request and either proof it was not sent or a listed upstream HTTP status. Never retry after a response-header timeout following dispatch, after delivery starts, or for strict sessions or continuations.":
-    "只有可重放请求在确认未发送或命中指定上游 HTTP 状态码时才可换路。发送后等待响应头超时、已开始向客户端交付、严格会话或续接请求均不重发。",
   "Enable automatic retry": "启用自动重试",
-  "Retries skip every tier’s copies of the same capability and upstream model. A confirmed connection failure also rules out the same network path for this request.":
-    "同一接口能力与上游模型的组合跨层也只尝试一次。确认建连失败后，本次请求还会避开同一网络路径。",
   "Maximum retries": "最大重试次数",
   "Does not include the initial request. A value of 1 allows one automatic failover.":
     "不包含首次请求。设置为 1 表示允许一次自动故障转移。",
   "Maximum retries must be between 1 and 10.": "最大重试次数必须在 1 至 10 之间。",
   "Retryable upstream status codes": "可重试的上游状态码",
-  "Separate 4xx/5xx codes with commas. Leave blank to retry only confirmed unsent requests. Status retries can run a request twice. Avoid input errors such as 400.":
-    "用逗号分隔 4xx/5xx 状态码。留空时只重试确认未发送的请求。按状态码重试可能导致重复执行，建议排除 400 等输入错误。",
   "Enter at most 100 unique HTTP status codes from 400 through 599, separated by commas.":
     "请输入最多 100 个不重复的 400 至 599 HTTP 状态码，并以逗号分隔。",
   "Passive health": "被动健康检查",
@@ -52,8 +46,6 @@ export const adminSystemProvidersUsersZhCN = {
   "Consecutive failure threshold": "连续失败阈值",
   "Cooldown (seconds)": "冷却时间（秒）",
   "Automatic capability disable": "接口能力自动禁用",
-  "Resource rules take precedence. Authentication, rate limit and quota rejections handled there (such as 401 or 429) do not trigger automatic disable. Neither do errors limited to one model.":
-    "资源规则优先。已按认证、限流或额度处理的拒绝（如 401、429）不会触发自动禁用。仅影响单个模型的错误也不会禁用整个接口能力。",
   "A successful scheduled test can clear the current automatic disable, not resource cooldowns. If testing is unavailable, recover the capability manually.":
     "定时测活成功可解除本次自动禁用，但不清除资源冷却。无法探测时，请在接口能力详情中人工恢复。",
   "Enable automatic disable": "启用自动禁用",
@@ -146,10 +138,9 @@ export const adminSystemProvidersUsersZhCN = {
   "Enter a positive cache capacity.": "请输入正整数缓存容量。",
   "Cache capacity cannot exceed 1000000 entries.": "缓存容量不能超过 1000000 条。",
   "Affinity TTL cannot exceed 604800 seconds.": "粘性 TTL 不能超过 604800 秒。",
-  "Enter unique HTTP status codes from 300 through 599, excluding 401 and 429.":
-    "请输入 300 至 599 之间不重复的 HTTP 状态码，不能包含 401 或 429。",
+  "Enter HTTP status codes from 300 through 599, excluding 401 and 429.":
+    "请输入 300 至 599 之间的 HTTP 状态码，不能包含 401 或 429。",
   "Keyword cannot be blank.": "关键词不能为空。",
-  "Error keywords must be unique.": "错误关键词必须唯一。",
   "Enter a positive number of minutes.": "请输入正整数分钟数。",
   "Test prompt is required.": "测试提示词不能为空。",
   "Save system settings": "保存系统设置",
@@ -198,8 +189,6 @@ export const adminSystemProvidersUsersZhCN = {
   "Admitted WebSocket handshakes and open connections.":
     "含已准入的 WebSocket 握手和已建立的连接。",
   "Decoded input": "解码输入",
-  "Logical bytes reserved for HTTP JSON and downstream WebSocket messages, not RSS.":
-    "HTTP JSON 和下游 WebSocket 消息预约的逻辑字节数，非进程常驻内存（RSS）。",
   "Resource events": "资源事件",
   "Totals since process startup. Rejections exclude API key limits.":
     "从本进程启动起累计。拒绝次数不含 API 密钥限流。",
@@ -293,8 +282,6 @@ export const adminSystemProvidersUsersZhCN = {
   Threads: "线程数",
   "Database pools": "数据库连接池",
   "Upstream HTTP pools": "上游 HTTP 连接池",
-  "Resources include Go and Rust. Go counts one lease per HTTP/2 stream.":
-    "业务资源项包含 Go 和 Rust。Go 的每个 HTTP/2 流单独计为一个租约。",
   "Active resources": "当前业务资源项",
   "Retired resources (total)": "累计退役资源项",
   "Go transport instances": "Go Transport 实例",
@@ -483,13 +470,7 @@ export const adminSystemProvidersUsersZhCN = {
   "No matching records": "没有匹配的记录",
   "Inspect {name}": "查看 {name} 的属性",
   "Record properties": "记录属性",
-  "Open configuration": "打开配置",
   Overview: "概览",
-  "Quick edit": "快速编辑",
-  "Loading user details…": "正在加载用户详情…",
-  "No changes to save.": "没有需要保存的更改。",
-  "Invited users must activate their invitation before changing status.":
-    "待激活用户必须先激活邀请，然后才能更改状态。",
   "Pending settings changes": "待保存的设置变更",
   Modified: "已修改",
   "Select {count} on this page": "选择本页 {count} 人",
@@ -502,7 +483,6 @@ export const adminSystemProvidersUsersZhCN = {
     "用户从这些获准资源中选择每个密钥的目标，并自行配置限制。",
   "Policy created": "API 密钥策略已创建",
   "Policy updated": "API 密钥策略已更新",
-  "This policy was changed elsewhere. Reloading.": "此策略已在其他位置修改，正在重新加载。",
   "Create policy": "创建策略",
   "Edit policy": "编辑策略",
   "Save policy": "保存策略",
@@ -623,6 +603,8 @@ export const adminSystemProvidersUsersZhCN = {
   "Retention days must be between 1 and 3650 days.": "保留天数必须在 1 至 3650 天之间。",
   "Catalog API URL cannot have leading or trailing whitespace.": "目录 API URL 不能包含首尾空白。",
   "Catalog API URL is required.": "目录 API URL 不能为空。",
+  "Vercel AI Gateway API URL is required.": "Vercel AI Gateway API URL 不能为空。",
+  "LiteLLM API URL is required.": "LiteLLM API URL 不能为空。",
   "Catalog API URL must be at most 2048 characters.": "目录 API URL 最多 2048 个字符。",
   "Catalog API URL must be a valid HTTPS URL without credentials or fragments.":
     "目录 API URL 必须是不含凭据或片段的有效 HTTPS URL。",

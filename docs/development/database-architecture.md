@@ -25,12 +25,11 @@
 | 独立 Codex 凭证状态 | Token、刷新 generation、额度观测及维护生命周期 |
 | 数据库财务与投影 | 不可变计量事实、唯一结算回执、请求意图及日志/排行榜投影 |
 
-同一数据库只允许一个网关实例运行。PostgreSQL 在业务连接池外用专用连接持有运行锁，SQLite 独占目录和文件，读写共用一个连接。见[持久化契约](persistence-contracts.md)和[文件所有权](sqlite-lifecycle.md)。
+同一数据库只允许一个网关实例运行。PostgreSQL 在业务连接池外用专用连接持有运行锁。[SQLite](sqlite-backend.md#连接与事务) 独占目录和文件，主池只有一条读写连接，排行榜另用只读连接聚合。
 
 ## 实体与所有权
 
-不把表数量作为产品契约。当前表、列、约束和种子数据直接查看
-`migrations/`、`migrations/sqlite/` 及当前 schema inventory。
+表、列、约束和种子数据见 [PostgreSQL](../../migrations/) 和 [SQLite](../../migrations/sqlite/) 迁移脚本。
 
 | 领域 | 主要实体 | 所有权 |
 | --- | --- | --- |
@@ -76,7 +75,7 @@
 `system_settings.forwarding_policy` 保存默认传输、超时、精确候选重试、被动健康、自动禁用、
 定时测试、Session affinity、Responses WebSocket、公共请求上限、诊断策略和模型同步参数。
 供应商模块解释其设置和隐私策略，不作为 host 通用系统设置解释。
-空库在建库事务中写入 `internal/forwarding/defaults.json`。读取、替换分节和重置都校验完整策略，不补缺项。已有库缺行或策略无效时不能启动。新增必填字段要通过增量迁移补齐。
+空库在建库事务中写入 `internal/forwarding/defaults.json`。已有库缺行或策略无效时不能启动。[解析器](../../internal/forwarding/policy.go)区分运行时配置与存储值，兼容[旧模型同步配置](../user/production-configuration.md#模型同步)。新增必填字段要通过增量迁移补齐。
 
 ## 控制面提交与发布
 

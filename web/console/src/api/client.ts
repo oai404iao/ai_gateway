@@ -23,7 +23,6 @@ interface RequestOptions {
   providerAuthorization?: string;
   /** ETag captured from the GET detail response, sent as If-Match on a mutation. */
   ifMatch?: string;
-  /** Suppresses the automatic 401 refresh+retry path (used by refresh itself). */
   skipAuthRetry?: boolean;
   signal?: AbortSignal;
 }
@@ -49,12 +48,8 @@ async function parseJson(
   return text ? parse(text) : null;
 }
 
-/**
- * Low-level Console fetch with Bearer injection and single-flight refresh.
- * Returns the raw Response so callers can read headers (ETag) when needed.
- */
 export async function consoleFetch(path: string, options: RequestOptions = {}): Promise<Response> {
-  const url = path.startsWith("http") ? path : `${API_PREFIX}${path}`;
+  const url = `${API_PREFIX}${path}`;
   const scope = sessionScope(getSession().user);
   const init: RequestInit = {
     method: options.method ?? "GET",
@@ -93,12 +88,10 @@ export async function consoleFetch(path: string, options: RequestOptions = {}): 
   return response;
 }
 
-/** Ensures the response is ok or throws an ApiError. */
 async function ensureOk(response: Response): Promise<void> {
   if (!response.ok) throw await readApiError(response);
 }
 
-/** GET a list or detail body. */
 export async function apiGet<T>(
   path: string,
   signal?: AbortSignal,
@@ -109,7 +102,6 @@ export async function apiGet<T>(
   return (await parseJson(response, parse)) as T;
 }
 
-/** GET a detail resource and capture its ETag for optimistic-concurrency mutations. */
 export async function apiGetDetail<T>(
   path: string,
   signal?: AbortSignal,
@@ -128,7 +120,6 @@ export async function apiGetDetail<T>(
   return { data: (await parseJson(response, parse)) as T, etag };
 }
 
-/** POST/PUT/PATCH/DELETE helper that returns the parsed body. */
 export async function apiSend<T>(
   path: string,
   method: string,

@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
 import { I18nProvider } from "@/app/i18n-provider";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import {
   OPERATION_RULE,
@@ -23,14 +21,7 @@ import type { OperationTierInput } from "@/api/types";
 
 function renderAt(path: string) {
   seedAuthenticatedSession();
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp(path);
 }
 
 describe("operation rules", () => {

@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { useAdminApiKey } from "@/features/admin/api";
+import { useAdminApiKey } from "@/entities/users";
 import { useModelOptions } from "./api";
 import { formatDateTimeLocalInput } from "@/lib/dates";
 import {

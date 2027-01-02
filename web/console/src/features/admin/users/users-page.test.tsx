@@ -1,25 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import type { InviteUserInput } from "@/api/types";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { server, seedAuthenticatedSession } from "@/test/msw";
 import { CONTROL_PLANE_USER, DEFAULT_USER_GROUP } from "@/test/fixtures";
-
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
 
 describe("UsersPage", () => {
   it("submits default Select values without requiring reselection", async () => {
@@ -41,7 +28,7 @@ describe("UsersPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt("/admin/users");
+    renderConsoleApp("/admin/users");
 
     await user.click(await screen.findByRole("button", { name: /invite user/i }));
     await user.type(screen.getByLabelText("Email"), "new-user@example.test");
@@ -82,7 +69,7 @@ describe("UsersPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt("/admin/users");
+    renderConsoleApp("/admin/users");
 
     await user.click(
       await screen.findByRole("checkbox", { name: `Select ${CONTROL_PLANE_USER.display_name}` }),
@@ -112,7 +99,7 @@ describe("UsersPage", () => {
       }),
     );
     const user = userEvent.setup();
-    renderAppAt("/admin/users");
+    renderConsoleApp("/admin/users");
 
     await user.click(await screen.findByRole("button", { name: "Go to next page" }));
     await waitFor(() => expect(requests.at(-1)).toEqual({ limit: "20", cursor: "page-2" }));

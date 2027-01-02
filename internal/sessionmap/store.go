@@ -107,7 +107,7 @@ func (s *Store) Resolve(ctx context.Context, credentialID string, keys []Key) (m
 
 func (s *Store) resolve(ctx context.Context, credentialID string, byType map[Type][]string, seen map[Key]bool) (map[Key]string, error) {
 	resolved := make(map[Key]string, len(seen))
-	if err := s.selectExisting(ctx, s.db, credentialID, byType, resolved); err != nil {
+	if err := selectExisting(ctx, s.db, credentialID, byType, resolved); err != nil {
 		return nil, err
 	}
 
@@ -160,10 +160,8 @@ func (s *Store) resolve(ctx context.Context, credentialID string, byType map[Typ
 			resolved[k] = gid
 		}
 	}
-	if len(conflicts) > 0 {
-		if err := s.selectExisting(ctx, tx, credentialID, conflicts, resolved); err != nil {
-			return nil, err
-		}
+	if err := selectExisting(ctx, tx, credentialID, conflicts, resolved); err != nil {
+		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -180,22 +178,23 @@ type queryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func (s *Store) selectExisting(ctx context.Context, q queryer, credentialID string, byType map[Type][]string, out map[Key]string) error {
+func mappingArgs(credentialID string, typ Type, ids []string) (string, []any) {
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids)+2)
+	args[0], args[1] = credentialID, string(typ)
+	for i, id := range ids {
+		placeholders[i] = fmt.Sprintf("$%d", i+3)
+		args[i+2] = id
+	}
+	return strings.Join(placeholders, ","), args
+}
+
+func selectExisting(ctx context.Context, q queryer, credentialID string, byType map[Type][]string, out map[Key]string) error {
 	for typ, ids := range byType {
-		for start := 0; start < len(ids); start += queryChunkSize {
-			end := min(start+queryChunkSize, len(ids))
-			chunk := ids[start:end]
-			placeholders := make([]string, len(chunk))
-			args := make([]any, 0, len(chunk)+2)
-			args = append(args, credentialID, string(typ))
-			for i, id := range chunk {
-				placeholders[i] = fmt.Sprintf("$%d", i+3)
-				args = append(args, id)
-			}
-			query := fmt.Sprintf(
-				`SELECT client_identity, gateway_identity FROM credential_identity_mappings WHERE credential_id=$1 AND identity_type=$2 AND client_identity IN (%s)`,
-				strings.Join(placeholders, ","),
-			)
+		for chunk := range slices.Chunk(ids, queryChunkSize) {
+			placeholders, args := mappingArgs(credentialID, typ, chunk)
+			query := `SELECT client_identity, gateway_identity FROM credential_identity_mappings
+				WHERE credential_id=$1 AND identity_type=$2 AND client_identity IN (` + placeholders + `)`
 			rows, err := q.QueryContext(ctx, query, args...)
 			if err != nil {
 				return err
@@ -226,20 +225,10 @@ func (s *Store) Reverse(ctx context.Context, credentialID string, typ Type, gate
 	defer cancel()
 
 	out := make(map[string]string, len(gatewayIDs))
-	for start := 0; start < len(gatewayIDs); start += queryChunkSize {
-		end := min(start+queryChunkSize, len(gatewayIDs))
-		chunk := gatewayIDs[start:end]
-		placeholders := make([]string, len(chunk))
-		args := make([]any, 0, len(chunk)+2)
-		args = append(args, credentialID, string(typ))
-		for i, id := range chunk {
-			placeholders[i] = fmt.Sprintf("$%d", i+3)
-			args = append(args, id)
-		}
-		query := fmt.Sprintf(
-			`SELECT gateway_identity, client_identity FROM credential_identity_mappings WHERE credential_id=$1 AND identity_type=$2 AND gateway_identity IN (%s)`,
-			strings.Join(placeholders, ","),
-		)
+	for chunk := range slices.Chunk(gatewayIDs, queryChunkSize) {
+		placeholders, args := mappingArgs(credentialID, typ, chunk)
+		query := `SELECT gateway_identity, client_identity FROM credential_identity_mappings
+			WHERE credential_id=$1 AND identity_type=$2 AND gateway_identity IN (` + placeholders + `)`
 		rows, err := s.db.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)

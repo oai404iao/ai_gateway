@@ -40,7 +40,7 @@ func (q *attempt) complete() error {
 }
 
 func (s *Service) finish(q *attempt, r *http.Request) {
-	if q.phase >= finalizing {
+	if q.phase == finalizing {
 		return
 	}
 	incomplete := q.stage == transport.Responded && q.ev.UpstreamStatusCode < 400 && q.facts.Terminal == ""
@@ -54,7 +54,7 @@ func (s *Service) finish(q *attempt, r *http.Request) {
 		s.ProxyLog.Info("proxy_request_forced_shutdown", "id", q.ev.ID, "protocol", q.ev.Protocol)
 	}
 	q.phase = finalizing
-	defer func() { q.releaseAttempt(); s.routed.Add(-1); q.phase = finished }()
+	defer func() { q.releaseAttempt(); s.routed.Add(-1) }()
 	q.projectLifecycle()
 	defer func() {
 		q.capture.Request(r, q.in.declaredTrailers)

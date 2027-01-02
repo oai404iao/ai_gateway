@@ -37,7 +37,7 @@ describe("Console i18n", () => {
   });
 
   it("interpolates values in the translated message", () => {
-    expect(translateFor("zh-CN", "Session {id}", { id: "000000a1" })).toBe("会话 000000a1");
+    expect(translateFor("zh-CN", "{count} selected", { count: 12 })).toBe("已选择 12 项");
   });
 
   it("covers every static t() and translate() key with non-empty en-US and zh-CN messages", () => {

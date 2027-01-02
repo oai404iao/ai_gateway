@@ -12,8 +12,6 @@ import { onboardingCandidatesZhCN } from "@/features/admin/model-setup/onboardin
 
 export type ConsoleLocale = "en-US" | "zh-CN";
 
-// This stores only a display-language preference. Console access tokens remain
-// memory-only and refresh credentials remain in their HttpOnly cookie.
 const STORAGE_KEY = "ai-gateway-console.locale";
 
 export const zhCN = {
@@ -28,7 +26,7 @@ export const zhCN = {
 } as const satisfies Record<string, string>;
 
 export type KnownI18nKey = keyof typeof zhCN;
-export type I18nKey = KnownI18nKey | (string & {});
+type I18nKey = KnownI18nKey | (string & {});
 
 const zhCNLookup: Record<string, string> = zhCN;
 

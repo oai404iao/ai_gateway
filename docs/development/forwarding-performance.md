@@ -18,7 +18,7 @@
 ./scripts/run-forwarding-perf.sh --duration 5s --gateway-bin "$PWD/bin/ai-gateway"
 ```
 
-`--duration` 指每个场景的采样时间，默认 `1s`，最长 `30m`。全部运行还需要直连对照、建库、启动和排空时间。旧版 profile、数据库管理 URL 和报告目录参数不适用。
+`--duration` 指每个场景的采样时间，默认 `1s`，最长 `30m`。总耗时还包括直连对照、建库、启动和排空。
 
 ## 对照与证据
 
@@ -28,4 +28,4 @@
 
 ## 当前边界
 
-这些回环场景不覆盖实际供应商、代理 TLS、WebSocket、图片、固定到达率或分布式压测。普通 `go test ./...` 不代表做过性能测量。比对旧版报告时参阅[原始场景和采样定义](https://github.com/oai404iao/ai_gateway/blob/d6a69b2/docs/development/forwarding-performance.md)，不要把两代工具的统计值直接混用。
+这些回环场景不覆盖实际供应商、代理 TLS、WebSocket、图片、固定到达率或分布式压测。普通 `go test ./...` 不运行性能测量。不要直接比较场景或采样定义不同的结果。

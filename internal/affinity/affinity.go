@@ -15,15 +15,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/oai404iao/ai_gateway/internal/policy"
+	"github.com/oai404iao/ai_gateway/internal/protocol"
 )
 
-const (
-	chat      = "open_ai_chat_completions"
-	responses = "open_ai_responses"
-	anthropic = "anthropic_messages"
-	gemini    = "gemini_generate_content"
-	maxTTL    = 7 * 24 * 60 * 60
-)
+const maxTTL = 7 * 24 * 60 * 60
 
 type Policy struct {
 	maxEntries int
@@ -67,13 +62,13 @@ var validPointer = regexp.MustCompile(`^(/([^~/]|~[01])*)+$`)
 var validHeader = regexp.MustCompile("^[!#$%&'*+.^_`|~a-z0-9-]+$")
 
 func Parse(raw []byte) (Policy, error) {
-	cfg := &struct {
+	var cfg struct {
 		Enabled    bool   `json:"enabled"`
 		MaxEntries int    `json:"max_entries"`
 		TTL        int    `json:"default_ttl_seconds"`
 		Rules      []spec `json:"rules"`
-	}{}
-	if !utf8.Valid(raw) || json.Unmarshal(raw, &cfg) != nil || cfg == nil || cfg.MaxEntries < 1 || cfg.MaxEntries > 1000000 || cfg.TTL < 1 || cfg.TTL > maxTTL || len(cfg.Rules) > 64 {
+	}
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &cfg) != nil || cfg.MaxEntries < 1 || cfg.MaxEntries > 1000000 || cfg.TTL < 1 || cfg.TTL > maxTTL || len(cfg.Rules) > 64 {
 		return Policy{}, errPolicy
 	}
 	p := Policy{maxEntries: cfg.MaxEntries}
@@ -116,7 +111,8 @@ func (s spec) compile(ttl int) (rule, error) {
 	}
 	r := rule{name: s.Name, formats: s.Formats, ttl: time.Duration(ttl) * time.Second, fingerprint: s.fingerprint(ttl)}
 	for i, f := range s.Formats {
-		if f != chat && f != responses && f != anthropic && f != gemini || slices.Contains(s.Formats[:i], f) {
+		format := protocol.Format(f)
+		if !format.Valid() || format == protocol.Images || slices.Contains(s.Formats[:i], f) {
 			return rule{}, errPolicy
 		}
 	}
@@ -266,19 +262,7 @@ func (p Policy) Names() []string {
 	return names
 }
 func (p Policy) Resolve(op, model string, h http.Header, body []byte) (Match, bool) {
-	var format string
-	switch op {
-	case "chat_completion", chat:
-		format = chat
-	case "responses", "responses-ws", "web_search", responses:
-		format = responses
-	case anthropic:
-		format = anthropic
-	case gemini:
-		format = gemini
-	default:
-		return Match{}, false
-	}
+	format := string(protocol.ForOperation(op))
 	var parsed bool
 	var tree any
 	for _, r := range p.rules {

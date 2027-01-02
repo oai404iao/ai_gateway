@@ -50,10 +50,12 @@ func (a totals) list(channel, detail bool) []object {
 	out := []object{}
 	for _, key := range slices.Sorted(maps.Keys(a)) {
 		m := a[key]
-		v := m.base()
+		var v object
 		if detail {
 			v = m.detail()
 			v["success_rate"] = rate(m.success, m.terminal)
+		} else {
+			v = m.base()
 		}
 		x, y, _ := strings.Cut(key, "\x00")
 		if channel {

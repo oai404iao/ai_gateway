@@ -12,7 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { PageHeader } from "@/components/shared/page-header";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { ResourceTable, type Column } from "@/components/shared/resource-table";
-import { useApplyCatalogModels, useModelSyncPreview } from "@/features/admin/api";
+import { useApplyCatalogModels, useModelSyncPreview } from "@/entities/models";
 import type { ModelSyncPreviewModel, ModelSyncSelection, ModelSyncSource } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { formatDateTime } from "@/lib/dates";

@@ -14,7 +14,7 @@
 | Codex 客户端身份、合成工作区 | 在 Console 中编辑[供应商设置](connector-plugins.md#codex-设置)。 |
 | `AI_GATEWAY_*` 部署变量 | 由 Compose 在创建容器时展开，不是二进制配置。长期设置保存在部署系统或受保护的 Compose env 文件中。 |
 
-Go 候选版至少需要 `[database].url`。网关仅在空库建库时写入完整的 `forwarding_policy`。已有库缺行、缺字段、包含未知字段或值非法时，启动失败。读取、保存其他分节和重置都不会修复损坏的记录。先核对库版本并从可信备份恢复，不要删除策略行来重置设置。
+TOML 至少需要 `[database].url`。网关只在初始化空库时写入默认 `forwarding_policy`。已有库缺少策略行或策略无效时，网关拒绝启动。请核对库版本并从可信备份恢复，不要删除策略行来重置设置。
 
 ### 保存或重置一个分节
 
@@ -36,14 +36,7 @@ Go 候选版至少需要 `[database].url`。网关仅在空库建库时写入完
 
 ### 升级前清理旧配置
 
-按[升级步骤](upgrades.md)检查传输配置并备份 TOML 和数据库。核对 Console 中的单次请求上限、上游超时、默认传输、定时测试和诊断保留天数。保留仍需排查的诊断文件，网关启动后会按期限清理文件。
-
-网关拒绝包含未知字段的 TOML。以下配置不属于当前模板：
-
-- `[plugins]`、`[upstream]`、`[request_retry]`、`[passive_health]`、`[automatic_disable]`、`[scheduled_testing]`、`[session_affinity]` 和 `[models_sync]` 整节。
-- `[request_limits]` 下的 `proxy_body_bytes`、`websocket_message_bytes`、`image_edit_body_bytes` 和 `image_edit_file_bytes`。
-- `[diagnostics]` 下的 `retention_days`。
-- `[request_logging]` 下的 `spool_directory`、`spool_max_bytes` 和 `spool_min_free_bytes`。请求意图写入数据库。请保留 `[request_limits].image_edit_spool_directory`，它用于暂存图片编辑请求。
+按[升级步骤](upgrades.md)检查传输配置并备份 TOML 和数据库。网关拒绝包含未知字段的 TOML。对照模板保留实例预算和图片暂存配置，在 Console 核对单次请求上限、模型同步、上游超时、默认传输、定时测试和诊断保留天数。先备份仍需排查的诊断文件，网关启动后会按期限清理文件。
 
 不要让两个实例同时使用同一凭证。启动后核实接入的显式超时、凭证的传输方式和出站代理，以及策略发布状态，再接入流量。
 
@@ -98,7 +91,9 @@ image_edit_spool_min_free_bytes = 5368709120
 
 ## 模型同步
 
-在「系统设置 → 模型同步」配置目录地址（默认 `https://models.dev/api.json`，要求 HTTPS，禁止嵌入凭证或片段）。默认请求超时 15 秒，响应最多 10 MiB，单个模型元数据最多 64 KiB，每次同步最多选择 100 个模型。下次预览、应用或导入时读取最新设置。
+在「系统设置 → 模型同步」配置 models.dev、Vercel 和 LiteLLM 的[默认目录地址](../../internal/forwarding/defaults.json)。地址须使用 HTTPS，不能含凭证或片段。默认请求超时 15 秒，响应最多 10 MiB，单个模型元数据最多 64 KiB，每次同步最多选择 100 个模型。下次预览、应用或导入时读取最新设置。
+
+旧库的 `models_sync` 可能缺少 `vercel_api_url` 或 `litellm_api_url`。运行时使用默认地址，读取设置、保存或重置其他分节不会回填。提交 `PATCH /console/v1/system/settings/models-sync` 时须补齐这两个地址，否则返回 `422`。
 
 ## 上游超时
 
@@ -162,7 +157,7 @@ filter = "ai_gateway=info,ai_gateway::application::proxy=warn,tower_http=warn"
 
 可直接写 `filter = "warn"`，也可用逗号分隔多个目标。`ai_gateway` 控制应用日志。`ai_gateway::application::proxy` 在 `info` 记录完成和换路，`debug` 增加请求接纳事件。`ai_gateway::request_log_metrics` 在 `info` 记录启动状态及定时采样的财务和日志队列指标。`tower_http` 控制 HTTP 服务端错误输出。未指定的子目标继承应用级别；仅指定部分目标且没有全局级别时，其余目标按 `error` 处理。
 
-支持 `trace`、`debug`、`info`、`warn`、`error` 和 `off`。不支持任意 Rust 模块或表达式。未知目标或级别会导致启动失败。`off` 仍保留命令失败摘要，包括启动失败阶段或停机时的未结请求 ID。标准错误输出阻塞时，网关会丢弃后续输出，不等待日志接收端恢复才退出。此时按数据库中的遗留意图核对。
+支持 `trace`、`debug`、`info`、`warn`、`error` 和 `off`。未知目标或级别会导致启动失败。`off` 仍保留命令失败摘要，包括启动失败阶段或停机时的未结请求 ID。标准错误输出阻塞时，网关会丢弃后续输出，不等待日志接收端恢复才退出。此时按数据库中的遗留意图核对。
 
 ## PostgreSQL 调优
 

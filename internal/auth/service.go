@@ -163,7 +163,7 @@ func (s *Service) login(ctx context.Context, email, password string, agent any) 
 	if err != nil {
 		return issued{}, err
 	}
-	if !verifyPassword(hash, password) {
+	if !VerifyPassword(hash, password) {
 		return issued{}, errUnauthorized
 	}
 	s.mu.Lock()

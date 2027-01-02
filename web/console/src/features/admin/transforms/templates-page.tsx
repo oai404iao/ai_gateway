@@ -1,7 +1,7 @@
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { useConfigTemplates } from "@/features/admin/api";
+import { useConfigTemplates } from "@/entities/network";
 import { formatRelative } from "@/lib/dates";
 import { apiFormatLabel } from "@/lib/permissions";
 import { useI18n } from "@/app/i18n";

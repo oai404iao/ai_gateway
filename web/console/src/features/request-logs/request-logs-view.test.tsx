@@ -2,13 +2,11 @@ import { resolveObjectURL } from "node:buffer";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
 import type { RequestLogDiagnostics } from "@/api/types";
 import { STORAGE_KEY } from "@/app/i18n";
 import { I18nProvider } from "@/app/i18n-provider";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { RequestLifecycle } from "./request-lifecycle";
 import {
   ADMIN_API_KEY,
@@ -21,14 +19,7 @@ import {
 import { server, seedAuthenticatedSession, seedUserSession } from "@/test/msw";
 
 async function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp(path);
   await act(() => vi.dynamicImportSettled());
 }
 
@@ -699,14 +690,7 @@ describe("RequestLogsView", () => {
         return new Promise(() => {});
       }),
     );
-    window.history.replaceState({}, "", "/admin/request-logs");
-    const view = render(
-      <AppProviders>
-        <BrowserRouter>
-          <AppRouter />
-        </BrowserRouter>
-      </AppProviders>,
-    );
+    const view = renderConsoleApp("/admin/request-logs");
     await waitFor(() => expect(capturedSignal).toBeDefined());
     expect(capturedSignal?.aborted).toBe(false);
     view.unmount();

@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -33,11 +34,6 @@ type selection struct {
 	Model    string `json:"model_id"`
 	Token    string `json:"preview_token"`
 }
-type config = routing.Settings
-
-func load(ctx context.Context, db *sql.DB) (config, error) {
-	return routing.LoadPolicy(ctx, db)
-}
 
 func encode(v any) []byte { b, _ := json.Marshal(v); return b }
 func decode(data []byte, v any) bool {
@@ -45,27 +41,6 @@ func decode(data []byte, v any) bool {
 	dec.UseNumber()
 	dec.DisallowUnknownFields()
 	return dec.Decode(v) == nil && dec.Decode(new(any)) == io.EOF
-}
-
-func get(ctx context.Context, transport http.RoundTripper, dest string, h http.Header, limit int) ([]byte, error) {
-	req, e := http.NewRequestWithContext(ctx, http.MethodGet, dest, nil)
-	if e != nil {
-		return nil, ErrInvalid
-	}
-	req.Header = h
-	res, e := transport.RoundTrip(req)
-	if e != nil {
-		return nil, ErrUpstream
-	}
-	defer res.Body.Close()
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, ErrUpstream
-	}
-	b, e := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
-	if e != nil || len(b) > limit {
-		return nil, ErrUpstream
-	}
-	return b, nil
 }
 
 func nested(m object, keys ...string) object {
@@ -97,14 +72,7 @@ func prices(m object) object {
 		if !number.MatchString(n) {
 			return nil
 		}
-		if strings.Contains(n, ".") {
-			n = strings.TrimRight(strings.TrimRight(n, "0"), ".")
-		}
-		n = strings.TrimLeft(n, "0")
-		if n == "" || n[0] == '.' {
-			n = "0" + n
-		}
-		out[columns[i]] = n
+		out[columns[i]] = cleanDecimal(n)
 	}
 	return out
 }
@@ -214,15 +182,28 @@ type catalog struct {
 	missing, invalid, large int
 }
 
-func fetch(ctx context.Context, cfg config, source string, ids []string, tr http.RoundTripper) (catalog, error) {
-	adapter, ok := resolveAdapter(source)
+func fetch(ctx context.Context, cfg routing.Settings, source string, ids []string, tr http.RoundTripper) (catalog, error) {
+	adapter, ok := adapters[source]
 	if !ok {
 		return catalog{}, ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.Sync.Timeout)*time.Second)
 	defer cancel()
-	raw, err := get(ctx, tr, adapter.url(cfg), http.Header{"Accept": {"application/json"}}, cfg.Sync.Size)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, adapter.url(cfg), nil)
 	if err != nil {
+		return catalog{}, ErrUpstream
+	}
+	req.Header.Set("Accept", "application/json")
+	res, err := tr.RoundTrip(req)
+	if err != nil {
+		return catalog{}, ErrUpstream
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		return catalog{}, ErrUpstream
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, int64(cfg.Sync.Size)+1))
+	if err != nil || len(raw) > cfg.Sync.Size {
 		return catalog{}, ErrUpstream
 	}
 	return adapter.parse(raw, ids, cfg.Sync.Metadata)
@@ -233,11 +214,11 @@ func ResolveNew(ctx context.Context, db *sql.DB, raw json.RawMessage) (json.RawM
 	if !consolehttp.Decode(raw, &v) || v.Provider == "" || v.Model == "" || !hash.MatchString(v.Token) {
 		return nil, ErrInvalid
 	}
-	cfg, err := load(ctx, db)
+	cfg, err := routing.LoadPolicy(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	c, err := fetch(ctx, cfg, v.Source, []string{v.Provider}, catalogTransport)
+	c, err := fetch(ctx, cfg, cmp.Or(v.Source, SourceModelsDev), []string{v.Provider}, catalogTransport)
 	if err != nil {
 		return nil, err
 	}

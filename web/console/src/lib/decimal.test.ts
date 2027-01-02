@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decimalPercentShare,
   isNonNegativeDecimal,
-  isNonNegativeRustDecimal,
+  isNonNegativeMultiplier,
   multiplyDecimal,
 } from "@/lib/decimal";
 
@@ -37,10 +37,10 @@ describe("decimal helpers", () => {
     expect(() => multiplyDecimal("NaN", "2")).toThrow();
   });
 
-  it("recognizes the rust_decimal coefficient and scale limits", () => {
-    expect(isNonNegativeRustDecimal("79228162514264337593543950335")).toBe(true);
-    expect(isNonNegativeRustDecimal("79228162514264337593543950336")).toBe(false);
-    expect(isNonNegativeRustDecimal("0.1234567890123456789012345678")).toBe(true);
-    expect(isNonNegativeRustDecimal("0.12345678901234567890123456789")).toBe(false);
+  it("recognizes the 96-bit coefficient and 28-place scale limits for multipliers", () => {
+    expect(isNonNegativeMultiplier("79228162514264337593543950335")).toBe(true);
+    expect(isNonNegativeMultiplier("79228162514264337593543950336")).toBe(false);
+    expect(isNonNegativeMultiplier("0.1234567890123456789012345678")).toBe(true);
+    expect(isNonNegativeMultiplier("0.12345678901234567890123456789")).toBe(false);
   });
 });

@@ -16,7 +16,7 @@ import {
 import { useListPagination } from "@/lib/use-list-pagination";
 import { resourceLabels } from "@/lib/resource-labels";
 
-export interface ResourceDirectoryServerProps {
+interface ResourceDirectoryServerProps {
   search: string;
   onSearchChange: (value: string) => void;
   total?: number | null;

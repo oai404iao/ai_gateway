@@ -29,8 +29,8 @@ import {
   useUpdateOperationRule,
   useRoutingProfiles,
   useCreateRoutingProfile,
-  useModels,
-} from "@/features/admin/api";
+} from "@/entities/routing";
+import { useModels } from "@/entities/models";
 import { useI18n } from "@/app/i18n";
 import { supportsRoute, API_OPERATIONS, apiOperationLabel } from "@/lib/permissions";
 import { modelLabel } from "@/features/admin/models/model-label";

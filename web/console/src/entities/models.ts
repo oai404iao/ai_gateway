@@ -16,41 +16,23 @@ import type {
   RoutingProfileView,
 } from "@/api/types";
 import { PROVIDERS_KEY } from "@/features/admin/providers/api";
-import {
-  makeCreate,
-  makeDetail,
-  makeDetailQueryOptions,
-  makeList,
-  makeListQueryOptions,
-} from "./query-helpers";
+import { makeCreate, makeDetail, makeList } from "./query-helpers";
 import { routingKeys } from "./routing";
 
 const MODELS_KEY = ["console", "models"] as const;
 
-export const modelKeys = {
+const modelKeys = {
   all: MODELS_KEY,
-  detail: (id: string) => ["console", "models", id] as const,
-  workspace: (id: string) => ["console", "models", id, "workspace"] as const,
+  detail: (id: string) => [...MODELS_KEY, id] as const,
+  workspace: (id: string) => [...MODELS_KEY, id, "workspace"] as const,
 } as const;
 
-export const modelsQueryOptions = makeListQueryOptions<ControlPlaneModel, typeof modelKeys.all>(
-  "/models",
-  modelKeys.all,
-  parseModelJson,
-);
-
-export const modelQueryOptions = makeDetailQueryOptions<
-  ControlPlaneModel,
-  ReturnType<typeof modelKeys.detail>
->("/models", modelKeys.detail, parseModelJson);
-
-export const useModels = makeList(modelsQueryOptions);
-export const useModel = makeDetail(modelQueryOptions);
-export function useModelWorkspace(id?: string) {
+export const useModels = makeList<ControlPlaneModel>("/models", modelKeys.all, parseModelJson);
+export const useModel = makeDetail<ControlPlaneModel>("/models", modelKeys.detail, parseModelJson);
+export function useModelWorkspace(id: string) {
   return useQuery({
-    queryKey: modelKeys.workspace(id ?? ""),
+    queryKey: modelKeys.workspace(id),
     queryFn: ({ signal }) => apiGet<ModelWorkspaceView>(`/models/${id}/workspace`, signal),
-    enabled: Boolean(id && id !== "new"),
     refetchOnWindowFocus: false,
   });
 }
@@ -128,7 +110,6 @@ export function useDeleteModel(id: string) {
   });
 }
 
-// ---- Catalog sync ----
 export function useModelSyncPreview() {
   return useMutation({
     mutationFn: (input: ModelSyncPreviewRequest) =>

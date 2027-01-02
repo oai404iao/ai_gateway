@@ -2,7 +2,7 @@ import type { CredentialTransport, ProxyView } from "@/api/types";
 import { ApiError } from "@/api/errors";
 import { translate } from "@/app/i18n";
 
-export type OAuthImportSource = "ai_gateway" | "cpa" | "sub2api" | "generic";
+type OAuthImportSource = "ai_gateway" | "cpa" | "sub2api" | "generic";
 
 export interface OAuthImportDocument {
   name: string;
@@ -24,7 +24,7 @@ export interface ImportedProxyDraft {
   errors: string[];
 }
 
-export type OAuthImportStatus = "pending" | "importing" | "imported" | "failed";
+type OAuthImportStatus = "pending" | "importing" | "imported" | "failed";
 
 export interface OAuthCredentialImportDraft {
   provider_kind: string;
@@ -52,7 +52,7 @@ export interface OAuthCredentialImportDraft {
   result_message: string;
 }
 
-export interface OAuthImportParseResult {
+interface OAuthImportParseResult {
   credentials: OAuthCredentialImportDraft[];
   proxies: ImportedProxyDraft[];
   errors: string[];

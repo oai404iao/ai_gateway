@@ -64,7 +64,7 @@ export const EMPTY_IMPORT: ImportState = {
   user_id: "",
 };
 
-export function parsePositiveInteger(value: string): number | null {
+function parsePositiveInteger(value: string): number | null {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }

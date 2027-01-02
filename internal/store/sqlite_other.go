@@ -11,6 +11,9 @@ import (
 func openSQLite(context.Context, string) (*sql.DB, error) {
 	return nil, errors.New("SQLite requires Linux")
 }
+func OpenSQLiteReader(context.Context, *sql.DB) (*sql.DB, error) {
+	return nil, errors.New("SQLite requires Linux")
+}
 func BackupSQLite(context.Context, string, string) error {
 	return errors.New("SQLite requires Linux")
 }

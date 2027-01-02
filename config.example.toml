@@ -52,12 +52,11 @@ auth_body_bytes = 16_384
 [database]
 # Linux builds also accept sqlite:///absolute/private/gateway.sqlite.
 # For SQLite remove password_file; create its parent as owned 0700 on local storage.
-# SQLite serializes access on one connection; max_connections applies to PostgreSQL.
+# SQLite uses one read/write connection and a separate read-only connection
+# for leaderboard aggregation. max_connections applies only to PostgreSQL.
 # connect_timeout_seconds bounds database initialization.
-# Prefer a password file over embedding credentials in TOML. Relative paths
-# are resolved from the process working directory. Inline URL passwords remain
-# supported for managed databases, but url and password_file are mutually
-# exclusive. URL-encode any inline password.
+# Relative paths start at the process working directory. If the PostgreSQL
+# URL contains a password, URL-encode it and omit password_file.
 url = "postgres://ai_gateway@127.0.0.1:5432/ai_gateway"
 password_file = "./config/postgres-password"
 # Admission and settlement use this pool. Run one gateway per database and

@@ -38,7 +38,7 @@ import {
   useRegistrationInvitationCode,
   useUpdateRegistrationInvitationCode,
   useUserGroups,
-} from "@/features/admin/api";
+} from "@/entities/users";
 import {
   dateTimeLocalToIso,
   formatDateTime,

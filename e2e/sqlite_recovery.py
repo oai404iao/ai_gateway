@@ -3,7 +3,7 @@
 import json
 import shutil
 from run import check, verify_settlement
-from faults import start_gateway, stop_gateway
+from faults import stop_gateway
 
 
 def rejected(resources, args, name, stdin=None):
@@ -45,7 +45,7 @@ def exercise_backup(resources, binary, data, protocols, warmup_id):
                         "sqlite://" + str(restored / "database/gateway.sqlite"))
     config.write_text(text)
     resources.database_file = restored / "database/gateway.sqlite"
-    start_gateway(resources, binary, data, "gateway-restored")
+    resources.start_gateway(binary, data["public"], "gateway-restored")
     verify_settlement(data, protocols, warmup_id)
     check(unknown == resources.intents(), "restore changed uncertain usage")
     return [

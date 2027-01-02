@@ -77,15 +77,15 @@ func validCapabilities(data []byte) bool {
 func normalizeAdvanced(raw json.RawMessage) (json.RawMessage, error) {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
-		return nil, errInvalid
+		return nil, ErrInvalid
 	}
 	if data, ok := fields["client_capabilities"]; ok && !validCapabilities(data) {
-		return nil, errInvalid
+		return nil, ErrInvalid
 	}
 	for _, key := range []string{"long_context_tiers", "request_multipliers", "time_multipliers", "service_tiers"} {
 		value, ok := fields[key]
 		if ok && (len(value) == 0 || value[0] != '[') {
-			return nil, errInvalid
+			return nil, ErrInvalid
 		}
 		if !ok && (key == "long_context_tiers" || key == "request_multipliers") {
 			fields[key] = json.RawMessage("[]")

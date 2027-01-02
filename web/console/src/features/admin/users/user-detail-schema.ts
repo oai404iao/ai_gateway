@@ -20,7 +20,7 @@ export const statusSchema = z.object({
 export type AccountValues = z.infer<typeof accountSchema>;
 export type BalanceValues = z.infer<typeof balanceSchema>;
 export type StatusValues = z.infer<typeof statusSchema>;
-export type ManageableStatus = StatusValues["status"];
+type ManageableStatus = StatusValues["status"];
 export type SubmittingAction = "account" | "balance" | "status" | "settings";
 
 export const manageableStatuses = USER_STATUSES.filter(

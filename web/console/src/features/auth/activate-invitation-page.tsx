@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Navigate } from "react-router";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { useForm } from "react-hook-form";
@@ -22,24 +21,20 @@ export function ActivateInvitationPage() {
     password: z.string().min(12, t("Password must be at least 12 characters.")),
   });
   type FormValues = z.infer<typeof schema>;
-  const [submitting, setSubmitting] = useState(false);
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
   if (isAuthenticated) return <Navigate to="/" replace />;
 
   const onSubmit = async (values: FormValues) => {
-    setSubmitting(true);
     try {
       await activateInvitation(values);
       toast.success(t("Account activated"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("Activation failed"));
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -71,8 +66,8 @@ export function ActivateInvitationPage() {
             {errors.password ? <FieldError>{errors.password.message}</FieldError> : null}
           </Field>
         </FieldGroup>
-        <Button type="submit" disabled={submitting}>
-          {submitting ? <Spinner data-icon="inline-start" /> : null}
+        <Button type="submit" disabled={isSubmitting}>
+          {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
           {t("Activate account")}
         </Button>
       </form>

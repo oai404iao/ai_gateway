@@ -146,6 +146,7 @@ func TestRejectAmbiguousSourceRates(t *testing.T) {
 	for _, tc := range []struct{ source, raw string }{
 		{SourceVercel, `{"data":[{"id":"p/m","pricing":{"input":"0.000001","output":"0.000002","input_tiers":[{"min":0,"max":100,"cost":"0.000001"},{"min":99,"cost":"0.000002"}]}}]}`},
 		{SourceVercel, `{"data":[{"id":"p/m","pricing":{"image":"0.00000000000001"}}]}`},
+		{SourceLiteLLM, `{"m":{"mode":"image_generation","output_cost_per_image":-1,"input_cost_per_image":0.01,"input_cost_per_token":1e-6,"output_cost_per_token":2e-6}}`},
 		{SourceLiteLLM, `{"m":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"input_cost_per_token_above_200k_tokens":-1}}`},
 		{SourceLiteLLM, `{"m":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"input_cost_per_token_above_200k_tokens":3e-6,"input_cost_per_token_above_200000_tokens":4e-6}}`},
 	} {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useParams } from "react-router";
 import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
@@ -12,10 +12,11 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
+import { useDetailDraft, type DetailEditorProps } from "@/features/admin/use-detail-draft";
 import { DetailField } from "@/components/shared/detail-field";
 import { StringListField } from "@/components/shared/string-list-field";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { useCreateProxy, useProxy, useTestProxy, useUpdateProxy } from "@/features/admin/api";
+import { useCreateProxy, useProxy, useTestProxy, useUpdateProxy } from "@/entities/network";
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import type { ProxyCreateInput, ProxyInput, ProxyTestInput, ProxyTestResponse } from "@/api/types";
 import { useI18n } from "@/app/i18n";
@@ -65,52 +66,46 @@ const empty: FormState = {
   enabled: true,
 };
 
-export function ProxyDetailPage({
-  id: propId,
-  embedded = false,
-  onDone,
-}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+export function ProxyDetailPage(props: Partial<DetailEditorProps> = {}) {
   const params = useParams();
-  const id = propId ?? params.id ?? "";
+  const id = props.id ?? params.id ?? "";
+  return <ProxyDetail key={id} {...props} id={id} />;
+}
+
+function ProxyDetail({ id, embedded = false, onDone }: DetailEditorProps) {
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/network/proxies");
-  const { data, etag, isLoading, error } = useProxy(id);
+  const detail = useProxy(id);
+  const { data, isLoading } = detail;
   const create = useCreateProxy();
   const update = useUpdateProxy(id);
   const testProxy = useTestProxy();
   const { t } = useI18n();
   const [state, setState] = useState<FormState>(empty);
-  const [testResult, setTestResult] = useState<ProxyTestResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [validation, setValidation] = useState<z.ZodError | null>(null);
   const draft = useConfigurationDraft(submitting);
-  const baselineRef = useRef<typeof data>(undefined);
-
-  useEffect(() => {
-    baselineRef.current = undefined;
-  }, [id]);
-
-  useEffect(() => {
-    if (data && data !== baselineRef.current && !draft.dirty) {
-      baselineRef.current = data;
-      setState({
-        name: data.data.name,
-        proxy_url: data.data.proxy_url,
-        username: null,
-        password: null,
-        no_proxy_hosts: data.data.no_proxy_hosts,
-        enabled: data.data.enabled,
-      });
-    }
-  }, [data, draft.dirty]);
+  const editor = useDetailDraft(detail, draft.dirty, submitting, (record) => {
+    setState({
+      name: record.name,
+      proxy_url: record.proxy_url,
+      username: null,
+      password: null,
+      no_proxy_hosts: record.no_proxy_hosts,
+      enabled: record.enabled,
+    });
+    setValidation(null);
+    testProxy.reset();
+    draft.markSaved();
+  });
 
   const patch = (partial: Partial<FormState>) => {
     draft.markDirty();
     setState((prev) => ({ ...prev, ...partial }));
-    setTestResult(null);
+    testProxy.reset();
   };
 
-  const runTest = async () => {
+  const runTest = () => {
     const parsed = testSchema.safeParse(state);
     if (!parsed.success) {
       setValidation(parsed.error);
@@ -124,27 +119,26 @@ export function ProxyDetailPage({
     if (state.username !== null) input.username = state.username;
     if (state.password !== null) input.password = state.password;
 
-    try {
-      const result = await testProxy.mutateAsync(input);
-      setTestResult(result);
-      toast.success(t("Proxy test succeeded"));
-    } catch (error) {
-      setTestResult(null);
-      if (error instanceof ApiError && error.code === "proxy_test_invalid_configuration") {
-        toast.error(t("The proxy settings are invalid."));
-      } else if (error instanceof ApiError && error.code === "proxy_test_credentials_required") {
-        toast.error(t("Re-enter credentials before testing a changed proxy endpoint."));
-      } else if (error instanceof ApiError && error.code === "proxy_test_rate_limited") {
-        toast.error(t("ip-api.com rate limit reached. Try again after the reset window."));
-      } else if (error instanceof ApiError && error.code === "proxy_test_timeout") {
-        toast.error(t("The proxy test timed out."));
-      } else {
-        toast.error(t("Proxy test failed. Verify the proxy endpoint and credentials."));
-      }
-    }
+    testProxy.mutate(input, {
+      onSuccess: () => toast.success(t("Proxy test succeeded")),
+      onError: (error) => {
+        if (error instanceof ApiError && error.code === "proxy_test_invalid_configuration") {
+          toast.error(t("The proxy settings are invalid."));
+        } else if (error instanceof ApiError && error.code === "proxy_test_credentials_required") {
+          toast.error(t("Re-enter credentials before testing a changed proxy endpoint."));
+        } else if (error instanceof ApiError && error.code === "proxy_test_rate_limited") {
+          toast.error(t("ip-api.com rate limit reached. Try again after the reset window."));
+        } else if (error instanceof ApiError && error.code === "proxy_test_timeout") {
+          toast.error(t("The proxy test timed out."));
+        } else {
+          toast.error(t("Proxy test failed. Verify the proxy endpoint and credentials."));
+        }
+      },
+    });
   };
 
   const submit = async () => {
+    if (editor.blocked) return;
     const parsed = schema.safeParse(state);
     if (!parsed.success) {
       setValidation(parsed.error);
@@ -167,7 +161,7 @@ export function ProxyDetailPage({
         draft.markSaved();
         if (embedded) onDone?.();
         else draft.navigate(returnTo, { replace: true });
-      } else {
+      } else if (editor.baseline) {
         // On edit, omit blank credentials to keep current values.
         const input: ProxyInput = {
           name: parsed.data.name,
@@ -177,13 +171,14 @@ export function ProxyDetailPage({
         };
         if (parsed.data.username !== null) input.username = parsed.data.username;
         if (parsed.data.password !== null) input.password = parsed.data.password;
-        await update.mutateAsync({ input, ifMatch: etag });
+        await update.mutateAsync({ input, ifMatch: editor.baseline.etag });
         draft.markSaved();
+        await editor.refreshAfterSave();
         toast.success(t("Proxy updated"));
       }
     } catch (error) {
-      if (error instanceof ApiError && error.isConflict) {
-        toast.error(t("This proxy was changed elsewhere. Reloading."));
+      if (!isNew && error instanceof ApiError && error.isConflict) {
+        editor.showConflict();
       } else {
         toast.error(controlPlaneMutationErrorMessage(error, t("Save failed")));
       }
@@ -205,8 +200,8 @@ export function ProxyDetailPage({
       backPath={returnTo}
       navigationGuard={draft.navigationGuard}
       isLoading={isLoading}
-      error={error}
-      hasData={isNew || Boolean(data)}
+      error={editor.error}
+      hasData={isNew || Boolean(editor.baseline)}
       detailCard={
         <>
           {!isNew && data ? (
@@ -229,7 +224,7 @@ export function ProxyDetailPage({
               </CardContent>
             </Card>
           ) : null}
-          {testResult ? <ProxyTestResultCard result={testResult} /> : null}
+          {testProxy.data ? <ProxyTestResultCard result={testProxy.data} /> : null}
         </>
       }
       editCard={
@@ -250,7 +245,8 @@ export function ProxyDetailPage({
                 void submit();
               }}
             >
-              <FieldGroup className="grid gap-5 xl:grid-cols-2">
+              {editor.conflict}
+              <FieldGroup className="grid gap-5 xl:grid-cols-2" inert={editor.pending}>
                 <Field data-invalid={Boolean(fieldError("name"))}>
                   <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
                   <Input
@@ -318,7 +314,7 @@ export function ProxyDetailPage({
                 </AlertDescription>
               </Alert>
               <div className="flex flex-wrap gap-2 self-start">
-                <Button type="submit" disabled={submitting || testProxy.isPending}>
+                <Button type="submit" disabled={editor.blocked || testProxy.isPending}>
                   {submitting ? <Spinner data-icon="inline-start" /> : null}
                   {isNew ? t("Create proxy") : t("Save proxy")}
                 </Button>
@@ -326,7 +322,7 @@ export function ProxyDetailPage({
                   type="button"
                   variant="outline"
                   onClick={runTest}
-                  disabled={submitting || testProxy.isPending}
+                  disabled={editor.pending || testProxy.isPending}
                 >
                   {testProxy.isPending ? <Spinner data-icon="inline-start" /> : null}
                   {t("Test proxy")}

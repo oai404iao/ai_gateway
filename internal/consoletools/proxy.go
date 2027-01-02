@@ -79,24 +79,6 @@ func (s *server) resolve(w http.ResponseWriter, r *http.Request, d draft) *url.U
 	return u
 }
 
-type timeouts struct {
-	Connect int `json:"connect_timeout_seconds"`
-	Head    int `json:"response_header_timeout_seconds"`
-	Idle    int `json:"stream_idle_timeout_seconds"`
-}
-
-func (s *server) timeouts(ctx context.Context) (timeouts, error) {
-	cfg, err := routing.LoadPolicy(ctx, s.db)
-	if err != nil {
-		return timeouts{}, err
-	}
-	t := timeouts{cfg.Upstream.Connect, cfg.Upstream.Head, cfg.Upstream.Idle}
-	if t.Head > 86400 || t.Idle > 86400 {
-		return t, errors.New("invalid timeouts")
-	}
-	return t, nil
-}
-
 func (s *server) cooldown(key [32]byte, record bool, ttl *uint64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -143,8 +125,8 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 		consolehttp.Error(w, 429, limited)
 		return
 	}
-	t, err := s.timeouts(r.Context())
-	if err != nil {
+	cfg, err := routing.LoadPolicy(r.Context(), s.db)
+	if err != nil || cfg.Upstream.Head > 86400 || cfg.Upstream.Idle > 86400 {
 		consolehttp.Error(w, 500, "lookup failed")
 		return
 	}
@@ -158,7 +140,7 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "ai-gateway")
 	started := time.Now()
-	tr := transport.New(transport.Options{Proxy: u, Connect: time.Duration(t.Connect) * time.Second, Head: time.Duration(t.Head) * time.Second})
+	tr := transport.New(transport.Options{Proxy: u, Connect: time.Duration(cfg.Upstream.Connect) * time.Second, Head: time.Duration(cfg.Upstream.Head) * time.Second})
 	defer tr.CloseIdleConnections()
 	resp, err := tr.RoundTrip(req)
 	if err != nil {
@@ -171,7 +153,7 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	timer := time.AfterFunc(time.Duration(t.Idle)*time.Second, cancel)
+	timer := time.AfterFunc(time.Duration(cfg.Upstream.Idle)*time.Second, cancel)
 	defer timer.Stop()
 	left, ttl := number(resp.Header, "X-RL", 32), number(resp.Header, "X-TTL", 64)
 	if resp.StatusCode == 429 {
@@ -188,7 +170,7 @@ func (s *server) proxyTest(w http.ResponseWriter, r *http.Request) {
 	for {
 		n, e := resp.Body.Read(buf[:])
 		if n > 0 {
-			timer.Reset(time.Duration(t.Idle) * time.Second)
+			timer.Reset(time.Duration(cfg.Upstream.Idle) * time.Second)
 			if body.Len()+n > maxBody {
 				consolehttp.Error(w, 502, unavailable)
 				return

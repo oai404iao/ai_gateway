@@ -3,6 +3,7 @@ package forwarding
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -93,30 +94,42 @@ func (s ProbeSchedule) Enabled() bool { return s.Mode == "global" || s.Mode == "
 
 func Defaults() string { return defaults }
 
-func backfillSyncURLs(v object) {
+func withSyncDefaults(v object) object {
 	sync, ok := v["models_sync"].(object)
-	if !ok {
-		return
+	dSync := shape["models_sync"].(object)
+	if !ok || len(sync) >= len(dSync) {
+		return v
 	}
-	dSync, _ := shape["models_sync"].(object)
+	v = maps.Clone(v)
+	sync = maps.Clone(sync)
+	v["models_sync"] = sync
 	for _, k := range []string{"vercel_api_url", "litellm_api_url"} {
 		if _, exists := sync[k]; !exists {
 			sync[k] = dSync[k]
 		}
 	}
+	return v
 }
 
+// Parse returns the effective runtime settings and the stored policy without defaults.
 func Parse(raw []byte) (Settings, object, error) {
+	return parse(raw, true)
+}
+
+func parse(raw []byte, allowLegacySync bool) (Settings, object, error) {
 	var cfg Settings
-	var v object
-	if !utf8.Valid(raw) || json.Unmarshal(raw, &v) != nil {
+	var stored object
+	if !utf8.Valid(raw) || json.Unmarshal(raw, &stored) != nil {
 		return Settings{}, nil, errors.New("invalid forwarding policy")
 	}
-	backfillSyncURLs(v)
-	if !valid(v) {
+	effective := stored
+	if allowLegacySync {
+		effective = withSyncDefaults(stored)
+	}
+	if !valid(effective) {
 		return Settings{}, nil, errors.New("invalid forwarding policy")
 	}
-	marshaled, mErr := json.Marshal(v)
+	marshaled, mErr := json.Marshal(effective)
 	if mErr != nil || json.Unmarshal(marshaled, &cfg) != nil || !cfg.Test.Valid() {
 		return Settings{}, nil, errors.New("invalid forwarding policy")
 	}
@@ -125,15 +138,15 @@ func Parse(raw []byte) (Settings, object, error) {
 	if err != nil {
 		return Settings{}, nil, err
 	}
-	return cfg, v, nil
+	return cfg, stored, nil
 }
 
 func KnownSection(section string) bool { return sections[section] != nil }
 
-func Replace(v object, section string, patch object) bool {
+func Replace(v object, section string, patch object) []byte {
 	keys := sections[section]
 	if keys == nil {
-		return false
+		return nil
 	}
 	if patch == nil {
 		d := defaultValues()
@@ -142,7 +155,7 @@ func Replace(v object, section string, patch object) bool {
 		}
 	} else if section == "general" || section == "reliability" {
 		if len(patch) != len(keys) {
-			return false
+			return nil
 		}
 		for _, k := range keys {
 			v[k] = patch[k]
@@ -152,18 +165,18 @@ func Replace(v object, section string, patch object) bool {
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return false
+		return nil
 	}
-	cfg, _, err := Parse(raw)
+	cfg, _, err := parse(raw, section != "models-sync")
 	if err != nil {
-		return false
+		return nil
 	}
 	if section == "reliability" {
 		for _, status := range cfg.Disable.Status {
 			if !SupportsDisableStatus(status) {
-				return false
+				return nil
 			}
 		}
 	}
-	return true
+	return raw
 }

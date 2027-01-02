@@ -41,7 +41,7 @@ import {
   useUpstreamAccesses,
   useUpstreamCredentials,
   useChannelCapabilities,
-} from "@/features/admin/api";
+} from "@/entities/routing";
 import { useI18n } from "@/app/i18n";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { adminPath, validResourceId } from "@/features/admin/model-setup/model-setup-navigation";

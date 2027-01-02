@@ -17,6 +17,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/maintenance"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	proxyconfig "github.com/oai404iao/ai_gateway/internal/proxy"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 )
 
@@ -99,14 +100,8 @@ func (h handler) prepare(ctx context.Context, raw []byte) (*importData, error) {
 			return nil, invalid
 		}
 		c.network = p
-		network = &routing.Proxy{URL: p.URL, Username: p.Username, Password: p.Password}
-		host := strings.ToLower(u.Hostname())
-		for _, rule := range p.Hosts {
-			rule = strings.ToLower(strings.TrimSuffix(rule, "."))
-			if rule == host || strings.HasPrefix(rule, "*.") && strings.HasSuffix(host, rule[1:]) {
-				network = nil
-				break
-			}
+		if !proxyconfig.Bypass(u.Hostname(), p.Hosts) {
+			network = &routing.Proxy{URL: p.URL, Username: p.Username, Password: p.Password}
 		}
 	}
 	settings, err := maintenance.Settings(ctx, h.db, c.Provider)

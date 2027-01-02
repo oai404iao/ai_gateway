@@ -7,7 +7,7 @@ import { DetailField } from "@/components/shared/detail-field";
 import { JsonViewer } from "@/components/shared/json-viewer";
 import type { Column } from "@/components/shared/resource-table";
 import { ResourceDirectory } from "@/features/admin/components/resource-directory";
-import { useAuditLogs } from "@/features/admin/api";
+import { useAuditLogs } from "@/entities/system";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useCursorPagination } from "@/lib/use-cursor-pagination";
 import type { AuditLogView } from "@/api/types";

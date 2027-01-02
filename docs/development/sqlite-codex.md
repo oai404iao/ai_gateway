@@ -27,4 +27,4 @@ go test -count=1 -race ./internal/oauth ./internal/credentialwrite ./internal/qu
 OAUTH_TEST_POSTGRES=1 go test -count=1 ./internal/oauth
 ```
 
-第二条命令需要本地 Docker 和隔离 PostgreSQL 镜像。模拟授权与刷新不证明真实令牌可用。相关说明见[供应商](connector-plugins.md)、[文件所有权](sqlite-lifecycle.md)与[旧版维护记录](https://github.com/oai404iao/ai_gateway/blob/d6a69b2/docs/development/sqlite-codex.md)。
+第二条命令需要本地 Docker 和隔离 PostgreSQL 镜像。模拟授权与刷新不证明真实令牌可用。相关说明见[供应商](connector-plugins.md)和[文件所有权](sqlite-lifecycle.md)。

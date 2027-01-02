@@ -78,6 +78,7 @@ type State struct {
 	wsRounds  int
 	windows   map[string]*window
 	used      map[string]*big.Rat
+	usageKeys map[string]*Key
 	breakers  map[healthKey]*health
 	cooldowns map[block]cooldown
 	currents  map[cursor]int64
@@ -213,9 +214,27 @@ func (s *State) SkipProbeRound() bool {
 	return true
 }
 
+func (s *State) trackUsage(snapshot *Snapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if snapshot == nil {
+		s.usageKeys = nil
+		return
+	}
+	s.usageKeys = snapshot.keysByID
+	for id := range s.used {
+		if s.usageKeys[id] == nil {
+			delete(s.used, id)
+		}
+	}
+}
+
 func (s *State) Settled(id string, used *big.Rat) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.usageKeys != nil && s.usageKeys[id] == nil {
+		return
+	}
 	if old := s.used[id]; old == nil || old.Cmp(used) < 0 {
 		s.used[id] = new(big.Rat).Set(used)
 	}

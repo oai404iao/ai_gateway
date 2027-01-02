@@ -51,11 +51,10 @@ export function LoginPage() {
     password: z.string().min(12, t("Password must be at least 12 characters.")),
   });
   type FormValues = z.infer<typeof schema>;
-  const [submitting, setSubmitting] = useState(false);
   const {
     register,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
   if (isAuthenticated) {
@@ -66,14 +65,11 @@ export function LoginPage() {
   }
 
   const onSubmit = async (values: FormValues) => {
-    setSubmitting(true);
     try {
       await login(values);
       toast.success(t("Signed in"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("Sign in failed"));
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -118,10 +114,10 @@ export function LoginPage() {
             {errors.password ? <FieldError>{errors.password.message}</FieldError> : null}
           </Field>
         </FieldGroup>
-        <Button type="submit" size="lg" disabled={submitting}>
-          {submitting ? <Spinner data-icon="inline-start" /> : null}
+        <Button type="submit" size="lg" disabled={isSubmitting}>
+          {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
           {t("Sign in")}
-          {!submitting && <ArrowRight data-icon="inline-end" />}
+          {!isSubmitting && <ArrowRight data-icon="inline-end" />}
         </Button>
       </form>
       <div className="mt-6 flex flex-col gap-2 border-t pt-4 text-xs text-muted-foreground">

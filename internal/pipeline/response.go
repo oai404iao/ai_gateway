@@ -10,7 +10,7 @@ import (
 )
 
 func (p Plan) HasText() bool {
-	return len(p.Scripts) > 0 && (quickjs.Has(p.Scripts, "replace") || quickjs.Has(p.Scripts, "text"))
+	return quickjs.Has(p.Scripts, "replace") || quickjs.Has(p.Scripts, "text")
 }
 
 func (p Plan) Presentation(ctx context.Context, dst io.Writer, sse bool, status int) *upstream.Presentation {
@@ -22,14 +22,15 @@ func (p Plan) Presentation(ctx context.Context, dst io.Writer, sse bool, status 
 	if sse && p.DSL != nil && p.DSL.HasEvents() {
 		w.Transform = p.DSL.SSEFrame
 	}
-	if !w.Cross && !(success && p.HasText()) {
+	rewriteText := success && p.HasText()
+	if !w.Cross && !rewriteText {
 		return w
 	}
 	d := &delivery{options: o, status: status, success: success, sse: sse, cross: w.Cross}
 	if w.Cross && sse {
 		d.stream = urp.NewStream(o)
 	}
-	if success && p.HasText() {
+	if rewriteText {
 		d.text = &textWriter{ctx: ctx, op: o.Target, sse: sse, js: quickjs.NewResponse(p.Scripts, p.meta()), presentation: w, nodes: make(map[nodeKey]*textNode)}
 	}
 	w.Codec = d

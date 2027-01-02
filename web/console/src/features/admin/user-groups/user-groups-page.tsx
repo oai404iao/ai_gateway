@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
-import { useApiKeyPolicies, useUserGroups } from "@/features/admin/api";
+import { useApiKeyPolicies, useUserGroups } from "@/entities/users";
 import { formatRelative } from "@/lib/dates";
 import { roleLabel } from "@/lib/permissions";
 import { useI18n } from "@/app/i18n";

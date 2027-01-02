@@ -39,7 +39,7 @@ export function sourceWithValue(
   return type === "request_header" ? { type, name: value } : { type, pointer: value };
 }
 
-export function uniqueRuleName(rules: SystemSessionAffinityRule[], base: string): string {
+function uniqueRuleName(rules: SystemSessionAffinityRule[], base: string): string {
   const names = new Set(rules.map((rule) => rule.name.toLocaleLowerCase()));
   if (!names.has(base.toLocaleLowerCase())) return base;
   for (let index = 2; index < 1_000; index += 1) {

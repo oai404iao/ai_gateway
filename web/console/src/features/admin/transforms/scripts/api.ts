@@ -2,8 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiGetDetail, buildQuery } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import type { components } from "@/api/generated/console-v1";
-import { routingKeys } from "@/entities/routing";
-import { useChannelCapabilities, useLogicalChannels } from "@/features/admin/api";
+import { routingKeys, useChannelCapabilities, useLogicalChannels } from "@/entities/routing";
 import { apiOperationLabel, GENERATION_OPERATIONS } from "@/lib/permissions";
 import { resourceLabels } from "@/lib/resource-labels";
 

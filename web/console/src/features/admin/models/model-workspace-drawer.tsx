@@ -9,7 +9,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { useModelWorkspace } from "@/features/admin/api";
+import { useModelWorkspace } from "@/entities/models";
 import { OperationRuleDetailPage } from "@/features/admin/routing/operation-rules/operation-rule-detail-page";
 import { API_OPERATIONS, apiOperationLabel } from "@/lib/permissions";
 import { ModelDetailPage } from "./model-detail-page";
@@ -17,28 +17,23 @@ import { ModelPricingPage } from "./model-pricing-page";
 
 export function ModelWorkspaceEditor({
   modelId,
-  copyFromId,
-  initialTab = "settings",
   onDone,
   onCopy,
 }: {
   modelId: string;
-  copyFromId?: string | null;
-  initialTab?: "settings" | "pricing" | "rules";
   onDone: () => void;
   onCopy?: (sourceModelId: string) => void;
 }) {
   const { t } = useI18n();
   const drawerGuard = useDrawerGuard();
-  const isNew = modelId === "new";
-  const [tab, setTab] = useState<"settings" | "pricing" | "rules">(isNew ? "settings" : initialTab);
+  const [tab, setTab] = useState<"settings" | "pricing" | "rules">("settings");
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   const switchTab = (nextTab: "settings" | "pricing" | "rules") => {
     if (nextTab === tab) return;
     if (drawerGuard) drawerGuard.runGuarded(() => setTab(nextTab));
     else setTab(nextTab);
   };
-  const workspace = useModelWorkspace(isNew ? undefined : modelId);
+  const workspace = useModelWorkspace(modelId);
   const rules = workspace.data?.operation_rules ?? [];
   const activeRuleId =
     selectedRuleId === "new"
@@ -46,19 +41,6 @@ export function ModelWorkspaceEditor({
       : selectedRuleId && rules.some((rule) => rule.id === selectedRuleId)
         ? selectedRuleId
         : (rules[0]?.id ?? null);
-
-  if (isNew) {
-    return (
-      <ModelDetailPage
-        key={`new:${copyFromId ?? ""}`}
-        id="new"
-        copyFromId={copyFromId}
-        embedded
-        inDrawer
-        onDone={onDone}
-      />
-    );
-  }
 
   return (
     <Tabs
@@ -77,14 +59,7 @@ export function ModelWorkspaceEditor({
         </TabsTrigger>
       </TabsList>
       <TabsContent value="settings">
-        <ModelDetailPage
-          key={modelId}
-          id={modelId}
-          embedded
-          inDrawer
-          onDone={onDone}
-          onCopy={onCopy}
-        />
+        <ModelDetailPage key={modelId} id={modelId} embedded onDone={onDone} onCopy={onCopy} />
       </TabsContent>
       <TabsContent value="pricing">
         <ModelPricingPage key={modelId} id={modelId} embedded onDone={onDone} />

@@ -6,13 +6,9 @@ import type {
   LoginResponse,
   RegisterInput,
 } from "@/api/types";
-import { ApiError, readApiError } from "@/api/errors";
-import { apiSend, consoleFetch } from "@/api/client";
+import { readApiError } from "@/api/errors";
+import { apiSend } from "@/api/client";
 import { translate } from "@/app/i18n";
-
-const LOGIN_PATH = "/console/v1/auth/login";
-const REGISTER_PATH = "/console/v1/auth/register";
-const ACTIVATE_PATH = "/console/v1/auth/activate-invitation";
 
 function applyLogin(data: LoginResponse): LoginResponse {
   setSession({
@@ -23,10 +19,12 @@ function applyLogin(data: LoginResponse): LoginResponse {
   return data;
 }
 
-export async function login(input: LoginInput): Promise<LoginResponse> {
-  // Unauthenticated endpoint; uses credentials:"include" so the response
-  // Set-Cookie refresh token is stored. Never auto-refresh on login 401.
-  const response = await fetch(LOGIN_PATH, {
+async function startSession(
+  path: string,
+  input: LoginInput | RegisterInput | ActivateInvitationInput,
+): Promise<LoginResponse> {
+  // A rejected sign-in must not trigger a refresh of the previous session.
+  const response = await fetch(path, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
@@ -36,26 +34,16 @@ export async function login(input: LoginInput): Promise<LoginResponse> {
   return applyLogin((await response.json()) as LoginResponse);
 }
 
-export async function registerAccount(input: RegisterInput): Promise<LoginResponse> {
-  const response = await fetch(REGISTER_PATH, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!response.ok) throw await readApiError(response);
-  return applyLogin((await response.json()) as LoginResponse);
+export function login(input: LoginInput) {
+  return startSession("/console/v1/auth/login", input);
 }
 
-export async function activateInvitation(input: ActivateInvitationInput): Promise<LoginResponse> {
-  const response = await fetch(ACTIVATE_PATH, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!response.ok) throw await readApiError(response);
-  return applyLogin((await response.json()) as LoginResponse);
+export function registerAccount(input: RegisterInput) {
+  return startSession("/console/v1/auth/register", input);
+}
+
+export function activateInvitation(input: ActivateInvitationInput) {
+  return startSession("/console/v1/auth/activate-invitation", input);
 }
 
 export async function completePasswordReset(
@@ -71,13 +59,7 @@ export async function completePasswordReset(
 export async function logout(): Promise<void> {
   const scope = sessionScope(getSession().user);
   try {
-    await consoleFetch("/auth/logout", { method: "POST" });
-  } catch (error) {
-    // A failed logout still clears the local session; the refresh cookie was
-    // either already cleared by the server or will expire on its own.
-    if (error instanceof ApiError && !error.isUnauthorized) {
-      // Surface unexpected errors to the caller, but always clear locally.
-    }
+    await apiSend<void>("/auth/logout", "POST");
   } finally {
     if (scope === sessionScope(getSession().user)) clearSession();
   }

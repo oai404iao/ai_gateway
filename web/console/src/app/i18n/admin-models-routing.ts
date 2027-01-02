@@ -93,7 +93,6 @@ export const adminModelsRoutingZhCN = {
   "Delete this routing group?": "确认删除该渠道组？",
   "The group will be removed from the channel list.": "该组将从渠道列表中移除。",
   "This capability belongs to another channel.": "此接口能力属于其他渠道。",
-  "Cache hit price": "缓存命中价格",
   "Base prices · {currency} / {tokens} tokens": "基础价格 · {currency} / {tokens} Token",
   "Base prices · {unit}": "基础价格 · {unit}",
   "Uncached input / cache read / cache write / output": "未缓存输入 / 缓存读取 / 缓存写入 / 输出",
@@ -120,29 +119,15 @@ export const adminModelsRoutingZhCN = {
   "Other covers unrecognized clients only. Selecting all excludes future clients and conflicting client signals.":
     "“其他”仅指未识别的客户端。全选仍会排除未来新增的客户端和识别信号冲突的请求。",
   "Lock sessions to this channel on entry": "进入后锁定渠道",
-  "Requests without a session ID are rejected. Sessions lock only when the gateway next commits to this channel before dispatch. Failed calls and turning this off do not release a lock.":
-    "不接收缺少会话 ID 的业务请求。已有会话不会立即锁定。下次派发前确认选用此渠道后，会话便不能换渠道。调用失败或关闭开关都不会解锁。",
-  "When enabled, this channel rejects requests without a session ID. Turning it off lets unlocked sessions change channels but does not release existing locks.":
-    "开启后不接收缺少会话 ID 的业务请求。关闭只影响尚未锁定的会话，已锁定的会话仍不能换渠道。",
   "Metadata filtering on": "元数据过滤已开启",
   "Metadata filtering off": "元数据过滤已关闭",
   "Filter client metadata": "过滤客户端元数据",
   "Upstream User-Agent": "上游 User-Agent",
-  "General sends this value even with metadata filtering or header transforms. Leave blank to keep the existing rules.":
-    "General 使用此值覆盖上游 User-Agent，不受元数据过滤或请求头变换影响。留空沿用原有规则。",
-  "Codex always uses the User-Agent from Codex identity or its built-in default. This channel value is saved but never used by Codex.":
-    "Codex 始终优先使用「Codex 身份配置」中的 User-Agent，未配置时使用内置默认值。渠道值会保存，但 Codex 不会使用。",
   "Use one line of up to 1024 printable ASCII characters.":
     "请填写单行可打印 ASCII 字符，最多 1024 个。",
   "This credential uses User-Agent for authentication. Clear this field or choose another credential.":
     "此凭证使用 User-Agent 进行认证。请清空此项或更换凭证。",
-  "Only affects requests sent through this channel. General removes client session and tracing tags. Codex keeps required protocol fields. Gateway session bindings, URL queries and file contents are unchanged. Removed fields no longer match request multipliers.":
-    "仅过滤发往本渠道的请求。General 去除客户端会话和追踪标签，Codex 保留协议所需字段。网关会话绑定、URL 查询参数和文件内容不变。已删除的字段不再命中请求倍率。",
-  "Codex adapts sessions even with filtering off and no extra header. Native Codex clients keep valid protocol IDs. For other clients, the same key and channel map each real session to a stable ID. Without a session ID, they share an ID that rotates every seven days.":
-    "即使关闭过滤、留空上游会话头，Codex 也会自动适配会话。原生 Codex 保留合法协议身份。其他客户端在同一 Key 和渠道下，有真实会话 ID 时稳定转换，缺少时共用一个每七天轮换的标识。",
   "Upstream session header": "上游会话 Header",
-  "Enter a header name only, or leave blank to add none. Without a session ID, requests with the same key and channel share a value per fixed seven-day window. This does not isolate sessions.":
-    "只填头名，留空则不额外添加。缺少会话 ID 时，同一 Key 和渠道在固定的七天窗口内共用一个值，不能隔离会话。",
   "Enter a header name without spaces, a colon or a value.":
     "请只填写头名，不要包含空格、冒号或字段值。",
   "Invalid routing configuration. Check for a reserved header or a conflict with the credential, provider or transforms.":
@@ -284,7 +269,6 @@ export const adminModelsRoutingZhCN = {
     "创建模型规则后，客户端模型 ID 不可修改。",
   "No pending edits": "暂无未保存的修改",
   General: "通用",
-  "General credentials": "通用凭证",
   "Group configuration": "组配置",
   "Client models": "客户端模型",
   "Operation routing": "操作路由",
@@ -292,15 +276,8 @@ export const adminModelsRoutingZhCN = {
   "This operation is already configured. Choose another operation.":
     "此操作已配置，请选择其他操作。",
   "Edit model": "编辑模型",
-  "Choose an operation": "选择操作",
   "No operations configured yet.": "尚未配置操作。",
-  "Models found: {count}": "找到 {count} 个模型",
-  "Go to selected model configuration": "进入当前模型配置",
-  "Use the arrow keys to move between models.": "使用方向键在模型之间移动。",
-  "No client models yet": "还没有客户端模型",
   "This client model is no longer available.": "该客户端模型已不可用。",
-  "The previous model is no longer in the results.": "原模型已不在搜索结果中。",
-  "Select a client model": "选择客户端模型",
   "Copy model": "复制模型",
   "Copy {name}": "复制 {name}",
   copy: "副本",
@@ -490,7 +467,6 @@ export const adminModelsRoutingZhCN = {
   "Client model": "客户端模型",
   Preview: "预览",
   "Unspecified provider": "未指定提供商",
-  "Output price": "输出价格",
   "Provider name": "提供商名称",
   "Price unit tokens": "价格单位 Token 数",
   "Price effective at": "价格生效时间",
@@ -510,7 +486,6 @@ export const adminModelsRoutingZhCN = {
   "Selection strategy": "选择策略",
   "Request compression": "请求压缩",
   "Channel deleted": "渠道已删除",
-  "This channel was changed elsewhere. Reloading.": "此渠道已在其他位置修改，正在重新加载。",
   "Delete channel": "删除渠道",
   "Save channel": "保存渠道",
   "Allow automatic disable": "允许自动禁用",
@@ -536,7 +511,6 @@ export const adminModelsRoutingZhCN = {
   Template: "模板",
   "Template created": "模板已创建",
   "Template updated": "模板已更新",
-  "This template was changed elsewhere. Reloading.": "此模板已在其他位置修改，正在重新加载。",
   "Create template": "创建模板",
   "Edit template": "编辑模板",
   "Save template": "保存模板",

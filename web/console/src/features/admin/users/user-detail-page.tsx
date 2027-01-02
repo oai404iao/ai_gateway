@@ -25,6 +25,7 @@ import { DecimalField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
+import { useDetailDraft, type DetailEditorProps } from "@/features/admin/use-detail-draft";
 import {
   useApiKeyPolicies,
   useDeleteUser,
@@ -33,7 +34,7 @@ import {
   useUpdateUser,
   useUserGroups,
   useUser,
-} from "@/features/admin/api";
+} from "@/entities/users";
 import { useI18n } from "@/app/i18n";
 import { formatDateTime } from "@/lib/dates";
 import { formatUsd } from "@/lib/formatters";
@@ -57,15 +58,16 @@ import {
   type SubmittingAction,
 } from "./user-detail-schema";
 
-export function UserDetailPage({
-  id: propId,
-  embedded = false,
-  onDone,
-}: { id?: string; embedded?: boolean; onDone?: () => void } = {}) {
+export function UserDetailPage(props: Partial<DetailEditorProps> = {}) {
   const params = useParams();
-  const id = propId ?? params.id ?? "";
+  const id = props.id ?? params.id ?? "";
+  return <UserDetail key={id} {...props} id={id} />;
+}
+
+function UserDetail({ id, embedded = false, onDone }: DetailEditorProps) {
   const returnTo = useReturnPath("/admin/users");
-  const { data, etag, isLoading, error, refetch } = useUser(id);
+  const detail = useUser(id);
+  const { data, etag, isLoading, refetch } = detail;
   const update = useUpdateUser(id);
   const remove = useDeleteUser(id);
   const reissue = useReissueUserInvitation(id);
@@ -94,9 +96,6 @@ export function UserDetailPage({
         default_api_key_policy_id: user.default_api_key_policy_id ?? "",
       }
     : emptyAccountValues;
-  const balanceValues: BalanceValues = user
-    ? { balance_amount: user.balance_amount }
-    : emptyBalanceValues;
   const statusValues: StatusValues =
     user && isManageableStatus(user.status) ? { status: user.status } : emptyStatusValues;
 
@@ -109,10 +108,14 @@ export function UserDetailPage({
   const balanceForm = useForm<BalanceValues>({
     resolver: zodResolver(balanceSchema),
     defaultValues: emptyBalanceValues,
-    values: balanceValues,
-    resetOptions: { keepDirtyValues: true },
   });
   const balanceAmount = useWatch({ control: balanceForm.control, name: "balance_amount" });
+  const balanceDraft = useDetailDraft(
+    detail,
+    balanceForm.formState.isDirty,
+    submitting === "balance",
+    (record) => balanceForm.reset({ balance_amount: record.balance_amount }),
+  );
   const statusForm = useForm<StatusValues>({
     resolver: zodResolver(statusSchema),
     defaultValues: emptyStatusValues,
@@ -120,30 +123,33 @@ export function UserDetailPage({
     resetOptions: { keepDirtyValues: true },
   });
   const draft = useConfigurationDraft(
-    submitting !== null || remove.isPending,
+    submitting !== null || remove.isPending || balanceDraft.pending,
     accountForm.formState.isDirty || balanceForm.formState.isDirty || statusForm.formState.isDirty,
   );
 
   const applyUpdate = async ({
     action,
     input,
+    ifMatch,
     successMessage,
     invalidatesCurrentSession = false,
     updatedDisplayName,
   }: {
     action: SubmittingAction;
     input: UserUpdateInput;
+    ifMatch: string;
     successMessage: string;
     invalidatesCurrentSession?: boolean;
     updatedDisplayName?: string;
   }) => {
     setSubmitting(action);
     try {
-      await update.mutateAsync({ input, ifMatch: etag });
+      await update.mutateAsync({ input, ifMatch });
       if (action === "account") {
         accountForm.reset(accountForm.getValues());
       } else if (action === "balance") {
         balanceForm.reset(balanceForm.getValues());
+        await balanceDraft.refreshAfterSave();
       } else if (action === "status") {
         statusForm.reset(statusForm.getValues());
       }
@@ -171,8 +177,12 @@ export function UserDetailPage({
       toast.success(t(successMessage));
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
-        toast.error(t("This user was changed elsewhere. Reloading."));
-        await refetch();
+        if (action === "balance") {
+          balanceDraft.showConflict();
+        } else {
+          toast.error(t("This user was changed elsewhere. Reloading."));
+          await refetch();
+        }
       } else {
         toast.error(error instanceof Error ? error.message : t("Update failed"));
       }
@@ -206,6 +216,7 @@ export function UserDetailPage({
     await applyUpdate({
       action: "account",
       input,
+      ifMatch: etag,
       successMessage: "Account details updated",
       invalidatesCurrentSession: input.email !== undefined || input.role !== undefined,
       updatedDisplayName: input.display_name,
@@ -213,14 +224,15 @@ export function UserDetailPage({
   };
 
   const submitBalance = async (values: BalanceValues) => {
-    if (!user) return;
-    if (values.balance_amount === user.balance_amount) {
+    if (!balanceDraft.baseline || balanceDraft.blocked) return;
+    if (values.balance_amount === balanceDraft.baseline.data.balance_amount) {
       toast.info(t("Balance is unchanged."));
       return;
     }
     await applyUpdate({
       action: "balance",
       input: { balance_amount: values.balance_amount },
+      ifMatch: balanceDraft.baseline.etag,
       successMessage: "Balance updated",
     });
   };
@@ -234,6 +246,7 @@ export function UserDetailPage({
     await applyUpdate({
       action: "status",
       input: { status: values.status },
+      ifMatch: etag,
       successMessage: "Access status updated",
       invalidatesCurrentSession: true,
     });
@@ -320,7 +333,7 @@ export function UserDetailPage({
         navigationGuard={draft.navigationGuard}
         backLabel={t("Back to users")}
         isLoading={isLoading || policies.isLoading || groups.isLoading}
-        error={error ?? policies.error ?? groups.error}
+        error={balanceDraft.error ?? policies.error ?? groups.error}
         hasData={Boolean(user)}
         detailCard={
           user ? (
@@ -381,9 +394,11 @@ export function UserDetailPage({
                   <CardTitle>{t("Balance management")}</CardTitle>
                 </CardHeader>
                 <CardContent>
+                  {balanceDraft.conflict}
                   <form
                     onSubmit={balanceForm.handleSubmit(submitBalance, onInvalidBalance)}
                     className="flex max-w-xl flex-col gap-4"
+                    inert={balanceDraft.pending}
                   >
                     <DecimalField
                       id="balance_amount"
@@ -399,7 +414,11 @@ export function UserDetailPage({
                       required
                       description={t("Set the current account balance in USD.")}
                     />
-                    <Button type="submit" className="self-start" disabled={submitting !== null}>
+                    <Button
+                      type="submit"
+                      className="self-start"
+                      disabled={submitting !== null || balanceDraft.blocked}
+                    >
                       {submitting === "balance" ? <Spinner data-icon="inline-start" /> : null}
                       {t("Update balance")}
                     </Button>

@@ -9,15 +9,9 @@
 
 > Status: Current.
 
-`ai-gateway` exposes a single OpenAI-compatible base URL in front of multiple upstreams. Issue your own API keys, define client-facing model names, route each operation to upstream channels, track exact usage and subscription quotas, and manage everything from a built-in Web Console—packaged into one Go binary.
+Use the embedded Console to issue API keys, name client-facing models and route each operation to upstream channels. The gateway can keep a session on one channel across turns. Set prices by model and service tier, track subscription quotas and inspect request logs. Settlement records determine charges even when logs are missing.
 
-## Highlights
-
-- **Unified Data Plane** — One OpenAI-compatible endpoint for Chat Completions, Responses (HTTP/SSE and WebSocket), Image generation/editing, and Codex standalone web search.
-- **Per-Operation Routing & Session Affinity** — Independent routing rules per operation, sticky session binding across turns, and automatic client/session recognition.
-- **Built-in Providers** — Native Go support for OpenAI-compatible upstreams (`general`) and Codex accounts (`codex`), with an optional isolated Rust transport service.
-- **Metering, Soft Quotas & Embedded Console** — Per-model and service-tier pricing, subscription window spend/quota tracking, detailed request logs, and an embedded React Console.
-- **Flexible Storage** — PostgreSQL by default for production, plus single-host [SQLite](docs/user/sqlite.md) support on Linux.
+The Go binary uses PostgreSQL by default and also supports [SQLite](docs/user/sqlite.md) on a single Linux host.
 
 ## Supported Operations
 
@@ -25,37 +19,38 @@
 | --- | --- | --- |
 | Chat Completions | `/v1/chat/completions` | HTTP (non-streaming & SSE) |
 | Responses | `/v1/responses` | HTTP (non-streaming & SSE) · WebSocket |
+| Anthropic Messages | `/v1/messages` | HTTP JSON or SSE |
+| Gemini | `/v1beta/models/{model}:generateContent` or `/v1beta/models/{model}:streamGenerateContent?alt=sse` | HTTP JSON or SSE |
 | Image Generation | `/v1/images/generations` | HTTP JSON |
 | Image Editing | `/v1/images/edits` | HTTP multipart |
 | Standalone Web Search | `/v1/alpha/search` | HTTP JSON (Codex extension) |
 
-See [Call the Public API](docs/user/data-plane.md) and [Protocol Compatibility](docs/reference/openai-compatibility.md) for full details.
+See [Public API](docs/user/data-plane.md), [Cross-protocol routing](docs/user/cross-protocol-and-scripts.md) and [OpenAI compatibility](docs/reference/openai-compatibility.md).
 
 ## Quick Start
 
-### 1. Prebuilt Linux Binary (Fastest)
+### Prebuilt Linux binary
 
-Download the latest release archive and `SHA256SUMS` from [Releases](https://github.com/oai404iao/ai_gateway/releases), then verify and extract:
+Download the Linux archive and `SHA256SUMS` from the same [release](https://github.com/oai404iao/ai_gateway/releases) into an empty directory. Run these commands there:
 
 ```bash
-sha256sum -c SHA256SUMS
-tar -xzf ai-gateway-*.tar.gz
+sha256sum -c SHA256SUMS && tar -xzf ai-gateway-v*-linux-*.tar.gz
+cd ai-gateway-v*-linux-*/
 ./ai-gateway --version
 ```
 
-The binary embeds the Console (served on a separate port—put it behind an HTTPS reverse proxy in production). Follow the [Local Quickstart](docs/user/quickstart.md) to initialize PostgreSQL (or [SQLite](docs/user/sqlite.md)), configure your first upstream, and send a test request.
+Follow the [quickstart](docs/user/quickstart.md) to initialize PostgreSQL, configure an upstream and send a test request. For a file database, use the [SQLite guide](docs/user/sqlite.md). In production, put the separate Console port behind an HTTPS reverse proxy.
 
-### 2. Server Deployment (Docker Compose)
+### Docker Compose
 
-Deploy the `v0.16.0+` Go gateway release image or build a local image from source via [Production Deployment](docs/user/production-deployment.md).
+Use the [production deployment guide](docs/user/production-deployment.md) to pull a release image or build one locally. Start new deployments with an empty database. For an existing database, [check migration compatibility and back up before upgrading](docs/user/upgrades.md).
 
-> **Note:** Start fresh deployments on an empty database. The Go gateway applies incremental migrations only to databases on the current Go baseline and refuses incompatible schemas without rewriting history (see [Upgrades & Recovery](docs/user/upgrades.md)). Older `v0.15.3` tags belong to the legacy Rust gateway.
+### Build from source
 
-### 3. Build from Source
-
-`make build` requires Go and pnpm (no Rust toolchain needed):
+Install [Go, Node.js and pnpm](docs/development/getting-started.md), then run:
 
 ```bash
+pnpm --dir web/console install --frozen-lockfile
 make build
 ./bin/ai-gateway --version
 ```
@@ -63,7 +58,7 @@ make build
 <details>
 <summary><strong>Optional: Isolated Rust Transport Service</strong></summary>
 
-Both `general` and `codex` upstreams use Go by default. To enable the optional [Rust transport](docs/user/connector-plugins.md) on Linux, install `rustup` and a C compiler, then run:
+General upstreams (`general`) and Codex accounts (`codex`) use Go by default. To run the [Rust transport](docs/user/connector-plugins.md) on Linux, install `rustup` and a C compiler, then run:
 
 ```bash
 make build-transport

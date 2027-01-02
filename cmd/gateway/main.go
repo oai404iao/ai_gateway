@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -95,7 +96,11 @@ func run(ctx context.Context, args []string, in io.Reader) error {
 		if e = os.Mkdir(abs, 0700); e != nil {
 			return e
 		}
-		return store.RestoreSQLite(ctx, *source, "sqlite://"+filepath.Join(abs, "database/gateway.sqlite"))
+		dsn := url.URL{Scheme: "sqlite", Path: filepath.Join(abs, "database/gateway.sqlite")}
+		if e = store.RestoreSQLite(ctx, *source, dsn.String()); e != nil {
+			return errors.Join(e, syscall.Rmdir(abs))
+		}
+		return nil
 	}
 	cfg, e := config.Load(*path)
 	if e != nil {
@@ -119,20 +124,29 @@ func run(ctx context.Context, args []string, in io.Reader) error {
 	if cmd == "serve" {
 		return serve(ctx, cfg, sqlite)
 	}
+	if !*stdin {
+		return errors.New("password-stdin required")
+	}
+	if strings.TrimSpace(*email) == "" {
+		return errors.New("email required")
+	}
+	if cmd == "bootstrap-admin" && strings.TrimSpace(*name) == "" {
+		return errors.New("display-name required")
+	}
+	b, e := io.ReadAll(io.LimitReader(in, 1027))
+	defer clear(b)
+	if e != nil || len(b) > 1026 {
+		return errors.New("invalid password input")
+	}
+	password := strings.TrimRight(string(b), "\r\n")
+	if len(password) < 12 || len(password) > 1024 {
+		return errors.New("invalid password input")
+	}
 	db, e := openDatabase(ctx, cfg, sqlite)
 	if e != nil {
 		return e
 	}
 	defer db.Close()
-	if !*stdin {
-		return errors.New("password-stdin required")
-	}
-	b, e := io.ReadAll(io.LimitReader(in, 1027))
-	if e != nil || len(b) > 1026 {
-		return errors.New("invalid password input")
-	}
-	defer clear(b)
-	password := strings.TrimRight(string(b), "\r\n")
 	if cmd == "bootstrap-admin" {
 		e = auth.BootstrapAdmin(ctx, db, sqlite, *email, *name, password)
 	} else {

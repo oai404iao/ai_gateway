@@ -62,7 +62,6 @@ func TestResolveCredentialIsolationAndRestartPersistence(t *testing.T) {
 		t.Fatalf("expected distinct derived IDs per credential, got A=%q B=%q", mA1[k], mB1[k])
 	}
 
-	// Reopen DB to simulate Gateway restart.
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +78,10 @@ func TestResolveCredentialIsolationAndRestartPersistence(t *testing.T) {
 	}
 	if mA2[k] != mA1[k] {
 		t.Fatalf("expected mapping to persist across restart: before=%q after=%q", mA1[k], mA2[k])
+	}
+	reverse, err := s2.Reverse(ctx, credA, k.Type, []string{mA1[k], mB1[k]})
+	if err != nil || len(reverse) != 1 || reverse[mA1[k]] != k.ClientID {
+		t.Fatalf("reverse mapping after restart: %v, %v", reverse, err)
 	}
 }
 
@@ -134,7 +137,6 @@ func TestRewritePiAndOpenCodeRelationships(t *testing.T) {
 	s := sessionmap.NewStore(db)
 	ctx := t.Context()
 
-	// Pi: session-id, x-client-request-id, prompt_cache_key share one session ID.
 	const piSession = "01900000-1111-7000-8000-000000000001"
 	piHeaders := http.Header{
 		"Session-Id":          {piSession},
@@ -163,7 +165,6 @@ func TestRewritePiAndOpenCodeRelationships(t *testing.T) {
 		t.Fatalf("mapping.Session mismatch")
 	}
 
-	// OpenCode subagent: parent AAA, child BBB, cache key AAA -> preserve parent/child separation.
 	ocHeaders := http.Header{
 		"X-Opencode-Session-Id":        {"child-BBB"},
 		"X-Opencode-Parent-Session-Id": {"parent-AAA"},
@@ -196,7 +197,6 @@ func TestRewriteCodexHierarchyHistoryAndRestore(t *testing.T) {
 	s := sessionmap.NewStore(db)
 	ctx := t.Context()
 
-	// Turn 1 root session: session_id == thread_id == "AAA", turn_id == root_turn_id == "R1", window_id == "AAA:0".
 	turnMeta1 := `{"session_id":"AAA","thread_id":"AAA","turn_id":"R1","root_turn_id":"R1","window_id":"AAA:0","window_number":0,"context_window_id":"C1"}`
 	h1 := http.Header{
 		"Session-Id":            {"AAA"},
@@ -211,11 +211,13 @@ func TestRewriteCodexHierarchyHistoryAndRestore(t *testing.T) {
 		"previous_response_id": "resp_keep_1",
 		"prompt_cache_key":     "AAA",
 		"client_metadata": map[string]any{
-			"session_id":            "AAA",
-			"thread_id":             "AAA",
-			"turn_id":               "R1",
-			"x-codex-window-id":     "AAA:0",
-			"x-codex-turn-metadata": turnMeta1,
+			"session_id":               "AAA",
+			"thread_id":                "AAA",
+			"turn_id":                  "R1",
+			"window_id":                "AAA:1",
+			"x-codex-parent-thread-id": "AAA",
+			"x-codex-window-id":        "AAA:0",
+			"x-codex-turn-metadata":    turnMeta1,
 		},
 		"input": []any{
 			map[string]any{
@@ -250,6 +252,9 @@ func TestRewriteCodexHierarchyHistoryAndRestore(t *testing.T) {
 		t.Fatalf("previous_response_id should be preserved")
 	}
 	cm1 := p1["client_metadata"].(map[string]any)
+	if cm1["x-codex-parent-thread-id"] != gAAA || cm1["window_id"] != gAAA+":1" || cm1["x-codex-window-id"] != gAAA+":0" {
+		t.Fatalf("unexpected client metadata: %#v", cm1)
+	}
 	gR1 := cm1["turn_id"].(string)
 	if gR1 == "" || gR1 == "R1" {
 		t.Fatalf("expected mapped turn_id, got %q", gR1)
@@ -267,7 +272,6 @@ func TestRewriteCodexHierarchyHistoryAndRestore(t *testing.T) {
 		t.Fatalf("expected mapped context_window_id, got %q", gC1)
 	}
 
-	// Subagent turn 2 + history (R1 and R2) + guardian cache key + compaction window :1.
 	turnMeta2 := `{"session_id":"AAA","thread_id":"SUB1","parent_thread_id":"AAA","forked_from_thread_id":"AAA","turn_id":"R2","parent_turn_id":"R1","root_turn_id":"R1","window_id":"SUB1:1","window_number":1,"context_window_id":"C2"}`
 	h2 := http.Header{
 		"Session-Id":            {"AAA"},
@@ -321,21 +325,18 @@ func TestRewriteCodexHierarchyHistoryAndRestore(t *testing.T) {
 		t.Fatalf("expected per-turn history mapping (%q, %q, %q), got (%q, %q, %q)", gR1, gR1, gR2, inTurn(0), inTurn(1), inTurn(2))
 	}
 
-	// Response reverse restoration: output_item.done + unknown ID untouched + DB fallback.
 	respEvent := []byte(`{"type":"response.output_item.done","item":{"type":"message","role":"assistant","internal_chat_message_metadata_passthrough":{"turn_id":"` + gR1 + `","create_time":1800000001.456}}}`)
 	restored := m1.RestoreResponseJSON(ctx, respEvent)
 	if !strings.Contains(string(restored), `"turn_id":"R1"`) || !strings.Contains(string(restored), `1800000001.456`) {
 		t.Fatalf("expected turn_id restored to R1 with create_time preserved, got %s", restored)
 	}
 
-	// Unknown ID should remain untouched.
 	unknownEvent := []byte(`{"type":"response.output_item.done","item":{"internal_chat_message_metadata_passthrough":{"turn_id":"unknown-turn-999"}}}`)
 	unchanged := m2.RestoreResponseJSON(ctx, unknownEvent)
 	if string(unchanged) != string(unknownEvent) {
 		t.Fatalf("expected unknown turn_id untouched, got %s", unchanged)
 	}
 
-	// Fast path without passthrough returns exact slice.
 	delta := []byte(`{"type":"response.output_text.delta","delta":"hello"}`)
 	if string(m1.RestoreResponseJSON(ctx, delta)) != string(delta) {
 		t.Fatalf("unexpected change on delta event")
@@ -359,7 +360,6 @@ func TestRewriteWebSearchAndFailClosed(t *testing.T) {
 		t.Fatalf("expected web_search id mapped, got %v", parsed["id"])
 	}
 
-	// Fail closed when DB is closed.
 	_ = db.Close()
 	_, _, err = sessionmap.RewriteRequest(ctx, s, credA, "responses", http.Header{"Session-Id": {"NEW-ID"}}, []byte(`{"model":"gpt-5"}`), sessionmap.RequestOptions{})
 	if !errors.Is(err, sessionmap.ErrUnavailable) {
@@ -373,7 +373,6 @@ func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) 
 	s := sessionmap.NewStore(db)
 	ctx := t.Context()
 
-	// Duplicate X-Codex-Turn-Metadata headers must all be rewritten without leaking raw IDs.
 	rawTurn := `{"session_id":"sess-dup","thread_id":"sess-dup","turn_id":"turn-dup"}`
 	h := http.Header{
 		"X-Codex-Turn-Metadata": {rawTurn, rawTurn},
@@ -398,7 +397,6 @@ func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) 
 		t.Fatalf("duplicate turn metadata headers diverged: %s vs %s", vals[0], vals[1])
 	}
 
-	// Standalone X-Client-Request-Id without any session must not persist a mapping row.
 	reqOnlyHeaders := http.Header{"X-Client-Request-Id": {"req-ephemeral-1"}}
 	_, _, err = sessionmap.RewriteRequest(ctx, s, credA, "responses", reqOnlyHeaders, []byte(`{"model":"gpt-5"}`), sessionmap.RequestOptions{})
 	if err != nil {
@@ -415,7 +413,6 @@ func TestRewriteDuplicateTurnMetadataAndStandaloneClientRequestID(t *testing.T) 
 		t.Fatalf("expected 0 DB rows for standalone X-Client-Request-Id, got %d", count)
 	}
 
-	// prompt_cache_key without Session-Id must set MappedCacheKey=true.
 	cacheOnlyBody := []byte(`{"model":"gpt-5","prompt_cache_key":"cache-only-1"}`)
 	outCache, cacheMap, err := sessionmap.RewriteRequest(ctx, s, credA, "responses", http.Header{}, cacheOnlyBody, sessionmap.RequestOptions{})
 	if err != nil {

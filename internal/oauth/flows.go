@@ -21,6 +21,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/maintenance"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 	"github.com/oai404iao/ai_gateway/internal/provider/builtin"
+	"github.com/oai404iao/ai_gateway/internal/proxy"
 	"github.com/oai404iao/ai_gateway/internal/routing"
 	"github.com/oai404iao/ai_gateway/internal/transport"
 )
@@ -156,12 +157,8 @@ func (h handler) proxy(ctx context.Context, id *string, target string) (*routing
 	if err != nil {
 		return nil, provider.ErrInvalid
 	}
-	host := strings.ToLower(u.Hostname())
-	for _, pattern := range rules {
-		rule := strings.ToLower(strings.TrimSuffix(pattern, "."))
-		if rule == host || strings.HasPrefix(rule, "*.") && strings.HasSuffix(host, rule[1:]) {
-			return nil, nil
-		}
+	if proxy.Bypass(u.Hostname(), rules) {
+		return nil, nil
 	}
 	return &routing.Proxy{URL: address, Username: user, Password: password}, nil
 }

@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { useBatchUpdateUsers } from "@/features/admin/api";
+import { useBatchUpdateUsers } from "@/entities/users";
 import { useI18n } from "@/app/i18n";
 import { userStatusLabel } from "@/lib/permissions";
 

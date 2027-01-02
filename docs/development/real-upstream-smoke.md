@@ -7,13 +7,13 @@ Run `go test -run '^TestSmoke' ./e2e/go_parity` for local checks. A passing loca
 
 ## Forwarding coverage
 
-The Go test uses a loopback gateway listener, a synthetic client key, a private SQLite database. It sends one request per selected case without client retries or HTTP fallback. Use HTTPS for real upstream targets.
+The Go test uses a loopback gateway listener, a synthetic client key and a private SQLite database. It sends one request per selected case without client retries or HTTP fallback. Use HTTPS for real upstream targets.
 
 The default profile covers Chat Completions and Responses JSON and SSE, plus Responses WebSocket. Complete optional Search and Images groups enable additional paid cases. Use the narrowest authorized mode. The [system tests](system-e2e.md) cover local clients separately.
 
 ## Local configuration
 
-The only supported `.env` use in this repository is this test script. If no local file exists, copy the tracked template. Keep it private:
+The smoke script reads `.env.real-upstream`. If the file does not exist, copy the template with private permissions:
 
 ```bash
 umask 077
@@ -37,7 +37,7 @@ Fill these values in `.env.real-upstream`:
 | `REAL_UPSTREAM_IMAGES_BASE_URL` | Optional Images channel base URL. Setting any Images value requires all three Images settings and enables both paid Images tests. |
 | `REAL_UPSTREAM_IMAGES_API_KEY` | Optional dedicated Images credential. |
 | `REAL_UPSTREAM_IMAGES_MODEL` | Optional low-budget model supporting both `/v1/images/generations` and multipart `/v1/images/edits`. |
-| `REAL_UPSTREAM_TIMEOUT_SECONDS` | Optional per-request limit; defaults to 60 and must be at least 3. |
+| `REAL_UPSTREAM_TIMEOUT_SECONDS` | Optional per-request timeout in whole seconds, from 3 to 3600. The default is 60. |
 
 After explicit authorization, run from the repository root:
 
@@ -45,15 +45,13 @@ After explicit authorization, run from the repository root:
 ./scripts/run-real-upstream-smoke.sh --allow-paid
 ```
 
-The default `--all` mode runs the selected profile and adds Search and Images when configured. For an explicitly authorized,
-Search-only diagnostic:
+The default `--all` mode runs the selected profile and adds Search and Images when configured. If authorized for Search only, run:
 
 ```bash
 ./scripts/run-real-upstream-smoke.sh --allow-paid --search-only
 ```
 
-For an explicitly authorized, lower-cost
-diagnostic rerun of only the paid Images edit case:
+If authorized for image editing only, run:
 
 ```bash
 ./scripts/run-real-upstream-smoke.sh --allow-paid --images-edit-only
@@ -73,5 +71,3 @@ REAL_UPSTREAM_ENV_FILE=/secure/path/upstream-smoke.env \
 ## Paid smoke boundaries
 
 Use a dedicated test credential with a spending limit, an allowed model list and a rate limit. Never commit the secrets file, enable shell tracing or share raw provider output. Record the selected mode and any skipped cases. A timeout does not establish that the provider ignored the request. Check usage before authorizing a second attempt.
-
-The [historical suite](https://github.com/oai404iao/ai_gateway/blob/d6a69b2/docs/development/real-upstream-smoke.md) used different local fixtures and test entry points.

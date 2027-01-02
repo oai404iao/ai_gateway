@@ -99,7 +99,12 @@ func (r *Runtime) Reload(ctx context.Context, db *sql.DB, sqlite bool) error {
 	var cleanup func()
 	select {
 	case r.builders() <- struct{}{}:
+		// A re-enabled key can settle after the snapshot read. Accept all
+		// settlements during the build, then prune against the view that won.
+		state := r.State()
+		state.trackUsage(nil)
 		defer func() {
+			state.trackUsage(r.Current())
 			<-r.builder
 			if cleanup != nil {
 				cleanup()

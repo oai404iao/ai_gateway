@@ -17,7 +17,7 @@ import {
   useDeleteRoutingGroup,
   useRoutingGroup,
   useUpdateRoutingGroup,
-} from "@/features/admin/api";
+} from "@/entities/routing";
 import { useI18n } from "@/app/i18n";
 import type { RoutingGroupInput } from "@/api/types";
 import { useReturnPath, withReturnTo } from "@/lib/page-navigation";

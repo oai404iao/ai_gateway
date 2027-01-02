@@ -1,10 +1,4 @@
-import {
-  keepPreviousData,
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, apiPut, apiSend, buildQuery } from "@/api/client";
 import type {
   AdminApiKeyListQuery,
@@ -30,14 +24,7 @@ import type {
   UserPage,
   UserUpdateInput,
 } from "@/api/types";
-import {
-  makeCreate,
-  makeDetail,
-  makeDetailQueryOptions,
-  makeList,
-  makeListQueryOptions,
-  makeUpdate,
-} from "./query-helpers";
+import { makeCreate, makeDetail, makeList, makeUpdate } from "./query-helpers";
 
 const USERS_KEY = ["console", "users"] as const;
 const USER_GROUPS_KEY = ["console", "user-groups"] as const;
@@ -45,24 +32,23 @@ const REGISTRATION_CODES_KEY = ["console", "registration-invitation-codes"] as c
 const POLICIES_KEY = ["console", "api-key-policies"] as const;
 const ADMIN_KEYS_KEY = ["console", "admin-api-keys"] as const;
 
-export const userKeys = {
+const userKeys = {
   users: USERS_KEY,
   usersList: (params: UserListQuery = {}) => [...USERS_KEY, params] as const,
-  userDetail: (id: string) => ["console", "users", id] as const,
+  userDetail: (id: string) => [...USERS_KEY, id] as const,
   userGroups: USER_GROUPS_KEY,
-  userGroupDetail: (id: string) => ["console", "user-groups", id] as const,
+  userGroupDetail: (id: string) => [...USER_GROUPS_KEY, id] as const,
   registrationCodes: REGISTRATION_CODES_KEY,
-  registrationCodeDetail: (id: string) => ["console", "registration-invitation-codes", id] as const,
+  registrationCodeDetail: (id: string) => [...REGISTRATION_CODES_KEY, id] as const,
   policies: POLICIES_KEY,
-  policyDetail: (id: string) => ["console", "api-key-policies", id] as const,
+  policyDetail: (id: string) => [...POLICIES_KEY, id] as const,
   adminApiKeys: ADMIN_KEYS_KEY,
   adminApiKeysList: (params: AdminApiKeyListQuery = {}) => [...ADMIN_KEYS_KEY, params] as const,
-  adminApiKeyDetail: (id: string) => ["console", "admin-api-keys", id] as const,
+  adminApiKeyDetail: (id: string) => [...ADMIN_KEYS_KEY, id] as const,
 } as const;
 
-// ---- Users ----
-export function usersQueryOptions(params: UserListQuery = {}, options?: { enabled?: boolean }) {
-  return queryOptions({
+export function useUsers(params: UserListQuery = {}, options?: { enabled?: boolean }) {
+  return useQuery({
     queryKey: userKeys.usersList(params),
     queryFn: ({ signal }) => apiGet<UserPage>(`/users${buildQuery(params)}`, signal),
     placeholderData: keepPreviousData,
@@ -70,16 +56,7 @@ export function usersQueryOptions(params: UserListQuery = {}, options?: { enable
   });
 }
 
-export const userQueryOptions = makeDetailQueryOptions<
-  ControlPlaneUser,
-  ReturnType<typeof userKeys.userDetail>
->("/users", userKeys.userDetail);
-
-export function useUsers(params: UserListQuery = {}, options?: { enabled?: boolean }) {
-  return useQuery(usersQueryOptions(params, options));
-}
-
-export const useUser = makeDetail(userQueryOptions);
+export const useUser = makeDetail<ControlPlaneUser>("/users", userKeys.userDetail);
 
 export function useInviteUser() {
   const queryClient = useQueryClient();
@@ -151,19 +128,8 @@ export function useDeleteUser(id: string) {
   });
 }
 
-// ---- User Groups ----
-export const userGroupsQueryOptions = makeListQueryOptions<
-  UserGroupView,
-  typeof userKeys.userGroups
->("/user-groups", userKeys.userGroups);
-
-export const userGroupQueryOptions = makeDetailQueryOptions<
-  UserGroupView,
-  ReturnType<typeof userKeys.userGroupDetail>
->("/user-groups", userKeys.userGroupDetail);
-
-export const useUserGroups = makeList(userGroupsQueryOptions);
-export const useUserGroup = makeDetail(userGroupQueryOptions);
+export const useUserGroups = makeList<UserGroupView>("/user-groups", userKeys.userGroups);
+export const useUserGroup = makeDetail<UserGroupView>("/user-groups", userKeys.userGroupDetail);
 export const useCreateUserGroup = makeCreate<UserGroupInput, MutationResponse>(
   "/user-groups",
   userKeys.userGroups,
@@ -207,19 +173,14 @@ export function useDeleteUserGroup(id: string) {
   });
 }
 
-// ---- Registration Invitation Codes ----
-export const registrationInvitationCodesQueryOptions = makeListQueryOptions<
-  RegistrationInvitationCodeView,
-  typeof userKeys.registrationCodes
->("/registration-invitation-codes", userKeys.registrationCodes);
-
-export const registrationInvitationCodeQueryOptions = makeDetailQueryOptions<
-  RegistrationInvitationCodeView,
-  ReturnType<typeof userKeys.registrationCodeDetail>
->("/registration-invitation-codes", userKeys.registrationCodeDetail);
-
-export const useRegistrationInvitationCodes = makeList(registrationInvitationCodesQueryOptions);
-export const useRegistrationInvitationCode = makeDetail(registrationInvitationCodeQueryOptions);
+export const useRegistrationInvitationCodes = makeList<RegistrationInvitationCodeView>(
+  "/registration-invitation-codes",
+  userKeys.registrationCodes,
+);
+export const useRegistrationInvitationCode = makeDetail<RegistrationInvitationCodeView>(
+  "/registration-invitation-codes",
+  userKeys.registrationCodeDetail,
+);
 export const useCreateRegistrationInvitationCode = makeCreate<
   RegistrationInvitationCodeCreateInput,
   RegistrationInvitationCodeCreateResponse
@@ -231,19 +192,11 @@ export const useUpdateRegistrationInvitationCode =
     userKeys.registrationCodeDetail,
   );
 
-// ---- API Key Policies ----
-export const apiKeyPoliciesQueryOptions = makeListQueryOptions<
-  ApiKeyPolicyView,
-  typeof userKeys.policies
->("/api-key-policies", userKeys.policies);
-
-export const apiKeyPolicyQueryOptions = makeDetailQueryOptions<
-  ApiKeyPolicyView,
-  ReturnType<typeof userKeys.policyDetail>
->("/api-key-policies", userKeys.policyDetail);
-
-export const useApiKeyPolicies = makeList(apiKeyPoliciesQueryOptions);
-export const useApiKeyPolicy = makeDetail(apiKeyPolicyQueryOptions);
+export const useApiKeyPolicies = makeList<ApiKeyPolicyView>("/api-key-policies", userKeys.policies);
+export const useApiKeyPolicy = makeDetail<ApiKeyPolicyView>(
+  "/api-key-policies",
+  userKeys.policyDetail,
+);
 export const useCreateApiKeyPolicy = makeCreate<ApiKeyPolicyInput, MutationResponse>(
   "/api-key-policies",
   userKeys.policies,
@@ -254,12 +207,11 @@ export const useUpdateApiKeyPolicy = makeUpdate<ApiKeyPolicyInput>(
   userKeys.policyDetail,
 );
 
-// ---- Admin API Keys ----
-export function adminApiKeysQueryOptions(
+export function useAdminApiKeys(
   params: AdminApiKeyListQuery = {},
   options?: { enabled?: boolean },
 ) {
-  return queryOptions({
+  return useQuery({
     queryKey: userKeys.adminApiKeysList(params),
     queryFn: ({ signal }) => apiGet<AdminApiKeyPage>(`/api-keys${buildQuery(params)}`, signal),
     placeholderData: keepPreviousData,
@@ -267,16 +219,4 @@ export function adminApiKeysQueryOptions(
   });
 }
 
-export const adminApiKeyQueryOptions = makeDetailQueryOptions<
-  AdminApiKeyView,
-  ReturnType<typeof userKeys.adminApiKeyDetail>
->("/api-keys", userKeys.adminApiKeyDetail);
-
-export function useAdminApiKeys(
-  params: AdminApiKeyListQuery = {},
-  options?: { enabled?: boolean },
-) {
-  return useQuery(adminApiKeysQueryOptions(params, options));
-}
-
-export const useAdminApiKey = makeDetail(adminApiKeyQueryOptions);
+export const useAdminApiKey = makeDetail<AdminApiKeyView>("/api-keys", userKeys.adminApiKeyDetail);

@@ -32,12 +32,8 @@ type ErrorClassifier interface {
 	ClassifyError(int, string, http.Header) string
 }
 
-func ClassifyError(p Provider, status int, code string, headers ...http.Header) string {
+func ClassifyError(p Provider, status int, code string, h http.Header) string {
 	if classifier, ok := p.(ErrorClassifier); ok {
-		var h http.Header
-		if len(headers) > 0 {
-			h = headers[0]
-		}
 		if kind := classifier.ClassifyError(status, code, h); kind != "" {
 			return kind
 		}

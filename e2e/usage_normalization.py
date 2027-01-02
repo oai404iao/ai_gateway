@@ -5,7 +5,7 @@ from decimal import Decimal
 import json
 from urllib.request import Request
 
-from run import HTTP, check, request, wait_until
+import run
 from mock.usage_normalization import UsageUpstream, fixture_payload
 
 MAX_WIRE = 65536
@@ -19,47 +19,41 @@ def usage_request(data, key, stream):
     req = Request(data["public"] + "/v1/responses", method="POST",
                   headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                   data=json.dumps({"model": "usage-client", "input": "synthetic", "stream": stream}).encode())
-    with HTTP.open(req, timeout=15) as response:
+    with run.HTTP.open(req, timeout=15) as response:
         payload = response.read(MAX_WIRE + 1)
-        check(len(payload) <= MAX_WIRE, "usage wire evidence limit exceeded")
+        run.check(len(payload) <= MAX_WIRE, "usage wire evidence limit exceeded")
         return response.status, payload
 
 
 def verify_usage_passthrough(status, payload, expected):
-    check(status == 200 and payload == expected, "usage normalization changed upstream wire response")
+    run.check(status == 200 and payload == expected, "usage normalization changed upstream wire response")
 
 
 def verify_usage_settlement(data, key_id, baseline, capability_id):
-    logs = []
-    def ready():
-        nonlocal logs
-        logs = request(data["console"], f"/console/v1/request-logs?api_key_id={key_id}",
-                       token=data["token"])[0]["items"]
-        return len(logs) == 2 and all(log["billed_at"] for log in logs)
-    wait_until(ready)
-    check(Counter(log["request_protocol"] for log in logs) == {"non_stream": 1, "sse": 1},
-          "usage normalization protocol count mismatch")
+    logs = run.settled_request_logs(data, key_id, 2)
+    run.check(Counter(log["request_protocol"] for log in logs) == {"non_stream": 1, "sse": 1},
+              "usage normalization protocol count mismatch")
     for log in logs:
-        check(log["outcome"] == "succeeded" and log["response_status_code"] == 200
-              and log["error_code"] is None, "usage normalization request failed")
-        check(log["client_model"] == "usage-client" and log["upstream_model"] == "usage-wire"
-              and log["channel_id"] == capability_id and log["api_operation"] == "responses",
-              "usage normalization route log mismatch")
-        check(all(log[field] == value for field, value in CANONICAL.items()),
-              "provider/interface canonical usage mismatch")
-        check(Decimal(log["cost_amount"]) == Decimal("0.000006"), "usage normalization cost mismatch")
+        run.check(log["outcome"] == "succeeded" and log["response_status_code"] == 200
+                  and log["error_code"] is None, "usage normalization request failed")
+        run.check(log["client_model"] == "usage-client" and log["upstream_model"] == "usage-wire"
+                  and log["channel_id"] == capability_id and log["api_operation"] == "responses",
+                  "usage normalization route log mismatch")
+        run.check(all(log[field] == value for field, value in CANONICAL.items()),
+                  "provider/interface canonical usage mismatch")
+        run.check(Decimal(log["cost_amount"]) == Decimal("0.000006"), "usage normalization cost mismatch")
     cost = Decimal("0.000012")
-    me = request(data["console"], "/console/v1/me", token=data["token"])[0]
-    key = request(data["console"], f"/console/v1/api-keys/{key_id}", token=data["token"])[0]
-    check(Decimal(me["balance_amount"]) == baseline - cost, "usage normalization balance mismatch")
-    check(Decimal(key["quota_used_amount"]) == cost, "usage normalization quota mismatch")
+    me = run.request(data["console"], "/console/v1/me", token=data["token"])[0]
+    key = run.request(data["console"], f"/console/v1/api-keys/{key_id}", token=data["token"])[0]
+    run.check(Decimal(me["balance_amount"]) == baseline - cost, "usage normalization balance mismatch")
+    run.check(Decimal(key["quota_used_amount"]) == cost, "usage normalization quota mismatch")
     return {"logs": len(logs), "cost": str(cost), "canonical_usage": CANONICAL,
             "upstream_bytes_unchanged": True}
 
 
 def exercise_usage_normalization(resources, data):
-    def api(path, method="GET", body=None, etag=None):
-        return request(data["console"], "/console/v1" + path, method, body, data["token"], etag)
+    def api(path, method="GET", body=None):
+        return run.request(data["console"], "/console/v1" + path, method, body, data["token"])
 
     baseline = Decimal(api("/me")[0]["balance_amount"])
     with UsageUpstream() as upstream:
@@ -95,6 +89,6 @@ def exercise_usage_normalization(resources, data):
             expected = fixture_payload("openai", stream)
             verify_usage_passthrough(*usage_request(data, key["secret"], stream), expected)
             scenarios.append({"id": f"usage-openai-{'sse' if stream else 'json'}", "status": "passed"})
-        check(len(upstream.evidence) == 2 and not upstream.errors, "usage fixture dispatch mismatch")
+        run.check(len(upstream.evidence) == 2 and not upstream.errors, "usage fixture dispatch mismatch")
         settlement = verify_usage_settlement(data, key["id"], baseline, capability["id"])
         return scenarios, settlement

@@ -1,5 +1,5 @@
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
-import { useRoutingGroups } from "@/features/admin/api";
+import { useRoutingGroups } from "@/entities/routing";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
 import { GroupDetailPage } from "./group-detail-page";

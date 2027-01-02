@@ -34,7 +34,7 @@ import type { Column } from "@/components/shared/resource-table";
 import { ResourceDirectory } from "@/features/admin/components/resource-directory";
 import { SecretOnceDialog } from "@/components/shared/secret-once-dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
-import { useApiKeyPolicies, useInviteUser, useUserGroups, useUsers } from "@/features/admin/api";
+import { useApiKeyPolicies, useInviteUser, useUserGroups, useUsers } from "@/entities/users";
 import { UserBatchEditDialog } from "@/features/admin/users/user-batch-edit-dialog";
 import { UserDetailPage } from "@/features/admin/users/user-detail-page";
 import { formatUsd } from "@/lib/formatters";

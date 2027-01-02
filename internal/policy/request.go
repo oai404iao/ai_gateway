@@ -44,8 +44,7 @@ func init() {
 func Header(h http.Header) http.Header {
 	out := make(http.Header)
 	for k, values := range h {
-		n := strings.ToLower(k)
-		if ClientHeaderAllowed(n) {
+		if ClientHeaderAllowed(k) {
 			for _, v := range values {
 				out.Add(k, v)
 			}
@@ -111,7 +110,7 @@ func ParseInbound(op string, b []byte, h http.Header, client *clientinfo.Info) (
 		if d.Decode(&v) != nil {
 			return r, ErrBody
 		}
-		if !Allowed(op, name) {
+		if !slices.Contains(rules.Allow, name) {
 			changed = true
 			if slices.Contains(rules.Reject, name) {
 				return r, ErrBody

@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { useCreateProxy, useDeleteProxy, useProxy, useUpdateProxy } from "@/features/admin/api";
+import { useCreateProxy, useDeleteProxy, useProxy, useUpdateProxy } from "@/entities/network";
 import type { ImportedProxyDraft } from "./import";
 
 const NO_MATCH = "__unmatched__";

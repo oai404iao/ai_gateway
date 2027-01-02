@@ -68,21 +68,21 @@ func TestReplayAndAlias(t *testing.T) {
 					t.Fatalf("named spool left: %v %v", entries, err)
 				}
 			}
-			raw, typ, err := m.Open("client")
+			raw, typ, err := m.OpenForChannel("client", false)
 			if err != nil || typ != ct {
 				t.Fatal(typ, err)
 			}
-			alias, typ, err := m.Open("upstream")
+			alias, typ, err := m.OpenForChannel("upstream", false)
 			if err != nil || typ != ct {
 				t.Fatal(typ, err)
 			}
-			if _, _, err = m.Open("evil\r\n--edit-test"); !errors.Is(err, ErrInvalid) {
+			if _, _, err = m.OpenForChannel("evil\r\n--edit-test", false); !errors.Is(err, ErrInvalid) {
 				t.Fatal(err)
 			}
 			if err = m.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err = m.Open("again"); !errors.Is(err, os.ErrClosed) {
+			if _, _, err = m.OpenForChannel("again", false); !errors.Is(err, os.ErrClosed) {
 				t.Fatal(err)
 			}
 			if got := read(t, raw); got != data {
@@ -126,7 +126,7 @@ func TestPolicy(t *testing.T) {
 	}
 	defer m.Close()
 	for _, alias := range []string{"x", "y", "x"} {
-		src, _, err := m.Open(alias)
+		src, _, err := m.OpenForChannel(alias, false)
 		if err != nil {
 			t.Fatal(err)
 		}

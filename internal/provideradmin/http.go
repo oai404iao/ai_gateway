@@ -29,10 +29,6 @@ type handler struct {
 
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, reload func(context.Context) error) {
 	h := &handler{db: db, sqlite: sqlite, auth: svc, reload: reload}
-	h.register(m)
-}
-
-func (h *handler) register(m *http.ServeMux) {
 	m.HandleFunc("GET "+root+"/{provider}/settings", h.serve)
 	m.HandleFunc("PUT "+root+"/{provider}/settings", h.serve)
 	m.HandleFunc("POST "+root+"/reauth", h.serve)

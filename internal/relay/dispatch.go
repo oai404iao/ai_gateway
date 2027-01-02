@@ -53,9 +53,7 @@ func (s *Service) httpAttempt(w http.ResponseWriter, r *http.Request, retry *ret
 	case stage == transport.NotSent && errors.Is(err, transport.ErrConnection):
 		q.pathFailed = true
 		c.ConnectionFailed(retry.cfg)
-	case err != nil && stage == transport.Uncertain && errors.Is(err, transport.ErrUpstreamResponse):
-		c.ExecutionFailed(retry.cfg)
-	case err != nil && stage == transport.Responded:
+	case stage == transport.Uncertain && errors.Is(err, transport.ErrUpstreamResponse), err != nil && stage == transport.Responded:
 		c.ExecutionFailed(retry.cfg)
 	case err == nil && res.StatusCode >= 400:
 		timer := time.AfterFunc(c.Idle, cancel)
@@ -132,7 +130,7 @@ func (s *Service) prepareUpstream(ctx context.Context, q *attempt) (*http.Reques
 		}
 	}
 	in := provider.Input{
-		ID: q.ev.ID, Base: c.Base, Path: upstreamPath, Query: q.in.query, Operation: q.targetOperation(),
+		ID: q.ev.ID, Base: c.Base, Path: upstreamPath, Query: q.in.query, Operation: q.ev.TargetOperation,
 		Credential:  provider.Credential{ID: c.Credential, Kind: c.Auth, Token: c.Secret, Header: c.Header, Data: c.Data},
 		Compression: c.Compression, Headers: h, Settings: c.Settings,
 		Client: q.in.client.Client, Stream: q.in.Stream, Body: q.in.Body,

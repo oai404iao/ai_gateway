@@ -30,9 +30,6 @@ const (
 func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, runtime *routing.Runtime) {
 	for _, resource := range []string{groups, accesses, channels, capabilities, profiles, rules, credentials, proxies, templates, summary, workspace} {
 		handler := func(w http.ResponseWriter, r *http.Request) {
-			reject := func(status int, message string) {
-				consolehttp.Error(w, status, message)
-			}
 			if _, ok := auth.RequireAdmin(w, r, svc.Authenticate); !ok {
 				return
 			}
@@ -41,18 +38,18 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, svc *auth.Service, runt
 			if id != "" {
 				u, err := uuid.Parse(id)
 				if err != nil {
-					reject(422, "request rejected")
+					consolehttp.Error(w, 422, "request rejected")
 					return
 				}
 				id = u.String()
 			}
 			body, tag, err := read(r.Context(), db, sqlite, runtime, resource, id)
 			if errors.Is(err, sql.ErrNoRows) {
-				reject(404, "not found")
+				consolehttp.Error(w, 404, "not found")
 				return
 			}
 			if err != nil {
-				reject(500, "Console operation failed")
+				consolehttp.Error(w, 500, "Console operation failed")
 				return
 			}
 			if tag != "" {

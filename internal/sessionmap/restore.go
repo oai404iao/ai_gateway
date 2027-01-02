@@ -79,7 +79,6 @@ func (m *Mapping) RestoreResponseJSON(ctx context.Context, payload []byte) []byt
 			for _, gid := range missing {
 				if cid, ok := found[gid]; ok && cid != "" {
 					m.reverseTurn[gid] = cid
-					m.hasTurnCount++
 				} else {
 					m.reverseMiss[gid] = true
 				}

@@ -33,9 +33,6 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) 
 			require = auth.RequireAdmin
 		}
 		m.HandleFunc("GET /console/v1/"+path, func(w http.ResponseWriter, r *http.Request) {
-			reject := func(status int, msg string) {
-				consolehttp.Error(w, status, msg)
-			}
 			p, admitted := require(w, r, authSvc.Authenticate)
 			if !admitted {
 				return
@@ -44,7 +41,7 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) 
 			if id := r.PathValue("id"); id != "" {
 				u, err := uuid.Parse(id)
 				if err != nil {
-					reject(422, "invalid id")
+					consolehttp.Error(w, 422, "invalid id")
 					return
 				}
 				r.SetPathValue("id", u.String())
@@ -53,16 +50,13 @@ func Register(m *http.ServeMux, db *sql.DB, sqlite bool, authSvc *auth.Service) 
 			switch err {
 			case nil:
 			case sql.ErrNoRows:
-				reject(404, "not found")
+				consolehttp.Error(w, 404, "not found")
 				return
-			case badQuery:
-				reject(422, err.Error())
-				return
-			case invalid:
-				reject(422, err.Error())
+			case badQuery, invalid:
+				consolehttp.Error(w, 422, err.Error())
 				return
 			default:
-				reject(500, "Console operation failed")
+				consolehttp.Error(w, 500, "Console operation failed")
 				return
 			}
 			if item, ok := result.(object); ok {

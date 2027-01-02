@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 
-export type RouteChunkLoader = () => Promise<{ default: ComponentType }>;
+type RouteChunkLoader = () => Promise<{ default: ComponentType }>;
 
 export const loadGatewayOverviewPage: RouteChunkLoader = () =>
   import("@/features/statistics/gateway-overview-page").then((m) => ({

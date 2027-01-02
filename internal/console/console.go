@@ -122,12 +122,12 @@ func (ui *Console) Handler(db *sql.DB, sqlite bool, reload func(context.Context)
 				return
 			}
 
-			if r.URL.Query().Has("rule_name") && r.URL.Query().Get("rule_name") == "" {
+			q := r.URL.Query()
+			if q.Has("rule_name") && q.Get("rule_name") == "" {
 				http.Error(w, "invalid rule name", 422)
 				return
 			}
-			w.Header().Set("Content-Type", "application/json")
-			consolehttp.Write(w, 200, service.Affinity(method == "DELETE", r.URL.Query().Get("rule_name")))
+			consolehttp.Write(w, 200, service.Affinity(method == "DELETE", q.Get("rule_name")))
 		})
 	}
 	credentials.Register(m, db, sqlite, svc)

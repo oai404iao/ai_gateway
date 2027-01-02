@@ -11,8 +11,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"sync/atomic"
-	"time"
 	"unicode/utf8"
 
 	"github.com/dop251/goja/ast"
@@ -44,25 +42,6 @@ type Program struct {
 	source       string
 	schema       schema
 	replace      *dictionary
-	metrics      map[string]*Metrics
-}
-
-type Metrics struct{ Calls, Errors, Timeouts, Fallbacks, Nanoseconds atomic.Uint64 }
-
-func (p *Program) Metrics(hook string) *Metrics { return p.metrics[hook] }
-func (p *Program) record(stage string, d time.Duration, err error) {
-	m := p.metrics[stage]
-	m.Calls.Add(1)
-	m.Nanoseconds.Add(uint64(d))
-	if err != nil {
-		m.Errors.Add(1)
-		if errors.Is(err, context.DeadlineExceeded) {
-			m.Timeouts.Add(1)
-		}
-		if stage == "text" || stage == "replace" {
-			m.Fallbacks.Add(1)
-		}
-	}
 }
 
 func Has(bindings []Binding, hook string) bool {
@@ -121,10 +100,7 @@ func Compile(ctx context.Context, sdkVersion int, source string) (p *Program, er
 	if err = json.Unmarshal([]byte(data), &spec); err != nil {
 		return nil, err
 	}
-	p = &Program{Hooks: hooks, source: source, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(source))), ConfigSchema: spec.ConfigSchema, metrics: map[string]*Metrics{}}
-	for _, hook := range hooks {
-		p.metrics[hook] = &Metrics{}
-	}
+	p = &Program{Hooks: hooks, source: source, Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(source))), ConfigSchema: spec.ConfigSchema}
 	if err = jsonv2.Unmarshal(spec.ConfigSchema, &p.schema, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("configSchema: %w", err)
 	}

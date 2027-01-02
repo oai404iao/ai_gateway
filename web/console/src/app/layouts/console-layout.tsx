@@ -1,6 +1,6 @@
 import { useProviders } from "@/features/admin/providers/api";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 import {
   ChevronDown,
   Ellipsis,
@@ -14,7 +14,6 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,14 +32,13 @@ import { ErrorBoundary } from "@/components/shared/error-boundary";
 import { GatewayMark } from "@/components/shared/gateway-mark";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { RouteFallback } from "@/components/shared/route-fallback";
-import { logout } from "@/api/session";
 import { useI18n } from "@/app/i18n";
 import { useTheme } from "@/app/theme";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { accountInitials } from "@/lib/account-initials";
 import { roleLabel } from "@/lib/permissions";
 import { useIntentPrefetch } from "@/lib/route-prefetch";
-import { useSession } from "@/lib/use-session";
+import { useSession, useSignOut } from "@/lib/use-session";
 import {
   accountPages,
   globalLogs,
@@ -121,15 +119,9 @@ function ThemeToggle() {
 
 function UserMenu({ showAdminLink }: { showAdminLink: boolean }) {
   const { user } = useSession();
-  const navigate = useNavigate();
+  const { signOut, signingOut } = useSignOut();
   const { t } = useI18n();
   const initials = accountInitials(user?.display_name ?? user?.email ?? "");
-
-  const onLogout = async () => {
-    await logout();
-    toast.success(t("Signed out"));
-    navigate("/login", { replace: true });
-  };
 
   return (
     <DropdownMenu modal={false}>
@@ -176,7 +168,7 @@ function UserMenu({ showAdminLink }: { showAdminLink: boolean }) {
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={onLogout}>
+          <DropdownMenuItem onClick={signOut} disabled={signingOut}>
             <LogOut data-icon="inline-start" /> {t("Sign out")}
           </DropdownMenuItem>
         </DropdownMenuGroup>

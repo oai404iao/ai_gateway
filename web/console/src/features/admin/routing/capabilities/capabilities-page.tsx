@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
-import { useChannelCapabilities, useLogicalChannels } from "@/features/admin/api";
+import { useChannelCapabilities, useLogicalChannels } from "@/entities/routing";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
 import { apiOperationLabel } from "@/lib/permissions";

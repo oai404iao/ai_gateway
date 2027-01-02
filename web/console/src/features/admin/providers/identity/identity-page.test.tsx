@@ -1,24 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { ADMIN_LOGIN_RESPONSE, PROVIDER_SETTINGS } from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
 import type { ProviderSettingsInput } from "@/api/types";
 
 function renderPage(path = "/admin/providers/codex") {
   seedAuthenticatedSession();
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp(path);
 }
 
 async function confirm(user: ReturnType<typeof userEvent.setup>, label: string) {

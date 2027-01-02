@@ -11,13 +11,11 @@ import (
 type phase uint8
 
 const (
-	admitted phase = iota
-	preparing
+	preparing phase = iota
 	dispatching
 	relaying
 	draining
 	finalizing
-	finished
 )
 
 func (q *attempt) upstreamOutcome() string {

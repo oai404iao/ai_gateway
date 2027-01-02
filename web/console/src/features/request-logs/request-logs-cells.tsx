@@ -225,7 +225,7 @@ export function TokenUsage({ log }: { log: RequestLogView }) {
   );
 }
 
-export function reasoningEffortLabel(value: string): string {
+function reasoningEffortLabel(value: string): string {
   if (value === "xhigh") return "XHigh";
   return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 }

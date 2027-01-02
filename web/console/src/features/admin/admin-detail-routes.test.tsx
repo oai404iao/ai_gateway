@@ -1,22 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { screen } from "@testing-library/react";
+import { renderConsoleApp } from "@/test/render";
 import { seedAuthenticatedSession } from "@/test/msw";
 import { API_KEY_POLICY, PROXY } from "@/test/fixtures";
 import { STORAGE_KEY, setCurrentLocale } from "@/app/i18n";
-
-function renderAppAt(path: string) {
-  window.history.replaceState({}, "", path);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
-}
 
 afterEach(() => {
   window.localStorage.removeItem(STORAGE_KEY);
@@ -38,14 +25,14 @@ const editRoutes = [
 describe("Admin detail routes", () => {
   it.each(createRoutes)("opens create mode at %s", async (path, buttonName) => {
     seedAuthenticatedSession();
-    renderAppAt(path);
+    renderConsoleApp(path);
 
     expect(await screen.findByRole("button", { name: buttonName })).toBeInTheDocument();
   });
 
   it.each(editRoutes)("opens edit mode at %s", async (path, buttonName) => {
     seedAuthenticatedSession();
-    renderAppAt(path);
+    renderConsoleApp(path);
 
     expect(await screen.findByRole("button", { name: buttonName })).toBeInTheDocument();
   });
@@ -53,7 +40,7 @@ describe("Admin detail routes", () => {
   it("localizes logical channel editing", async () => {
     window.localStorage.setItem(STORAGE_KEY, "zh-CN");
     seedAuthenticatedSession();
-    renderAppAt("/admin/routing/logical-channels/new");
+    renderConsoleApp("/admin/routing/logical-channels/new");
 
     expect(await screen.findByRole("button", { name: "保存渠道" })).toBeInTheDocument();
   });

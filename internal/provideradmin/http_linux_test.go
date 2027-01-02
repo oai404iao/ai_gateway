@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,17 +31,16 @@ func TestProviderSettingsPostgres(t *testing.T) {
 	exercise(t, testutil.Postgres(t), false)
 }
 func exercise(t *testing.T, db *sql.DB, sqlite bool) {
-	var err error
 	must(t, auth.BootstrapAdmin(t.Context(), db, sqlite, "owner@example.test", "Owner", "temporary test password"))
-	_, err = db.Exec(`INSERT INTO users(id,email,display_name,password_hash) SELECT '` + rowID + `','user@example.test','Member',password_hash FROM users WHERE role='admin'`)
+	_, err := db.Exec(`INSERT INTO users(id,email,display_name,password_hash) SELECT '` + rowID + `','user@example.test','Member',password_hash FROM users WHERE role='admin'`)
 	must(t, err)
 	cfg := testutil.AuthConfig(t)
 	svc := testutil.Auth(t, db, sqlite, cfg)
 	mux := http.NewServeMux()
 	svc.Register(mux)
 	reloads := 0
-	h := handler{db: db, sqlite: sqlite, auth: svc, reload: func(context.Context) error { reloads++; return nil }}
-	h.register(mux)
+	var reloadErr error
+	Register(mux, db, sqlite, svc, func(context.Context) error { reloads++; return reloadErr })
 	login := func(user string) string {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/console/v1/auth/login", strings.NewReader(`{"email":"`+user+`@example.test","password":"temporary test password"}`))
@@ -116,7 +115,7 @@ func exercise(t *testing.T, db *sql.DB, sqlite bool) {
 	if strings.Contains(after, "sensitive-workspace") || strings.Contains(after, token) {
 		t.Fatal("unsafe audit")
 	}
-	h.reload = func(context.Context) error { return fmt.Errorf("reload failed") }
+	reloadErr = errors.New("reload failed")
 	call("PUT", route, admin, reauth(), updated.Header().Get("ETag"), string(payload), 503)
 	if w := call("GET", route, admin, "", "", "", 200); !strings.Contains(w.Body.String(), `"reload_failed":true`) {
 		t.Fatal("misleading runtime status")

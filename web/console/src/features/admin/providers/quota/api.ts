@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost } from "@/api/client";
 import type { CredentialQuota, QuotaResetResponse, QuotaWindowHistory } from "@/api/types";
-import { routingKeys, topologySummaryQueryOptions } from "@/entities/routing";
+import { routingKeys } from "@/entities/routing";
 
 const quotaKey = (id: string) => [...routingKeys.credentialDetail(id), "quota"] as const;
 const quotaPath = (id: string) => `/routing/upstream-credentials/${id}/quota`;
@@ -32,7 +32,7 @@ function useInvalidateQuota() {
     Promise.all([
       client.invalidateQueries({ queryKey: routingKeys.credentials }),
       client.invalidateQueries({ queryKey: routingKeys.logicalChannels, exact: true }),
-      client.invalidateQueries({ queryKey: topologySummaryQueryOptions().queryKey }),
+      client.invalidateQueries({ queryKey: routingKeys.topologySummary }),
       client.invalidateQueries({ queryKey: ["console", "me", "quotas"] }),
     ]);
 }

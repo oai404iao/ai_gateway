@@ -1,12 +1,10 @@
 import { parseOAuthImportDocuments } from "./import";
 import { PROVIDERS, SUBSCRIPTION } from "@/test/fixtures";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import type {
   RoutingGroupView,
   OAuthCredentialExportBundle,
@@ -56,14 +54,7 @@ const CREDENTIAL: OAuthCredentialView = {
 };
 
 function renderPage(provider = "codex") {
-  window.history.replaceState({}, "", `/admin/routing/upstream-credentials?provider=${provider}`);
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp(`/admin/routing/upstream-credentials?provider=${provider}`);
 }
 
 function baseHandlers(credentials: OAuthCredentialView[]) {

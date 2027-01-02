@@ -58,8 +58,7 @@ class UsageNormalizationTests(unittest.TestCase):
                 "response_status_code": 200, "error_code": None, "client_model": "usage-client",
                 "upstream_model": "usage-wire", "channel_id": "capability",
                 "api_operation": "responses", "cost_amount": "0.000006"}
-        logs = [{**base, "request_protocol": "sse" if index < 1 else "non_stream"}
-                for index in range(2)]
+        logs = [{**base, "id": protocol, "request_protocol": protocol} for protocol in ("sse", "non_stream")]
         data = {"console": "http://localhost", "token": "synthetic"}
         for fault in (None, "uncached_total", "missing_cache", "unknown", "write", "reasoning",
                       "cost", "balance", "quota"):
@@ -82,7 +81,7 @@ class UsageNormalizationTests(unittest.TestCase):
                 if path.endswith("/me"):
                     return {"balance_amount": "100" if fault == "balance" else "99.999988"}, {}
                 return {"quota_used_amount": "0" if fault == "quota" else "0.000012"}, {}
-            with patch("usage_normalization.request", side_effect=api):
+            with patch("run.request", side_effect=api):
                 if fault:
                     with self.assertRaises(RuntimeError):
                         verify_usage_settlement(data, "key", Decimal("100"), "capability")

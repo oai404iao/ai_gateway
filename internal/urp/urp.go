@@ -2,7 +2,6 @@
 package urp
 
 const (
-	Version   = "urp-v1"
 	chat      = "chat_completion"
 	responses = "responses"
 	messages  = "anthropic_messages"

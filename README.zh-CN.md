@@ -9,15 +9,9 @@
 
 > 状态：当前。
 
-`ai-gateway` 为多个上游模型服务提供统一的 OpenAI 兼容 Base URL。由你自主托管网关、签发 API Key、定义对外暴露的模型名，并在内置 Web Console 中完成路由编排、权限授权、单价计费与订阅额度追踪——全部打包在单个 Go 二进制文件中。
+在内置 Console 中签发 API Key、定义客户端模型名，按操作选择上游渠道。多轮会话可绑定同一渠道。你可以按模型和服务档位定价、跟踪订阅额度、查看请求日志。日志可能缺失，扣费以结算回执为准。
 
-## 核心特性
-
-- **统一数据面** — 通过单一 OpenAI 兼容入口调用 Chat Completions、Responses（HTTP/SSE 与 WebSocket）、图片生成/编辑及 Codex 独立网页搜索。
-- **按操作路由与会话亲和** — 每种操作支持独立路由规则、跨轮次会话绑定，以及自动客户端与会话识别。
-- **内置上游提供方** — 原生 Go 支持 OpenAI 兼容上游（`general`）与 Codex 账号（`codex`），并可选配独立的 Rust 传输服务。
-- **计费、额度与内置 Console** — 支持按模型与服务档位计费、订阅窗口消费与额度追踪、完整请求日志，以及单文件内嵌的 React 管理后台。
-- **灵活存储** — 生产环境默认使用 PostgreSQL，Linux 单机也支持零依赖的 [SQLite](docs/user/sqlite.md)。
+网关和 Console 打包为一个 Go 二进制文件。默认使用 PostgreSQL，Linux 单机也支持 [SQLite](docs/user/sqlite.md)。
 
 ## 支持的操作
 
@@ -25,37 +19,38 @@
 | --- | --- | --- |
 | Chat Completions | `/v1/chat/completions` | HTTP（非流式 / SSE 流式） |
 | Responses | `/v1/responses` | HTTP（非流式 / SSE 流式）· WebSocket |
+| Anthropic Messages | `/v1/messages` | HTTP JSON 或 SSE |
+| Gemini | `/v1beta/models/{model}:generateContent` 或 `/v1beta/models/{model}:streamGenerateContent?alt=sse` | HTTP JSON 或 SSE |
 | 图片生成 | `/v1/images/generations` | HTTP JSON |
 | 图片编辑 | `/v1/images/edits` | HTTP multipart |
 | 独立网页搜索 | `/v1/alpha/search` | HTTP JSON（Codex 扩展） |
 
-详见[调用公共 API](docs/user/data-plane.md) 与[协议兼容范围](docs/reference/openai-compatibility.md)。
+详见[调用公共 API](docs/user/data-plane.md)、[跨协议路由](docs/user/cross-protocol-and-scripts.md)和 [OpenAI 兼容范围](docs/reference/openai-compatibility.md)。
 
 ## 快速开始
 
-### 1. 预编译 Linux 二进制（最快）
+### 预编译 Linux 二进制
 
-从 [Releases](https://github.com/oai404iao/ai_gateway/releases) 下载最新归档包与 `SHA256SUMS`，校验并解压：
+从[同一发行版](https://github.com/oai404iao/ai_gateway/releases)下载 Linux 归档包和 `SHA256SUMS` 到空目录，在该目录执行：
 
 ```bash
-sha256sum -c SHA256SUMS
-tar -xzf ai-gateway-*.tar.gz
+sha256sum -c SHA256SUMS && tar -xzf ai-gateway-v*-linux-*.tar.gz
+cd ai-gateway-v*-linux-*/
 ./ai-gateway --version
 ```
 
-二进制文件已内嵌 Console（独立端口监听，生产环境请置于 HTTPS 反向代理之后）。按[本地快速开始](docs/user/quickstart.md)初始化 PostgreSQL（或[使用 SQLite](docs/user/sqlite.md)）、配置首个上游渠道并发出第一条请求。
+按[快速开始](docs/user/quickstart.md)初始化 PostgreSQL、配置首个上游渠道并发出第一条请求。使用文件数据库请看 [SQLite 指南](docs/user/sqlite.md)。Console 独立监听，生产环境请通过 HTTPS 反向代理访问。
 
-### 2. 服务器部署（Docker Compose）
+### Docker Compose
 
-直接使用 `v0.16.0+` Go 网关正式发行镜像，或参考[生产部署指南](docs/user/production-deployment.md)通过 Docker Compose 从源码构建本地镜像。
+按[生产部署指南](docs/user/production-deployment.md)拉取发行镜像或从源码构建本地镜像。新部署请使用空库。已有数据库请先[核对迁移兼容性并备份](docs/user/upgrades.md)。
 
-> **说明**：新部署请使用空库。Go 网关仅对当前 Go 基线的数据库执行增量升级，遇到不兼容库会直接拒绝启动而不改写迁移历史（详见[升级与恢复](docs/user/upgrades.md)）。早期的 `v0.15.3` 标签对应旧 Rust 网关。
+### 从源码构建
 
-### 3. 从源码构建
-
-`make build` 仅需 Go 与 pnpm（不需要 Rust 工具链）：
+安装 [Go、Node.js 和 pnpm](docs/development/getting-started.md) 后执行：
 
 ```bash
+pnpm --dir web/console install --frozen-lockfile
 make build
 ./bin/ai-gateway --version
 ```

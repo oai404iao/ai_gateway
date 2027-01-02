@@ -23,7 +23,7 @@ import {
   useCreateUpstreamAccess,
   useUpdateUpstreamAccess,
   useUpstreamAccess,
-} from "@/features/admin/api";
+} from "@/entities/routing";
 import { useI18n } from "@/app/i18n";
 import { useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";

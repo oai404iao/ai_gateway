@@ -29,7 +29,7 @@ func preparedEdit(t *testing.T, ctx context.Context, base string) (*http.Request
 		t.Fatal(err)
 	}
 	defer m.Close()
-	src, typ, err := m.Open("m")
+	src, typ, err := m.OpenForChannel("m", false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,7 +39,7 @@ func (p Plan) meta() quickjs.Meta {
 }
 
 func (p Plan) apply(ctx context.Context, stage string, body []byte) ([]byte, error) {
-	if len(p.Scripts) == 0 || !quickjs.Has(p.Scripts, stage) {
+	if !quickjs.Has(p.Scripts, stage) {
 		return body, nil
 	}
 	fn := quickjs.Request

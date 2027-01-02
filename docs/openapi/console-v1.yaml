@@ -22,7 +22,7 @@ info:
       Console masks them by default. Per-user invitation tokens, temporary
       passwords, and reusable registration invitation code plaintext are
       returned only at issuance and are never retrievable again.
-    - JSON error bodies use `{"error":"<code>"}`. Query decoding failures return plain text.
+    - JSON error bodies use `{"error":"<code>"}`.
     - Model rules own their routing tiers. Lower numeric priority wins;
       selection strategy and weights apply only among eligible candidates in
       the same tier.
@@ -32,7 +32,6 @@ info:
       model rule with no model-capable or active channel is valid and is
       reported as disconnected or temporarily unavailable instead of blocking
       the mutation.
-    - `limit` query parameters are clamped to `1..=100` (default `50`).
 
 servers:
   - url: /console/v1
@@ -302,7 +301,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ApiKeyPage" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/Unprocessable" }
     post:
@@ -472,10 +470,9 @@ paths:
       operationId: listOwnRequestLogs
       description: |
         Logs may be incomplete if storage fails. Settlement records determine charges.
-        Returns only request logs owned by the authenticated user. Channel and
-        channel group fields are omitted and user_name is null for every
-        self-service caller, including administrators. The owner comes from the
-        authenticated session. A `user_id` query parameter returns `400`.
+        Returns only the authenticated user's logs, even for administrators.
+        Channel and channel group fields are omitted and `user_name` is null.
+        Passing `user_id` returns `422` with `{"error":"invalid query"}`.
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/Limit"
@@ -494,7 +491,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RequestLogPage" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
@@ -596,7 +592,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UserPage" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -1246,7 +1241,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminApiKeyPage" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
@@ -2346,9 +2340,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/PathId"
-        - name: limit
-          in: query
-          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+        - $ref: "#/components/parameters/QuotaHistoryLimit"
       responses:
         "200":
           description: Quota window period history.
@@ -2915,10 +2907,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RequestLogPage" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /request-logs/{id}:
     get:
@@ -2939,6 +2930,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /request-logs/{id}/diagnostics:
     get:
@@ -2989,7 +2981,7 @@ paths:
               schema: { $ref: "#/components/schemas/ChannelGroupStatusReport" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /statistics/costs:
     get:
@@ -3018,9 +3010,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CostStatisticsReport" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /statistics/costs/summary:
     get:
@@ -3045,9 +3036,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CostStatisticsSummary" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /statistics/spend-leaderboard:
     get:
@@ -3075,7 +3065,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SpendLeaderboardReport" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /system/statistics/costs:
     get:
@@ -3105,10 +3095,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CostStatisticsReport" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /audit-logs:
     get:
@@ -3126,10 +3115,9 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditLogPage" }
-        "400": { $ref: "#/components/responses/InvalidQuery" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "422": { $ref: "#/components/responses/InvalidReportQuery" }
 
   /system/providers:
     get:
@@ -3300,6 +3288,7 @@ paths:
         - name: limit
           in: query
           required: false
+          description: The server clamps unsigned integers to the range 1 to 20.
           schema: { type: integer, minimum: 1, maximum: 20, default: 12 }
       responses:
         "200":
@@ -3309,6 +3298,7 @@ paths:
               schema: { $ref: "#/components/schemas/ConsoleSearchResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
 
   /system/settings:
     get:
@@ -3626,11 +3616,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorBody" }
-    InvalidQuery:
-      description: Malformed or unrecognized query parameter.
+    InvalidReportQuery:
+      description: |
+        Unknown, repeated or malformed query parameters return `{"error":"invalid query"}`.
+        Invalid filter values or ranges can also return `{"error":"validation failed"}`.
       content:
-        text/plain:
-          schema: { type: string }
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
     Unauthorized:
       description: Unauthorized.
       content:
@@ -3869,7 +3861,6 @@ components:
       format: date-time
     Decimal:
       type: string
-      description: rust_decimal::Decimal serialized as a string.
     DateTimeNullable:
       type: string
       format: date-time
@@ -3877,7 +3868,6 @@ components:
     DecimalNullable:
       type: string
       nullable: true
-      description: rust_decimal::Decimal serialized as a string, or null.
     JsonValue:
       description: Arbitrary JSON; typed as `unknown`.
       # Empty schema => openapi-typescript emits `unknown`.
@@ -4296,11 +4286,16 @@ components:
       enum: [models.dev, vercel, litellm]
 
     SystemModelsSyncSettings:
+      allOf:
+        - $ref: "#/components/schemas/SystemModelsSyncSettingsView"
+      required: [vercel_api_url, litellm_api_url]
+
+    SystemModelsSyncSettingsView:
+      description: Older settings may omit `vercel_api_url` or `litellm_api_url`. A replacement must include both.
       type: object
       additionalProperties: false
       required:
-        [api_url, vercel_api_url, litellm_api_url,
-         request_timeout_seconds, max_response_bytes, max_model_metadata_bytes, max_selections]
+        [api_url, request_timeout_seconds, max_response_bytes, max_model_metadata_bytes, max_selections]
       properties:
         api_url:
           type: string
@@ -4506,7 +4501,7 @@ components:
         websocket: { $ref: "#/components/schemas/SystemWebSocketSettings" }
         request_limits: { $ref: "#/components/schemas/SystemRequestLimitsSettings" }
         diagnostics: { $ref: "#/components/schemas/SystemDiagnosticsSettings" }
-        models_sync: { $ref: "#/components/schemas/SystemModelsSyncSettings" }
+        models_sync: { $ref: "#/components/schemas/SystemModelsSyncSettingsView" }
 
     SystemSettings:
       allOf:

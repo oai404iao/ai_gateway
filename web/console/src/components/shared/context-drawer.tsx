@@ -43,12 +43,12 @@ function hasOpenOverlay(): boolean {
   );
 }
 
-export interface ContextDrawerBackAction {
+interface ContextDrawerBackAction {
   label: string;
   onClick: () => void;
 }
 
-export interface ContextDrawerProps {
+interface ContextDrawerProps {
   open: boolean;
   onClose: () => void;
   title: ReactNode;

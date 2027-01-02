@@ -1,6 +1,6 @@
 const NON_NEGATIVE_DECIMAL = /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 const MAX_DECIMAL_INPUT_LENGTH = 80;
-const MAX_RUST_DECIMAL_COEFFICIENT = 79_228_162_514_264_337_593_543_950_335n;
+const MAX_MULTIPLIER_COEFFICIENT = 79_228_162_514_264_337_593_543_950_335n;
 
 interface ParsedDecimal {
   coefficient: bigint;
@@ -13,10 +13,10 @@ export function isNonNegativeDecimal(value: string): boolean {
   );
 }
 
-export function isNonNegativeRustDecimal(value: string): boolean {
+export function isNonNegativeMultiplier(value: string): boolean {
   if (!isNonNegativeDecimal(value)) return false;
   const parsed = parseDecimal(value);
-  return parsed.scale <= 28 && parsed.coefficient <= MAX_RUST_DECIMAL_COEFFICIENT;
+  return parsed.scale <= 28 && parsed.coefficient <= MAX_MULTIPLIER_COEFFICIENT;
 }
 
 function parseDecimal(value: string): ParsedDecimal {

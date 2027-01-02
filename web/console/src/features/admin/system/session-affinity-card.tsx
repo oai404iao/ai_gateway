@@ -34,7 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { useClearSessionAffinityCache, useSessionAffinityCache } from "@/features/admin/api";
+import { useClearSessionAffinityCache, useSessionAffinityCache } from "@/entities/system";
 import { formatInteger } from "@/lib/formatters";
 import { useI18n } from "@/app/i18n";
 import { apiFormatLabel } from "@/lib/permissions";

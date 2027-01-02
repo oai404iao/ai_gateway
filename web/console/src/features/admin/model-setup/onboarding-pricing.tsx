@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useModelSyncPreview } from "@/features/admin/api";
+import { useModelSyncPreview } from "@/entities/models";
 import { CatalogSource } from "@/features/admin/catalog/catalog-source";
 import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
 import { BillingModeField } from "@/features/admin/models/billing-mode-field";

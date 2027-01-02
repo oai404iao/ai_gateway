@@ -34,7 +34,7 @@ import {
   type CredentialSettingsState,
 } from "./credential-helpers";
 
-export interface ConnectOAuthDialogProps {
+interface ConnectOAuthDialogProps {
   provider: ProviderView;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -137,7 +137,7 @@ export function ConnectOAuthDialog({
   );
 }
 
-export interface ImportTokensDialogProps {
+interface ImportTokensDialogProps {
   quota: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;

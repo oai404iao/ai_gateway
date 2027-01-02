@@ -9,7 +9,7 @@ import type {
   ServiceTierConfig,
   TimeBillingMultiplier,
 } from "@/api/types";
-import { isNonNegativeDecimal, isNonNegativeRustDecimal } from "@/lib/decimal";
+import { isNonNegativeDecimal, isNonNegativeMultiplier } from "@/lib/decimal";
 import { formatDecimal } from "@/lib/formatters";
 import { BILLING_MODES, normalizeBillingMode } from "@/lib/billing-mode";
 
@@ -83,21 +83,21 @@ export function formatUnitPrice(value?: string): string {
   return value && isStoredPrice(value) ? formatDecimal(value, { maximumFractionDigits: 12 }) : "—";
 }
 
-function isPositiveRustDecimal(value: string): boolean {
-  if (!isNonNegativeRustDecimal(value)) return false;
+function isPositiveMultiplier(value: string): boolean {
+  if (!isNonNegativeMultiplier(value)) return false;
   return /[1-9]/.test(value);
 }
 
-export function minuteOfDay(value: string): number {
+function minuteOfDay(value: string): number {
   const [hours, minutes] = value.split(":").map(Number);
   return hours * 60 + minutes;
 }
 
-export function windowDuration(start: number, end: number): number {
+function windowDuration(start: number, end: number): number {
   return start < end ? end - start : MINUTES_PER_DAY - start + end;
 }
 
-export function normalizeWindow(
+function normalizeWindow(
   window: TimeBillingMultiplier,
 ): TimeBillingMultiplier & { weekdays: BillingWeekday[] } {
   return {
@@ -120,9 +120,7 @@ function fromTriState(value: TriStateBool): boolean | undefined {
   return undefined;
 }
 
-export function clientCapabilitiesFormForModel(
-  caps?: ModelClientCapabilities,
-): ClientCapabilitiesForm {
+function clientCapabilitiesFormForModel(caps?: ModelClientCapabilities): ClientCapabilitiesForm {
   return {
     description: caps?.description ?? "",
     default_service_tier: caps?.default_service_tier ?? "",
@@ -296,12 +294,12 @@ const decimalSchema = z.string().refine(isStoredPrice, decimalMessage);
 const multiplierSchema = z
   .string()
   .refine(
-    isNonNegativeRustDecimal,
+    isNonNegativeMultiplier,
     "Enter a non-negative multiplier within the supported decimal range.",
   );
 const positiveMultiplierSchema = z
   .string()
-  .refine(isPositiveRustDecimal, "Enter a multiplier greater than 0.");
+  .refine(isPositiveMultiplier, "Enter a multiplier greater than 0.");
 
 const serviceTierSchema = z.object({
   id: z
@@ -348,7 +346,7 @@ const clientCapabilitiesSchema = z.object({
   use_responses_lite: triStateSchema,
 });
 
-export type ClientCapabilitiesForm = z.infer<typeof clientCapabilitiesSchema>;
+type ClientCapabilitiesForm = z.infer<typeof clientCapabilitiesSchema>;
 
 const timeWindowSchema = z.object({
   label: z
@@ -463,7 +461,7 @@ export const calculatorSchema = z.object({
 
 export type CalculatorForm = z.infer<typeof calculatorSchema>;
 
-export const emptyClientCapabilities: ClientCapabilitiesForm = {
+const emptyClientCapabilities: ClientCapabilitiesForm = {
   description: "",
   default_service_tier: "",
   prefer_websockets: "auto",

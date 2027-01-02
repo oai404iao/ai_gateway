@@ -32,29 +32,11 @@ cat > "$tmp/bin/gh" <<'SH'
 set -euo pipefail
 
 if [[ "$1" == api && "$*" == *"/actions/workflows/ci.yml/runs?"* ]]; then
-    case "${MOCK_CI_RESULT:-success}" in
-        success)
-            cat <<'JSON'
-{"workflow_runs":[{"id":123,"path":".github/workflows/ci.yml","head_sha":"1111111111111111111111111111111111111111","head_branch":"main","event":"push","status":"completed","conclusion":"success"}]}
+    cat <<JSON
+{"workflow_runs":[{"id":123,"path":".github/workflows/ci.yml","head_sha":"${MOCK_SHA:-1111111111111111111111111111111111111111}","head_branch":"main","event":"push","status":"completed","conclusion":"${MOCK_CI_RESULT:-success}"}]}
 JSON
-            ;;
-        failed)
-            cat <<'JSON'
-{"workflow_runs":[{"id":123,"path":".github/workflows/ci.yml","head_sha":"1111111111111111111111111111111111111111","head_branch":"main","event":"push","status":"completed","conclusion":"failure"}]}
-JSON
-            ;;
-        wrong-sha)
-            cat <<'JSON'
-{"workflow_runs":[{"id":123,"path":".github/workflows/ci.yml","head_sha":"2222222222222222222222222222222222222222","head_branch":"main","event":"push","status":"completed","conclusion":"success"}]}
-JSON
-            ;;
-    esac
 elif [[ "$1" == api && "$*" == *"/actions/runs/123/jobs?"* ]]; then
-    if [[ "${MOCK_GATE_RESULT:-success}" == success ]]; then
-        printf '%s\n' '{"jobs":[{"name":"ci-gate","status":"completed","conclusion":"success"}]}'
-    else
-        printf '%s\n' '{"jobs":[{"name":"ci-gate","status":"completed","conclusion":"failure"}]}'
-    fi
+    printf '{"jobs":[{"name":"ci-gate","status":"completed","conclusion":"%s"}]}\n' "${MOCK_GATE_RESULT:-success}"
 else
     echo "unexpected gh invocation: $*" >&2
     exit 1
@@ -62,40 +44,23 @@ fi
 SH
 chmod +x "$tmp/bin/gh"
 
-GH_BIN="$tmp/bin/gh" \
-    GH_REPO=oai404iao/ai_gateway \
-    scripts/require-successful-main-ci.sh \
-    1111111111111111111111111111111111111111
+check_gate() {
+    GH_BIN="$tmp/bin/gh" GH_REPO=oai404iao/ai_gateway \
+        scripts/require-successful-main-ci.sh 1111111111111111111111111111111111111111
+}
 
-if MOCK_CI_RESULT=failed \
-    GH_BIN="$tmp/bin/gh" \
-    GH_REPO=oai404iao/ai_gateway \
-    scripts/require-successful-main-ci.sh \
-    1111111111111111111111111111111111111111 \
-    >/dev/null 2>&1
-then
+check_gate
+if MOCK_CI_RESULT=failure check_gate >/dev/null 2>&1; then
     echo "failed CI unexpectedly satisfied the release gate" >&2
     exit 1
 fi
 
-if MOCK_CI_RESULT=wrong-sha \
-    GH_BIN="$tmp/bin/gh" \
-    GH_REPO=oai404iao/ai_gateway \
-    scripts/require-successful-main-ci.sh \
-    1111111111111111111111111111111111111111 \
-    >/dev/null 2>&1
-then
+if MOCK_SHA=2222222222222222222222222222222222222222 check_gate >/dev/null 2>&1; then
     echo "a different commit unexpectedly satisfied the release gate" >&2
     exit 1
 fi
 
-if MOCK_GATE_RESULT=failed \
-    GH_BIN="$tmp/bin/gh" \
-    GH_REPO=oai404iao/ai_gateway \
-    scripts/require-successful-main-ci.sh \
-    1111111111111111111111111111111111111111 \
-    >/dev/null 2>&1
-then
+if MOCK_GATE_RESULT=failure check_gate >/dev/null 2>&1; then
     echo "failed ci-gate unexpectedly satisfied the release gate" >&2
     exit 1
 fi

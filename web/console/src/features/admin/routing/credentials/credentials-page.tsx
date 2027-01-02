@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router";
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
-import { useUpstreamCredentials } from "@/features/admin/api";
+import { useUpstreamCredentials } from "@/entities/routing";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
 import { PageHeader } from "@/components/shared/page-header";

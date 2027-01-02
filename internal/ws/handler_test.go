@@ -39,11 +39,7 @@ type fixture struct {
 
 func start(t *testing.T, maxIdle int, script func(context.Context, *websocket.Conn, string)) *fixture {
 	t.Helper()
-	return startWithDrain(t, maxIdle, 0, nil, script)
-}
-func startWithDrain(t *testing.T, maxIdle int, timeout time.Duration, onDrain func(), script func(context.Context, *websocket.Conn, string)) *fixture {
-	t.Helper()
-	return startWithHooks(t, maxIdle, timeout, ws.Attempt{OnDrain: onDrain}, script)
+	return startWithHooks(t, maxIdle, 0, ws.Attempt{}, script)
 }
 func startWithHooks(t *testing.T, maxIdle int, timeout time.Duration, hooks ws.Attempt, script func(context.Context, *websocket.Conn, string)) *fixture {
 	t.Helper()
@@ -130,7 +126,7 @@ func (f *fixture) finish(t *testing.T, delivery, terminal string) ws.Result {
 	}
 }
 
-func reply(ctx context.Context, c *websocket.Conn, msg string) {
+func reply(ctx context.Context, c *websocket.Conn, _ string) {
 	c.Write(ctx, websocket.MessageText, []byte(completed))
 }
 
@@ -442,7 +438,7 @@ func TestWSDrainLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			entered := make(chan struct{})
-			f := startWithDrain(t, 1, 600*time.Millisecond, func() { close(entered) }, func(ctx context.Context, c *websocket.Conn, msg string) {
+			f := startWithHooks(t, 1, 600*time.Millisecond, ws.Attempt{OnDrain: func() { close(entered) }}, func(ctx context.Context, c *websocket.Conn, msg string) {
 				c.Write(ctx, websocket.MessageText, []byte(created))
 				select {
 				case <-entered:

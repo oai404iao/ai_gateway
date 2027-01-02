@@ -131,8 +131,7 @@ func (v *vm) run(ctx context.Context, chunk string, node Node) (out string, err 
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
-		elapsed := time.Since(start)
-		v.budget.elapsed += elapsed
+		v.budget.elapsed += time.Since(start)
 		if err != nil {
 			v.close()
 			x := &Error{Stage: v.stage, Path: c.path, cause: err}
@@ -141,9 +140,6 @@ func (v *vm) run(ctx context.Context, chunk string, node Node) (out string, err 
 				x.Column, _ = strconv.Atoi(m[2])
 			}
 			err = x
-		}
-		if v.binding.Program != nil && !v.meta.Preview {
-			v.binding.Program.record(v.stage, elapsed, err)
 		}
 	}()
 	if v.mod == nil {

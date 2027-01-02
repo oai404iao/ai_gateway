@@ -14,13 +14,8 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  useModels,
-  useOnboardModel,
-  useOperationRules,
-  useReloadOnboarding,
-  useRoutingProfiles,
-} from "@/features/admin/api";
+import { useModels, useOnboardModel, useReloadOnboarding } from "@/entities/models";
+import { useOperationRules, useRoutingProfiles } from "@/entities/routing";
 import { OnboardingCandidates } from "./onboarding-candidates";
 import { OnboardingPricing, PriceSummary } from "./onboarding-pricing";
 import { existingSelection, type PricedSelection } from "./onboarding-price";

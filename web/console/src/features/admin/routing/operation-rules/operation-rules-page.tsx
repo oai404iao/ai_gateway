@@ -1,5 +1,5 @@
 import { AdminListPage } from "@/features/admin/components/admin-list-page";
-import { useOperationRules, useRoutingProfiles } from "@/features/admin/api";
+import { useOperationRules, useRoutingProfiles } from "@/entities/routing";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { useI18n } from "@/app/i18n";
 import { apiOperationLabel } from "@/lib/permissions";

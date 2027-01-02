@@ -61,7 +61,7 @@ const unhandledConsoleRequests: string[] = [];
  * URLs. Override per-test with `server.use(...)` for mutations that return
  * secrets or change state.
  */
-export const handlers = [
+const handlers = [
   http.get("/console/v1/providers/codex/settings", () =>
     HttpResponse.json(PROVIDER_SETTINGS, { headers: { ETag: '"settings-3"' } }),
   ),

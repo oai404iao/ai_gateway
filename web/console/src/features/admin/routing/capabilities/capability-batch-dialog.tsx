@@ -24,7 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useBatchUpdateCapabilities } from "@/features/admin/api";
+import { useBatchUpdateCapabilities } from "@/entities/routing";
 
 const unchanged = "unchanged";
 const choice = z.enum([unchanged, "true", "false"]);

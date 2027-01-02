@@ -6,7 +6,7 @@ export interface DrawerGuardEntry {
   onBypass?: () => void;
 }
 
-export interface DrawerGuardContextValue {
+interface DrawerGuardContextValue {
   register: (id: string, entry: DrawerGuardEntry) => void;
   unregister: (id: string) => void;
   runGuarded: (action: () => void) => void;

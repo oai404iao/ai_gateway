@@ -46,7 +46,7 @@ import {
   useRoutingGroups,
   useUpstreamAccesses,
   useUpstreamCredentials,
-} from "@/features/admin/api";
+} from "@/entities/routing";
 import {
   routeLabel,
   supportsRoute,

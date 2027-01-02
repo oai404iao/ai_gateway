@@ -382,10 +382,6 @@ type replay struct {
 	io.Closer
 }
 
-func (m *Multipart) Open(model string) (io.ReadCloser, string, error) {
-	return m.OpenForChannel(model, false)
-}
-
 func (m *Multipart) OpenForChannel(model string, filterClientMetadata bool) (io.ReadCloser, string, error) {
 	if !validModel(model) {
 		return nil, "", ErrInvalid

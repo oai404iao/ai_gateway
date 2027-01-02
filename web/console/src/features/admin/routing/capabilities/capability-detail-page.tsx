@@ -24,7 +24,6 @@ import {
 import { ApiError, controlPlaneMutationErrorMessage } from "@/api/errors";
 import {
   useChannelCapability,
-  useConfigTemplates,
   useCreateChannelCapability,
   useDeleteChannelCapability,
   useLogicalChannels,
@@ -32,7 +31,8 @@ import {
   useUpdateChannelCapability,
   useUpstreamAccesses,
   useUpstreamCredentials,
-} from "@/features/admin/api";
+} from "@/entities/routing";
+import { useConfigTemplates } from "@/entities/network";
 import { useI18n } from "@/app/i18n";
 import {
   GENERATION_OPERATIONS,

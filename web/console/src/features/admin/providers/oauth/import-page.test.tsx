@@ -1,7 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { BrowserRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   RoutingGroupView,
@@ -9,8 +8,7 @@ import type {
   ProxyCreateInput,
   ProxyInput,
 } from "@/api/types";
-import { AppProviders } from "@/app/providers";
-import { AppRouter } from "@/app/router";
+import { renderConsoleApp } from "@/test/render";
 import { ROUTING_GROUP, PROXY, PROVIDERS, SUBSCRIPTION } from "@/test/fixtures";
 import { seedAuthenticatedSession, server } from "@/test/msw";
 
@@ -23,14 +21,7 @@ const CODEX_GROUP: RoutingGroupView = {
 };
 
 function renderPage() {
-  window.history.replaceState({}, "", "/admin/routing/upstream-credentials/codex/import");
-  render(
-    <AppProviders>
-      <BrowserRouter>
-        <AppRouter />
-      </BrowserRouter>
-    </AppProviders>,
-  );
+  renderConsoleApp("/admin/routing/upstream-credentials/codex/import");
 }
 
 afterEach(() => {

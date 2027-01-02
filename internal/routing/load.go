@@ -145,7 +145,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 	if sqlite {
 		groupIDs = "k.allowed_group_ids"
 	}
-	byID := map[string]*Key{}
+	s.keysByID = map[string]*Key{}
 	err = query(ctx, tx, `SELECT k.id,k.user_id,k.secret_value,k.expires_at,`+groupIDs+`,coalesce(k.requests_per_minute,0),coalesce(k.max_concurrent_requests,0),cast(k.quota_limit_amount as text),cast(k.quota_used_amount as text)
  FROM api_keys k JOIN users u ON u.id=k.user_id JOIN user_groups g ON g.id=u.user_group_id
  WHERE k.status='active' AND u.status='active' AND NOT k.is_system AND k.deleted_at IS NULL AND u.deleted_at IS NULL AND g.deleted_at IS NULL`, func(row *sql.Rows) error {
@@ -181,7 +181,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		}
 		k.lookup = hash
 		s.keys[hash] = k
-		byID[k.ID] = k
+		s.keysByID[k.ID] = k
 		return nil
 	})
 	if err != nil {
@@ -192,7 +192,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		if e := row.Scan(&k, &c); e != nil {
 			return e
 		}
-		if key := byID[k]; key != nil {
+		if key := s.keysByID[k]; key != nil {
 			key.Channels = append(key.Channels, c)
 		}
 		return nil
@@ -260,7 +260,7 @@ func (s *Snapshot) load(ctx context.Context, tx *sql.Tx, sqlite bool) error {
 		return err
 	}
 	slices.SortFunc(s.Models, func(a, b ListedModel) int { return strings.Compare(a.Slug, b.Slug) })
-	for _, k := range byID {
+	for _, k := range s.keysByID {
 		slices.Sort(k.Groups)
 		slices.Sort(k.Channels)
 		scope, err := json.Marshal([2][]string{k.Groups, k.Channels})

@@ -278,16 +278,56 @@ describe("SystemPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("rejects rate limits as automatic disable triggers", async () => {
+  it.each([
+    ["HTTP error status codes", "401, 503"],
+    ["HTTP error status codes", "429, 503"],
+    ["Retryable upstream status codes", "503, 503"],
+  ])("rejects %s containing %s", async (label, codes) => {
     const user = userEvent.setup();
     renderSettings("reliability");
 
-    const statuses = await screen.findByLabelText("HTTP error status codes");
+    const statuses = await screen.findByLabelText(label);
     await user.clear(statuses);
-    await user.type(statuses, "429, 503");
+    await user.type(statuses, codes);
     await user.click(screen.getByRole("button", { name: /save system settings/i }));
 
     await waitFor(() => expect(statuses).toHaveAttribute("aria-invalid", "true"));
+  });
+
+  it("preserves repeated automatic disable rules when saving a retry change", async () => {
+    const automaticDisable = {
+      enabled: true,
+      error_status_codes: [503, 503],
+      error_message_keywords: ["Timeout", "timeout", " timeout ", " timeout ", "𠮷".repeat(200)],
+    };
+    let savedBody: unknown;
+    server.use(
+      http.get("/console/v1/system/settings", () =>
+        HttpResponse.json(
+          { ...SYSTEM_SETTINGS, automatic_disable: automaticDisable },
+          { headers: { ETag: '"v1"' } },
+        ),
+      ),
+      http.patch("/console/v1/system/settings/reliability", async ({ request }) => {
+        savedBody = await request.json();
+        return HttpResponse.json({ id: "settings", correlation_id: "settings-updated" });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderSettings("reliability");
+    const retries = await screen.findByLabelText("Maximum retries");
+    await user.clear(retries);
+    await user.type(retries, "3");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+
+    await waitFor(() =>
+      expect(savedBody).toEqual({
+        request_retry: { ...SYSTEM_SETTINGS.request_retry, max_retries: 3 },
+        passive_health: SYSTEM_SETTINGS.passive_health,
+        automatic_disable: automaticDisable,
+      }),
+    );
   });
 
   it("parses retryable upstream statuses into candidate failover policy", async () => {
@@ -452,6 +492,7 @@ describe("SystemPage", () => {
           {
             ...SYSTEM_SETTINGS,
             scheduled_testing: { ...SYSTEM_SETTINGS.scheduled_testing, prompt: "" },
+            models_sync: { ...SYSTEM_SETTINGS.models_sync, vercel_api_url: undefined },
           },
           { headers: { ETag: '"v1"' } },
         ),
@@ -656,6 +697,45 @@ describe("SystemPage", () => {
       ...SYSTEM_SETTINGS.request_limits,
       image_edit_body_bytes: 67_108_864,
     });
+  });
+
+  it("requires both catalog URLs before replacing legacy model sync settings", async () => {
+    const legacy = {
+      ...SYSTEM_SETTINGS.models_sync,
+      vercel_api_url: undefined,
+      litellm_api_url: undefined,
+    };
+    let savedBody: unknown;
+    server.use(
+      http.get("/console/v1/system/settings", () =>
+        HttpResponse.json(
+          { ...SYSTEM_SETTINGS, models_sync: legacy },
+          { headers: { ETag: '"v1"' } },
+        ),
+      ),
+      http.patch("/console/v1/system/settings/models-sync", async ({ request }) => {
+        savedBody = await request.json();
+        return HttpResponse.json({ id: "settings", correlation_id: "sync-updated" });
+      }),
+    );
+    const user = userEvent.setup();
+    renderSettings("models-sync");
+    const save = await screen.findByRole("button", { name: "Save system settings" });
+    await user.click(save);
+    expect(await screen.findByText("Vercel AI Gateway API URL is required.")).toBeInTheDocument();
+    expect(screen.getByText("LiteLLM API URL is required.")).toBeInTheDocument();
+    expect(savedBody).toBeUndefined();
+
+    await user.type(screen.getByLabelText("Vercel AI Gateway API URL"), "https://v.example.com");
+    await user.type(screen.getByLabelText("LiteLLM API URL"), "https://l.example.com");
+    await user.click(save);
+    await waitFor(() =>
+      expect(savedBody).toEqual({
+        ...SYSTEM_SETTINGS.models_sync,
+        vercel_api_url: "https://v.example.com",
+        litellm_api_url: "https://l.example.com",
+      }),
+    );
   });
 
   it("rejects non-HTTPS models-sync catalog URLs and saves valid HTTPS settings", async () => {

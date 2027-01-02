@@ -5,14 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/oai404iao/ai_gateway/internal/account"
+	"github.com/oai404iao/ai_gateway/internal/auth"
 	"github.com/oai404iao/ai_gateway/internal/ledger"
 	"github.com/oai404iao/ai_gateway/internal/rankings"
 	"github.com/oai404iao/ai_gateway/internal/report"
@@ -44,26 +43,25 @@ type client struct {
 func setup(t *testing.T, role string) client {
 	t.Helper()
 	db := testutil.SQLite(t)
-	sid := uuid.NewString()
-	_, err := db.Exec(`INSERT INTO users(id,display_name,role) VALUES($1,'Owner',$2),($3,'Other','user')`, owner, role, other)
+	const password = "test login credentials"
+	hash, err := auth.HashPassword(password)
 	check(t, err)
-	_, err = db.Exec(`INSERT INTO user_sessions(id,user_id,refresh_token_hash,expires_at,purpose) VALUES($1,$2,zeroblob(32),'2099-01-01T00:00:00.000000Z','normal')`, sid, owner)
+	_, err = db.Exec(`INSERT INTO users(id,display_name,role,email,password_hash) VALUES($1,'Owner',$2,'owner@example.test',$3),($4,'Other','user',NULL,NULL)`, owner, role, hash, other)
 	check(t, err)
-	cfg := testutil.AuthConfig(t)
-	cfg.Issuer, cfg.KeyID = "issuer", "key"
-	data, err := os.ReadFile(cfg.SigningKeyPath)
-	check(t, err)
-	key, err := jwt.ParseEdPrivateKeyFromPEM(data)
-	check(t, err)
-	svc := testutil.Auth(t, db, true, cfg)
+	svc := testutil.Auth(t, db, true, testutil.AuthConfig(t))
 	mux := http.NewServeMux()
 	account.Register(mux, db, true, svc)
 	report.Register(mux, db, true, svc)
-	token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, jwt.MapClaims{"iss": "issuer", "aud": "console", "sub": owner, "sid": sid, "iat": time.Now().Unix(), "exp": time.Now().Add(time.Minute).Unix(), "role": role, "auth_version": 1, "session_purpose": "normal", "jti": uuid.NewString()})
-	token.Header["kid"] = "key"
-	bearer, err := token.SignedString(key)
-	check(t, err)
-	return client{db, mux, bearer}
+	w := httptest.NewRecorder()
+	svc.Login(w, httptest.NewRequest("POST", "/console/v1/auth/login", nil), "owner@example.test", password)
+	var session struct {
+		Token string `json:"access_token"`
+	}
+	check(t, json.Unmarshal(w.Body.Bytes(), &session))
+	if session.Token == "" {
+		t.Fatal("login rejected", w.Code)
+	}
+	return client{db, mux, session.Token}
 }
 
 func (c client) get(t *testing.T, path string, status int) *httptest.ResponseRecorder {

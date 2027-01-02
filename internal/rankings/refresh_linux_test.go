@@ -1,16 +1,145 @@
 package rankings
 
 import (
+	"context"
 	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	sqlite "github.com/ncruces/go-sqlite3"
+	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/oai404iao/ai_gateway/internal/ledger"
+	"github.com/oai404iao/ai_gateway/internal/store"
 	"github.com/oai404iao/ai_gateway/internal/testutil"
 )
 
 func TestSQLite(t *testing.T) {
 	checkRankings(t, testutil.SQLite(t), true)
+}
+
+func TestSQLiteAdmissionDuringRefresh(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "gateway.db")
+	started := make(chan context.Context, 1)
+	var pause sync.Once
+	sqlite.AutoExtension(func(c *sqlite.Conn) error {
+		if c.Filename("main").String() != path {
+			return nil
+		}
+		return c.CreateFunction("test_cost", 0, sqlite.INNOCUOUS, func(result sqlite.Context, _ ...sqlite.Value) {
+			pause.Do(func() {
+				ctx := c.GetInterrupt()
+				started <- ctx
+				<-ctx.Done()
+			})
+			result.ResultText("1")
+		})
+	})
+	db, err := store.Open(t.Context(), "sqlite://"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	e := ledger.Event{ID: uuid.NewString(), UserID: uuid.NewString(), APIKeyID: uuid.NewString(), StartedAt: time.Now(), Operation: "responses", ClientModel: "test"}
+	if _, err := db.Exec(`INSERT INTO users(id,display_name) VALUES(?, 'test')`, e.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO api_keys(id,user_id,name,secret_value,status) VALUES(?,?,'key',?,'active')`, e.APIKeyID, e.UserID, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`ALTER TABLE request_metering_facts RENAME TO facts;
+ CREATE VIEW request_metering_facts AS SELECT 'client' AS request_source,ag_now() AS started_at,id AS user_id,
+ test_cost() AS cost_amount,'final' AS usage_state,1 AS input_tokens,0 AS output_tokens FROM users`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- Refresh(ctx, db, true, e.StartedAt) }()
+	select {
+	case scan := <-started:
+		if _, ok := scan.Deadline(); !ok {
+			t.Error("refresh has no deadline")
+		}
+	case err := <-done:
+		t.Fatalf("refresh ended before reading facts: %v", err)
+	}
+	var p ledger.Pipeline
+	if err := p.Admit(ctx, db, true, e); err != nil {
+		t.Errorf("admit during refresh: %v", err)
+	}
+	cancel()
+	if err := <-done; err == nil {
+		t.Fatal("canceled refresh succeeded")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM spend_leaderboard_periods`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("canceled refresh published %d periods: %v", n, err)
+	}
+	if err := Refresh(t.Context(), db, true, e.StartedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM spend_leaderboard_entries WHERE cost_amount='1'`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("published %d entries: %v", n, err)
+	}
+}
+
+func TestSQLitePublicationCommitDeadline(t *testing.T) {
+	db := testutil.SQLite(t)
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deadline time.Time
+	err = conn.Raw(func(c any) error {
+		raw := c.(driver.Conn).Raw()
+		raw.CommitHook(func() bool {
+			deadline, _ = raw.GetInterrupt().Deadline()
+			return true
+		})
+		return nil
+	})
+	conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := Refresh(t.Context(), db, true, now); err != nil {
+		t.Fatal(err)
+	}
+	if !deadline.After(now) || time.Until(deadline) > time.Second {
+		t.Fatalf("SQLite COMMIT deadline = %v, want the one-second publication deadline", deadline)
+	}
+}
+
+func TestSQLitePublicationTimeout(t *testing.T) {
+	db := testutil.SQLite(t)
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	if err := Refresh(t.Context(), db, true, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER slow_publish AFTER INSERT ON spend_leaderboard_periods BEGIN
+ SELECT max(n) FROM (WITH RECURSIVE slow(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM slow) SELECT n FROM slow);
+ END`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := Refresh(ctx, db, true, now.AddDate(1, 0, 0)); !errors.Is(err, sqlite.INTERRUPT) || ctx.Err() != nil {
+		t.Fatalf("publication did not stop before admission deadline: %v", err)
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM spend_leaderboard_periods`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("after interrupted publish: %d periods, %v", n, err)
+	}
 }
 
 func TestPostgres(t *testing.T) {
