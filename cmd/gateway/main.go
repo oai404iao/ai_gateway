@@ -19,7 +19,7 @@ import (
 	"github.com/oai404iao/ai_gateway/internal/store"
 )
 
-const version = "0.16.3"
+const version = "0.16.4"
 
 func main() {
 	syscall.Umask(0077)

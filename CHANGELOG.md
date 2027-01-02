@@ -7,6 +7,17 @@ Versioning.
 
 ## [Unreleased]
 
+## [0.16.4] - 2027-01-02
+
+### Changed
+
+- **Console UI & admin workflows:** Improved usage reporting, log inspection, form draft protection across refreshes, and overall console ergonomics.
+
+### Fixed
+
+- **Responses WS continuation & delta matching:** Preserved sequenced metadata, completed output, and client replay matching across SSE-to-WS continuations, and recorded bridge reason diagnostics in logs and database migrations.
+- **Settled usage & backend reliability:** Protected settled usage records and fixed backend financial queue and SQLite/PostgreSQL consistency issues.
+
 ## [0.16.3] - 2027-01-01
 
 ### Fixed
