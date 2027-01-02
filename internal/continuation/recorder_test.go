@@ -47,7 +47,7 @@ func TestThreeTurns(t *testing.T) {
 	feed(t, first, created("R1"), done(0, call), completed("R1", call))
 	p := success(t, first, "R1")
 	b := request(t, Pi, user, compact, result)
-	check(t, Compare(b, []Proof{p}), Decision{Index: 0, From: 2, Kind: "pi_args_ws_v1"})
+	check(t, Compare(b, []Proof{p}), Decision{Index: 0, From: 2, Kind: "pi_replay"})
 	check(t, string(b.Suffix(2)), `[`+result+`]`)
 	check(t, Compare(b, []Proof{p, p}).Reason, Reason("ambiguous"))
 	second := NewRecorder(b, "R1", false)
@@ -100,8 +100,8 @@ func TestChatDelivery(t *testing.T) {
 	check(t, Compare(request(t, Chat, user, projected, call, result), []Proof{p}).Index, -1)
 	failed(t, record(msg, strings.Replace(text, "ok", "no", 1), args), "delivery_changed")
 	failed(t, record(msg, text, strings.Replace(args, "1}", "2}", 1)), "delivery_changed")
-	failed(t, record(strings.Replace(msg, `"id"`, `"phase":"commentary","id"`, 1), text, args), unproven)
-	failed(t, record(`{"type":"reasoning","encrypted_content":"x"}`, text, args), unproven)
+	failed(t, record(strings.Replace(msg, `"id"`, `"phase":"commentary","id"`, 1), text, args), "projection_unsupported")
+	failed(t, record(`{"type":"reasoning","encrypted_content":"x"}`, text, args), "projection_unsupported")
 }
 
 func failed(t *testing.T, r *Recorder, want Reason) {
@@ -116,22 +116,25 @@ func TestProofNeedsCompletionAndDelivery(t *testing.T) {
 	const delta = `{"type":"response.output_text.delta","output_index":0,"item_id":"m1","content_index":0,"delta":"ok"}`
 	full := request(t, Strict, user)
 	complete := completed("R", msg)
-	for _, events := range [][]string{
-		{created("R"), complete},
-		{created("R"), done(1, msg), complete},
-		{created("R"), done(0, msg), strings.Replace(complete, "ok", "no", 1)},
-		{created("R"), strings.Replace(delta, "ok", "no", 1), done(0, msg), complete},
-		{created("R"), strings.Replace(delta, "m1", "m2", 1), done(0, msg), complete},
-		{`{"type":"response.created","response":{"id":"R"},"sequence_number":0}`, `{"type":"response.output_item.done","sequence_number":2,"output_index":0,"item":` + msg + `}`, complete},
+	for _, tc := range []struct {
+		reason Reason
+		events []string
+	}{
+		{"output_missing", []string{created("R"), complete}},
+		{"output_missing", []string{created("R"), done(1, msg), complete}},
+		{"output_changed", []string{created("R"), done(0, msg), strings.Replace(complete, "ok", "no", 1)}},
+		{"output_invalid", []string{created("R"), strings.Replace(delta, "ok", "no", 1), done(0, msg), complete}},
+		{"output_invalid", []string{created("R"), strings.Replace(delta, "m1", "m2", 1), done(0, msg), complete}},
+		{"sequence_invalid", []string{numbered(0, created("R")), numbered(2, done(0, msg)), complete}},
 	} {
 		r := NewRecorder(full, "", false)
-		feed(t, r, events...)
-		failed(t, r, unproven)
+		feed(t, r, tc.events...)
+		failed(t, r, tc.reason)
 	}
 	r := NewRecorder(full, "", false)
 	feed(t, r, created("R"), delta, done(0, msg), complete)
 	_, _, why := r.Finish(false)
-	check(t, why, unproven)
+	check(t, why, Reason("delivery_incomplete"))
 	success(t, r, "R")
 	rewritten := NewRecorder(full, "", false)
 	for _, event := range []string{created("R"), delta, done(0, msg), complete} {
@@ -141,7 +144,7 @@ func TestProofNeedsCompletionAndDelivery(t *testing.T) {
 	failed(t, rewritten, "delivery_changed")
 	noEcho := NewRecorder(full, "parent", false)
 	feed(t, noEcho, created("R"), done(0, msg), complete)
-	failed(t, noEcho, unproven)
+	failed(t, noEcho, "parent_not_echoed")
 	wrong := NewRecorder(full, "parent", true)
 	check(t, wrong.Raw([]byte(`{"type":"response.created","response":{"id":"R","previous_response_id":"other"}}`)), Reason("response_conflict"))
 	failed(t, wrong, "response_conflict")
@@ -172,7 +175,7 @@ func TestOwnershipOutsideProofBudget(t *testing.T) {
 	}
 	r := NewRecorder(full, "R1", true)
 	feed(t, r, created("R2"), done(0, msg), `{"ext":`+ext+`,`+completed("R2", msg)[1:])
-	failed(t, r, unproven)
+	failed(t, r, "invalid_event")
 }
 
 func TestControlOwnership(t *testing.T) {

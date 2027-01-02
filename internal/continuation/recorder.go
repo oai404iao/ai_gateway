@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-const unproven Reason = "output_unproven"
-
 // Recorder observes each stream independently: transformations may split or
 // combine fragments. Only explicit upstream ownership conflicts stop delivery.
 type Recorder struct {
@@ -17,7 +15,7 @@ type Recorder struct {
 	parent                   string
 	allowMissingEcho, echoed bool
 	raw, sent                stream
-	restored                 Digest
+	controls                 map[int]bool
 	restore                  func([]byte) []byte
 	converted                convertedStream
 	messages                 messageStream
@@ -27,7 +25,7 @@ type Recorder struct {
 
 func NewRecorder(full Effective, parent string, allowMissingEcho bool) *Recorder {
 	r := &Recorder{
-		proof:  Proof{Shape: full.Shape, Base: full.Base, Inputs: full.Inputs, Profile: full.Profile, Version: version},
+		proof:  Proof{Shape: full.Shape, Base: full.Base, Inputs: full.Inputs, Profile: full.Profile, Version: version, turn: full.turn},
 		parent: parent, allowMissingEcho: allowMissingEcho, budget: 256 << 10,
 	}
 	if full.input == nil {
@@ -41,24 +39,29 @@ func (r *Recorder) Restore(f func([]byte) []byte) { r.restore = f }
 
 func (r *Recorder) reserve(n int) bool { r.budget -= n; return r.budget >= 0 }
 
+func (r *Recorder) fail(reason Reason) {
+	if r.reason == "" {
+		r.reason = reason
+	}
+}
+
 func (r *Recorder) Raw(event []byte) Reason {
 	if bytes.Equal(bytes.TrimSpace(event), []byte("[DONE]")) {
 		if !r.raw.completed {
-			r.reason = unproven
+			r.fail("terminal_missing")
 		}
 		return ""
 	}
 	// Check the envelope even if the optional output proof is already lost.
 	d := jsontext.NewDecoder(bytes.NewBuffer(event), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
-	kind, ok := r.envelope(d, false)
-	if !ok {
+	if !r.envelope(d, false) {
 		if r.reason == "response_conflict" {
 			return r.reason
 		}
-		r.reason = unproven
+		r.fail("invalid_event")
 		return ""
 	}
-	if r.reason == "" && !IsControl(kind) {
+	if r.reason == "" {
 		r.reason = r.observe(&r.raw, decode(event), event)
 	}
 	return ""
@@ -66,61 +69,57 @@ func (r *Recorder) Raw(event []byte) Reason {
 
 // Read only the root and response object. Skip extensions without materializing
 // them; even repeated ID fields must agree before relay can meter the frame.
-func (r *Recorder) envelope(d *jsontext.Decoder, nested bool) (string, bool) {
+func (r *Recorder) envelope(d *jsontext.Decoder, nested bool) bool {
 	if tok, err := d.ReadToken(); err != nil || tok.Kind() != '{' {
-		return "", false
+		return false
 	}
-	var kind string
 	for d.PeekKind() != '}' {
 		key, err := d.ReadToken()
 		if err != nil {
-			return "", false
+			return false
 		}
 		name := key.String()
 		if !nested && name == "response" && d.PeekKind() == '{' {
-			if _, ok := r.envelope(d, true); !ok {
-				return "", false
+			if !r.envelope(d, true) {
+				return false
 			}
 			continue
 		}
 		isID := nested && name == "id" || !nested && name == "response_id"
-		isType := !nested && name == "type"
-		if d.PeekKind() != '"' || !(isID || isType || name == "previous_response_id") {
-			if name == "previous_response_id" && d.PeekKind() != 'n' {
-				r.reason = unproven
+		if d.PeekKind() != '"' || !(isID || name == "previous_response_id") {
+			if (isID || name == "previous_response_id") && d.PeekKind() != 'n' {
+				r.fail("invalid_event")
 			}
 			if _, err := d.ReadValue(); err != nil {
-				return "", false
+				return false
 			}
 			continue
 		}
 		tok, err := d.ReadToken()
 		if err != nil {
-			return "", false
+			return false
 		}
 		id := tok.String()
 		switch {
-		case isType:
-			kind = id
 		case id == "":
-			r.reason = unproven
+			r.fail("invalid_event")
 		case name == "previous_response_id":
 			if id != r.parent {
 				r.reason = "response_conflict"
-				return "", false
+				return false
 			}
 			r.echoed = true
 		case id == r.parent || r.raw.id != "" && r.raw.id != id:
 			r.reason = "response_conflict"
-			return "", false
+			return false
 		case validID(id):
 			r.raw.id = id
 		default:
-			r.reason = unproven
+			r.fail("invalid_event")
 		}
 	}
 	_, err := d.ReadToken()
-	return kind, err == nil
+	return err == nil
 }
 
 func IsControl(kind string) bool {
@@ -136,7 +135,7 @@ func (r *Recorder) Delivered(event []byte) {
 		return
 	}
 	switch r.proof.Profile {
-	case Chat:
+	case Chat, ReplayChat:
 		if !r.consumeChat(event) {
 			r.reason = "delivery_changed"
 		}
@@ -154,7 +153,7 @@ func (r *Recorder) Delivered(event []byte) {
 	}
 	if bytes.Equal(bytes.TrimSpace(event), []byte("[DONE]")) {
 		if !r.sent.completed {
-			r.reason = unproven
+			r.reason = "delivery_incomplete"
 		}
 		return
 	}
@@ -162,23 +161,39 @@ func (r *Recorder) Delivered(event []byte) {
 }
 
 func (r *Recorder) Finish(flushed bool) (Proof, string, Reason) {
+	if r.budget < 0 && r.reason != "response_conflict" {
+		return Proof{}, "", "proof_budget"
+	}
 	if r.reason != "" {
 		return Proof{}, "", r.reason
 	}
-	if !flushed || !r.raw.completed || r.parent != "" && !r.echoed && !r.allowMissingEcho {
-		return Proof{}, "", unproven
+	if !r.raw.completed {
+		return Proof{}, "", "terminal_missing"
+	}
+	if !flushed {
+		return Proof{}, "", "delivery_incomplete"
+	}
+	if r.parent != "" && !r.echoed && !r.allowMissingEcho {
+		return Proof{}, "", "parent_not_echoed"
 	}
 	if r.proof.Profile.projection() != "" {
 		if !r.converted.matches(r.proof.Profile) {
 			return Proof{}, "", "delivery_changed"
 		}
 	} else {
-		if !r.sent.completed || r.raw.id != r.sent.id || r.sent.out != r.restored || len(r.raw.items) != len(r.sent.items) {
+		if !r.sent.completed {
+			return Proof{}, "", "delivery_incomplete"
+		}
+		if r.raw.id != r.sent.id || r.raw.hasOutput != r.sent.hasOutput || len(r.raw.items) != len(r.sent.items) {
 			return Proof{}, "", "delivery_changed"
 		}
 		for index, item := range r.raw.items {
+			sent := r.sent.items[index]
+			if item.restored != sent.exact || item.backfill != sent.backfill {
+				return Proof{}, "", "delivery_changed"
+			}
 			for k, v := range item.parts {
-				part := r.sent.items[index].parts[k]
+				part := sent.parts[k]
 				if v.delta != nil && (part == nil || part.delta == nil) {
 					return Proof{}, "", "delivery_changed"
 				}
@@ -189,11 +204,11 @@ func (r *Recorder) Finish(flushed bool) (Proof, string, Reason) {
 }
 
 type stream struct {
-	id        string
-	seq       int
-	completed bool
-	items     map[int]*output
-	out       Digest
+	id                   string
+	seq                  int
+	gap, implicit        bool
+	completed, hasOutput bool
+	items                map[int]*output
 }
 
 func index(m object, key string) int {
@@ -210,117 +225,199 @@ func index(m object, key string) int {
 
 func validID(s string) bool { return strings.TrimSpace(s) != "" && len(s) <= 1024 }
 
-func (r *Recorder) observe(s *stream, m object, event []byte) Reason {
-	kind := text(m, "type")
-	if IsControl(kind) {
+// The bridge consumes numbered metadata before SSE delivery.
+func (r *Recorder) sequence(s *stream, m object, kind string) Reason {
+	control := IsControl(kind)
+	_, numbered := m["sequence_number"]
+	if control && (!numbered || s.items == nil || s.seq < 0) {
 		return ""
 	}
+	seq := index(m, "sequence_number")
+	if numbered && seq < 0 {
+		return "sequence_invalid"
+	}
+	if kind != "response.created" {
+		if numbered != (s.seq >= 0) || numbered && seq <= s.seq {
+			return "sequence_invalid"
+		}
+		for n := s.seq + 1; n < seq; n++ {
+			if s == &r.raw || !r.controls[n] {
+				s.gap = true
+				break
+			}
+		}
+	}
+	if control && s == &r.raw && r.proof.Profile.projection() == "" {
+		if !r.reserve(32) {
+			return "proof_budget"
+		}
+		if r.controls == nil {
+			r.controls = make(map[int]bool)
+		}
+		r.controls[seq] = true
+	}
+	s.seq = seq
+	return ""
+}
+
+func (r *Recorder) observe(s *stream, m object, event []byte) Reason {
+	kind := text(m, "type")
 	switch kind {
-	case "", "error", "response.failed", "response.incomplete", "response.cancelled":
-		return unproven
+	case "":
+		return "invalid_event"
+	case "error", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
+		return "terminal_invalid"
 	}
 	resp, _ := m["response"].(object)
+	if m["error"] != nil || resp["error"] != nil {
+		if s == &r.sent {
+			return "delivery_changed"
+		}
+		return "terminal_invalid"
+	}
+	if s == &r.sent {
+		for _, parent := range []any{m["previous_response_id"], resp["previous_response_id"]} {
+			if parent != nil && (r.parent == "" || parent != r.parent) {
+				return "delivery_changed"
+			}
+		}
+	}
 	if transformations, ok := resp["input_transformations"].([]any); resp["input_transformations"] != nil && (!ok || len(transformations) > 0) {
-		return unproven
+		return "input_transformed"
+	}
+	if IsControl(kind) {
+		return r.sequence(s, m, kind)
 	}
 	if s.completed {
-		return unproven
-	}
-	seq := index(m, "sequence_number")
-	if _, ok := m["sequence_number"]; ok && seq < 0 {
-		return unproven
+		return "terminal_invalid"
 	}
 	if kind == "response.created" {
 		if s.items != nil || !validID(text(resp, "id")) {
-			return unproven
+			return "invalid_event"
 		}
 		s.id = text(resp, "id")
 		s.items = make(map[int]*output)
-	} else if s.items == nil || (s.seq >= 0 && seq != s.seq+1) || (s.seq < 0 && seq >= 0) {
-		return unproven
+	} else if s.items == nil {
+		return "missing_created"
 	}
-	s.seq = seq
+	if reason := r.sequence(s, m, kind); reason != "" {
+		return reason
+	}
 	if (m["response_id"] != nil && text(m, "response_id") != s.id) || (resp["id"] != nil && text(resp, "id") != s.id) {
-		return unproven
+		return "invalid_event"
 	}
 	switch kind {
 	case "response.created", "response.in_progress", "response.queued":
 		return ""
 	case "response.completed":
-		return r.complete(s, resp, event)
+		return r.complete(s, resp)
 	}
 	idx := index(m, "output_index")
-	if idx < 0 {
-		return unproven
+	if _, indexed := m["output_index"]; !indexed && kind == "response.output_item.done" && (len(s.items) == 0 || s.implicit) {
+		// Some Codex streams emit only done items in wire order. Never infer
+		// their position in an indexed or interleaved stream.
+		s.implicit = true
+		idx = len(s.items)
+	} else if idx < 0 || s.implicit {
+		return "output_invalid"
 	}
 	out := s.items[idx]
 	if out == nil {
 		if !r.reserve(512) {
-			return unproven
+			return "proof_budget"
 		}
 		out = &output{}
 		s.items[idx] = out
 	}
+	item, _ := m["item"].(object)
+	if kind == "response.output_item.added" || kind == "response.output_item.done" {
+		switch item["type"] {
+		case "message", "function_call", "custom_tool_call", "reasoning":
+		default:
+			return "output_unsupported"
+		}
+	}
 	if !out.observe(r, m, kind) {
-		return unproven
+		return "output_invalid"
+	}
+	if out.done && s == &r.raw {
+		if r.proof.Profile.projection() != "" {
+			out.converted = r.projectItem(idx, item)
+			return ""
+		}
+		out.restored = out.exact
+		if r.proof.Profile.nativeReplay() {
+			out.alt = r.proof.replayItem(item)
+		}
+		if r.restore != nil {
+			if restored := r.restore(event); !bytes.Equal(restored, event) {
+				mapped, _ := decode(restored)["item"].(object)
+				if mapped == nil {
+					return "delivery_changed"
+				}
+				out.restored = strict(mapped)
+			}
+		}
 	}
 	return ""
 }
 
-func (r *Recorder) complete(s *stream, resp object, event []byte) Reason {
-	list, _ := resp["output"].([]any)
-	if text(resp, "id") != s.id || (resp["status"] != nil && resp["status"] != "completed") || resp["error"] != nil || resp["incomplete_details"] != nil || len(list) == 0 || len(list) != len(s.items) {
-		return unproven
+func (r *Recorder) complete(s *stream, resp object) Reason {
+	list, ok := resp["output"].([]any)
+	if text(resp, "id") != s.id || (resp["status"] != nil && resp["status"] != "completed") || resp["incomplete_details"] != nil || resp["output"] != nil && !ok {
+		return "terminal_invalid"
 	}
-	s.out = initial
-	pi := initial
+	// Codex may omit, null or empty the terminal output after streaming all
+	// done items. A non-empty list is independent evidence, never a prefix.
+	s.hasOutput = len(list) > 0
+	if s.gap && !s.hasOutput {
+		return "sequence_gap"
+	}
+	if len(s.items) == 0 || s.hasOutput && len(list) != len(s.items) {
+		return "output_missing"
+	}
+	exact, alt := initial, initial
 	ids := map[Digest]bool{}
 	calls := map[Digest]bool{}
-	for i, v := range list {
-		item, _ := v.(object)
+	for i := range len(s.items) {
 		state := s.items[i]
-		if item == nil || state == nil || !state.done {
-			return unproven
-		}
-		if strict(item) != state.exact {
-			if item["type"] == "reasoning" {
-				return "reasoning_changed"
-			}
-			return unproven
+		if state == nil || !state.done {
+			return "output_missing"
 		}
 		if state.id != (Digest{}) && ids[state.id] || state.call != (Digest{}) && calls[state.call] {
-			return unproven
+			return "output_invalid"
 		}
 		ids[state.id], calls[state.call] = true, true
-		s.out = s.out.add(state.exact)
-		if s == &r.raw && r.proof.Profile == Pi {
-			pi = pi.add(piDigest(item, state.exact))
+		d := state.exact
+		if s.hasOutput {
+			item, _ := list[i].(object)
+			d = strict(item)
+			if d != state.exact {
+				if state.kind != "reasoning" {
+					return "output_changed"
+				}
+				if r.proof.Profile != Pi || !state.backfillReasoning(item) {
+					return "reasoning_changed"
+				}
+				state.alt = r.proof.replayItem(item)
+			}
+		}
+		exact = exact.add(d)
+		if s == &r.raw && r.proof.Profile.nativeReplay() {
+			alt = alt.add(state.alt)
 		}
 	}
 	s.completed = true
 	if s != &r.raw {
 		return ""
 	}
-	r.proof.Outputs = len(list)
-	r.proof.OutExact = s.out
-	r.restored = s.out
-	if r.proof.Profile == Pi && pi != s.out {
-		r.proof.OutAlt = pi
+	r.proof.Outputs = len(s.items)
+	r.proof.OutExact = exact
+	if r.proof.Profile.nativeReplay() {
+		r.proof.OutAlt = alt
 	}
 	if r.proof.Profile.projection() != "" {
-		return r.projectConverted(list)
-	}
-	if r.restore != nil {
-		restored, _ := decode(r.restore(event))["response"].(object)
-		items, _ := restored["output"].([]any)
-		if len(items) != len(list) {
-			return unproven
-		}
-		r.restored = initial
-		for _, v := range items {
-			m, _ := v.(object)
-			r.restored = r.restored.add(strict(m))
-		}
+		return r.projectConverted()
 	}
 	return ""
 }

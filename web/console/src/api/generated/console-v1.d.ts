@@ -3309,6 +3309,7 @@ export interface components {
             ws_upgrade_total: number;
             ws_prewrite_fallback_total: number;
             ws_lost_total: number;
+            /** @description Counts bridge decisions and finish failures. A turn can contribute to both. The output_unproven aggregate includes specific proof failures. */
             reasons_total: {
                 [key: string]: number;
             };
@@ -3877,6 +3878,10 @@ export interface components {
             target_operation?: string | null;
             /** @description Actual dispatch / 实际派发线路 */
             dispatch?: string | null;
+            /** @description Bridge skip, match, miss or fallback code at dispatch. */
+            bridge_reason?: string | null;
+            /** @description Reason the gateway could not retain a continuation point after dispatch. Null if no failure was recorded. */
+            bridge_finish_reason?: string | null;
             request_protocol: components["schemas"]["RequestProtocol"];
             /** @description Detected inbound client kind, conflict for contradictory signals, or null if not recorded. */
             client_kind: string | null;
@@ -4902,6 +4907,11 @@ export interface components {
         RequestLogModel: string;
         RequestLogApiFormat: components["schemas"]["ApiFormat"];
         RequestLogApiOperation: components["schemas"]["ApiOperation"];
+        RequestLogDispatch: "http_full" | "ws_full" | "ws_delta" | "websocket";
+        /** @description Exact bridge dispatch decision code. */
+        RequestLogBridgeReason: string;
+        /** @description Exact reason the gateway could not retain a continuation point for this turn. */
+        RequestLogBridgeFinishReason: string;
         RequestLogOutcome: "succeeded" | "failed" | "rejected" | "cancelled";
         RequestLogStartedAfter: components["schemas"]["DateTime"];
         RequestLogStartedBefore: components["schemas"]["DateTime"];
@@ -5533,6 +5543,11 @@ export interface operations {
                 model?: components["parameters"]["RequestLogModel"];
                 api_format?: components["parameters"]["RequestLogApiFormat"];
                 api_operation?: components["parameters"]["RequestLogApiOperation"];
+                dispatch?: components["parameters"]["RequestLogDispatch"];
+                /** @description Exact bridge dispatch decision code. */
+                bridge_reason?: components["parameters"]["RequestLogBridgeReason"];
+                /** @description Exact reason the gateway could not retain a continuation point for this turn. */
+                bridge_finish_reason?: components["parameters"]["RequestLogBridgeFinishReason"];
                 outcome?: components["parameters"]["RequestLogOutcome"];
                 started_after?: components["parameters"]["RequestLogStartedAfter"];
                 started_before?: components["parameters"]["RequestLogStartedBefore"];
@@ -8876,6 +8891,11 @@ export interface operations {
                 model?: components["parameters"]["RequestLogModel"];
                 api_format?: components["parameters"]["RequestLogApiFormat"];
                 api_operation?: components["parameters"]["RequestLogApiOperation"];
+                dispatch?: components["parameters"]["RequestLogDispatch"];
+                /** @description Exact bridge dispatch decision code. */
+                bridge_reason?: components["parameters"]["RequestLogBridgeReason"];
+                /** @description Exact reason the gateway could not retain a continuation point for this turn. */
+                bridge_finish_reason?: components["parameters"]["RequestLogBridgeFinishReason"];
                 outcome?: components["parameters"]["RequestLogOutcome"];
                 started_after?: components["parameters"]["RequestLogStartedAfter"];
                 started_before?: components["parameters"]["RequestLogStartedBefore"];

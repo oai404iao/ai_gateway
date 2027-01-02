@@ -33,7 +33,9 @@ func (s *Service) httpAttempt(w http.ResponseWriter, r *http.Request, retry *ret
 		return false
 	}
 	res, stage, err := s.dispatch(ctx, q, r.Header)
-	defer q.bridge.Discard()
+	if q.bridge != nil {
+		defer s.finishContinuation(q)
+	}
 	q.stage = stage
 	if q.createStarted {
 		s.deliverContinuation(w, r, q, ctx, cancel, stopClient, retry.cfg, err)

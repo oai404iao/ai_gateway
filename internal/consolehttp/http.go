@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -14,9 +15,14 @@ import (
 
 const Micros = "2006-01-02T15:04:05.000000Z"
 
+var bridgeReason = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
 func ValidLogEnums(q url.Values) bool {
 	return (!q.Has("api_format") || protocol.Format(q.Get("api_format")).Valid()) &&
 		(!q.Has("api_operation") || protocol.ForOperation(q.Get("api_operation")) != "") &&
+		(!q.Has("dispatch") || slices.Contains([]string{"http_full", "ws_full", "ws_delta", "websocket"}, q.Get("dispatch"))) &&
+		(!q.Has("bridge_reason") || bridgeReason.MatchString(q.Get("bridge_reason"))) &&
+		(!q.Has("bridge_finish_reason") || bridgeReason.MatchString(q.Get("bridge_finish_reason"))) &&
 		(!q.Has("outcome") || slices.Contains([]string{"succeeded", "failed", "rejected", "cancelled"}, q.Get("outcome")))
 }
 

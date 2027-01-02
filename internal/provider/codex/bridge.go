@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/oai404iao/ai_gateway/internal/continuation"
 	"github.com/oai404iao/ai_gateway/internal/provider"
 )
 
@@ -23,9 +24,7 @@ func (Provider) PrepareTurn(ctx context.Context, in provider.Input) (*provider.P
 	}
 	turn.HTTP = req
 	meta := parseTurn(req.Header.Get(turnHeader))
-	for _, k := range []string{"turn_id", "timestamp", "request_id"} {
-		delete(meta, k)
-	}
+	continuation.StripPerTurnFields(meta)
 	stable, _ := json.Marshal([]any{meta, req.Header.Get("X-OpenAI-Internal-Codex-Responses-Lite")})
 	turn.Stable = sha256.Sum256(stable)
 	return turn, nil

@@ -50,56 +50,81 @@ func objectArguments(args object) (string, bool) {
 	return string(b), err == nil
 }
 
-func (r *Recorder) projectConverted(list []any) Reason {
-	d := initial
-	for i, v := range list {
-		item := v.(object)
-		switch item["type"] {
-		case "message":
-			if i != 0 || !only(item, "type", "id", "role", "status", "content") {
-				return unproven
+type convertedItem struct{ exact, replay, delivered Digest }
+
+func (r *Recorder) projectItem(i int, item object) *convertedItem {
+	r.proof.replayMetadata(item)
+	var projected object
+	var delivered string
+	switch item["type"] {
+	case "message":
+		omitNull(item, "phase")
+		if i != 0 || !only(item, "type", "id", "role", "status", "content") {
+			return nil
+		}
+		parts, _ := item["content"].([]any)
+		if len(parts) != 1 {
+			return nil
+		}
+		part, _ := parts[0].(object)
+		delivered = text(part, "text")
+		omitNull(part, "parsed")
+		omitEmptyLists(part, "annotations", "logprobs")
+		if delivered == "" || part["type"] != "output_text" || !only(part, "type", "text") {
+			return nil
+		}
+		projected = object{"type": "message", "role": "assistant", "content": parts}
+	case "function_call":
+		omitNull(item, "namespace", "parsed_arguments", "encrypted_function_args")
+		if !only(item, "type", "id", "status", "name", "call_id", "arguments") {
+			return nil
+		}
+		arg := text(item, "arguments")
+		delivered = arg
+		if r.proof.Profile == Gemini || r.proof.Profile == Messages {
+			var ok bool
+			arg, ok = objectArguments(decode([]byte(arg)))
+			if !ok {
+				return nil
 			}
-			parts, _ := item["content"].([]any)
-			if len(parts) != 1 {
-				return unproven
+			// Messages delivers raw partial_json but replays an input object.
+			if r.proof.Profile == Gemini {
+				delivered = arg
 			}
-			part, _ := parts[0].(object)
-			s := text(part, "text")
-			if s == "" || part["type"] != "output_text" || !only(part, "type", "text", "annotations", "logprobs") {
-				return unproven
-			}
-			for _, k := range []string{"annotations", "logprobs"} {
-				if a, ok := part[k].([]any); part[k] != nil && (!ok || len(a) > 0) {
-					return unproven
-				}
-			}
-			r.converted.expectedText = sha256.Sum256([]byte(s))
-			d = d.add(strict(object{"type": "message", "role": "assistant", "content": []any{object{"type": "output_text", "text": s}}}))
-		case "function_call":
-			if !only(item, "type", "id", "status", "name", "call_id", "arguments") {
-				return unproven
-			}
-			arg := text(item, "arguments")
-			delivered := arg
-			if r.proof.Profile == Gemini || r.proof.Profile == Messages {
-				var ok bool
-				arg, ok = objectArguments(decode([]byte(arg)))
-				if !ok {
-					return unproven
-				}
-				// Messages delivers raw partial_json but replays an input object.
-				if r.proof.Profile == Gemini {
-					delivered = arg
-				}
-			}
-			o := r.raw.items[i]
-			r.converted.expectedCalls = append(r.converted.expectedCalls, toolEcho{o.call, o.name, sha256.Sum256([]byte(delivered))})
-			d = d.add(strict(object{"type": "function_call", "name": item["name"], "call_id": item["call_id"], "arguments": arg}))
-		default:
-			return unproven
+		}
+		projected = object{"type": "function_call", "name": item["name"], "call_id": item["call_id"], "arguments": arg}
+	default:
+		return nil
+	}
+	p := &convertedItem{exact: strict(projected), delivered: sha256.Sum256([]byte(delivered))}
+	if r.proof.Profile == ReplayChat {
+		p.replay = r.proof.replayItem(projected)
+	}
+	return p
+}
+
+func (r *Recorder) projectConverted() Reason {
+	d, replay := initial, initial
+	for i := range len(r.raw.items) {
+		o := r.raw.items[i]
+		p := o.converted
+		if p == nil {
+			return "projection_unsupported"
+		}
+		if o.kind == "message" {
+			r.converted.expectedText = p.delivered
+		} else {
+			r.converted.expectedCalls = append(r.converted.expectedCalls, toolEcho{o.call, o.name, p.delivered})
+		}
+		d = d.add(p.exact)
+		if r.proof.Profile == ReplayChat {
+			replay = replay.add(p.replay)
 		}
 	}
 	r.proof.OutAlt = d
+	if r.proof.Profile == ReplayChat {
+		r.proof.OutReplay = replay
+	}
 	return ""
 }
 

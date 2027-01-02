@@ -31,7 +31,7 @@ func (h *Handler) BridgeStats() BridgeStats {
 	out.ShadowEntries = len(p.shadow)
 	return out
 }
-func (h *Handler) reason(s string) {
+func (h *Handler) RecordBridgeSkip(s string) {
 	h.mu.Lock()
 	h.bridges.stats.reason(s)
 	h.mu.Unlock()

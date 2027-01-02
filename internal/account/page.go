@@ -149,7 +149,7 @@ func (a account) keys(r *http.Request, user auth.Principal) (any, error) {
 
 func (a account) logs(r *http.Request, user auth.Principal) (any, error) {
 	const columns = `x.id,x.started_at,x.completed_at,x.user_id,NULL AS user_name,x.api_key_id,
-        x.request_source,x.client_kind,x.session_source,x.session_id,CAST(x.api_format AS TEXT) AS api_format,x.api_operation,x.target_operation,x.dispatch,x.request_protocol,
+        x.request_source,x.client_kind,x.session_source,x.session_id,CAST(x.api_format AS TEXT) AS api_format,x.api_operation,x.target_operation,x.dispatch,x.bridge_reason,x.bridge_finish_reason,x.request_protocol,
         x.client_model,x.reasoning_effort,x.requested_service_tier,x.service_tier,x.upstream_model,
         x.response_model,x.model_rule_id,x.outcome,x.response_status_code,x.ttft_ms,x.total_duration_ms,
         CAST(x.output_tokens_per_second AS TEXT) AS output_tokens_per_second,
@@ -162,7 +162,7 @@ func (a account) logs(r *http.Request, user auth.Principal) (any, error) {
 	if id := r.PathValue("id"); id != "" {
 		return a.detail(r.Context(), `SELECT `+columns+` `+where+` AND x.id=$2`, user.UserID, id)
 	}
-	p, q, err := newPage(r, user.UserID, "api_key_id", "model", "api_format", "api_operation", "outcome", "started_after", "started_before", "billed")
+	p, q, err := newPage(r, user.UserID, "api_key_id", "model", "api_format", "api_operation", "dispatch", "bridge_reason", "bridge_finish_reason", "outcome", "started_after", "started_before", "billed")
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +184,7 @@ func (a account) logs(r *http.Request, user auth.Principal) (any, error) {
 	if !consolehttp.ValidLogEnums(q) {
 		return nil, invalid
 	}
-	for _, name := range []string{"api_format", "api_operation", "outcome"} {
+	for _, name := range []string{"api_format", "api_operation", "dispatch", "bridge_reason", "bridge_finish_reason", "outcome"} {
 		if q.Has(name) {
 			v := q.Get(name)
 			p.where += ` AND x.` + name + `=` + p.bind(v)

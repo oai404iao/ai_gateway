@@ -28,7 +28,9 @@ export const transformsZhCN = {
   "Configure a generation capability to run a sample.": "请先配置支持文本生成的渠道接口能力。",
   Continuation: "续接",
   Conversion: "转换",
-  "Decision reasons": "决策原因",
+  "Bridge decisions and retention failures": "续接决策与状态保留失败",
+  "One request can count in both categories. output_unproven includes the individual proof failures below.":
+    "同一请求可同时计入两类。output_unproven 已包含各项输出验证失败的次数。",
   "Default reasoning effort": "默认推理强度",
   Delivered: "交付事件",
   "Disable globally": "全局停用",

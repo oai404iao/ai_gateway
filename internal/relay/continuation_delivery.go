@@ -162,7 +162,12 @@ func (s *Service) deliverContinuation(w http.ResponseWriter, r *http.Request, q 
 			q.timing.FirstByte = time.Now()
 		}
 		var event struct{ Type string }
-		if json.Unmarshal(data, &event) != nil || event.Type == "" || q.recorder.Raw(data) == "response_conflict" {
+		malformed := json.Unmarshal(data, &event) != nil || event.Type == ""
+		if malformed || q.recorder.Raw(data) == "response_conflict" {
+			q.proofFailure = "response_conflict"
+			if malformed {
+				q.proofFailure = "invalid_event"
+			}
 			q.bridgeError(w, client, failure(502, "invalid_upstream_websocket_message", "", gatewayErrors["invalid_upstream_websocket_message"]))
 			return
 		}

@@ -129,7 +129,8 @@ func field(h hash.Hash, tag byte, s string) {
 	io.WriteString(h, s)
 }
 
-type projectedArgs string
+// Keep decoded arguments distinct from a malformed non-string arguments field.
+type projectedArgs object
 
 func encode(h hash.Hash, v any) {
 	switch v := v.(type) {
@@ -146,7 +147,8 @@ func encode(h hash.Hash, v any) {
 	case json.Number:
 		field(h, 'd', string(v))
 	case projectedArgs:
-		field(h, 'p', string(v))
+		h.Write([]byte{'p'})
+		encode(h, object(v))
 	case object:
 		header(h, '{', len(v))
 		for _, k := range slices.Sorted(maps.Keys(v)) {
@@ -190,25 +192,3 @@ func (d Digest) add(item Digest) Digest {
 }
 
 func strict(m object) Digest { return digest("\x02", m) }
-
-func piDigest(m object, exact Digest) Digest {
-	args, ok := m["arguments"].(string)
-	if m["type"] != "function_call" || !ok || len(args) > 256<<10 {
-		return exact
-	}
-	for k := range m {
-		switch k {
-		case "id", "type", "name", "namespace", "call_id", "status", "arguments":
-		default:
-			return exact
-		}
-	}
-	raw := jsontext.Value(args)
-	if raw.Kind() != '{' || raw.Compact(jsontext.AllowDuplicateNames(false), jsontext.AllowInvalidUTF8(false)) != nil {
-		return exact
-	}
-	m["arguments"] = projectedArgs(raw)
-	d := strict(m)
-	m["arguments"] = args
-	return d
-}

@@ -8,7 +8,7 @@ import {
   RequestDuration,
   RequestModel,
   RequestSession,
-  requestProtocolLabel,
+  RequestProtocol,
   TokenUsage,
   TruncatedName,
 } from "./request-logs-cells";
@@ -53,11 +53,7 @@ export function buildRequestLogColumns({
       render: (log) => (
         <span className="flex flex-col items-start gap-1 whitespace-normal wrap-normal">
           <span className="font-medium">{routeLabel(log.api_operation, log.target_operation)}</span>
-          <span className="max-w-full wrap-anywhere text-muted-foreground">
-            {[requestProtocolLabel(log.request_protocol, t), log.dispatch]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
+          <RequestProtocol log={log} />
         </span>
       ),
     },
@@ -138,6 +134,7 @@ export function buildCompactRequestLogColumns(
             <Badge variant={outcomeVariant(log.outcome)}>{outcomeLabel(log.outcome)}</Badge>
           </div>
           <RequestModel log={log} compact />
+          <RequestProtocol log={log} />
           <RequestSession log={log} compact />
         </div>
       ),

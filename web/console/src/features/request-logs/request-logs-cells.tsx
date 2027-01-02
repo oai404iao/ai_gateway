@@ -14,6 +14,7 @@ import {
   formatUsd,
 } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { dispatchLabel } from "./request-logs-filters";
 
 export function requestProtocolLabel(
   protocol: RequestLogView["request_protocol"],
@@ -27,6 +28,28 @@ export function requestProtocolLabel(
     case "websocket":
       return t("WebSocket");
   }
+}
+
+export function RequestProtocol({ log }: { log: RequestLogView }) {
+  const { t } = useI18n();
+  return (
+    <span className="flex max-w-full flex-col text-xs whitespace-normal wrap-anywhere text-muted-foreground">
+      <span>
+        {requestProtocolLabel(log.request_protocol, t)}
+        {log.dispatch && ` · ${dispatchLabel(log.dispatch)}`}
+      </span>
+      {log.bridge_reason && (
+        <span>
+          {t("Bridge decision")}: {log.bridge_reason}
+        </span>
+      )}
+      {log.bridge_finish_reason && (
+        <span>
+          {t("Retention failure")}: {log.bridge_finish_reason}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function TruncatedName({ value }: { value: string | null }) {

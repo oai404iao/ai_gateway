@@ -826,6 +826,53 @@ describe("RequestLogsView", () => {
     expect(keyListCalls).toBe(0);
   });
 
+  it("keeps bridge decisions separate from retention failures when filtering personal logs", async () => {
+    seedUserSession();
+    const log = {
+      ...REQUEST_LOG,
+      dispatch: "ws_full",
+      bridge_reason: "echo_missing",
+      bridge_finish_reason: "sequence_gap",
+    };
+    const queries: URLSearchParams[] = [];
+    server.use(
+      http.get("/console/v1/me/request-logs", ({ request }) => {
+        queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [log], next_cursor: null });
+      }),
+      http.get(`/console/v1/me/request-logs/${log.id}`, () => HttpResponse.json(log)),
+    );
+    const user = userEvent.setup();
+    await renderAppAt("/usage/request-logs?bridge_reason=echo_missing");
+    const cell = await screen.findByRole("cell", { name: /SSE · Full WS/ });
+    expect(cell).toHaveTextContent("Bridge decision: echo_missing");
+    expect(cell).toHaveTextContent("Retention failure: sequence_gap");
+    await user.click(screen.getByRole("button", { name: "Filters (1)" }));
+    expect(screen.getByLabelText("Bridge decision")).toHaveValue("echo_missing");
+    await user.click(screen.getByRole("combobox", { name: "Dispatch" }));
+    await user.click(await screen.findByRole("option", { name: "Full WS" }));
+    await user.type(screen.getByLabelText("Retention failure"), "sequence_gap");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    const expected = {
+      dispatch: "ws_full",
+      bridge_reason: "echo_missing",
+      bridge_finish_reason: "sequence_gap",
+    };
+    await waitFor(() => expect(Object.fromEntries(queries.at(-1)!)).toMatchObject(expected));
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual(expected);
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(queries.at(-1)?.toString()).toEqual("limit=50"));
+    await user.click(screen.getByText(log.client_model));
+    for (const [label, value] of [
+      ["Dispatch", "Full WS"],
+      ["Bridge decision", "echo_missing"],
+      ["Retention failure", "sequence_gap"],
+    ]) {
+      const field = await screen.findByText(label, { selector: "dt" });
+      expect(field.parentElement).toHaveTextContent(value);
+    }
+  });
+
   it("submits local seconds, preserves untouched subsecond bounds and clears both inputs", async () => {
     seedUserSession();
     const end = "2026-07-21T12:59:59.999999Z";

@@ -106,6 +106,9 @@ test.describe("mobile request logs", () => {
         charged_amount: null,
         billed_at: null,
         client_model: "Recent request",
+        dispatch: "ws_delta",
+        bridge_reason: "codex_replay",
+        bridge_finish_reason: null,
       };
       const second = {
         ...E2E_SYSTEM_REQUEST_LOG,
@@ -153,6 +156,9 @@ test.describe("mobile request logs", () => {
       await expectFirstViewport(detailButton);
       await expect(row.locator("time")).toHaveAttribute("datetime", first.started_at);
       await expect(row).toContainText("Failed");
+      await expect(row).toContainText("SSE · WS delta");
+      await expect(row).toContainText("Bridge decision: codex_replay");
+      await expect(row).not.toContainText("Retention failure");
       await expect(row).toContainText(first.client_kind);
       await expect(row).toContainText(first.session_source);
       await expect(row).toContainText(first.session_id);
@@ -170,6 +176,9 @@ test.describe("mobile request logs", () => {
       await page.getByRole("option", { name: "Failed", exact: true }).click();
       await page.getByRole("combobox", { name: "Billing", exact: true }).click();
       await page.getByRole("option", { name: "Unbilled", exact: true }).click();
+      await page.getByRole("combobox", { name: "Dispatch" }).click();
+      await page.getByRole("option", { name: "WS delta" }).click();
+      await page.getByLabel("Bridge decision").fill("codex_replay");
       await filters.click();
       await expect(filters).toHaveText("Filters (0)");
       await expectFirstViewport(earlier);
@@ -180,9 +189,11 @@ test.describe("mobile request logs", () => {
       await page.getByRole("button", { name: "Apply", exact: true }).click();
       await expect(filters).toHaveAttribute("aria-expanded", "false");
       await expect(filters).toBeFocused();
-      await expect(filters).toHaveText("Filters (2)");
+      await expect(filters).toHaveText("Filters (4)");
       const summary = page.getByRole("list", { name: "Applied filters" });
       await expect(summary.getByRole("listitem")).toHaveText([
+        "Dispatch: WS delta",
+        "Bridge decision: codex_replay",
         "Outcome: Failed",
         "Billing: Unbilled",
       ]);
@@ -190,7 +201,13 @@ test.describe("mobile request logs", () => {
       await expect(earlier).toHaveCount(0);
       expect(queries.slice(initialCount - 1).map((params) => Object.fromEntries(params))).toEqual([
         { limit: "50" },
-        { limit: "50", outcome: "failed", billed: "false" },
+        {
+          limit: "50",
+          dispatch: "ws_delta",
+          bridge_reason: "codex_replay",
+          outcome: "failed",
+          billed: "false",
+        },
       ]);
 
       await page.getByRole("button", { name: "Clear filters" }).click();
@@ -203,6 +220,7 @@ test.describe("mobile request logs", () => {
       const detail = page.getByRole("dialog", { name: "Request log" });
       await expect(detail.getByLabel("Request ID", { exact: true })).toHaveText(first.id);
       await expect(detail.getByText(first.error_summary)).toBeVisible();
+      await expect(detail.getByText("codex_replay", { exact: true })).toBeVisible();
       await expect(detail.getByText(first.channel_name, { exact: true })).toHaveCount(
         personal ? 0 : 1,
       );
@@ -222,7 +240,14 @@ test("request log exports respect routing scope and escape CSV formulas without 
   page,
 }) => {
   await mockConsoleApi(page, "admin");
-  const log = { ...E2E_SYSTEM_REQUEST_LOG, response_model: "=SUM(1,2)", session_id: "=1+2" };
+  const log = {
+    ...E2E_SYSTEM_REQUEST_LOG,
+    response_model: "=SUM(1,2)",
+    session_id: "=1+2",
+    dispatch: "ws_full",
+    bridge_reason: "cold",
+    bridge_finish_reason: "proof_budget",
+  };
   await page.route(
     (url) => ["/console/v1/request-logs", "/console/v1/me/request-logs"].includes(url.pathname),
     (route) => route.fulfill({ json: { items: [log], next_cursor: null } }),
@@ -239,6 +264,8 @@ test("request log exports respect routing scope and escape CSV formulas without 
   expect(csv).toContain("client_model,upstream_model,response_model,");
   expect(csv).toContain(`gateway-e2e-model,upstream-e2e-model,"'=SUM(1,2)",`);
   expect(csv).toContain("client_kind,session_source,session_id");
+  expect(csv).toContain("dispatch,bridge_reason,bridge_finish_reason");
+  expect(csv).toContain("ws_full,cold,proof_budget");
   expect(csv).toContain("cached_input_tokens,cache_write_tokens,output_tokens");
   expect(csv).toContain("billing_mode,billable_units,flat_unit_price,cost_amount,charged_amount");
   expect(csv).toContain("codex,session-id,'=1+2");
@@ -412,6 +439,9 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({
             {
               ...E2E_SYSTEM_REQUEST_LOG,
               client_model: "gpt-5.6-terra",
+              dispatch: "ws_full",
+              bridge_reason: "echo_missing",
+              bridge_finish_reason: "output_changed",
               upstream_model: "gpt-5.6-terra",
               response_model: "gpt-5.6-terra-2026-05-10",
               channel_name: "JP_1",
@@ -429,6 +459,9 @@ test("ordinary Chinese system logs fit without horizontal scrolling", async ({
   ).toBeVisible();
   const table = page.getByRole("table");
   await expect(table.getByRole("button", { name: "查看详情" })).toBeVisible();
+  await expect(table).toContainText("SSE · WS 全量");
+  await expect(table).toContainText("续接决策: echo_missing");
+  await expect(table).toContainText("续接状态保留失败: output_changed");
   expect(await tableLayout(table)).toMatchObject({ overflow: 0, actionAtEdge: true });
   const model = table.getByRole("cell", { name: /响应模型: gpt-5.6-terra-2026-05-10/ });
   await expect(model).toBeVisible();

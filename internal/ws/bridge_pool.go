@@ -139,15 +139,22 @@ func (h *Handler) retireBridges() (old []*bridgeSocket) {
 	return old
 }
 
-func (h *Handler) park(e *bridgeEntry, proof continuation.Proof, id string) (bool, *bridgeSocket) {
+func (h *Handler) park(e *bridgeEntry, proof continuation.Proof, id string) (string, *bridgeSocket) {
 	if !h.bridgeValid(e) {
-		return false, e.socket
+		return "park_expired", e.socket
 	}
 	var old *bridgeSocket
 	list := h.bridges.entries(e.socket == nil)
 	if s := e.socket; s != nil {
-		if id == "" || len(id) > 1024 || s.pending != 0 || s.reader.draining.Load() || len(h.idle) >= h.config.MaxIdle {
-			return false, s
+		switch {
+		case id == "" || len(id) > 1024:
+			return "park_invalid_id", s
+		case s.pending != 0:
+			return "park_pending", s
+		case s.reader.draining.Load():
+			return "park_draining", s
+		case len(h.idle) >= h.config.MaxIdle:
+			return "park_full", s
 		}
 		old = h.evictBridge()
 		s.parent = strings.Clone(id)
@@ -176,7 +183,7 @@ func (h *Handler) park(e *bridgeEntry, proof continuation.Proof, id string) (boo
 		}
 		h.mu.Unlock()
 	})
-	return true, old
+	return "", old
 }
 
 func (h *Handler) readBridge(e *bridgeEntry, conn transport.Conn, limit int64) {

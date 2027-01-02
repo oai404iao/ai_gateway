@@ -26,5 +26,5 @@ func TestGeminiCallDelivery(t *testing.T) {
 	failed(t, record(raw, strings.Replace(delivered, "9007199254740993", "9007199254740992", 1), stop), "delivery_changed")
 	failed(t, record(raw, strings.Replace(delivered, `"c"`, `"other"`, 1), stop), "delivery_changed")
 	failed(t, record(raw, delivered, strings.Replace(stop, "STOP", "MAX_TOKENS", 1)), "delivery_changed")
-	failed(t, record(strings.Replace(raw, `\"a\": []`, `\"x\":1,\"a\": []`, 1), delivered, stop), unproven)
+	failed(t, record(strings.Replace(raw, `\"a\": []`, `\"x\":1,\"a\": []`, 1), delivered, stop), "projection_unsupported")
 }

@@ -42,6 +42,8 @@ func NewEntry(e ledger.Event, client Client) LogEntry {
 	r.columns, r.args = e.FactColumns()
 	r.columns += ",target_operation,dispatch,client_kind,session_source,session_id"
 	r.args = append(r.args, nullable(e.TargetOperation), nullable(e.Dispatch), nullable(client.Kind), nullable(client.SessionSource), nullable(client.SessionID))
+	r.columns += ",bridge_reason,bridge_finish_reason"
+	r.args = append(r.args, nullable(e.BridgeReason), nullable(e.BridgeFinishReason))
 
 	r.columns += ",provider_kind,allow_extra_credits,expected_funding_source,actual_funding_source,credits_cost,credits_unit"
 	r.args = append(r.args, nullable(e.ProviderKind), e.AllowExtraCredits, nullable(e.ExpectedFundingSource), nullable(e.ActualFundingSource), nullable(e.CreditsCost), nullable(e.CreditsUnit))

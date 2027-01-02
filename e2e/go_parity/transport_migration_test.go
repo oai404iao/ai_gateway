@@ -74,6 +74,8 @@ func checkTransportMigration(t *testing.T, dsn, scenario string) {
 	}
 	exec(`ALTER TABLE request_logs DROP COLUMN target_operation`)
 	exec(`ALTER TABLE request_logs DROP COLUMN dispatch`)
+	exec(`ALTER TABLE request_logs DROP COLUMN bridge_reason`)
+	exec(`ALTER TABLE request_logs DROP COLUMN bridge_finish_reason`)
 	exec(`ALTER TABLE channel_capabilities DROP COLUMN responses_continuation`)
 	exec("DELETE FROM " + history + " WHERE version > " + previous)
 	exec(`ALTER TABLE upstream_credentials DROP COLUMN transport_kind`)

@@ -45,9 +45,15 @@ func FromHeader(h http.Header, op string) Info {
 		case Pi:
 			if responses {
 				accepted = session
+				if op == "responses" && !i.Conflict {
+					accepted |= xSession
+				}
 			} else if op == "chat_completion" {
 				var pi Info
 				pi.read(s, "session_id")
+				if !i.Conflict {
+					pi.read(s, "x-session-id")
+				}
 				if pi.Source != "" {
 					pi.read(s, "x-session-affinity")
 					i.merge(pi)

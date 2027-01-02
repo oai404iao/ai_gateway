@@ -74,7 +74,7 @@ func register(m *http.ServeMux, authenticate func(*http.Request) (auth.Principal
 			}
 		})
 	}
-	const filters = "limit cursor api_key_id model api_format api_operation outcome started_after started_before billed"
+	const filters = "limit cursor api_key_id model api_format api_operation dispatch bridge_reason bridge_finish_reason outcome started_after started_before billed"
 	add("request-logs", true, filters+" user_id", s.logs)
 	add("request-logs/{id}", true, "", s.logs)
 	add("audit-logs", true, "limit cursor q", s.logs)

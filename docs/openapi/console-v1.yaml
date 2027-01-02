@@ -481,6 +481,9 @@ paths:
         - $ref: "#/components/parameters/RequestLogModel"
         - $ref: "#/components/parameters/RequestLogApiFormat"
         - $ref: "#/components/parameters/RequestLogApiOperation"
+        - $ref: "#/components/parameters/RequestLogDispatch"
+        - $ref: "#/components/parameters/RequestLogBridgeReason"
+        - $ref: "#/components/parameters/RequestLogBridgeFinishReason"
         - $ref: "#/components/parameters/RequestLogOutcome"
         - $ref: "#/components/parameters/RequestLogStartedAfter"
         - $ref: "#/components/parameters/RequestLogStartedBefore"
@@ -2897,6 +2900,9 @@ paths:
         - $ref: "#/components/parameters/RequestLogModel"
         - $ref: "#/components/parameters/RequestLogApiFormat"
         - $ref: "#/components/parameters/RequestLogApiOperation"
+        - $ref: "#/components/parameters/RequestLogDispatch"
+        - $ref: "#/components/parameters/RequestLogBridgeReason"
+        - $ref: "#/components/parameters/RequestLogBridgeFinishReason"
         - $ref: "#/components/parameters/RequestLogOutcome"
         - $ref: "#/components/parameters/RequestLogStartedAfter"
         - $ref: "#/components/parameters/RequestLogStartedBefore"
@@ -3500,6 +3506,23 @@ components:
       in: query
       required: false
       schema: { $ref: "#/components/schemas/ApiOperation" }
+    RequestLogDispatch:
+      name: dispatch
+      in: query
+      required: false
+      schema: { type: string, enum: [http_full, ws_full, ws_delta, websocket] }
+    RequestLogBridgeReason:
+      name: bridge_reason
+      in: query
+      required: false
+      description: Exact bridge dispatch decision code.
+      schema: { type: string, pattern: '^[a-z0-9_]{1,64}$' }
+    RequestLogBridgeFinishReason:
+      name: bridge_finish_reason
+      in: query
+      required: false
+      description: Exact reason the gateway could not retain a continuation point for this turn.
+      schema: { type: string, pattern: '^[a-z0-9_]{1,64}$' }
     RequestLogOutcome:
       name: outcome
       in: query
@@ -5536,7 +5559,10 @@ components:
         ws_upgrade_total: { type: integer, minimum: 0 }
         ws_prewrite_fallback_total: { type: integer, minimum: 0 }
         ws_lost_total: { type: integer, minimum: 0 }
-        reasons_total: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+        reasons_total:
+          type: object
+          description: Counts bridge decisions and finish failures. A turn can contribute to both. The output_unproven aggregate includes specific proof failures.
+          additionalProperties: { type: integer, minimum: 0 }
 
     CapabilitySettings:
       type: object
@@ -6294,6 +6320,8 @@ components:
         api_operation: { $ref: "#/components/schemas/ApiOperation" }
         target_operation: { type: string, nullable: true, description: Upstream operation / 上游操作 }
         dispatch: { type: string, nullable: true, description: Actual dispatch / 实际派发线路 }
+        bridge_reason: { type: string, nullable: true, description: "Bridge skip, match, miss or fallback code at dispatch." }
+        bridge_finish_reason: { type: string, nullable: true, description: Reason the gateway could not retain a continuation point after dispatch. Null if no failure was recorded. }
         request_protocol: { $ref: "#/components/schemas/RequestProtocol" }
         client_kind:
           type: string

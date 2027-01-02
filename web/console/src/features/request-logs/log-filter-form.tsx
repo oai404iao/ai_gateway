@@ -17,6 +17,7 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -38,6 +39,9 @@ import {
 } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import {
+  BRIDGE_REASON,
+  DISPATCHES,
+  dispatchLabel,
   emptyFilters,
   filterDraft,
   LIMITS,
@@ -235,6 +239,31 @@ export function LogFilterForm({
           optionLabel={(value) => t(value === "true" ? "Billed" : "Unbilled")}
           onChange={(billed) => updateDraft({ billed })}
         />
+        <FilterSelect
+          id="request-log-dispatch"
+          label={t("Dispatch")}
+          allLabel={t("All")}
+          value={draft.dispatch}
+          options={DISPATCHES}
+          optionLabel={dispatchLabel}
+          onChange={(dispatch) => updateDraft({ dispatch })}
+        />
+        {(["bridge_reason", "bridge_finish_reason"] as const).map((key) => (
+          <Field key={key} className="@5xl:col-span-3">
+            <FieldLabel htmlFor={`request-log-${key}`}>
+              {t(key === "bridge_reason" ? "Bridge decision" : "Retention failure")}
+            </FieldLabel>
+            <Input
+              id={`request-log-${key}`}
+              value={draft[key]}
+              pattern={BRIDGE_REASON.source}
+              placeholder={t("Exact reason code")}
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(event) => updateDraft({ [key]: event.target.value })}
+            />
+          </Field>
+        ))}
         <LocalDateTimeInput
           id="request-log-started-after"
           label={t("From")}

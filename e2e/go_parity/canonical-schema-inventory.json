@@ -990,7 +990,9 @@
       "flat_unit_price",
       "billable_units",
       "target_operation",
-      "dispatch"
+      "dispatch",
+      "bridge_reason",
+      "bridge_finish_reason"
     ],
     "constraints": [
       "request_logs_api_key_id_fkey",
@@ -1009,6 +1011,8 @@
       "api_operation": "text",
       "billable_units": "numeric",
       "billing_mode": "text",
+      "bridge_finish_reason": "text",
+      "bridge_reason": "text",
       "cache_write_tokens": "int8",
       "cache_write_unit_price": "numeric",
       "cached_input_tokens": "int8",

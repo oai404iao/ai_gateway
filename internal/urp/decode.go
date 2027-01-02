@@ -67,7 +67,9 @@ func (s *Stream) responsesEvent(kind string, a object) error {
 		if (s.snapshot || r["output"] != nil) && list(r["output"]) == nil {
 			return unsupported("/response/output")
 		}
-		if len(list(r["output"])) == 0 {
+		// Codex can omit the terminal snapshot. The continuation recorder
+		// independently requires completed items and verifies their delivery.
+		if len(list(r["output"])) == 0 && s.Provider != "codex" {
 			s.unsafe = true
 		}
 		s.start(r)

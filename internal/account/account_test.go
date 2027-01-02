@@ -175,6 +175,30 @@ func TestSelfLogs(t *testing.T) {
 	c.get(t, "me/request-logs?api_operation=invalid", 422)
 }
 
+func TestBridgeLogFilters(t *testing.T) {
+	c := logClient(t)
+	for id, uid := range map[string]string{first: owner, second: other} {
+		c.exec(t, `INSERT INTO request_logs(id,user_id,api_key_id,started_at,completed_at,api_format,client_model,api_operation,dispatch,bridge_reason,bridge_finish_reason,outcome)
+ VALUES($1,$2,$2,$3,$3,'open_ai_responses','m','responses','ws_full','cold','proof_budget','succeeded')`, id, uid, stamp)
+	}
+	for _, base := range []string{"me/request-logs", "request-logs"} {
+		for _, path := range []string{base + "?dispatch=ws_full&bridge_reason=cold&bridge_finish_reason=proof_budget", base + "/" + first} {
+			body := c.get(t, path, 200).Body.String()
+			if !strings.Contains(body, first) || !strings.Contains(body, `"bridge_reason":"cold"`) || !strings.Contains(body, `"bridge_finish_reason":"proof_budget"`) || base == "me/request-logs" && strings.Contains(body, second) {
+				t.Fatalf("%s: %s", path, body)
+			}
+		}
+		for _, query := range []string{"dispatch=ws_delta", "bridge_reason=exact", "bridge_finish_reason=cold"} {
+			if body := c.get(t, base+"?"+query, 200).Body.String(); !strings.Contains(body, `"items":[]`) {
+				t.Fatalf("%s?%s: %s", base, query, body)
+			}
+		}
+		for _, query := range []string{"dispatch=other", "bridge_reason=", "bridge_reason=%25", "bridge_finish_reason=" + strings.Repeat("a", 65)} {
+			c.get(t, base+"?"+query, 422)
+		}
+	}
+}
+
 func TestFinancialStatsWithoutRequestLogs(t *testing.T) {
 	t.Parallel()
 	c := logClient(t)

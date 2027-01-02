@@ -27,7 +27,7 @@ import { formatDateTime } from "@/lib/dates";
 import { apiFormatLabel, apiOperationLabel, outcomeLabel } from "@/lib/permissions";
 import { LogFilterForm } from "./log-filter-form";
 import { exportRowsAsCsv, exportRowsAsJsonl } from "./request-log-exports";
-import { emptyFilters, OUTCOMES, toQuery, uuid } from "./request-logs-filters";
+import { dispatchLabel, emptyFilters, OUTCOMES, toQuery, uuid } from "./request-logs-filters";
 
 const TIME_RANGE_PRESETS = [
   { key: "15m", label: "15m", ariaLabel: "Last 15m", ms: 15 * 60_000 },
@@ -100,6 +100,9 @@ export function LogFilterBar({
     ["Requested model", filters.model],
     ["API format", filters.api_format && apiFormatLabel(filters.api_format)],
     ["Operation", filters.api_operation && apiOperationLabel(filters.api_operation)],
+    ["Dispatch", filters.dispatch && dispatchLabel(filters.dispatch)],
+    ["Bridge decision", filters.bridge_reason],
+    ["Retention failure", filters.bridge_finish_reason],
     ["Outcome", filters.outcome && outcomeLabel(filters.outcome)],
     [
       "Billing",

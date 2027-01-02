@@ -19,22 +19,42 @@ type continuationAttempt struct {
 	turn           *provider.PreparedTurn
 	bridge         *ws.BridgeTurn
 	createStarted  bool
+	proofFailure   continuation.Reason
 	recorder       *continuation.Recorder
 	raw, delivered *upstream.Presentation
 }
 
 func (s *Service) prepareContinuation(ctx context.Context, q *attempt, p provider.Provider, in provider.Input, losses []urp.Loss) (*http.Request, error) {
-	adapter, ok := p.(provider.ResponsesBridge)
 	mode := q.candidate.ResponsesContinuation
-	if !ok || mode != "observe" && mode != "auto" || in.Operation != "responses" || !in.Stream ||
-		q.in.Previous != "" || q.real.apiKey == "" || q.in.client.Conflict || urp.HasSyntheticCallID(losses) ||
-		!continuation.ValidJSON(q.in.received) || !continuation.ValidJSON(in.Body) {
+	if mode != "observe" && mode != "auto" || in.Operation != "responses" {
 		return p.Prepare(ctx, in)
+	}
+	skip := func(reason string) (*http.Request, error) {
+		s.sockets.RecordBridgeSkip(reason)
+		s.bridgeDecision(q, reason)
+		return p.Prepare(ctx, in)
+	}
+	adapter, ok := p.(provider.ResponsesBridge)
+	switch {
+	case !ok:
+		return skip("unsupported")
+	case !in.Stream:
+		return skip("non_stream")
+	case q.in.Previous != "":
+		return skip("explicit_parent")
+	case q.in.client.Conflict:
+		return skip("client_conflict")
+	case q.real.apiKey == "":
+		return skip("no_session")
+	case urp.HasSyntheticCallID(losses):
+		return skip("synthetic_call_id")
+	case !continuation.ValidJSON(q.in.received) || !continuation.ValidJSON(in.Body):
+		return skip("invalid_json")
 	}
 	for _, value := range q.in.headers.Values("X-Codex-Turn-Metadata") {
 		meta := bytes.TrimSpace([]byte(value))
 		if len(meta) == 0 || meta[0] != '{' || !continuation.ValidJSON(meta) {
-			return p.Prepare(ctx, in)
+			return skip("invalid_turn_metadata")
 		}
 	}
 	turn, err := adapter.PrepareTurn(ctx, in)
@@ -66,6 +86,7 @@ func (s *Service) tryContinuation(ctx context.Context, q *attempt, tr *transport
 		PermitDial: func(ctx context.Context) *ws.Error { return s.permitDial(ctx, q) },
 		Permit:     func(ctx context.Context) *ws.Error { return s.permitDispatch(ctx, q) },
 		OnDispatch: func() { q.createStarted = true; q.timing.Dispatched = time.Now() },
+		OnSkip:     func(reason string) { s.bridgeDecision(q, reason) },
 	})
 	q.bridge = b
 	if q.createStarted {
@@ -75,9 +96,26 @@ func (s *Service) tryContinuation(ctx context.Context, q *attempt, tr *transport
 		}
 	}
 	if b != nil {
-		s.ProxyLog.Debug("responses_continuation", "id", q.ev.ID, "capability", c.ID, "transport", c.Transport, "client", q.in.client.Kind, "model", c.Model, "mode", c.ResponsesContinuation, "dispatch", q.ev.Dispatch, "reason", b.Reason)
+		s.bridgeDecision(q, b.Reason)
 	}
 	return err
+}
+
+func (s *Service) bridgeDecision(q *attempt, reason string) {
+	q.ev.BridgeReason = reason
+	c := q.candidate
+	s.ProxyLog.Debug("responses_continuation", "id", q.ev.ID, "capability", c.ID, "transport", c.Transport, "client", q.in.client.Kind, "model", c.Model, "mode", c.ResponsesContinuation, "dispatch", q.ev.Dispatch, "reason", reason)
+}
+
+func (s *Service) finishContinuation(q *attempt) {
+	if q.ev.DeliveryOutcome == "disconnected" && q.proofFailure == "" {
+		q.proofFailure = "cancelled"
+	}
+	q.bridge.DiscardReason(q.proofFailure)
+	if reason := q.bridge.FinishReason; reason != "" {
+		q.ev.BridgeFinishReason = reason
+		s.ProxyLog.Debug("responses_continuation_finished", "id", q.ev.ID, "dispatch", q.ev.Dispatch, "reason", q.ev.BridgeReason, "finish_reason", reason)
+	}
 }
 
 // Reuse the delivery parser for both HTTP byte streams. Neither tap may alter delivery.
@@ -90,7 +128,9 @@ func proofTap(feed func([]byte)) *upstream.Presentation {
 
 func (q *attempt) beginProof(ctx context.Context) {
 	b := q.bridge
-	r := continuation.NewRecorder(b.Full, b.Parent, false)
+	// Codex can omit the parent on its exclusive, single-flight WS connection.
+	allowMissingEcho := b.WS && b.Parent != "" && q.candidate.Provider == "codex" && q.candidate.ResponsesContinuation == "auto"
+	r := continuation.NewRecorder(b.Full, b.Parent, allowMissingEcho)
 	if q.identityMap != nil {
 		r.Restore(func(data []byte) []byte { return q.identityMap.RestoreResponseJSON(ctx, data) })
 	}
@@ -102,7 +142,17 @@ func (q *attempt) beginProof(ctx context.Context) {
 }
 
 func (q *attempt) publishProof(client context.Context, p *upstream.Presentation) {
-	if q.recorder == nil || q.facts.Terminal != "completed" || client.Err() != nil || q.facts.OversizedSSEFrame || p != nil && !p.Replayable() {
+	switch {
+	case q.recorder == nil:
+		return
+	case client.Err() != nil:
+		q.proofFailure = "cancelled"
+		return
+	case q.facts.OversizedSSEFrame:
+		q.proofFailure = "oversized_sse_frame"
+		return
+	case q.facts.Terminal != "completed":
+		q.proofFailure = "terminal_invalid"
 		return
 	}
 	if q.raw != nil {
@@ -110,7 +160,13 @@ func (q *attempt) publishProof(client context.Context, p *upstream.Presentation)
 	}
 	_ = q.delivered.Finish()
 	proof, id, reason := q.recorder.Finish(true)
-	if reason == "" {
-		q.bridge.Publish(proof, id)
+	if reason != "" {
+		q.proofFailure = reason
+		return
 	}
+	if p != nil && !p.Replayable() {
+		q.proofFailure = "not_replayable"
+		return
+	}
+	q.bridge.Publish(proof, id)
 }

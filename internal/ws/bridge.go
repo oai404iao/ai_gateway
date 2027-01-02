@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -27,6 +28,7 @@ type BridgeRequest struct {
 	ValidUntil          time.Time
 	PermitDial, Permit  func(context.Context) *Error
 	OnDispatch          func()
+	OnSkip              func(string)
 }
 
 type BridgeTurn struct {
@@ -37,6 +39,7 @@ type BridgeTurn struct {
 	Permitted           bool // HTTP fallback must not confirm the session binding twice.
 	Rejected            *http.Response
 	Reason              string
+	FinishReason        string
 	h                   *Handler
 	ctx                 context.Context
 	cancel              context.CancelFunc
@@ -50,19 +53,23 @@ func (h *Handler) Bridge(ctx context.Context, a BridgeRequest) (*BridgeTurn, err
 	if a.Mode != "observe" && a.Mode != "auto" {
 		return nil, nil
 	}
-	if a.SessionDigest == [32]byte{} {
-		h.reason("no_session")
+	skip := func(reason string) (*BridgeTurn, error) {
+		h.RecordBridgeSkip(reason)
+		if a.OnSkip != nil {
+			a.OnSkip(reason)
+		}
 		return nil, nil
+	}
+	if a.SessionDigest == [32]byte{} {
+		return skip("no_session")
 	}
 	req, err := a.Turn.Upgrade(ctx)
 	if err != nil {
-		h.reason("unsupported")
-		return nil, nil
+		return skip("unsupported")
 	}
 	full, reason := continuation.Parse(a.Turn.Body, a.Profile)
 	if reason != "" {
-		h.reason(string(reason))
-		return nil, nil
+		return skip(string(reason))
 	}
 	c := a.Candidate
 	path := fingerprint(c.ID, c.Channel, c.Access, c.Provider, c.Credential, c.Transport, c.Proxy, req.URL.String())
@@ -74,9 +81,13 @@ func (h *Handler) Bridge(ctx context.Context, a BridgeRequest) (*BridgeTurn, err
 	}
 	h.mu.Lock()
 	seed := h.newEntry(scope, a.ValidUntil)
-	if !h.bridgeValid(seed) || a.Mode == "auto" && len(h.idle) >= h.config.MaxIdle {
+	if !h.bridgeValid(seed) {
 		h.mu.Unlock()
-		return nil, nil
+		return skip("pool_unavailable")
+	}
+	if a.Mode == "auto" && len(h.idle) >= h.config.MaxIdle {
+		h.mu.Unlock()
+		return skip("pool_full")
 	}
 	b := &BridgeTurn{Full: full, h: h, ctx: ctx, observe: a.Mode == "observe", entry: seed, path: path}
 	stats := &h.bridges.stats
@@ -93,7 +104,7 @@ func (h *Handler) Bridge(ctx context.Context, a BridgeRequest) (*BridgeTurn, err
 func (b *BridgeTurn) choose(a BridgeRequest, req *http.Request, limit int64) error {
 	h, scope := b.h, b.entry.scope
 	var hit *bridgeEntry
-	match := continuation.Decision{Index: -1, Reason: "cold"}
+	match := continuation.Decision{Index: -1, Reason: "fresh_connection"}
 	if !a.FreshConnection {
 		hit, match = h.checkout(scope, b.Full, b.observe)
 	}
@@ -208,6 +219,8 @@ func (b *BridgeTurn) dial(a BridgeRequest, req *http.Request, limit int64) error
 			default:
 				if res.StatusCode >= 300 {
 					b.Rejected = res
+					b.Reason = "upgrade_rejected"
+					h.RecordBridgeSkip(b.Reason)
 					return nil
 				}
 			}
@@ -286,6 +299,7 @@ func (b *BridgeTurn) Lost() {
 		return
 	}
 	b.lost = true
+	b.FinishReason = "parent_lost"
 	b.h.mu.Lock()
 	b.h.bridges.stats.WSLostTotal++
 	b.h.bridges.stats.reason("parent_lost")
@@ -294,10 +308,12 @@ func (b *BridgeTurn) Lost() {
 }
 
 func (b *BridgeTurn) Publish(p continuation.Proof, id string) bool {
-	return b.finish(&p, id)
+	return b.finish(&p, id, "")
 }
-func (b *BridgeTurn) Discard() { b.finish(nil, "") }
-func (b *BridgeTurn) finish(proof *continuation.Proof, id string) bool {
+func (b *BridgeTurn) Discard() { b.DiscardReason("output_unproven") }
+
+func (b *BridgeTurn) DiscardReason(reason continuation.Reason) { b.finish(nil, "", string(reason)) }
+func (b *BridgeTurn) finish(proof *continuation.Proof, id, reason string) bool {
 	if b == nil {
 		return false
 	}
@@ -310,10 +326,25 @@ func (b *BridgeTurn) finish(proof *continuation.Proof, id string) bool {
 	b.done = true
 	h.bridges.stats.InFlight--
 	ok, closeSocket := false, b.entry.socket
-	if proof != nil && (b.WS || b.observe) && b.started && !b.lost && b.ctx.Err() == nil && proof.Shape == b.Full.Shape && proof.Base == b.Full.Base && proof.Inputs == b.Full.Inputs && proof.Outputs > 0 {
-		ok, closeSocket = h.park(b.entry, *proof, id)
-	} else if b.started && (b.WS || b.observe) && !b.lost {
-		h.bridges.stats.reason("output_unproven")
+	if b.started && (b.WS || b.observe) && !b.lost {
+		switch {
+		case proof == nil:
+			reason = cmp.Or(reason, "delivery_incomplete")
+		case b.ctx.Err() != nil:
+			reason = "cancelled"
+		case proof.Shape != b.Full.Shape || proof.Base != b.Full.Base || proof.Inputs != b.Full.Inputs || proof.Outputs <= 0:
+			reason = "proof_invalid"
+		}
+		if reason == "" {
+			reason, closeSocket = h.park(b.entry, *proof, id)
+			ok = reason == ""
+		} else if reason != "output_unproven" {
+			h.bridges.stats.reason("output_unproven")
+		}
+		b.FinishReason = reason
+		if reason != "" {
+			h.bridges.stats.reason(reason)
+		}
 	}
 	h.mu.Unlock()
 	if b.cancel != nil {

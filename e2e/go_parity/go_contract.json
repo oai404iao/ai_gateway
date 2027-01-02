@@ -17,7 +17,9 @@
     "migrations/0008_route_targets.sql": "bf624297a001edf0b3fa3cb74a6605ce9a992800c1bf98eb2cdce938d38efbd8",
     "migrations/sqlite/0007_route_targets.sql": "8b7ca769e7498a8d23f86747ad8381413210633e1a7bdf533477806382772665",
     "migrations/0009_transform_scripts.sql": "0e7422a948ef5668b8395099f46ba302e51156f622e471d5041aef12e7a56a0e",
-    "migrations/sqlite/0008_transform_scripts.sql": "ba168989b65a26c3a33c9aaec5bb0a68d03f88eca93a12e7fd3dac60858d1d9b"
+    "migrations/sqlite/0008_transform_scripts.sql": "ba168989b65a26c3a33c9aaec5bb0a68d03f88eca93a12e7fd3dac60858d1d9b",
+    "migrations/0010_bridge_reasons.sql": "d227576379535c49fc8e3aaa659226c62dfc85f2b43154182af4c293744a2e55",
+    "migrations/sqlite/0009_bridge_reasons.sql": "47820fb645a4b840f500f626a8403e31c16168f4aa80fb9209ed981e6c54aace"
   },
   "operations": {
     "login": "POST /console/v1/auth/login",

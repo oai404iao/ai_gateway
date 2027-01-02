@@ -75,6 +75,40 @@ func TestApplicationSignals(t *testing.T) {
 	}
 }
 
+func TestPiOpenRouterSession(t *testing.T) {
+	for op, keys := range map[string][]string{
+		"responses":       {"Session-Id"},
+		"chat_completion": {"session_id", "X-Session-Affinity"},
+	} {
+		h := http.Header{"User-Agent": {"pi/1.12.0"}, "X-Session-Id": {"pi-router"}}
+		want := Info{Client: Client{Kind: Pi}, SessionID: "pi-router", Source: "x-session-id"}
+		if got := FromHeader(h, op); got != want {
+			t.Errorf("%s: %+v", op, got)
+		}
+		for _, key := range keys {
+			h.Set(key, "pi-router")
+			if got := FromHeader(h, op); got.Invalid || got.SessionID != want.SessionID {
+				t.Errorf("%s rejected matching %s: %+v", op, key, got)
+			}
+			h.Set(key, "different")
+			if got := FromHeader(h, op); !got.Invalid {
+				t.Errorf("%s accepted conflicting %s: %+v", op, key, got)
+			}
+			h.Del(key)
+		}
+		h.Set("X-Gateway-Client", "pi,opencode")
+		if got := FromHeader(h, op); !got.Conflict || got.Source != "" {
+			t.Errorf("%s treated a possible OpenCode parent as a session: %+v", op, got)
+		}
+	}
+	for _, op := range []string{"responses-ws", "anthropic_messages", "gemini_generate_content"} {
+		h := http.Header{"User-Agent": {"pi/1.12.0"}, "X-Session-Id": {"pi-router"}}
+		if got := FromHeader(h, op); got.Source != "" {
+			t.Errorf("%s inferred a session: %+v", op, got)
+		}
+	}
+}
+
 func TestIgnoreHopByHop(t *testing.T) {
 	h := http.Header{"cOnNeCtIoN": {"keep-alive, USER-agent", "session-id, X-Gateway-Client, x-opencode-session-id"}, "User-Agent": {"pi/1"}, "Session-ID": {"bad,value"}, "x-gateway-client": {"codex"}, "X-OpenCode-Session-Id": {"oc"}}
 	if got := FromHeader(h, "responses"); got != (Info{Client: Client{Kind: Other}}) {

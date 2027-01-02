@@ -327,4 +327,8 @@ func TestBridgeExclusiveCheckoutAndInvalidation(t *testing.T) {
 	if publishBridge(t, branch, events) || h.BridgeStats().Idle != 0 || h.BridgeStats().WSDeltaTotal != 0 {
 		t.Fatal("retired branch published a tip")
 	}
+	reasons := h.BridgeStats().ReasonsTotal
+	if branch.FinishReason != "park_expired" || reasons["park_expired"] != 1 || reasons["output_unproven"] != 0 {
+		t.Fatalf("retired proof: finish=%s reasons=%v", branch.FinishReason, reasons)
+	}
 }

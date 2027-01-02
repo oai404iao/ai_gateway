@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/dates";
 import { billingModeLabel } from "@/lib/billing-mode";
 import { formatDecimal, formatDurationMs, formatExactDecimal } from "@/lib/formatters";
 import { routeLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
+import { dispatchLabel } from "./request-logs-filters";
 import {
   requestAmount,
   RequestCost,
@@ -94,12 +95,14 @@ export function LogOverview({ log, isSystemView }: { log: RequestLogView; isSyst
             label="Operation"
             value={routeLabel(log.api_operation, log.target_operation)}
           />
-          <DetailField
-            label="Protocol"
-            value={[requestProtocolLabel(log.request_protocol, t), log.dispatch]
-              .filter(Boolean)
-              .join(" · ")}
-          />
+          <DetailField label="Protocol" value={requestProtocolLabel(log.request_protocol, t)} />
+          {log.dispatch && <DetailField label="Dispatch" value={dispatchLabel(log.dispatch)} />}
+          {log.bridge_reason && (
+            <DetailField label="Bridge decision" value={log.bridge_reason} mono />
+          )}
+          {log.bridge_finish_reason && (
+            <DetailField label="Retention failure" value={log.bridge_finish_reason} mono />
+          )}
           <DetailField label="Service tier" value={log.service_tier ?? "—"} mono />
           {log.requested_service_tier && log.requested_service_tier !== log.service_tier ? (
             <DetailField label="Requested service tier" value={log.requested_service_tier} mono />

@@ -65,7 +65,14 @@ function ContinuationMetrics({ load }: { load: SystemLoadReport["responses_conti
               value={`${load.ws_prewrite_fallback_total} / ${load.ws_lost_total}`}
             />
             <details className="lg:col-span-2">
-              <summary className="cursor-pointer text-sm">{t("Decision reasons")}</summary>
+              <summary className="cursor-pointer text-sm">
+                {t("Bridge decisions and retention failures")}
+              </summary>
+              <p className="my-2 text-xs text-muted-foreground">
+                {t(
+                  "One request can count in both categories. output_unproven includes the individual proof failures below.",
+                )}
+              </p>
               {Object.entries(load.reasons_total ?? {}).map(([key, value]) => (
                 <MetricRow key={key} label={key} value={formatInteger(value)} />
               ))}
