@@ -385,7 +385,7 @@ describe("channel capabilities", () => {
       await screen.findByRole("checkbox", { name: "Select Primary channel / Responses" }),
     );
     expect(window.location.pathname).toBe("/admin/routing/capabilities");
-    await user.click(screen.getByRole("button", { name: "Batch edit capabilities (1/100)" }));
+    await user.click(screen.getByRole("button", { name: "Batch edit (1 selected)" }));
     await user.click(screen.getByRole("button", { name: "Apply changes" }));
     expect(submitted).toBeUndefined();
     expect(await screen.findByText("Choose at least one field to change.")).toBeInTheDocument();
@@ -397,9 +397,7 @@ describe("channel capabilities", () => {
         changes: { billing_multiplier: "1.75" },
       }),
     );
-    expect(
-      await screen.findByRole("button", { name: "Batch edit capabilities (0/100)" }),
-    ).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Batch edit" })).toBeDisabled();
   });
 
   it("previews each catalog, fetches from the chosen capability and appends only on confirmation", async () => {

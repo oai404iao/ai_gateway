@@ -117,7 +117,6 @@ export function RequestLogsView({ title, basePath, useLogs, scope }: RequestLogs
       />
       <LogFilterBar
         scope={scope}
-        isSystemView={isSystemView}
         isMobile={isMobile}
         searchKey={search}
         filters={filters}

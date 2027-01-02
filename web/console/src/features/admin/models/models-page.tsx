@@ -21,6 +21,17 @@ import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
 import { ServiceTierBadges } from "./service-tier-badges";
 import { ModelWorkspaceEditor } from "./model-workspace-drawer";
 
+function providerLabel(name: string) {
+  switch (name.toLowerCase()) {
+    case "openai":
+      return "OpenAI";
+    case "deepseek":
+      return "DeepSeek";
+    default:
+      return name;
+  }
+}
+
 export function ModelsPage() {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
@@ -55,6 +66,28 @@ export function ModelsPage() {
     };
   };
 
+  const priceUnit = (model: ControlPlaneModel) => {
+    const mode = normalizeBillingMode(model.billing_mode);
+    return mode === "token"
+      ? t("{currency} / {tokens} tokens", {
+          currency: "USD",
+          tokens: formatPricingTokens(model.price_unit_tokens),
+        })
+      : t(billingModeUnitLabel(mode));
+  };
+  const rows = models.data ?? [];
+  const first = rows[0];
+  const mode = normalizeBillingMode(first?.billing_mode);
+  const sameMode =
+    first && rows.every((model) => normalizeBillingMode(model.billing_mode) === mode);
+  const tokenOnly = sameMode && mode === "token";
+  const sharedUnit =
+    sameMode &&
+    (!tokenOnly || rows.every((model) => model.price_unit_tokens === first.price_unit_tokens))
+      ? priceUnit(first)
+      : null;
+  const tokenLabels = t("Uncached input / cache read / cache write / output");
+
   const columns: Column<ControlPlaneModel>[] = [
     {
       key: "name",
@@ -76,34 +109,31 @@ export function ModelsPage() {
       key: "provider",
       header: t("Provider"),
       basis: 6,
-      render: (model) => model.provider_name ?? t("Unspecified provider"),
+      render: (model) =>
+        model.provider_name ? providerLabel(model.provider_name) : t("Unspecified provider"),
     },
     {
       key: "prices",
-      header: t("Base prices"),
-      basis: 10,
+      header: (
+        <div className="flex flex-col gap-0.5 py-1 whitespace-normal">
+          <span>
+            {sharedUnit ? t("Base prices · {unit}", { unit: sharedUnit }) : t("Base prices")}
+          </span>
+          {tokenOnly && <span className="text-xs font-normal">{tokenLabels}</span>}
+        </div>
+      ),
+      basis: 14,
       className: "tabular-nums",
       render: (model) => {
-        const mode = normalizeBillingMode(model.billing_mode);
-        if (mode !== "token") {
-          return (
-            <div className="flex flex-col gap-0.5 text-xs">
-              <span className="text-muted-foreground">{t(billingModeUnitLabel(mode))}</span>
-              <span>{formatUsdAmount(model.flat_unit_price)}</span>
-            </div>
-          );
-        }
-        const tokens = formatPricingTokens(model.price_unit_tokens);
+        const token = normalizeBillingMode(model.billing_mode) === "token";
         return (
           <div className="flex flex-col gap-0.5 text-xs">
-            <span className="text-muted-foreground">
-              {t("{currency} / {tokens} tokens", { currency: "USD", tokens })}
-            </span>
-            <span className="text-muted-foreground">
-              {t("Uncached input / cache read / cache write / output")}
-            </span>
+            {!sharedUnit && <span className="text-muted-foreground">{priceUnit(model)}</span>}
+            {token && !tokenOnly && <span className="text-muted-foreground">{tokenLabels}</span>}
             <span className="wrap-anywhere">
-              {PRICE_FIELDS.map(({ key }) => formatUsdAmount(model[key])).join(" / ")}
+              {token
+                ? PRICE_FIELDS.map(({ key }) => formatUsdAmount(model[key])).join(" / ")
+                : formatUsdAmount(model.flat_unit_price)}
             </span>
           </div>
         );
@@ -174,7 +204,7 @@ export function ModelsPage() {
             error={hasLists ? null : listError}
           >
             <ResourceDirectory
-              rows={models.data ?? []}
+              rows={rows}
               columns={columns}
               rowKey={(model) => model.id}
               rowName={(model) => model.display_name}

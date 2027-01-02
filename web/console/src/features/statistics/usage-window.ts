@@ -30,6 +30,51 @@ export function ownLogsLink(bounds: UsageBounds, filters: Record<string, string>
   return `/usage/request-logs?${new URLSearchParams({ ...requestLogBounds(bounds), ...filters })}`;
 }
 
+export function usageTimeLabels(report: CostStatisticsReport, locale: string, groupByDay = false) {
+  const start = Date.parse(report.started_at);
+  const end = Date.parse(report.ended_at);
+  const dayBuckets = report.granularity === "day";
+  const daily = dayBuckets || groupByDay;
+  const step = dayBuckets ? DAY : HOUR;
+  const clock = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+  const date = { month: "2-digit", day: "2-digit" } as const;
+  const utcDate = new Intl.DateTimeFormat(locale, { ...date, timeZone: "UTC" });
+  const showLocalDate = !daily && end - start > DAY;
+  const hourTick = new Intl.DateTimeFormat(locale, showLocalDate ? { ...date, ...clock } : clock);
+  const detailOptions: Intl.DateTimeFormatOptions = {
+    ...date,
+    ...clock,
+    second: start % 60_000 || end % 60_000 ? "2-digit" : undefined,
+  };
+  const detail = new Intl.DateTimeFormat(locale, detailOptions);
+  const localRange = (from: number, to: number) => {
+    if (new Date(from).getTimezoneOffset() === new Date(to).getTimezoneOffset()) {
+      return detail.formatRange(from, to);
+    }
+    const offset = new Intl.DateTimeFormat(locale, {
+      ...detailOptions,
+      timeZoneName: "shortOffset",
+    });
+    return `${offset.format(from)} – ${offset.format(to)}`;
+  };
+  const interval = (from: number, to: number, byDay: boolean) =>
+    byDay ? `${utcDate.format(from)} UTC · ${localRange(from, to)}` : localRange(from, to);
+  return {
+    daily,
+    tickInset: showLocalDate ? 44 : 24,
+    interval: (from: number, to: number) => interval(from, to, daily),
+    zone: detail.resolvedOptions().timeZone,
+    tick: (value: string) =>
+      daily
+        ? utcDate.format(Date.parse(value))
+        : hourTick.format(Math.max(start, Date.parse(value))),
+    bucket: (value: string) => {
+      const time = Date.parse(value);
+      return interval(Math.max(start, time), Math.min(end, time + step), dayBuckets);
+    },
+  };
+}
+
 export function usageSlices(report: CostStatisticsReport, groupByDay: boolean) {
   const step = report.granularity === "day" ? DAY : HOUR;
   const slices: {

@@ -41,7 +41,13 @@ const names = {
 export function ChannelPolicySummary({ channel, codex }: { channel: Policy; codex: boolean }) {
   const { t } = useI18n();
   const userAgent = codex ? t("Codex identity") : channel.upstream_user_agent;
-  return (
+  const defaultPolicy =
+    !channel.allowed_clients.length &&
+    !channel.lock_session &&
+    !channel.upstream_session_header &&
+    !channel.filter_client_metadata &&
+    !userAgent;
+  const policy = (
     <div className="flex min-w-40 flex-col gap-1 text-xs wrap-anywhere whitespace-normal">
       <span>
         {channel.allowed_clients.length
@@ -61,6 +67,13 @@ export function ChannelPolicySummary({ channel, codex }: { channel: Policy; code
         </span>
       )}
     </div>
+  );
+  if (!defaultPolicy) return policy;
+  return (
+    <details data-row-click-ignore className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">{t("Default policy")}</summary>
+      {policy}
+    </details>
   );
 }
 

@@ -18,6 +18,24 @@ const spoolFailures = "Capacity, free space and I/O failures since process start
 describe("SystemLoadPanel", () => {
   beforeEach(seedAuthenticatedSession);
 
+  it("distinguishes missing CPU usage from available load averages and zero usage", async () => {
+    const report: SystemLoadReport = {
+      ...SYSTEM_LOAD_REPORT,
+      host: { ...SYSTEM_LOAD_REPORT.host, cpu_usage_percent: null },
+      process: { ...SYSTEM_LOAD_REPORT.process, cpu_usage_percent: 0 },
+    };
+    server.use(http.get("/console/v1/system/load", () => HttpResponse.json(report)));
+    renderConsolePage("/admin/system-load", <SystemLoadPage />);
+    const host = (await screen.findByText("Host CPU")).closest<HTMLElement>('[data-slot="card"]')!;
+    expect(host).toHaveTextContent("Usage unavailable");
+    expect(host).toHaveTextContent("8 logical CPUs · Load average (1/5/15 min): 1.25 / 1.1 / 0.95");
+    expect(within(host).queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Gateway CPU" })).toHaveAttribute(
+      "aria-valuenow",
+      "0",
+    );
+  });
+
   it("pairs current usage with instance limits and separates process totals by reason", async () => {
     const report: SystemLoadReport = {
       ...SYSTEM_LOAD_REPORT,

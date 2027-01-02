@@ -112,20 +112,74 @@ export function RequestSession({
   );
 }
 
+function uncachedInputTokens(log: RequestLogView) {
+  if (log.input_tokens == null) return null;
+  return Math.max(
+    0,
+    log.input_tokens - (log.cached_input_tokens ?? 0) - (log.cache_write_tokens ?? 0),
+  );
+}
+
+export function TokenBreakdown({ log }: { log: RequestLogView }) {
+  const { t } = useI18n();
+  const total =
+    log.input_tokens == null || log.output_tokens == null
+      ? null
+      : log.input_tokens + log.output_tokens;
+  const rows = [
+    ["Input tokens", log.input_tokens],
+    ["Uncached input", uncachedInputTokens(log), true],
+    ["Cached input", log.cached_input_tokens, true],
+    ["Cache write tokens", log.cache_write_tokens, true],
+    ["Output tokens", log.output_tokens],
+    ["Reasoning tokens", log.reasoning_tokens, true],
+    ["Total tokens", total],
+  ] as const;
+
+  return (
+    <dl className="flex flex-col gap-1 tabular-nums">
+      {rows.map(([label, count, subset]) => (
+        <div
+          key={label}
+          className={cn(
+            "flex flex-wrap justify-between gap-x-2",
+            subset ? "pl-3 text-muted-foreground" : "font-medium",
+          )}
+        >
+          <dt>{t(label)}</dt>
+          <dd>{formatExactTokens(count)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function TokenBadge({
+  count,
+  label,
+  prefix,
+  variant,
+}: {
+  count: number | null;
+  label: string;
+  prefix: string;
+  variant: "success" | "outline" | "info";
+}) {
+  const { t } = useI18n();
+  if (count == null || count <= 0) return null;
+  const exact = `${label}: ${formatExactTokens(count)}`;
+  return (
+    <Badge variant={variant} className="max-w-full px-1.5" aria-label={exact} title={exact}>
+      <span className="truncate">{t(prefix, { count: formatTokens(count) })}</span>
+    </Badge>
+  );
+}
+
 export function TokenUsage({ log }: { log: RequestLogView }) {
   const { t } = useI18n();
-  const uncachedInput =
-    log.input_tokens == null
-      ? null
-      : Math.max(
-          0,
-          log.input_tokens - (log.cached_input_tokens ?? 0) - (log.cache_write_tokens ?? 0),
-        );
+  const uncachedInput = uncachedInputTokens(log);
   const uncachedInputLabel = `${t("Uncached input")}: ${formatExactTokens(uncachedInput)}`;
-  const cachedInputLabel = `${t("Cached input")}: ${formatExactTokens(log.cached_input_tokens)}`;
-  const cacheWriteLabel = `${t("Cache write tokens")}: ${formatExactTokens(log.cache_write_tokens)}`;
   const outputLabel = `${t("Output tokens")}: ${formatExactTokens(log.output_tokens)}`;
-  const reasoningLabel = `${t("Reasoning tokens")}: ${formatExactTokens(log.reasoning_tokens)}`;
 
   return (
     <span className="flex flex-col gap-1.5 tabular-nums">
@@ -138,21 +192,18 @@ export function TokenUsage({ log }: { log: RequestLogView }) {
           <ArrowUp className="size-4 shrink-0 text-primary" aria-hidden />
           <span className="truncate">{formatTokens(uncachedInput)}</span>
         </span>
-        {log.cached_input_tokens !== null && log.cached_input_tokens > 0 ? (
-          <Badge
-            variant="success"
-            className="max-w-full"
-            aria-label={cachedInputLabel}
-            title={cachedInputLabel}
-          >
-            <span className="truncate">{formatTokens(log.cached_input_tokens)}</span>
-          </Badge>
-        ) : null}
-        {log.cache_write_tokens != null && log.cache_write_tokens > 0 ? (
-          <Badge variant="outline" aria-label={cacheWriteLabel} title={cacheWriteLabel}>
-            {t("Cache write")} {formatTokens(log.cache_write_tokens)}
-          </Badge>
-        ) : null}
+        <TokenBadge
+          variant="success"
+          count={log.cached_input_tokens}
+          label={t("Cached input")}
+          prefix="C {count}"
+        />
+        <TokenBadge
+          variant="outline"
+          count={log.cache_write_tokens}
+          label={t("Cache write tokens")}
+          prefix="W {count}"
+        />
       </span>
       <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span
@@ -163,16 +214,12 @@ export function TokenUsage({ log }: { log: RequestLogView }) {
           <ArrowDown className="size-4 shrink-0 text-info" aria-hidden />
           <span className="truncate">{formatTokens(log.output_tokens)}</span>
         </span>
-        {log.reasoning_tokens !== null && log.reasoning_tokens > 0 ? (
-          <Badge
-            variant="info"
-            className="max-w-full"
-            aria-label={reasoningLabel}
-            title={reasoningLabel}
-          >
-            <span className="truncate">{formatTokens(log.reasoning_tokens)}</span>
-          </Badge>
-        ) : null}
+        <TokenBadge
+          variant="info"
+          count={log.reasoning_tokens}
+          label={t("Reasoning tokens")}
+          prefix="R {count}"
+        />
       </span>
     </span>
   );
@@ -282,7 +329,7 @@ export function RequestDuration({ log }: { log: RequestLogView }) {
   const tpsLabel = `${t("TPS")}: ${tps}`;
 
   return (
-    <span className="flex flex-col gap-0.5 wrap-anywhere tabular-nums">
+    <span className="flex flex-col gap-0.5 tabular-nums in-[td]:*:truncate">
       <span className="text-xs text-muted-foreground" aria-label={ttftLabel} title={ttftLabel}>
         {ttft}
       </span>
@@ -302,10 +349,13 @@ export function requestAmount(amount: string | null | undefined) {
 
 export function RequestCost({ log, exact = false }: { log: RequestLogView; exact?: boolean }) {
   const { t } = useI18n();
+  const amount = exact ? requestAmount(log.charged_amount) : formatUsd(log.charged_amount);
 
   return (
     <span className="flex flex-wrap items-center gap-1.5 wrap-anywhere tabular-nums">
-      <span>{exact ? requestAmount(log.charged_amount) : formatUsd(log.charged_amount)}</span>
+      <span className="max-w-full in-[td]:truncate" title={amount}>
+        {amount}
+      </span>
       {log.peak_pricing ? (
         <Badge variant="warning" aria-label={t("Peak pricing")} title={t("Peak pricing")}>
           {t("Peak")}

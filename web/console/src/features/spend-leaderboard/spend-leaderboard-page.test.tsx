@@ -53,7 +53,7 @@ describe("SpendLeaderboardPage", () => {
     expect(rows[0]).toHaveTextContent("98.3M");
     expect(rows[1]).toHaveTextContent("Diego Rivera");
     expect(screen.getByText("1,912.06 USD")).toBeInTheDocument();
-    expect(screen.getByText("Shanghai time · Asia/Shanghai")).toBeInTheDocument();
+    expect(screen.getByText("Settlement time zone: Asia/Shanghai")).toBeInTheDocument();
     await waitFor(() => {
       expect(queries.at(-1)?.get("period")).toBe("day");
       expect(queries.at(-1)?.has("period_start")).toBe(false);

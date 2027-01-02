@@ -134,6 +134,27 @@ function renderTopologyPage() {
 }
 
 describe("TopologyOverviewPage", () => {
+  it("labels pipeline counts independently", async () => {
+    server.use(
+      http.get("/console/v1/routing/topology-summary", () =>
+        HttpResponse.json({
+          ...TOPOLOGY_FIXTURE,
+          counts: {
+            ...TOPOLOGY_FIXTURE.counts,
+            routing_profiles: 1,
+            channel_capabilities: 1,
+            upstream_credentials: 1,
+          },
+        }),
+      ),
+    );
+    renderTopologyPage();
+    const pipeline = await screen.findByRole("region", { name: "Routing pipeline" });
+    expect(within(pipeline).getByText("1 profile · 4 rules")).toBeVisible();
+    expect(within(pipeline).getByText("1 capability")).toBeVisible();
+    expect(within(pipeline).getByText("1 credential")).toBeVisible();
+  });
+
   it("renders 4-stage pipeline KPIs, model/channel/group chains, and drill-down links", async () => {
     server.use(
       http.get("/console/v1/routing/topology-summary", () => HttpResponse.json(TOPOLOGY_FIXTURE)),
@@ -186,16 +207,18 @@ describe("TopologyOverviewPage", () => {
     expect(within(gptRow).getByRole("button", { name: "GPT-4o" })).toBeInTheDocument();
     expect(gptRow).toHaveTextContent("gpt-4o-2024-11-20");
     expect(gptRow).toHaveTextContent("2 / 2 active");
-    expect(within(gptRow).queryByText("No routes configured")).not.toBeInTheDocument();
+    expect(within(gptRow).getByText("Enabled")).toBeVisible();
 
     const unroutedRow = screen.getByRole("row", { name: /Claude 3\.7 Sonnet/ });
     expect(
       within(unroutedRow).getByRole("button", { name: "Claude 3.7 Sonnet" }),
     ).toBeInTheDocument();
-    expect(within(unroutedRow).getByText("No routes configured")).toBeInTheDocument();
+    expect(
+      within(unroutedRow).getByRole("cell", { name: "Enabled, no routes configured" }),
+    ).toBeVisible();
 
     const disabledModelRow = screen.getByRole("row", { name: /Legacy Model/ });
-    expect(within(disabledModelRow).queryByText("No routes configured")).not.toBeInTheDocument();
+    expect(within(disabledModelRow).getByText("Disabled")).toBeVisible();
 
     // Logical channel chains
     const prodChannelRow = screen.getByRole("row", { name: /OpenAI Prod East/ });

@@ -1,21 +1,4 @@
-import type {
-  SystemSessionAffinityKeySource,
-  SystemSessionAffinityRule,
-  SystemSessionAffinitySettings,
-} from "@/api/types";
-
-export interface SessionAffinityErrors {
-  maxEntries?: string;
-  defaultTtl?: string;
-  rules?: string;
-}
-
-export interface SessionAffinityCardProps {
-  value: SystemSessionAffinitySettings;
-  disabled?: boolean;
-  onChange: (value: SystemSessionAffinitySettings) => void;
-  errors?: SessionAffinityErrors;
-}
+import type { SystemSessionAffinityKeySource, SystemSessionAffinityRule } from "@/api/types";
 
 export const EMPTY_RULE: SystemSessionAffinityRule = {
   name: "",
@@ -44,15 +27,6 @@ const SENSITIVE_HEADERS = new Set([
   "proxy-connection",
 ]);
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-
-export function cloneRule(rule: SystemSessionAffinityRule): SystemSessionAffinityRule {
-  return {
-    ...rule,
-    api_formats: [...rule.api_formats],
-    model_regex: [...rule.model_regex],
-    key_sources: rule.key_sources.map((source) => ({ ...source })),
-  };
-}
 
 export function sourceValue(source: SystemSessionAffinityKeySource): string {
   return source.type === "request_header" ? source.name : source.pointer;

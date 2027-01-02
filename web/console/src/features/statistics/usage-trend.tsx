@@ -33,6 +33,7 @@ import {
   modelIdentity,
   ownLogsLink,
   usageSlices,
+  usageTimeLabels,
   type UsageMetric,
 } from "./usage-window";
 import styles from "./usage-trend.module.css";
@@ -64,16 +65,18 @@ export function UsageTrend({
   comparison,
   comparisonLabel,
   groupByDay = false,
+  initialMetric = "request_count",
   apiKeyId,
 }: {
   report: CostStatisticsReport;
   comparison?: CostStatisticsSummary;
   comparisonLabel?: string;
   groupByDay?: boolean;
+  initialMetric?: UsageMetric;
   apiKeyId?: string;
 }) {
   const { t, locale } = useI18n();
-  const [metric, setMetric] = useState<UsageMetric>("request_count");
+  const [metric, setMetric] = useState<UsageMetric>(initialMetric);
   const [selected, setSelected] = useState<number | null>(null);
   const indicatorId = useId();
   const reducedMotion = useReducedMotion();
@@ -99,44 +102,23 @@ export function UsageTrend({
       });
     return series;
   }, [report.models, t]);
-  const daily = groupByDay || report.granularity === "day";
-  const detailedFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, {
-        timeZone: "UTC",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }),
-    [locale],
+  const labels = useMemo(
+    () => usageTimeLabels(report, locale, groupByDay),
+    [report, locale, groupByDay],
   );
-  const axisFormatter = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, {
-        timeZone: "UTC",
-        ...(daily
-          ? { month: "2-digit", day: "2-digit" }
-          : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
-      }),
-    [locale, daily],
-  );
-  const stamp = (date: string | number, detailed = false) =>
-    (detailed ? detailedFormatter : axisFormatter).format(new Date(date));
   const unit =
     metric === "cost_amount" ? "USD" : t(metric === "total_tokens" ? "Tokens" : "requests");
   const unpriced = report.summary.request_count > 0 && !report.summary.priced_request_count;
 
   return (
-    <Frame role="region" aria-label={t("Usage trends")} className="min-w-0 gap-1">
+    <Frame role="region" aria-label={t("Usage trends")} className="@container min-w-0 gap-1">
       <ToggleGroup
         value={[metric]}
         onValueChange={([next]) => {
           if (metrics.some(([key]) => key === next)) setMetric(next as UsageMetric);
         }}
         aria-label={t("Chart metric")}
-        className="grid w-full min-w-0 grid-cols-3 items-stretch gap-1"
+        className="grid w-full min-w-0 grid-cols-1 items-stretch gap-1 @2xl:grid-cols-3"
       >
         {metrics.map(([key, label, Icon]) => {
           const value = report.summary[key];
@@ -188,7 +170,9 @@ export function UsageTrend({
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="text-lg font-semibold tracking-tight">{t("Model trends")}</h2>
             <span className="text-xs text-muted-foreground tabular-nums">
-              {unit} / {t(report.granularity === "hour" ? "hour" : "day")} · UTC
+              {unit}
+              {report.granularity === "hour" && ` / ${t("hour")}`} ·{" "}
+              {labels.daily ? t("UTC days · Times in {zone}", { zone: labels.zone }) : labels.zone}
             </span>
           </div>
           <div className="flex min-h-5 min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -228,10 +212,9 @@ export function UsageTrend({
               series={series}
               metric={metric}
               slices={slices}
-              daily={daily}
               index={index}
               onSelect={setSelected}
-              stamp={stamp}
+              labels={labels}
               formatValue={(value) => displayMetric(metric, value, locale)}
             />
           </Suspense>
@@ -263,7 +246,7 @@ export function UsageTrend({
               >
                 <span className="text-muted-foreground">{t("Selected interval")}</span>
                 <time dateTime={new Date(slice.start).toISOString()}>
-                  {stamp(slice.start, !daily)} UTC
+                  {labels.interval(slice.start, slice.end)}
                 </time>
                 <strong className="border-l pl-2 font-semibold">
                   {metric === "cost_amount" && unpriced

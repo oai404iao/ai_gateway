@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
+import { translate } from "@/app/i18n";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -51,8 +52,8 @@ interface ResourceTableProps<T> {
 
 const DEFAULT_PAGE_SIZE = 20;
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
-const ROW_ACTION_EDIT_WIDTH = 5.25;
-const ROW_ACTION_VIEW_WIDTH = 7.25;
+export const ROW_ACTION_EDIT_WIDTH = 5.5;
+export const ROW_ACTION_VIEW_WIDTH = 7.25;
 
 /** A compact, clickable, grouped, and paginated data table wrapped in a layered Frame surface. */
 export function ResourceTable<T>({
@@ -158,11 +159,8 @@ export function ResourceTable<T>({
                   </TableHead>
                 ))}
                 {rowActionLabel ? (
-                  <TableHead
-                    pinned
-                    className={cn("px-2 text-right", rowActionMode === "edit" ? "w-21" : "w-29")}
-                  >
-                    <span className="sr-only">{rowActionLabel}</span>
+                  <TableHead pinned className="px-1 text-right">
+                    {translate("Actions")}
                   </TableHead>
                 ) : null}
               </TableRow>
@@ -235,7 +233,7 @@ export function ResourceTable<T>({
                           </TableCell>
                         ))}
                         {rowActionLabel ? (
-                          <TableCell pinned className="px-2 text-right">
+                          <TableCell pinned className="px-1 text-right">
                             <Button
                               variant={isSelected ? "default" : "outline"}
                               size="xs"

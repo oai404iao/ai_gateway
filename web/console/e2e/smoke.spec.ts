@@ -520,15 +520,20 @@ test.describe("Console SPA smoke", () => {
     );
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const management = page.getByRole("navigation", { name: "Management navigation" });
-    const mobileTree = management.getByRole("button", { name: "Browse management pages" });
-    await expect(mobileTree).toHaveAttribute("aria-expanded", "false");
-    await mobileTree.click();
-    await expect(
-      management.getByRole("link", { name: "System settings", exact: true }),
-    ).toHaveAttribute("aria-current", "page");
-    await mobileTree.click();
-    await expect(mobileTree).toHaveAttribute("aria-expanded", "false");
+    const dock = page.getByRole("navigation", { name: "Mobile navigation" });
+    await expect(dock.getByRole("link", { name: "Personal" })).toHaveAttribute("href", "/");
+    await expect(dock.getByRole("button", { name: "More pages" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+    await expect(dock.getByRole("link", { name: "API keys" })).toHaveCount(0);
+    const sections = settingsNav.getByRole("button", { name: "System settings" });
+    await expect(sections).toHaveAttribute("aria-expanded", "false");
+    await sections.click();
+    await expect(settingsNav.getByRole("link", { name: "API hosts" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await settingsNav.getByRole("link", { name: "Runtime maintenance", exact: true }).click();
     await expect(page.getByRole("button", { name: "Reload now" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save system settings" })).toHaveCount(0);
@@ -716,7 +721,7 @@ test.describe("Console SPA smoke", () => {
     await expect(page).toHaveURL(/\/statistics/);
     await page.getByRole("tab", { name: "Personal usage" }).click();
     await expect(page.getByText("Request activity", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("6 requests on Jul 27, 2026")).toBeVisible();
+    await expect(page.getByLabel("6 requests on Jul 27, 2026 UTC")).toBeVisible();
 
     await page.getByRole("tab", { name: "Cost statistics" }).click();
     await expect(
@@ -730,6 +735,8 @@ test.describe("Console SPA smoke", () => {
     await managementPage(page, "Cost statistics");
     await expect(page).toHaveURL(/\/admin\/cost-statistics/);
     await expect(page.getByRole("heading", { name: "Cost statistics" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Channel" })).toHaveCount(0);
+    await page.locator("summary").filter({ hasText: "Filters" }).click();
     await expect(page.getByRole("combobox", { name: "Channel" })).toBeVisible();
     await expect(page.getByText("Channel details", { exact: true })).toBeVisible();
     await expect(page.getByRole("combobox", { name: "OAuth credential" })).toHaveCount(0);

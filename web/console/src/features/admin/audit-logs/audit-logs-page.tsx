@@ -78,33 +78,35 @@ export function AuditLogsPage() {
   const columns: Column<AuditLogView>[] = [
     {
       key: "occurred",
-      basis: 7.5,
+      basis: 11,
+      className: "whitespace-nowrap tabular-nums",
       header: t("Occurred"),
-      render: (log) => formatDateTime(log.occurred_at),
+      render: (log) => <time dateTime={log.occurred_at}>{formatDateTime(log.occurred_at)}</time>,
     },
     {
       key: "action",
-      basis: 7,
+      basis: 10,
       header: t("Action"),
       render: (log) => <span className="font-mono text-xs">{log.action}</span>,
     },
     { key: "object", basis: 9, header: t("Object"), render: objectLabel },
     {
       key: "actor",
-      basis: 4,
+      basis: 6,
       header: t("Actor"),
       render: (log) => log.actor_role ?? log.actor_type,
     },
     {
       key: "correlation",
-      basis: 5.5,
+      basis: 7,
+      className: "whitespace-nowrap",
       header: t("Correlation"),
       render: (log) => (log.correlation_id ? log.correlation_id.slice(0, 8) : "—"),
     },
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
       <PageHeader title="Audit Logs" />
       <AsyncResource
         isLoading={isLoading}

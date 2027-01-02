@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { seedAuthenticatedSession, seedUserSession, server } from "@/test/msw";
+import { formatDateTime } from "@/lib/dates";
 import { renderConsoleApp } from "@/test/render";
 import {
   CHANNEL,
@@ -59,7 +60,11 @@ describe("StatisticsPage", () => {
     expect(screen.getByText("11 / 365")).toBeInTheDocument();
     expect(screen.getByText("5 days")).toBeInTheDocument();
     expect(screen.getByText("6 days")).toBeInTheDocument();
-    expect(screen.getByLabelText("8 requests on Jul 25, 2026")).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(
+        `8 requests on Jul 25, 2026 UTC · ${formatDateTime("2026-07-25T00:00:00Z")} – ${formatDateTime("2026-07-26T00:00:00Z")} · ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+      ),
+    ).toBeInTheDocument();
     expect(
       within(screen.getByRole("navigation", { name: "Switch workspace" })).getByRole("link", {
         name: "Admin",
@@ -71,7 +76,10 @@ describe("StatisticsPage", () => {
 
     expect(
       await screen.findByRole("button", { name: /^Total cost/ }, { timeout: 5_000 }),
-    ).toBeVisible();
+    ).toHaveAttribute("aria-pressed", "true");
+    const dayLegend = `UTC days · Times in ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
+    expect(screen.getByText("Model trends").parentElement).toHaveTextContent(dayLegend);
+    expect(screen.getByRole("combobox", { name: "API key" })).not.toBeVisible();
     await user.click(screen.getByText("Filters", { selector: "summary" }));
     const keyFilter = screen.getByRole("combobox", { name: "API key" });
     await user.click(keyFilter);
@@ -118,9 +126,14 @@ describe("StatisticsPage", () => {
     expect(screen.getAllByText("1,912.06 USD").length).toBeGreaterThan(0);
     expect(screen.getByText("Model cost breakdown")).toBeInTheDocument();
     expect(screen.getByText("Channel details")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Channel" })).toBeInTheDocument();
+    expect(screen.getByText(dayLegend)).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Channel" })).not.toBeVisible();
+    await user.click(screen.getByText("Filters", { selector: "summary" }));
+    expect(screen.getByRole("combobox", { name: "Channel" })).toBeVisible();
     expect(screen.getAllByText(CHANNEL.name).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Cache rate: 40%/)).toBeInTheDocument();
+    expect(screen.getByText("Cache rate", { selector: "dt" }).nextElementSibling).toHaveTextContent(
+      "40%",
+    );
     expect(screen.getAllByRole("columnheader", { name: "Input tokens" }).length).toBeGreaterThan(0);
     expect(
       screen.getAllByRole("columnheader", { name: "Cache hit tokens" }).length,
@@ -226,6 +239,33 @@ describe("StatisticsPage", () => {
     expect(screen.queryByText("Total cost")).not.toBeInTheDocument();
   });
 
+  it("edits local seconds without shifting the untouched boundary of a linked report", async () => {
+    seedUserSession();
+    const queries: URLSearchParams[] = [];
+    server.use(
+      http.get("/console/v1/statistics/costs", ({ request }) => {
+        queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ ...COST_STATISTICS_REPORT, channels: [] });
+      }),
+    );
+    const user = userEvent.setup();
+    const start = "2026-11-01T09:30:12.345Z";
+    const end = new Date(2026, 10, 2, 12, 0, 0);
+    renderApp(`/statistics?started_after=${start}&started_before=${end.toISOString()}`);
+    await user.click(await screen.findByText("Filters", { selector: "summary" }));
+    const time = screen.getByRole("textbox", { name: "To (HH:mm:ss)" });
+    expect(time).toHaveValue("12:00:00");
+    await user.clear(time);
+    await user.type(time, "17:45:39");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(queries.at(-1)?.get("started_before")).toBe(
+        new Date(2026, 10, 2, 17, 45, 39).toISOString(),
+      ),
+    );
+    expect(queries.at(-1)?.get("started_after")).toBe(start);
+  });
+
   it("defaults to today and applies week and month ranges with useful granularities", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));
@@ -246,6 +286,7 @@ describe("StatisticsPage", () => {
     });
     expect(screen.getByRole("button", { name: "Today" })).toHaveAttribute("aria-pressed", "true");
 
+    await user.click(screen.getByText("Filters", { selector: "summary" }));
     const apply = screen.getByRole("button", { name: "Apply" });
     const initialQueryCount = queries.length;
     await user.click(apply);
@@ -265,6 +306,7 @@ describe("StatisticsPage", () => {
     await waitFor(() => {
       expect(queries.at(-1)?.get("channel_id")).toBe(LOGICAL_CHANNEL.id);
     });
+    expect(screen.getByText("Applied filters: Channel")).toBeVisible();
 
     const todayStart = new Date(queries.at(-1)?.get("started_after") ?? "");
     const todayEnd = new Date(queries.at(-1)?.get("started_before") ?? "");

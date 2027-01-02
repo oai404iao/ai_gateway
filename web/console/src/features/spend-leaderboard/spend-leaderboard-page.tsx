@@ -292,7 +292,7 @@ export function SpendLeaderboardPage() {
                 {periodLabel}
               </span>
               <span className="text-xs text-muted-foreground">
-                {t("Shanghai time · Asia/Shanghai")}
+                {t("Settlement time zone: {zone}", { zone: SHANGHAI_TIME_ZONE })}
               </span>
             </div>
             <Button

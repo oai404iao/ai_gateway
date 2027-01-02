@@ -43,13 +43,66 @@ describe("ModelsPage", () => {
     const user = userEvent.setup();
     renderAppAt("/admin/models");
     const row = await screen.findByRole("row", { name: /GPT-4o mini/ });
-    expect(within(row).getByText(`USD / ${unit} tokens`)).toBeInTheDocument();
+    const prices = screen.getByRole("columnheader", { name: /Base prices/ });
+    expect(prices).toHaveTextContent(`USD / ${unit} tokens`);
+    expect(row).not.toHaveTextContent("USD /");
     expect(within(row).getByText(/0\.123/)).toBeInTheDocument();
-    expect(within(row).getByText(/cache read \/ cache write/)).toBeInTheDocument();
+    expect(prices).toHaveTextContent("cache read / cache write");
     expect(within(row).getByText(/0\.375 \/ 0\.456/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: `Edit ${MODEL.display_name}` }));
     const drawer = await screen.findByRole("complementary", { name: MODEL.display_name });
     expect(within(drawer).getByRole("tab", { name: "Edit model", selected: true })).toBeVisible();
+  });
+
+  it("shares the token price order but not different token denominators", async () => {
+    seedAuthenticatedSession();
+    server.use(
+      http.get("/console/v1/models", () =>
+        HttpResponse.json([
+          { ...MODEL, price_unit_tokens: 1000 },
+          { ...MODEL, id: "second", display_name: "Assistant", price_unit_tokens: 1000000 },
+        ]),
+      ),
+    );
+    renderAppAt("/admin/models");
+    const header = await screen.findByRole("columnheader", { name: /Base prices/ });
+    expect(header).toHaveTextContent("cache read / cache write");
+    expect(header).not.toHaveTextContent("USD /");
+    expect(screen.getByRole("row", { name: /GPT-4o mini/ })).toHaveTextContent("USD / 1K tokens");
+    expect(screen.getByRole("row", { name: /Assistant/ })).toHaveTextContent("USD / 1M tokens");
+  });
+
+  it("keeps mixed price units on their rows and only normalizes known provider names", async () => {
+    seedAuthenticatedSession();
+    server.use(
+      http.get("/console/v1/models", () =>
+        HttpResponse.json([
+          { ...MODEL, provider_name: "openai", price_unit_tokens: 1001 },
+          {
+            ...MODEL,
+            id: "b",
+            display_name: "Assistant",
+            provider_name: "deepseek",
+            price_unit_tokens: 1000000,
+          },
+          {
+            ...MODEL,
+            id: "c",
+            display_name: "Artist",
+            provider_name: "myAPI",
+            billing_mode: "per_image",
+            flat_unit_price: "0.28",
+          },
+        ]),
+      ),
+    );
+    renderAppAt("/admin/models");
+    expect(await screen.findByRole("columnheader", { name: "Base prices" })).toBeVisible();
+    expect(screen.getByRole("row", { name: /OpenAI/ })).toHaveTextContent(
+      "USD / 1K (1,001) tokens",
+    );
+    expect(screen.getByRole("row", { name: /DeepSeek/ })).toHaveTextContent("USD / 1M tokens");
+    expect(screen.getByRole("row", { name: /myAPI/ })).toHaveTextContent(/USD \/ image.*0\.28/);
   });
 
   it("edits an operation inside the model workspace drawer with If-Match", async () => {

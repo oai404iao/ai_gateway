@@ -184,6 +184,7 @@ export const adminSystemProvidersUsersZhCN = {
   Refresh: "刷新",
   "Last sampled": "最近采样",
   "Gateway uptime": "网关运行时长",
+  "Usage unavailable": "使用率暂不可用",
   "Host CPU": "主机 CPU",
   "Host memory": "主机内存",
   "Gateway CPU": "网关 CPU",
@@ -231,8 +232,8 @@ export const adminSystemProvidersUsersZhCN = {
   Elevated: "偏高",
   Critical: "严重",
   Live: "实时",
-  "{count} logical CPUs · load {one} / {five} / {fifteen}":
-    "{count} 个逻辑 CPU · 1/5/15 分钟负载 {one} / {five} / {fifteen}",
+  "{count} logical CPUs · Load average (1/5/15 min): {one} / {five} / {fifteen}":
+    "{count} 个逻辑 CPU · 平均负载（1/5/15 分钟）：{one} / {five} / {fifteen}",
   "Share of total host CPU capacity.": "占主机总 CPU 容量的比例。",
   "{percent} of host memory (RSS).": "占主机内存 {percent}（RSS）。",
   "{routing} routed upstream · {window} in RPM windows":

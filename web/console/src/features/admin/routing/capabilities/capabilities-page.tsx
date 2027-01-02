@@ -41,7 +41,8 @@ export function CapabilitiesPage({
   const selectedCapabilities = (visibleCapabilities ?? []).filter((capability) =>
     selected.has(capability.id),
   );
-  const invalidSelection = selectedCapabilities.length === 0 || selectedCapabilities.length > 100;
+  const count = selectedCapabilities.length;
+  const invalidSelection = count === 0 || count > 100;
   const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
   const capabilityLabel = (capability: ChannelCapabilityView) =>
     `${channelNames.get(capability.channel_id) ?? t("Unknown channel")} · ${apiOperationLabel(capability.settings.operation)}`;
@@ -109,8 +110,9 @@ export function CapabilitiesPage({
               {t("Append upstream model")}
             </Button>
             <Button variant="outline" disabled={invalidSelection} onClick={() => setEditing(true)}>
-              {t("Batch edit capabilities")} ({selectedCapabilities.length}/100)
+              {count === 0 ? t("Batch edit") : t("Batch edit ({count} selected)", { count })}
             </Button>
+            {count > 100 && <span role="alert">{t("Select up to 100 capabilities.")}</span>}
           </>
         }
         columns={[

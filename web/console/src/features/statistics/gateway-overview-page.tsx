@@ -28,6 +28,7 @@ import {
   formatTokens,
   formatUsd,
 } from "@/lib/formatters";
+import { formatDateTime } from "@/lib/dates";
 import { apiFormatLabel } from "@/lib/permissions";
 import { useCostStatistics, useOwnCostSummary } from "./api";
 import { UsageTrend } from "./usage-trend";
@@ -48,8 +49,8 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
   if (!rows.length)
     return <EmptyState title={t("No requests matched the selected filter.")} className="py-6" />;
   return (
-    <Table className="tabular-nums">
-      <TableHeader>
+    <Table className="tabular-nums @max-2xl:block">
+      <TableHeader className="@max-2xl:hidden">
         <TableRow>
           {[
             "Requested model",
@@ -65,17 +66,20 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
           ))}
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody className="@max-2xl:block">
         {rows.slice(0, 10).map((row, i) => {
           const share = report.summary.request_count
             ? row.request_count / report.summary.request_count
             : 0;
           const color = `var(--chart-${Math.min(i + 1, 4)})`;
           return (
-            <TableRow key={modelIdentity(row)}>
-              <TableCell>
+            <TableRow
+              key={modelIdentity(row)}
+              className="@max-2xl:grid @max-2xl:grid-cols-[minmax(0,1fr)_auto] @max-2xl:px-1 @max-2xl:py-2"
+            >
+              <TableCell className="min-w-0 @max-2xl:whitespace-normal">
                 <Link
-                  className="inline-flex max-w-64 items-center gap-2 font-medium underline-offset-4 hover:underline"
+                  className="inline-flex max-w-full items-center @2xl:max-w-64 gap-2 font-medium underline-offset-4 hover:underline"
                   title={t("Related requests for {model}", { model: row.model })}
                   aria-label={t("Related requests for {model}", {
                     model: `${row.model} · ${apiFormatLabel(row.api_format)}`,
@@ -83,7 +87,7 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
                   to={ownLogsLink(bounds, { model: row.model, api_format: row.api_format })}
                 >
                   <i className="size-2 shrink-0 rounded-full" style={{ background: color }} />
-                  <span className="truncate">{row.model}</span>
+                  <span className="@2xl:truncate @max-2xl:wrap-anywhere">{row.model}</span>
                   <ArrowUpRight aria-hidden className="size-3 shrink-0 text-muted-foreground" />
                 </Link>
                 <span className="block pl-4 text-xs text-muted-foreground">
@@ -91,10 +95,13 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
                 </span>
               </TableCell>
               <TableCell className="text-right">
+                <span className="block text-xs text-muted-foreground @2xl:hidden">
+                  {t("Request share")}
+                </span>
                 <span className="inline-flex items-center gap-2">
                   <i
                     aria-hidden
-                    className="hidden h-1 w-16 overflow-hidden rounded-full bg-muted sm:block"
+                    className="hidden h-1 w-16 overflow-hidden rounded-full bg-muted @2xl:block"
                   >
                     <span
                       className="block h-full"
@@ -104,14 +111,20 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
                   {formatPercentRatio(share, { locale })}
                 </span>
               </TableCell>
-              <TableCell className="text-right">
-                {formatInteger(row.request_count, locale)}
-              </TableCell>
-              <TableCell className="text-right">
-                {formatPercentRatio(row.success_rate, { locale })}
-              </TableCell>
-              <TableCell className="text-right">{formatTokens(row.total_tokens)}</TableCell>
-              <TableCell className="text-right">{formatUsd(row.cost_amount)}</TableCell>
+              {[
+                ["Requests", formatInteger(row.request_count, locale)],
+                ["Success rate", formatPercentRatio(row.success_rate, { locale })],
+                ["Total tokens", formatTokens(row.total_tokens)],
+                ["Total cost", formatUsd(row.cost_amount)],
+              ].map(([label, value]) => (
+                <TableCell
+                  key={label}
+                  className="text-right @max-2xl:col-span-2 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:justify-between @max-2xl:gap-x-2 @max-2xl:py-1 @max-2xl:whitespace-normal @max-2xl:wrap-anywhere"
+                >
+                  <span className="text-muted-foreground @2xl:hidden">{t(label)}</span>
+                  {value}
+                </TableCell>
+              ))}
             </TableRow>
           );
         })}
@@ -121,25 +134,12 @@ function ModelLedger({ report, bounds }: { report: CostStatisticsReport; bounds:
 }
 
 function RequestLedger({ bounds, failed }: { bounds: UsageBounds; failed: boolean }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const query = useOwnRequestLogs({
     ...requestLogBounds(bounds),
     limit: 6,
     ...(failed ? { outcome: "failed" } : {}),
   });
-  const clock = useMemo(
-    () =>
-      new Intl.DateTimeFormat(locale, {
-        timeZone: "UTC",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      }),
-    [locale],
-  );
   const rows = query.data?.items ?? [];
   return (
     <AsyncResource
@@ -170,7 +170,6 @@ function RequestLedger({ bounds, failed }: { bounds: UsageBounds; failed: boolea
                   }
                 >
                   {t(h)}
-                  {h === "Time" && " · UTC"}
                 </TableHead>
               ),
             )}
@@ -184,7 +183,7 @@ function RequestLedger({ bounds, failed }: { bounds: UsageBounds; failed: boolea
                   className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
                   to={ownLogsLink(bounds, { id: row.id, ...(failed ? { outcome: "failed" } : {}) })}
                 >
-                  {clock.format(new Date(row.started_at))}
+                  {formatDateTime(row.started_at, true)}
                   <ArrowUpRight className="size-3" aria-hidden />
                 </Link>
               </TableCell>
@@ -223,10 +222,11 @@ export function GatewayOverviewPage() {
       new Intl.DateTimeFormat(locale, {
         month: "short",
         day: "numeric",
-        ...(period === "24h" ? { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : {}),
-        timeZone: "UTC",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
       }),
-    [locale, period],
+    [locale],
   );
   const range = rangeFormatter.formatRange(new Date(bounds.started_after), new Date(end));
   const reportUrl = `/statistics?${new URLSearchParams({ ...bounds, granularity: "hour" })}`;
@@ -237,7 +237,7 @@ export function GatewayOverviewPage() {
         actions={
           <>
             <span className="self-center text-xs text-muted-foreground">
-              {t("Personal usage")} · {range} UTC
+              {t("Personal usage")} · {range} · {rangeFormatter.resolvedOptions().timeZone}
             </span>
             <ToggleGroup
               variant="outline"
@@ -307,8 +307,8 @@ export function GatewayOverviewPage() {
             <ArrowUpRight data-icon="inline-end" />
           </NavigationLink>
         </CardHeader>
-        <CardContent className="min-w-0 px-0">
-          <TabsContent value="models">
+        <CardContent className="@container min-w-0 px-0">
+          <TabsContent className="min-w-0" value="models">
             <AsyncResource
               isLoading={report.isLoading && !report.data}
               error={report.error}
@@ -333,10 +333,10 @@ export function GatewayOverviewPage() {
               )}
             </AsyncResource>
           </TabsContent>
-          <TabsContent value="recent" keepMounted={visitedTabs.has("recent")}>
+          <TabsContent className="min-w-0" value="recent" keepMounted={visitedTabs.has("recent")}>
             {visitedTabs.has("recent") && <RequestLedger bounds={bounds} failed={false} />}
           </TabsContent>
-          <TabsContent value="failed" keepMounted={visitedTabs.has("failed")}>
+          <TabsContent className="min-w-0" value="failed" keepMounted={visitedTabs.has("failed")}>
             {visitedTabs.has("failed") && <RequestLedger bounds={bounds} failed />}
           </TabsContent>
         </CardContent>

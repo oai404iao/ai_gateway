@@ -83,7 +83,13 @@ describe("logical channels", () => {
       screen.queryByRole("columnheader", { name: "New session routing" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/model-a|Paused: subscription exhausted/)).not.toBeInTheDocument();
+    expect(screen.getByText("Unrestricted clients")).not.toBeVisible();
+    await userEvent.setup().click(screen.getByText("Default policy"));
+    expect(
+      screen.queryByRole("complementary", { name: "Primary channel" }),
+    ).not.toBeInTheDocument();
     expect(screen.getByText("Unrestricted clients")).toBeVisible();
+    expect(screen.getByText("No new locks")).toBeVisible();
     expect(screen.getByText("Pi, Other")).toBeVisible();
     expect(screen.getByText("Lock on entry · X-Example-Session")).toBeVisible();
     expect(screen.getByText("Metadata filtering on")).toBeVisible();

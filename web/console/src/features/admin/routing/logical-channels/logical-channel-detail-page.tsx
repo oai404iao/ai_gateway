@@ -58,6 +58,7 @@ import { usePageOrigin, useReturnPath, withReturnTo } from "@/lib/page-navigatio
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 
 type ChannelDetailProps = { id?: string; embedded?: boolean; onDone?: () => void };
+type ChannelTab = "settings" | "capabilities";
 
 export function LogicalChannelDetailPage(props: ChannelDetailProps = {}) {
   const { id: routeId } = useParams();
@@ -77,16 +78,11 @@ function ChannelEditor({
   const isNew = id === "new";
   const returnTo = useReturnPath("/admin/routing/channels");
   const [params, setParams] = useSearchParams();
-  const [localView, setLocalView] = useState<"settings" | "capabilities">("settings");
+  const [localView, setLocalView] = useState<ChannelTab>("settings");
   const [drillCapabilityId, setDrillCapabilityId] = useState<string | null>(null);
-  const [pendingTab, setPendingTab] = useState<"settings" | "capabilities" | null>(null);
-  const view = embedded
-    ? !isNew && localView === "capabilities"
-      ? "capabilities"
-      : "settings"
-    : !isNew && params.get("view") === "capabilities"
-      ? "capabilities"
-      : "settings";
+  const [pendingTab, setPendingTab] = useState<ChannelTab | null>(null);
+  const requestedView = embedded ? localView : params.get("view");
+  const view = !isNew && requestedView === "capabilities" ? "capabilities" : "settings";
   const capabilityId = embedded ? drillCapabilityId : params.get("capability");
   const capabilityListParams = new URLSearchParams(params);
   capabilityListParams.delete("capability");
@@ -169,12 +165,7 @@ function ChannelEditor({
     }
   };
 
-  const switchTab = (nextView: "settings" | "capabilities") => {
-    if (nextView === view || updating) return;
-    if (view === "settings" && dirty) {
-      setPendingTab(nextView);
-      return;
-    }
+  const openTab = (nextView: ChannelTab) => {
     if (embedded) {
       setLocalView(nextView);
       setDrillCapabilityId(null);
@@ -187,6 +178,12 @@ function ChannelEditor({
         return next;
       });
     }
+  };
+
+  const switchTab = (nextView: ChannelTab) => {
+    if (nextView === view || updating) return;
+    if (view === "settings" && dirty) setPendingTab(nextView);
+    else openTab(nextView);
   };
 
   const reloadLatest = async () => {
@@ -323,10 +320,7 @@ function ChannelEditor({
         }
         navigationGuard={navigationGuard}
         editCard={
-          <Tabs
-            value={view}
-            onValueChange={(value) => switchTab(value as "settings" | "capabilities")}
-          >
+          <Tabs value={view} onValueChange={(value) => switchTab(value as ChannelTab)}>
             <TabsList>
               <TabsTrigger value="settings">{t("Channel settings")}</TabsTrigger>
               <TabsTrigger value="capabilities" disabled={isNew}>
@@ -610,27 +604,13 @@ function ChannelEditor({
         confirmLabel={t("Discard changes")}
         destructive
         onConfirm={() => {
-          const nextView = pendingTab;
           setPendingTab(null);
           markSaved();
           if (channel) {
             form.reset(channelValues(channel));
             loadedEtag.current = currentEtag;
           }
-          if (nextView) {
-            if (embedded) {
-              setLocalView(nextView);
-              setDrillCapabilityId(null);
-            } else {
-              setParams((current) => {
-                const next = new URLSearchParams(current);
-                next.set("view", nextView);
-                next.delete("capability");
-                next.delete("page");
-                return next;
-              });
-            }
-          }
+          if (pendingTab) openTab(pendingTab);
         }}
       />
     </>

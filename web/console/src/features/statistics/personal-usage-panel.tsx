@@ -5,8 +5,10 @@ import { AsyncResource } from "@/components/shared/async-resource";
 import { usePersonalUsage } from "@/features/statistics/api";
 import type { PersonalUsageDay } from "@/api/types";
 import { cn } from "@/lib/utils";
+import { formatDateTime } from "@/lib/dates";
 import { formatInteger } from "@/lib/formatters";
 import { useI18n, type ConsoleLocale } from "@/app/i18n";
+import { SummaryCard } from "./cost-statistics-summary-card";
 
 const INTENSITY_CLASSES = [
   "bg-muted",
@@ -29,13 +31,6 @@ interface MonthLabel {
 function parseUtcDate(value: string): Date {
   const [year, month, day] = value.split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day));
-}
-
-function formatUtcDate(value: string, locale: ConsoleLocale): string {
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(parseUtcDate(value));
 }
 
 function buildWeeks(days: PersonalUsageDay[]): UsageWeek[] {
@@ -86,23 +81,15 @@ function intensityLevel(requestCount: number, maximum: number): number {
   );
 }
 
-function MetricCard({ title, value }: { title: string; value: React.ReactNode }) {
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardDescription>{title}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-1">
-        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
-      </CardContent>
-    </Card>
-  );
-}
-
 export function PersonalUsagePanel() {
   const query = usePersonalUsage();
   const { locale, t } = useI18n();
   const data = query.data;
+  const utcDate = useMemo(
+    () => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }),
+    [locale],
+  );
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const calendar = useMemo(() => {
     const weeks = buildWeeks(data?.days ?? []);
     return {
@@ -117,21 +104,21 @@ export function PersonalUsagePanel() {
       {data ? (
         <div className="flex flex-col gap-6">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard
+            <SummaryCard
               title={t("Requests")}
               value={formatInteger(data.total_request_count, locale)}
             />
-            <MetricCard
+            <SummaryCard
               title={t("Active days")}
               value={`${formatInteger(data.active_day_count, locale)} / 365`}
             />
-            <MetricCard
+            <SummaryCard
               title={t("Current streak")}
               value={t("{count} days", {
                 count: formatInteger(data.current_streak_days, locale),
               })}
             />
-            <MetricCard
+            <SummaryCard
               title={t("Longest streak")}
               value={t("{count} days", {
                 count: formatInteger(data.longest_streak_days, locale),
@@ -144,8 +131,8 @@ export function PersonalUsagePanel() {
               <CardTitle>{t("Request activity")}</CardTitle>
               <CardDescription>
                 {t("{start} – {end} · UTC dates; scheduled tests are excluded.", {
-                  start: formatUtcDate(data.started_on, locale),
-                  end: formatUtcDate(data.ended_on, locale),
+                  start: utcDate.format(parseUtcDate(data.started_on)),
+                  end: utcDate.format(parseUtcDate(data.ended_on)),
                 })}
               </CardDescription>
             </CardHeader>
@@ -198,8 +185,10 @@ export function PersonalUsagePanel() {
                                 <span key={`empty:${weekIndex}`} className="size-3" aria-hidden />
                               );
                             }
-                            const formattedDate = formatUtcDate(day.date, locale);
-                            const label =
+                            const start = parseUtcDate(day.date);
+                            const end = new Date(start.getTime() + 86_400_000);
+                            const formattedDate = `${utcDate.format(start)} UTC`;
+                            const count =
                               day.request_count === 1
                                 ? t("1 request on {date}", {
                                     date: formattedDate,
@@ -208,6 +197,7 @@ export function PersonalUsagePanel() {
                                     count: formatInteger(day.request_count, locale),
                                     date: formattedDate,
                                   });
+                            const label = `${count} · ${formatDateTime(start.toISOString())} – ${formatDateTime(end.toISOString())} · ${zone}`;
                             const level = intensityLevel(day.request_count, calendar.maximum);
                             return (
                               <Tooltip key={day.date}>

@@ -3,7 +3,6 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import {
   ChevronDown,
-  ChevronRight,
   Ellipsis,
   LogOut,
   Monitor,
@@ -16,7 +15,6 @@ import {
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,6 +43,7 @@ import { useIntentPrefetch } from "@/lib/route-prefetch";
 import { useSession } from "@/lib/use-session";
 import {
   accountPages,
+  globalLogs,
   keys,
   logs,
   managementGroups,
@@ -54,7 +53,6 @@ import {
   pageMatches,
   services,
   workspace,
-  type NavGroup,
   type NavItem,
 } from "./nav";
 import { PageFinder } from "./page-finder";
@@ -121,7 +119,7 @@ function ThemeToggle() {
   );
 }
 
-function UserMenu() {
+function UserMenu({ showAdminLink }: { showAdminLink: boolean }) {
   const { user } = useSession();
   const navigate = useNavigate();
   const { t } = useI18n();
@@ -166,6 +164,12 @@ function UserMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
+          {showAdminLink && (
+            <DropdownMenuItem render={<Link to={models.path} />}>
+              <SlidersHorizontal data-icon="inline-start" />
+              {t("Switch to Admin")}
+            </DropdownMenuItem>
+          )}
           {accountPages.map((item) => (
             <DropdownMenuItem key={item.path} render={<Link to={item.path} />}>
               <item.icon data-icon="inline-start" /> {t(item.label)}
@@ -242,71 +246,34 @@ function ScopeSwitcher({ managed, collapsed }: { managed: boolean; collapsed: bo
   );
 }
 
-function ManagementSections({
-  groups,
-  pathname,
-  collapsed = false,
-}: {
-  groups: NavGroup[];
-  pathname: string;
-  collapsed?: boolean;
-}) {
+function ManagementNavigation({ pathname, collapsed }: { pathname: string; collapsed: boolean }) {
   const { t } = useI18n();
-  return groups.map((group) => (
-    <div key={group.label} className={styles.navSection}>
-      <span className={styles.groupLabel}>{t(group.label)}</span>
-      {navPages(group.items).map(({ item }) => (
-        <PageLink
-          key={item.path}
-          item={item}
-          current={pageMatches(item, pathname)}
-          collapsed={collapsed}
-        />
-      ))}
-    </div>
-  ));
-}
-
-function ManagementNavigation({
-  pathname,
-  mobile,
-  collapsed = false,
-}: {
-  pathname: string;
-  mobile: boolean;
-  collapsed?: boolean;
-}) {
-  const { t } = useI18n();
-  const [openPathname, setOpenPathname] = useState<string | null>(null);
-  const open = openPathname === pathname;
-  const setOpen = (next: boolean) => setOpenPathname(next ? pathname : null);
   const groups = managementGroups(useProviders().data);
-  const current = navPages(groups).find(({ item }) => pageMatches(item, pathname));
-  const sections = <ManagementSections groups={groups} pathname={pathname} collapsed={collapsed} />;
-
   return (
-    <nav className={styles.local} aria-label={t("Management navigation")}>
-      {mobile ? (
-        <Collapsible open={open} onOpenChange={setOpen}>
-          <CollapsibleTrigger className={styles.browse} aria-label={t("Browse management pages")}>
-            <SlidersHorizontal aria-hidden="true" />
-            <span>{t(current?.parents[0] ?? "Management")}</span>
-            {current && (
-              <>
-                <ChevronRight aria-hidden="true" />
-                <b>{t(current.item.label)}</b>
-              </>
-            )}
-            <ChevronDown aria-hidden="true" />
-          </CollapsibleTrigger>
-          <CollapsibleContent className={styles.mobileTree}>{sections}</CollapsibleContent>
-        </Collapsible>
-      ) : (
-        sections
-      )}
+    <nav className={styles.workspace} aria-label={t("Management navigation")}>
+      {groups.map((group) => (
+        <div key={group.label} className={styles.navSection}>
+          <span className={styles.groupLabel}>{t(group.label)}</span>
+          {navPages(group.items).map(({ item }) => (
+            <PageLink
+              key={item.path}
+              item={item}
+              current={pageMatches(item, pathname)}
+              collapsed={collapsed}
+            />
+          ))}
+        </div>
+      ))}
     </nav>
   );
 }
+
+const personalDock = [overview, logs, keys];
+const adminDock = [
+  { label: "Personal", path: overview.path, icon: UserRound },
+  { ...models, label: "Models" },
+  { ...globalLogs, label: "Global logs" },
+];
 
 export function ConsoleLayout() {
   const { user } = useSession();
@@ -320,6 +287,7 @@ export function ConsoleLayout() {
   const previous = useRef(pathname);
   const admin = user?.role === "admin";
   const managed = admin && pathname.startsWith("/admin/");
+  const dock = managed ? adminDock : personalDock;
   const service = services.some((item) => pageMatches(item, pathname));
   const desktopCollapsed = !mobile && collapsed;
 
@@ -401,7 +369,7 @@ export function ConsoleLayout() {
 
   const tools = (
     <div className={styles.tools}>
-      <UserMenu />
+      <UserMenu showAdminLink={mobile && admin && !managed} />
       <LocaleToggle />
       <ThemeToggle />
     </div>
@@ -465,11 +433,7 @@ export function ConsoleLayout() {
             {finder}
             <div className={styles.navigation} ref={navigation}>
               {managed ? (
-                <ManagementNavigation
-                  pathname={pathname}
-                  mobile={false}
-                  collapsed={desktopCollapsed}
-                />
+                <ManagementNavigation pathname={pathname} collapsed={desktopCollapsed} />
               ) : (
                 <nav className={styles.workspace} aria-label={t("Console navigation")}>
                   <div className={styles.navSection}>
@@ -503,7 +467,7 @@ export function ConsoleLayout() {
       </div>
       {mobile && (
         <nav className={styles.dock} aria-label={t("Mobile navigation")}>
-          {[overview, logs, keys].map((item) => (
+          {dock.map((item) => (
             <PageLink key={item.path} item={item} current={pageMatches(item, pathname)} />
           ))}
           <button
@@ -511,6 +475,7 @@ export function ConsoleLayout() {
             className={styles.navLink}
             onClick={() => setFinding(true)}
             aria-haspopup="dialog"
+            aria-current={dock.some((item) => pageMatches(item, pathname)) ? undefined : "location"}
           >
             <Ellipsis aria-hidden="true" />
             {t("More pages")}
@@ -519,7 +484,6 @@ export function ConsoleLayout() {
       )}
       <div className={styles.stage}>
         {mobile && mobileServiceNav}
-        {mobile && managed && <ManagementNavigation pathname={pathname} mobile />}
         <main
           id="gateway-content"
           ref={main}

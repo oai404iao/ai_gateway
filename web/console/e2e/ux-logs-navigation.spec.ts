@@ -74,7 +74,7 @@ test.describe("mobile navigation", () => {
     await page.goto("/admin/system/upstream");
     const timeout = page.getByLabel("Connect timeout (seconds)");
     await timeout.fill("23");
-    const destination = dock(page).getByRole("link", { name: "Request logs" });
+    const destination = dock(page).getByRole("link", { name: "Global logs" });
     await destination.click();
     const guard = page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
     await guard.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -86,7 +86,7 @@ test.describe("mobile navigation", () => {
 
     await destination.press("Enter");
     await guard.getByRole("button", { name: "Discard changes" }).click();
-    await expect(page).toHaveURL(/\/usage\/request-logs$/);
+    await expect(page).toHaveURL(/\/admin\/request-logs$/);
     await expect(page.getByRole("heading", { level: 1, name: /Request logs/i })).toBeVisible();
     await expect(page.getByRole("main")).toBeFocused();
   });

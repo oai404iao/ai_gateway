@@ -38,6 +38,35 @@ afterEach(() => {
 });
 
 describe("OAuthImportPage", () => {
+  it("assigns proxies in order only to selected drafts and can clear the assignment", async () => {
+    seedAuthenticatedSession();
+    const secondProxy = { ...PROXY, id: NEW_PROXY_ID, name: "egress-2" };
+    server.use(
+      http.get("/console/v1/network/proxies", () => HttpResponse.json([PROXY, secondProxy])),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const drafts = [1, 2, 3].map((number) => ({
+      type: "codex",
+      email: `account${number}@example.test`,
+      access_token: `access-${number}`,
+      refresh_token: `refresh-${number}`,
+    }));
+    fireEvent.change(await screen.findByLabelText("Credential JSON"), {
+      target: { value: JSON.stringify(drafts) },
+    });
+    await user.click(screen.getByRole("button", { name: "Parse into drafts" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select credential 2" }));
+    await user.click(screen.getByRole("button", { name: "Round-robin selected" }));
+    const proxies = screen.getAllByRole("combobox", { name: /^Proxy for account/ });
+    expect(proxies[0]).toHaveTextContent(PROXY.name);
+    expect(proxies[1]).toHaveTextContent("No proxy selected");
+    expect(proxies[2]).toHaveTextContent(secondProxy.name);
+    await user.click(screen.getByRole("button", { name: "Apply to selected" }));
+    expect(proxies[0]).toHaveTextContent("No proxy selected");
+    expect(proxies[2]).toHaveTextContent("No proxy selected");
+  });
+
   it.each([
     ["ai-gateway-codex-credentials", 3],
     ["ai-gateway-oauth-credentials", 4],

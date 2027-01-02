@@ -11,8 +11,7 @@ import { clearSession, getSession, setSession, sessionScope } from "@/api/sessio
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -38,9 +37,10 @@ import {
 import { useI18n } from "@/app/i18n";
 import { formatDateTime } from "@/lib/dates";
 import { formatUsd } from "@/lib/formatters";
-import { ROLES, roleLabel, userStatusLabel } from "@/lib/permissions";
+import { userStatusLabel } from "@/lib/permissions";
 import { useSession } from "@/lib/use-session";
 
+import { UserAccountFields } from "./user-account-fields";
 import { UserDetailDialogs, UserPasswordRecoveryCard } from "./user-detail-dialogs";
 import {
   accountSchema,
@@ -56,6 +56,7 @@ import {
   type StatusValues,
   type SubmittingAction,
 } from "./user-detail-schema";
+
 export function UserDetailPage({
   id: propId,
   embedded = false,
@@ -354,133 +355,12 @@ export function UserDetailPage({
                     onSubmit={accountForm.handleSubmit(submitAccount, onInvalidAccount)}
                     className="flex flex-col gap-4"
                   >
-                    <FieldGroup className="grid gap-5 xl:grid-cols-2">
-                      <Field data-invalid={Boolean(accountForm.formState.errors.display_name)}>
-                        <FieldLabel htmlFor="display_name">{t("Display name")}</FieldLabel>
-                        <Input
-                          id="display_name"
-                          aria-invalid={Boolean(accountForm.formState.errors.display_name)}
-                          {...accountForm.register("display_name")}
-                        />
-                        {accountForm.formState.errors.display_name ? (
-                          <FieldError>
-                            {accountForm.formState.errors.display_name.message}
-                          </FieldError>
-                        ) : null}
-                      </Field>
-                      <Field data-invalid={Boolean(accountForm.formState.errors.email)}>
-                        <FieldLabel htmlFor="email">{t("Email")}</FieldLabel>
-                        <Input
-                          id="email"
-                          type="email"
-                          aria-invalid={Boolean(accountForm.formState.errors.email)}
-                          {...accountForm.register("email")}
-                        />
-                        {accountForm.formState.errors.email ? (
-                          <FieldError>{accountForm.formState.errors.email.message}</FieldError>
-                        ) : null}
-                      </Field>
-                      <Controller
-                        control={accountForm.control}
-                        name="role"
-                        defaultValue={accountValues.role}
-                        render={({ field, fieldState }) => (
-                          <Field data-invalid={fieldState.invalid}>
-                            <FieldLabel htmlFor="role">{t("Role")}</FieldLabel>
-                            <Select value={field.value} onValueChange={field.onChange}>
-                              <SelectTrigger id="role" aria-invalid={fieldState.invalid}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectGroup>
-                                  {ROLES.map((role) => (
-                                    <SelectItem key={role} value={role}>
-                                      {roleLabel(role)}
-                                    </SelectItem>
-                                  ))}
-                                </SelectGroup>
-                              </SelectContent>
-                            </Select>
-                            {fieldState.error ? (
-                              <FieldError>{fieldState.error.message}</FieldError>
-                            ) : null}
-                          </Field>
-                        )}
-                      />
-                      <Controller
-                        control={accountForm.control}
-                        name="user_group_id"
-                        defaultValue={accountValues.user_group_id}
-                        render={({ field, fieldState }) => (
-                          <Field data-invalid={fieldState.invalid}>
-                            <FieldLabel htmlFor="user_group_id">{t("User group")}</FieldLabel>
-                            <Select value={field.value} onValueChange={field.onChange}>
-                              <SelectTrigger id="user_group_id" aria-invalid={fieldState.invalid}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectGroup>
-                                  {groups.data?.map((group) => (
-                                    <SelectItem key={group.id} value={group.id}>
-                                      {group.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectGroup>
-                              </SelectContent>
-                            </Select>
-                            {fieldState.error ? (
-                              <FieldError>{fieldState.error.message}</FieldError>
-                            ) : null}
-                          </Field>
-                        )}
-                      />
-                      <Controller
-                        control={accountForm.control}
-                        name="default_api_key_policy_id"
-                        defaultValue={accountValues.default_api_key_policy_id}
-                        render={({ field, fieldState }) => (
-                          <Field data-invalid={fieldState.invalid}>
-                            <FieldLabel htmlFor="default_api_key_policy_id">
-                              {t("API policy override")}
-                            </FieldLabel>
-                            <Select
-                              value={field.value || "__inherit__"}
-                              onValueChange={(value) =>
-                                field.onChange(value === "__inherit__" ? "" : value)
-                              }
-                            >
-                              <SelectTrigger
-                                id="default_api_key_policy_id"
-                                aria-invalid={fieldState.invalid}
-                              >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectGroup>
-                                  <SelectItem value="__inherit__">
-                                    {t("Inherit group policy")}
-                                  </SelectItem>
-                                  {policies.data
-                                    ?.filter(
-                                      (policy) =>
-                                        policy.enabled ||
-                                        policy.id === accountValues.default_api_key_policy_id,
-                                    )
-                                    .map((policy) => (
-                                      <SelectItem key={policy.id} value={policy.id}>
-                                        {policy.name}
-                                      </SelectItem>
-                                    ))}
-                                </SelectGroup>
-                              </SelectContent>
-                            </Select>
-                            {fieldState.error ? (
-                              <FieldError>{fieldState.error.message}</FieldError>
-                            ) : null}
-                          </Field>
-                        )}
-                      />
-                    </FieldGroup>
+                    <UserAccountFields
+                      form={accountForm}
+                      values={accountValues}
+                      groups={groups.data ?? []}
+                      policies={policies.data ?? []}
+                    />
                     <Button type="submit" className="self-start" disabled={submitting !== null}>
                       {submitting === "account" ? <Spinner data-icon="inline-start" /> : null}
                       {t("Save account details")}

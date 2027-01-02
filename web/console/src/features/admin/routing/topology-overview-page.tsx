@@ -20,7 +20,7 @@ import type {
   TopologyGroupSummary,
   TopologyModelSummary,
 } from "@/api/types";
-import { useI18n } from "@/app/i18n";
+import { type KnownI18nKey, useI18n } from "@/app/i18n";
 import { AsyncResource } from "@/components/shared/async-resource";
 import { ContextDrawer } from "@/components/shared/context-drawer";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -125,16 +125,19 @@ export function TopologyOverviewPage() {
     [data],
   );
 
+  const countLabel = (count: number, singular: KnownI18nKey, plural: KnownI18nKey) =>
+    t(count === 1 ? singular : plural, { count: formatInteger(count, locale) });
+
   const pipelineStages = data
     ? [
         {
           key: "models",
           label: t("Client models"),
           value: formatInteger(data.counts.models, locale),
-          subtitle: t("{profiles} profiles · {rules} rules", {
-            profiles: formatInteger(data.counts.routing_profiles, locale),
-            rules: formatInteger(data.counts.operation_rules, locale),
-          }),
+          subtitle: [
+            countLabel(data.counts.routing_profiles, "{count} profile", "{count} profiles"),
+            countLabel(data.counts.operation_rules, "{count} rule", "{count} rules"),
+          ].join(" · "),
           to: "/admin/models",
           icon: Cpu,
         },
@@ -153,9 +156,11 @@ export function TopologyOverviewPage() {
           key: "channels",
           label: t("Logical channels"),
           value: formatInteger(data.counts.logical_channels, locale),
-          subtitle: t("{count} capabilities", {
-            count: formatInteger(data.counts.channel_capabilities, locale),
-          }),
+          subtitle: countLabel(
+            data.counts.channel_capabilities,
+            "{count} capability",
+            "{count} capabilities",
+          ),
           to: "/admin/routing/channels",
           icon: Layers,
         },
@@ -163,9 +168,11 @@ export function TopologyOverviewPage() {
           key: "upstreams",
           label: t("Upstreams"),
           value: formatInteger(data.counts.upstream_accesses, locale),
-          subtitle: t("{count} credentials", {
-            count: formatInteger(data.counts.upstream_credentials, locale),
-          }),
+          subtitle: countLabel(
+            data.counts.upstream_credentials,
+            "{count} credential",
+            "{count} credentials",
+          ),
           to: "/admin/routing/accesses",
           icon: Network,
         },
@@ -329,16 +336,15 @@ export function TopologyOverviewPage() {
                             })}
                           </TableCell>
                           <TableCell>
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            {model.enabled && model.operation_rule_count === 0 ? (
+                              <StatusBadge
+                                value={model.enabled}
+                                variant="warning"
+                                label={t("Enabled, no routes configured")}
+                              />
+                            ) : (
                               <StatusBadge value={model.enabled} />
-                              {model.enabled && model.operation_rule_count === 0 ? (
-                                <StatusBadge
-                                  value="no_routes"
-                                  variant="warning"
-                                  label={t("No routes configured")}
-                                />
-                              ) : null}
-                            </div>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))}

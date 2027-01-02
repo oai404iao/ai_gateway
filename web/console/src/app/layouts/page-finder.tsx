@@ -141,7 +141,11 @@ export function PageFinder({
       });
     }
 
-    const pageItems: PaletteItem[] = finderPages(admin, providers.data)
+    const pageItems: PaletteItem[] = finderPages(
+      admin,
+      providers.data,
+      pathname.startsWith("/admin/"),
+    )
       .map(({ item, parents }) => ({
         item,
         group: parents.map((label) => t(label)).join(" / "),
@@ -260,6 +264,7 @@ export function PageFinder({
     return nextGroups;
   }, [
     providers.data,
+    pathname,
     admin,
     isUuid,
     locale,

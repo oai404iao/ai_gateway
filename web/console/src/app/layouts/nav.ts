@@ -23,9 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  healthSections,
-  maintenanceSections,
-  transportSections,
+  SETTINGS_NAV_GROUPS,
   type SettingsSection,
 } from "@/features/admin/system/settings-sections";
 
@@ -72,14 +70,20 @@ function settingsLink(section: { id: SettingsSection; label: string }): NavItem 
 
 const systemSettingsFinderGroup: NavGroup = {
   label: "System settings",
-  items: [
-    { label: "Connections and protocols", items: transportSections.map(settingsLink) },
-    { label: "Routing and health", items: healthSections.map(settingsLink) },
-    { label: "Maintenance", items: maintenanceSections.map(settingsLink) },
-  ],
+  items: SETTINGS_NAV_GROUPS.map(({ label, items }) => ({ label, items: items.map(settingsLink) })),
 };
 
-export function managementGroups(providers: ProviderView[] = []): NavGroup[] {
+const systemSettings = {
+  label: "System settings",
+  path: "/admin/system/general",
+  related: ["/admin/system"],
+  icon: Settings2,
+};
+
+export function managementGroups(
+  providers: ProviderView[] = [],
+  settings: NavItem | NavGroup = systemSettings,
+): NavGroup[] {
   return [
     {
       label: "Routing & Models",
@@ -141,12 +145,7 @@ export function managementGroups(providers: ProviderView[] = []): NavGroup[] {
     {
       label: "System",
       items: [
-        {
-          label: "System settings",
-          path: "/admin/system/general",
-          related: ["/admin/system"],
-          icon: Settings2,
-        },
+        settings,
         ...providers
           .filter((item) => item.capabilities.settings)
           .map((item) => ({
@@ -175,24 +174,16 @@ export function navPages(
   );
 }
 
-export function finderPages(admin: boolean, providers?: ProviderView[]) {
-  const adminFinderGroups: NavGroup[] = managementGroups(providers).map((group) =>
-    group.label === "System"
-      ? {
-          label: group.label,
-          items: [
-            systemSettingsFinderGroup,
-            ...group.items.filter(
-              (entry) => !("path" in entry) || entry.path !== "/admin/system/general",
-            ),
-          ],
-        }
-      : group,
-  );
-  return navPages([
+export function finderPages(admin: boolean, providers?: ProviderView[], managed = false) {
+  const personal = [
     { label: "Main gateway", items: workspace },
     { label: "Status & quotas", items: services },
     { label: "My account", items: accountPages },
-    ...(admin ? [{ label: "Management", items: adminFinderGroups }] : []),
-  ]);
+  ];
+  if (!admin) return navPages(personal);
+  const management = {
+    label: "Management",
+    items: managementGroups(providers, systemSettingsFinderGroup),
+  };
+  return navPages(managed ? [management, ...personal] : [...personal, management]);
 }

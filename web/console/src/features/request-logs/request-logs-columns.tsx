@@ -1,7 +1,7 @@
 import type { RequestLogView } from "@/api/types";
 import type { Column } from "@/components/shared/resource-table";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime, formatRelative } from "@/lib/dates";
+import { formatDateTime, formatDateTimeLocalInput } from "@/lib/dates";
 import { routeLabel, outcomeLabel, outcomeVariant } from "@/lib/permissions";
 import {
   RequestCost,
@@ -26,18 +26,19 @@ export function buildRequestLogColumns({
     {
       key: "started",
       header: t("Started"),
-      basis: 6.5,
+      basis: 7,
+      className: "px-1 text-xs whitespace-nowrap tabular-nums",
       render: (log) => (
-        <span className="flex flex-col">
-          <span>{formatDateTime(log.started_at)}</span>
-          <span className="text-xs text-muted-foreground">{formatRelative(log.started_at)}</span>
-        </span>
+        <time dateTime={log.started_at} title={formatDateTime(log.started_at, true)}>
+          {formatDateTimeLocalInput(log.started_at).replace("T", " ")}
+        </time>
       ),
     },
     {
       key: "model",
       header: t("Model"),
-      basis: 10,
+      basis: 9,
+      className: "px-1",
       render: (log) => (
         <div aria-current={selectedId === log.id || undefined}>
           <RequestModel log={log} compact />
@@ -47,11 +48,12 @@ export function buildRequestLogColumns({
     {
       key: "operation-protocol",
       header: t("Operation / protocol"),
-      basis: 6,
+      basis: 8,
+      className: "px-1 text-xs whitespace-nowrap",
       render: (log) => (
-        <span className="flex flex-col items-start gap-1">
+        <span className="flex flex-col items-start gap-1 whitespace-normal wrap-normal">
           <span className="font-medium">{routeLabel(log.api_operation, log.target_operation)}</span>
-          <span className="text-xs text-muted-foreground">
+          <span className="max-w-full wrap-anywhere text-muted-foreground">
             {[requestProtocolLabel(log.request_protocol, t), log.dispatch]
               .filter(Boolean)
               .join(" · ")}
@@ -62,7 +64,8 @@ export function buildRequestLogColumns({
     {
       key: "client-session",
       header: t("Client / session"),
-      basis: 7,
+      basis: 6,
+      className: "px-1 whitespace-nowrap",
       render: (log) => <RequestSession log={log} compact />,
     },
     ...(isSystemView
@@ -70,13 +73,15 @@ export function buildRequestLogColumns({
           {
             key: "channel",
             header: t("Channel"),
-            basis: 4.25,
+            basis: 3.75,
+            className: "px-1 whitespace-nowrap",
             render: (log: RequestLogView) => <TruncatedName value={log.channel_name ?? null} />,
           },
           {
             key: "user",
             header: t("User"),
-            basis: 4.5,
+            basis: 3.25,
+            className: "px-1 whitespace-nowrap",
             render: (log: RequestLogView) => <TruncatedName value={log.user_name} />,
           },
         ]
@@ -84,28 +89,33 @@ export function buildRequestLogColumns({
     {
       key: "outcome",
       header: t("Outcome"),
-      basis: 4,
+      basis: 5.25,
+      className: "px-1 whitespace-nowrap",
       render: (log) => (
-        <Badge variant={outcomeVariant(log.outcome)}>{outcomeLabel(log.outcome)}</Badge>
+        <Badge className="px-1.5" variant={outcomeVariant(log.outcome)}>
+          {outcomeLabel(log.outcome)}
+        </Badge>
       ),
     },
     {
       key: "tokens",
       header: t("Tokens"),
-      basis: 5.5,
+      basis: 5.25,
+      className: "px-1 text-xs",
       render: (log) => <TokenUsage log={log} />,
     },
     {
       key: "cost",
       header: t("Cost"),
-      basis: 4.5,
+      basis: 5.75,
+      className: "px-1 text-xs whitespace-nowrap",
       render: (log) => <RequestCost log={log} />,
     },
     {
       key: "duration",
       header: t("Duration"),
-      basis: 4.5,
-      className: "text-right",
+      basis: 4.25,
+      className: "px-1 text-right text-xs whitespace-nowrap",
       render: (log) => <RequestDuration log={log} />,
     },
   ];

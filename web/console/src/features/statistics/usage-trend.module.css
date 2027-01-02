@@ -67,15 +67,20 @@
   border-radius: 2px 2px 0 0;
   pointer-events: none;
 }
-@media (max-width: 767px) {
-  .label {
-    font-size: 0.75rem;
+@container (width < 42rem) {
+  .metric {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.625rem 0.875rem;
   }
-  .label svg {
-    display: none;
+  .reading {
+    text-align: end;
   }
   .comparison {
-    flex-direction: column;
-    align-items: flex-start;
+    grid-column: 1 / -1;
+    justify-content: end;
+    padding-top: 0;
   }
 }

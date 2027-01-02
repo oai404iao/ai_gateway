@@ -12,7 +12,12 @@ import type { CostStatisticsBucket } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { formatCompactNumber, formatTokens, formatUsdAmount } from "@/lib/formatters";
-import { modelIdentity, type UsageMetric, type usageSlices } from "./usage-window";
+import {
+  modelIdentity,
+  type UsageMetric,
+  type usageSlices,
+  type usageTimeLabels,
+} from "./usage-window";
 
 export interface TrendSeries {
   key: string;
@@ -26,20 +31,18 @@ export default function UsageTrendPlot({
   series,
   metric,
   slices,
-  daily,
   index,
   onSelect,
-  stamp,
+  labels,
   formatValue,
 }: {
   buckets: CostStatisticsBucket[];
   series: TrendSeries[];
   metric: UsageMetric;
   slices: ReturnType<typeof usageSlices>;
-  daily: boolean;
   index: number;
   onSelect: (index: number) => void;
-  stamp: (date: string | number, detailed?: boolean) => string;
+  labels: ReturnType<typeof usageTimeLabels>;
   formatValue: (value: number | string) => string;
 }) {
   const { locale } = useI18n();
@@ -56,7 +59,7 @@ export default function UsageTrendPlot({
   }, [buckets, series, metric]);
   const config = Object.fromEntries(series.map((s) => [s.key, { label: s.name, color: s.color }]));
   const slice = slices[index];
-  const dateTicks = daily ? slices.map((s) => s.first) : points.map((p) => p.time);
+  const dateTicks = labels.daily ? slices.map((s) => s.first) : points.map((p) => p.time);
   const ticks = dateTicks.filter((_, i) => i % Math.ceil(dateTicks.length / 7) === 0);
 
   return (
@@ -67,7 +70,7 @@ export default function UsageTrendPlot({
       <LineChart
         data={points}
         accessibilityLayer
-        margin={{ left: 2, right: 8, top: 12, bottom: 2 }}
+        margin={{ left: 2, right: labels.tickInset, top: 12, bottom: 2 }}
         onClick={(e) => {
           if (e.activeIndex == null) return;
           const time = points[Number(e.activeIndex)]?.time;
@@ -81,7 +84,8 @@ export default function UsageTrendPlot({
         <XAxis
           dataKey="time"
           ticks={ticks}
-          tickFormatter={(v) => stamp(v)}
+          interval="preserveStartEnd"
+          tickFormatter={labels.tick}
           tickLine={false}
           axisLine={false}
           tickMargin={7}
@@ -115,7 +119,7 @@ export default function UsageTrendPlot({
           content={
             <ChartTooltipContent
               valueFormatter={formatValue}
-              labelFormatter={(v) => (typeof v === "string" ? `${stamp(v, true)} UTC` : v)}
+              labelFormatter={(v) => (typeof v === "string" ? labels.bucket(v) : v)}
             />
           }
         />

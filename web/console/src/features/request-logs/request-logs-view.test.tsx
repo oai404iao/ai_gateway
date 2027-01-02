@@ -1,10 +1,11 @@
 import { resolveObjectURL } from "node:buffer";
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BrowserRouter } from "react-router";
 import { http, HttpResponse } from "msw";
 import type { RequestLogDiagnostics } from "@/api/types";
+import { STORAGE_KEY } from "@/app/i18n";
 import { I18nProvider } from "@/app/i18n-provider";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
@@ -31,29 +32,77 @@ async function renderAppAt(path: string) {
   await act(() => vi.dynamicImportSettled());
 }
 
+const tokenLabels = [
+  "Input tokens",
+  "Uncached input",
+  "Cached input",
+  "Cache write tokens",
+  "Output tokens",
+  "Reasoning tokens",
+  "Total tokens",
+];
+
 describe("RequestLogsView", () => {
   it("compacts usage in the table but keeps the exact token breakdown available", async () => {
     seedUserSession();
+    const log = {
+      ...REQUEST_LOG,
+      input_tokens: 1_234_572,
+      cached_input_tokens: 2,
+      cache_write_tokens: 3,
+      charged_amount: "0.0000008",
+    };
     server.use(
       http.get("/console/v1/me/request-logs", () =>
-        HttpResponse.json({
-          items: [
-            {
-              ...REQUEST_LOG,
-              input_tokens: 1_234_572,
-              cached_input_tokens: 2,
-              cache_write_tokens: 3,
-              charged_amount: "0.0000008",
-            },
-          ],
-          next_cursor: null,
-        }),
+        HttpResponse.json({ items: [log], next_cursor: null }),
       ),
+      http.get(`/console/v1/me/request-logs/${log.id}`, () => HttpResponse.json(log)),
     );
     await renderAppAt("/usage/request-logs");
     expect(await screen.findByLabelText("Uncached input: 1,234,567")).toHaveTextContent("1.23M");
-    expect(screen.getByLabelText("Cache write tokens: 3")).toHaveTextContent("Cache write 3");
+    expect(screen.getByLabelText("Cache write tokens: 3")).toHaveTextContent("W 3");
     expect(screen.getByText("<0.00001 USD")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "View details" }));
+    const detail = within(
+      await screen.findByRole("complementary", { name: `Request log · ${log.client_model}` }),
+    );
+    expect(
+      tokenLabels.map(
+        (label) => detail.getByText(label, { selector: "dt" }).nextElementSibling?.textContent,
+      ),
+    ).toEqual(["1,234,572", "1,234,567", "2", "3", "4", "1", "1,234,576"]);
+    expect(detail.queryByText("Error code")).not.toBeInTheDocument();
+    expect(detail.queryByText("Error detail")).not.toBeInTheDocument();
+  });
+
+  it("labels token subsets in Chinese and keeps a recorded error without an error code", async ({
+    onTestFinished,
+  }) => {
+    seedUserSession();
+    localStorage.setItem(STORAGE_KEY, "zh-CN");
+    onTestFinished(() => localStorage.removeItem(STORAGE_KEY));
+    const log = {
+      ...REQUEST_LOG,
+      outcome: "failed",
+      error_summary: "Stream interrupted",
+      cache_write_tokens: 3,
+    };
+    server.use(
+      http.get("/console/v1/me/request-logs", () =>
+        HttpResponse.json({ items: [log], next_cursor: null }),
+      ),
+      http.get(`/console/v1/me/request-logs/${log.id}`, () => HttpResponse.json(log)),
+    );
+    await renderAppAt("/usage/request-logs");
+    expect(await screen.findByText("缓 2")).toBeVisible();
+    expect(screen.getByText("写 3")).toBeVisible();
+    expect(screen.getByText("思 1")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "查看详情" }));
+    const detail = within(
+      await screen.findByRole("complementary", { name: `请求日志 · ${log.client_model}` }),
+    );
+    expect(detail.getByText("错误详情").parentElement).toHaveTextContent(log.error_summary);
+    expect(detail.queryByText("错误代码")).not.toBeInTheDocument();
   });
 
   it("keeps the personal request-log table owner-scoped even for administrators", async () => {
@@ -94,7 +143,7 @@ describe("RequestLogsView", () => {
       "Tokens",
       "Cost",
       "Duration",
-      "View details",
+      "Actions",
     ]);
     expect(screen.getByText("Chat Completions")).toBeInTheDocument();
     const modelCell = screen.getByRole("cell", { name: /Requested model:/ });
@@ -109,9 +158,9 @@ describe("RequestLogsView", () => {
     expect(screen.queryByText(CHANNEL.name)).not.toBeInTheDocument();
     expect(screen.queryByText(CHANNEL.id)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Uncached input: 10")).toHaveTextContent("10");
-    expect(screen.getByLabelText("Cached input: 2")).toHaveTextContent("2");
+    expect(screen.getByLabelText("Cached input: 2")).toHaveTextContent("C 2");
     expect(screen.getByLabelText("Output tokens: 4")).toHaveTextContent("4");
-    expect(screen.getByLabelText("Reasoning tokens: 1")).toHaveTextContent("1");
+    expect(screen.getByLabelText("Reasoning tokens: 1")).toHaveTextContent("R 1");
     expect(screen.getByLabelText("Reasoning effort: High")).toHaveTextContent("High");
     expect(screen.getByLabelText("Service tier: priority")).toHaveTextContent("priority");
     expect(screen.queryByLabelText("Peak pricing")).not.toBeInTheDocument();
@@ -210,7 +259,7 @@ describe("RequestLogsView", () => {
     expect(badge).toHaveAttribute("title", "Service tier: priority → default");
 
     await user.click(screen.getByText(downgradedLog.client_model));
-    const detail = within(await screen.findByRole("complementary", { name: "Request log" }));
+    const detail = within(await screen.findByRole("complementary", { name: /^Request log · / }));
     const serviceTierField = (await detail.findByText("Service tier", { selector: "dt" }))
       .parentElement;
     expect(serviceTierField).toHaveTextContent("default");
@@ -247,7 +296,7 @@ describe("RequestLogsView", () => {
       "Tokens",
       "Cost",
       "Duration",
-      "View details",
+      "Actions",
     ]);
     expect(screen.queryByText(CHANNEL_GROUP.name)).not.toBeInTheDocument();
     expect(screen.getByRole("cell", { name: CHANNEL.name })).toBeInTheDocument();
@@ -393,7 +442,7 @@ describe("RequestLogsView", () => {
     expect(await screen.findByLabelText("Request ID")).toHaveTextContent(log.id);
     await screen.findByText("Completed", { selector: "dt" });
     const detailModel = within(
-      screen.getByRole("complementary", { name: "Request log" }),
+      screen.getByRole("complementary", { name: /^Request log · / }),
     ).getByText("Model", { selector: "dt" }).parentElement;
     expect(detailModel).toHaveTextContent(`Requested model: ${log.client_model}`);
     expect(detailModel).toHaveTextContent(`Upstream model: ${log.upstream_model}`);
@@ -421,6 +470,7 @@ describe("RequestLogsView", () => {
       "User",
       "Outcome",
       "Tokens",
+      ...tokenLabels,
       "Upstream outcome",
       "Delivery outcome",
       "Upstream status",
@@ -508,7 +558,7 @@ describe("RequestLogsView", () => {
       "Tokens",
       "Cost",
       "Duration",
-      "View details",
+      "Actions",
     ]);
     expect(screen.queryByText(CHANNEL_GROUP.name)).not.toBeInTheDocument();
     const session = within(screen.getByRole("cell", { name: /codex/ }));
@@ -531,18 +581,17 @@ describe("RequestLogsView", () => {
       "Client / session",
       "Outcome",
       "Tokens",
+      ...tokenLabels,
       "Per image",
       "Cost",
       "Duration",
       "HTTP",
-      "Error code",
-      "Error detail",
       "Completed",
     ]);
     expect(screen.queryByText(CHANNEL_GROUP.name)).not.toBeInTheDocument();
     expect(screen.queryByText("Channel", { selector: "dt" })).not.toBeInTheDocument();
     expect(screen.queryByText("User", { selector: "dt" })).not.toBeInTheDocument();
-    const detail = within(screen.getByRole("complementary", { name: "Request log" }));
+    const detail = within(screen.getByRole("complementary", { name: /^Request log · / }));
     expect(detail.getByText(ownLog.session_id)).toBeVisible();
     expect(detail.getByText("2 × 0.04 USD")).toBeVisible();
     expect(detail.getByRole("button", { name: "Copy session ID" })).toBeVisible();
@@ -562,6 +611,8 @@ describe("RequestLogsView", () => {
       const unknown = {
         ...log,
         id: "f1111111-2222-4333-8444-555555555555",
+        started_at: "2026-07-21T06:00:37Z",
+        completed_at: "2026-07-21T06:00:38Z",
         request_source: "scheduled_test",
         client_kind: null,
         session_source: null,
@@ -589,7 +640,19 @@ describe("RequestLogsView", () => {
       expect(missing).not.toHaveTextContent("Upstream model:");
       expect(missing).not.toHaveTextContent("Response model:");
       await userEvent.click(within(missing).getByRole("button", { name: "View details" }));
-      const detail = within(await screen.findByRole("dialog", { name: "Request log" }));
+      const dialog = await screen.findByRole("dialog", {
+        name: `Request log · ${unknown.client_model}`,
+      });
+      const detail = within(dialog);
+      expect(dialog).toHaveAccessibleDescription(/Succeeded .*:37$/);
+      expect(detail.getByText("Started", { selector: "dt" }).parentElement).toHaveTextContent(
+        /:37$/,
+      );
+      expect(detail.getByText("Completed", { selector: "dt" }).parentElement).toHaveTextContent(
+        /:38$/,
+      );
+      expect(detail.getByRole("button", { name: "Previous item" })).toBeEnabled();
+      expect(detail.getByRole("button", { name: "Close" })).toBeEnabled();
       const model = (await detail.findByText("Model", { selector: "dt" })).parentElement;
       expect(model).toHaveTextContent(`Requested model: ${unknown.client_model}`);
       expect(model).toHaveTextContent("Upstream model: —");
@@ -615,7 +678,7 @@ describe("RequestLogsView", () => {
     await renderAppAt(
       `/usage/request-logs?${new URLSearchParams({ id: REQUEST_LOG.id, model: "report-model", started_before: end, api_format: "open_ai_responses", user_id: CONTROL_PLANE_USER.id })}`,
     );
-    const detail = within(await screen.findByRole("complementary", { name: "Request log" }));
+    const detail = within(await screen.findByRole("complementary", { name: /^Request log · / }));
     expect(await detail.findByText(REQUEST_LOG.client_model)).toBeVisible();
     expect(Object.fromEntries(listQuery!)).toEqual({
       limit: "50",
@@ -777,6 +840,40 @@ describe("RequestLogsView", () => {
     expect(await screen.findByText("API key: Resolved Key · Resolved User")).toBeVisible();
     expect(userListCalls).toBe(0);
     expect(keyListCalls).toBe(0);
+  });
+
+  it("submits local seconds, preserves untouched subsecond bounds and clears both inputs", async () => {
+    seedUserSession();
+    const end = "2026-07-21T12:59:59.999999Z";
+    const queries: URLSearchParams[] = [];
+    server.use(
+      http.get("/console/v1/me/request-logs", ({ request }) => {
+        queries.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ items: [], next_cursor: null });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderAppAt(`/usage/request-logs?started_before=${end}`);
+    await user.click(await screen.findByRole("button", { name: "Filters (1)" }));
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-07-20" } });
+    const time = screen.getByLabelText("From (HH:mm:ss)");
+    await user.clear(time);
+    await user.type(time, "16:42:13");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(queries.at(-1)?.get("started_after")).toBe(
+        new Date(2026, 6, 20, 16, 42, 13).toISOString(),
+      ),
+    );
+    expect(queries.at(-1)?.get("started_before")).toBe(end);
+    await user.click(screen.getByRole("button", { name: "Filters (2)" }));
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "" } });
+    expect(screen.getByLabelText("From (HH:mm:ss)")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await screen.findByRole("button", { name: "Filters (1)" });
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+      started_before: end,
+    });
   });
 
   it("applies quick time-range presets as UTC bounds", async () => {

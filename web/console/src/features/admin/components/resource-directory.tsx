@@ -7,7 +7,12 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { ContextDrawer, type ContextDrawerSize } from "@/components/shared/context-drawer";
 import { CursorPagination } from "@/components/shared/cursor-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
-import { ResourceTable, type Column } from "@/components/shared/resource-table";
+import {
+  ResourceTable,
+  ROW_ACTION_EDIT_WIDTH,
+  ROW_ACTION_VIEW_WIDTH,
+  type Column,
+} from "@/components/shared/resource-table";
 import { useListPagination } from "@/lib/use-list-pagination";
 import { resourceLabels } from "@/lib/resource-labels";
 
@@ -191,8 +196,8 @@ export function ResourceDirectory<T>({
               key: "actions",
               header: t("Actions"),
               pinned: true,
-              basis: 5.5,
-              className: "w-24 text-right",
+              basis: isEditMode ? ROW_ACTION_EDIT_WIDTH : ROW_ACTION_VIEW_WIDTH,
+              className: "px-1 text-right whitespace-nowrap",
               render: (row) => {
                 const key = rowKey(row);
                 const isSelected = key === selectedId;

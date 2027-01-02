@@ -34,10 +34,41 @@ function limitUsedPercent(limit: QuotaLimit): number | null {
   return null;
 }
 
+function durationLabel(seconds?: number) {
+  if (seconds == null) return "";
+  if (seconds % 86_400 === 0) return `${seconds / 86_400}d`;
+  if (seconds % 3_600 === 0) return `${seconds / 3_600}h`;
+  return `${seconds}s`;
+}
+
+const progressColors = {
+  available: undefined,
+  draining: "[&_[data-slot=progress-indicator]]:bg-warning",
+  exhausted: "[&_[data-slot=progress-indicator]]:bg-destructive",
+  unknown: "[&_[data-slot=progress-indicator]]:bg-muted-foreground",
+};
+
 export function QuotaWindow({ limit }: { limit: QuotaLimit }) {
   const { t } = useI18n();
   const { period } = limit;
-  const title = limit.id === "spend_control" ? t("Spending limit") : t(limit.label || limit.id);
+  const duration = durationLabel(period.duration_seconds);
+  const label = limit.id === "spend_control" ? "Spending limit" : limit.label || limit.id;
+  const durationOnly =
+    period.kind === "rolling" &&
+    duration &&
+    (label === duration ||
+      label === `${duration}-window` ||
+      (duration === "7d" && label === "weekly-window"));
+  const title = durationOnly ? t("{duration} rolling window", { duration }) : t(label);
+  const details = [
+    scopeLabel(limit.scope),
+    !durationOnly && t(period.kind.replaceAll("_", " ")),
+    !durationOnly && duration,
+    period.start && formatDateTime(period.start),
+    period.reset_at && t("Resets {time}", { time: formatDateTime(period.reset_at) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const usedPercent = limitUsedPercent(limit);
   const progressValue = usedPercent != null ? Math.min(100, Math.max(0, usedPercent)) : null;
   return (
@@ -48,23 +79,14 @@ export function QuotaWindow({ limit }: { limit: QuotaLimit }) {
         </p>
         <p className="text-xs tabular-nums">{usageLabel(limit)}</p>
       </div>
-      {progressValue != null ? <Progress aria-label={title} value={progressValue} /> : null}
-      <p className="text-xs text-muted-foreground">
-        {[
-          scopeLabel(limit.scope),
-          t(period.kind.replaceAll("_", " ")),
-          period.duration_seconds != null &&
-            (period.duration_seconds % 86_400 === 0
-              ? `${period.duration_seconds / 86_400}d`
-              : period.duration_seconds % 3_600 === 0
-                ? `${period.duration_seconds / 3_600}h`
-                : `${period.duration_seconds}s`),
-          period.start && formatDateTime(period.start),
-          period.reset_at && t("Resets {time}", { time: formatDateTime(period.reset_at) }),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </p>
+      {progressValue != null ? (
+        <Progress
+          className={progressColors[limit.state]}
+          aria-label={title}
+          value={progressValue}
+        />
+      ) : null}
+      {details && <p className="text-xs text-muted-foreground">{details}</p>}
       {limit.cost_amount != null ? (
         <div className="flex flex-col gap-0.5 text-xs">
           <div className="flex items-center justify-between gap-3">

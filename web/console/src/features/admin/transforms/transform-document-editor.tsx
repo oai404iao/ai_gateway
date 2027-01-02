@@ -22,7 +22,6 @@ import {
   documentVersion,
   emptyDocument,
   hasRules,
-  newHeaderRule,
   newPatchRule,
   parseVisualDocument,
   ruleId,
@@ -35,12 +34,8 @@ import {
   type TransformDocumentEditorProps,
   type VisualDocument,
 } from "./transform-document-model";
-import {
-  HeaderRulesEditor,
-  PatchRulesEditor,
-  ReferenceExample,
-  sectionEmpty,
-} from "./transform-document-rules";
+import { HeaderRulesEditor, PatchRulesEditor, sectionEmpty } from "./transform-document-rules";
+import { TransformDocumentReference } from "./transform-document-reference";
 
 export function TransformDocumentEditor({
   value,
@@ -158,164 +153,6 @@ export function TransformDocumentEditor({
     setMode("visual");
   };
 
-  const requestHeaderExample = {
-    version: 1,
-    api_format: apiFormat,
-    request_headers: {
-      set: {
-        "x-gateway-source": "console",
-      },
-    },
-  };
-  const proxyHeaderFilterExample = {
-    version: 1,
-    api_format: apiFormat,
-    request_headers: {
-      remove: [
-        "forwarded",
-        "via",
-        "x-forwarded-for",
-        "x-forwarded-host",
-        "x-forwarded-proto",
-        "x-forwarded-port",
-        "x-real-ip",
-        "x-client-ip",
-        "x-original-forwarded-for",
-        "true-client-ip",
-        "cf-connecting-ip",
-        "cf-connecting-ipv6",
-        "cf-pseudo-ipv4",
-        "cf-ipcountry",
-        "cf-ray",
-        "cf-visitor",
-      ],
-    },
-  };
-  const requestBodyExample = {
-    version: 1,
-    api_format: apiFormat,
-    request_json: [
-      {
-        op: "replace",
-        path: "/temperature",
-        value: 0.2,
-      },
-    ],
-  };
-  const arrayRewriteExample = {
-    version: 2,
-    api_format: apiFormat,
-    request_json: [
-      {
-        op: "array_prepend",
-        path: "/messages",
-        value: {
-          role: "system",
-          content: "Follow the gateway policy.",
-        },
-        when: {
-          type: "array",
-        },
-      },
-    ],
-  };
-  const currentValueExample = {
-    version: 2,
-    api_format: apiFormat,
-    request_json: [
-      {
-        op: "replace",
-        path: "/metadata",
-        value: {
-          original: {
-            $ref: "current",
-          },
-          gateway: "console",
-        },
-        when: {
-          type: "object",
-        },
-      },
-    ],
-  };
-  const conditionalMergeExample = {
-    version: 2,
-    api_format: apiFormat,
-    request_json: [
-      {
-        op: "merge",
-        path: "/metadata",
-        value: {
-          gateway: "console",
-        },
-        when: {
-          type: "object",
-        },
-      },
-    ],
-  };
-  const responseHeaderExample = {
-    version: 1,
-    api_format: apiFormat,
-    response_headers: {
-      set: {
-        "x-gateway-transform": "enabled",
-      },
-    },
-  };
-  const responseBodyExample = {
-    version: 1,
-    api_format: apiFormat,
-    sse:
-      apiFormat === "open_ai_images"
-        ? []
-        : [
-            apiFormat === "open_ai_chat_completions"
-              ? {
-                  event: "chat.completion.chunk",
-                  json: [
-                    {
-                      op: "add",
-                      path: "/choices/0/delta/gateway_trace",
-                      value: "proxied",
-                    },
-                  ],
-                }
-              : apiFormat === "anthropic_messages"
-                ? {
-                    event: "content_block_delta",
-                    json: [
-                      {
-                        op: "add",
-                        path: "/gateway_trace",
-                        value: "proxied",
-                      },
-                    ],
-                  }
-                : apiFormat === "gemini_generate_content"
-                  ? {
-                      event: "generateContent.chunk",
-                      json: [
-                        {
-                          op: "add",
-                          path: "/gateway_trace",
-                          value: "proxied",
-                        },
-                      ],
-                    }
-                  : {
-                      event: "response.output_text.delta",
-                      json: [
-                        {
-                          op: "add",
-                          path: "/gateway_trace",
-                          value: "proxied",
-                        },
-                      ],
-                    },
-          ],
-  };
-
   return (
     <Tabs value={mode} onValueChange={(next) => setMode(next as EditorMode)}>
       <TabsList aria-label={t("Transform editor views")}>
@@ -421,42 +258,11 @@ export function TransformDocumentEditor({
 
           <div className="grid items-start gap-4 xl:grid-cols-2">
             <div className="flex flex-col gap-4">
-              <Card>
-                <CardHeader className="flex flex-row items-start justify-between gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <CardTitle>{t("Request headers")}</CardTitle>
-                    <CardDescription>
-                      {t(
-                        "Set, remove, or rename safe headers before the request reaches the upstream.",
-                      )}
-                    </CardDescription>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      commitVisualDocument({
-                        ...document,
-                        requestHeaders: [...document.requestHeaders, newHeaderRule()],
-                      })
-                    }
-                  >
-                    <Plus data-icon="inline-start" />
-                    {t("Add request header rule")}
-                  </Button>
-                </CardHeader>
-                <CardContent>
-                  <HeaderRulesEditor
-                    idPrefix="request-header"
-                    rules={document.requestHeaders}
-                    scope="request"
-                    onChange={(requestHeaders) =>
-                      commitVisualDocument({ ...document, requestHeaders })
-                    }
-                  />
-                </CardContent>
-              </Card>
+              <HeaderRulesEditor
+                rules={document.requestHeaders}
+                scope="request"
+                onChange={(requestHeaders) => commitVisualDocument({ ...document, requestHeaders })}
+              />
 
               <Card>
                 <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -500,42 +306,13 @@ export function TransformDocumentEditor({
             </div>
 
             <div className="flex flex-col gap-4">
-              <Card>
-                <CardHeader className="flex flex-row items-start justify-between gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <CardTitle>{t("Response headers")}</CardTitle>
-                    <CardDescription>
-                      {t(
-                        "Set, remove, or rename safe headers before the response is sent to the client.",
-                      )}
-                    </CardDescription>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      commitVisualDocument({
-                        ...document,
-                        responseHeaders: [...document.responseHeaders, newHeaderRule()],
-                      })
-                    }
-                  >
-                    <Plus data-icon="inline-start" />
-                    {t("Add response header rule")}
-                  </Button>
-                </CardHeader>
-                <CardContent>
-                  <HeaderRulesEditor
-                    idPrefix="response-header"
-                    rules={document.responseHeaders}
-                    scope="response"
-                    onChange={(responseHeaders) =>
-                      commitVisualDocument({ ...document, responseHeaders })
-                    }
-                  />
-                </CardContent>
-              </Card>
+              <HeaderRulesEditor
+                rules={document.responseHeaders}
+                scope="response"
+                onChange={(responseHeaders) =>
+                  commitVisualDocument({ ...document, responseHeaders })
+                }
+              />
 
               <Card>
                 <CardHeader className="flex flex-row items-start justify-between gap-4">
@@ -730,82 +507,12 @@ export function TransformDocumentEditor({
       </TabsContent>
 
       <TabsContent value="reference" className="flex flex-col gap-4">
-        <Alert>
-          <CircleAlert />
-          <AlertTitle>{t("Transform rule limits")}</AlertTitle>
-          <AlertDescription>
-            {t(
-              "Request rules cannot change authorization, cookies, host, content length, content encoding, accept encoding, model, or stream. Response rules cannot change content type, content length, encoding, or cookies. Hop-by-hop headers are always protected.",
-            )}
-          </AlertDescription>
-        </Alert>
-        <Alert>
-          <CircleAlert />
-          <AlertTitle>{t("Response-body scope")}</AlertTitle>
-          <AlertDescription>
-            {t(
-              "Response-body patches run only for the listed streaming SSE events. They do not buffer or rewrite ordinary non-streaming JSON responses.",
-            )}
-          </AlertDescription>
-        </Alert>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ReferenceExample
-            title={t("Request header example")}
-            description={t("Add an upstream marker without touching protected credentials.")}
-            document={requestHeaderExample}
-            onApply={() => applyExample(requestHeaderExample)}
-          />
-          <ReferenceExample
-            title={t("Proxy and CDN header filter template")}
-            description={t(
-              "Remove forwarding metadata commonly added by CDNs, Caddy, and nginx. Review the list if your upstream relies on proxy headers.",
-            )}
-            document={proxyHeaderFilterExample}
-            onApply={() => applyExample(proxyHeaderFilterExample)}
-          />
-          {allowRequestJson && (
-            <>
-              <ReferenceExample
-                title={t("Request body example")}
-                description={t("Replace a value that the client request already contains.")}
-                document={requestBodyExample}
-                onApply={() => applyExample(requestBodyExample)}
-              />
-              <ReferenceExample
-                title={t("Array rewrite example")}
-                description={t("Prepend a system message only when the target path is an array.")}
-                document={arrayRewriteExample}
-                onApply={() => applyExample(arrayRewriteExample)}
-              />
-              <ReferenceExample
-                title={t("Current-value reference example")}
-                description={t("Keep the original target value inside a replacement object.")}
-                document={currentValueExample}
-                onApply={() => applyExample(currentValueExample)}
-              />
-              <ReferenceExample
-                title={t("Conditional merge example")}
-                description={t("Shallow-merge safe metadata only when the target is an object.")}
-                document={conditionalMergeExample}
-                onApply={() => applyExample(conditionalMergeExample)}
-              />
-            </>
-          )}
-          <ReferenceExample
-            title={t("Response header example")}
-            description={t("Expose a safe marker to clients in the upstream response.")}
-            document={responseHeaderExample}
-            onApply={() => applyExample(responseHeaderExample)}
-          />
-          {allowStreaming && (
-            <ReferenceExample
-              title={t("Streaming response example")}
-              description={t("Add a non-envelope field to a supported streaming event.")}
-              document={responseBodyExample}
-              onApply={() => applyExample(responseBodyExample)}
-            />
-          )}
-        </div>
+        <TransformDocumentReference
+          apiFormat={apiFormat}
+          allowRequestJson={allowRequestJson}
+          allowStreaming={allowStreaming}
+          onApply={applyExample}
+        />
       </TabsContent>
     </Tabs>
   );

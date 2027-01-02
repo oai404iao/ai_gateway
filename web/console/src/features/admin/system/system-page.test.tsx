@@ -340,6 +340,43 @@ describe("SystemPage", () => {
     expect(screen.queryByLabelText("Synthetic Git origin")).not.toBeInTheDocument();
   });
 
+  it("keeps a new affinity rule in the draft until the section is saved", async () => {
+    const patches: unknown[] = [];
+    server.use(
+      http.patch("/console/v1/system/settings/affinity", async ({ request }) => {
+        patches.push(await request.json());
+        return HttpResponse.json({ id: "settings", correlation_id: "affinity-updated" });
+      }),
+    );
+    const user = userEvent.setup();
+    renderSettings("affinity");
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Add affinity rule" }));
+    await user.type(dialog.getByLabelText("Rule name"), "Example");
+    await user.click(dialog.getByText("Anthropic Messages"));
+    await user.click(dialog.getByRole("button", { name: "Save rule" }));
+    expect(patches).toHaveLength(0);
+    expect(await screen.findByRole("row", { name: /Example/ })).toHaveTextContent(
+      "Anthropic Messages",
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Pending settings changes" }),
+    ).toHaveTextContent("Affinity rules");
+    await user.click(screen.getByRole("button", { name: "Save system settings" }));
+    await screen.findByText("System settings saved and applied.");
+    expect(patches).toEqual([
+      {
+        ...SYSTEM_SETTINGS.session_affinity,
+        rules: [
+          expect.objectContaining({
+            name: "Example",
+            api_formats: ["open_ai_responses", "anthropic_messages"],
+          }),
+        ],
+      },
+    ]);
+  });
+
   it("shows valid affinity cache counts and clears one rule", async () => {
     let clearedRule: string | null = null;
     server.use(

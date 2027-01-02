@@ -1,8 +1,7 @@
 import type { StatisticsGranularity } from "@/api/types";
 import type { CostStatisticsFilters, CostStatisticsScope } from "@/features/statistics/api";
 import { dateTimeLocalToIso, formatDateTimeLocalInput } from "@/lib/dates";
-import { formatPercentRatio } from "@/lib/formatters";
-import { overviewWindow } from "./usage-window";
+import { overviewEndTimestamp, overviewWindow } from "./usage-window";
 
 export interface CostFilterDraft {
   started_after: string;
@@ -15,90 +14,77 @@ export interface CostFilterDraft {
 
 export type QuickRange = "today" | "this_week" | "this_month";
 
-export const CHART_COLORS = [1, 3, 4, 5].map((i) => `var(--chart-${i})`);
-
-export function defaultDraft(): CostFilterDraft {
-  const endedAt = new Date();
-  endedAt.setSeconds(0, 0);
-  const startedAt = new Date(endedAt);
-  startedAt.setHours(0, 0, 0, 0);
+export function filtersFromSearchParams(
+  search: URLSearchParams,
+  scope: CostStatisticsScope,
+): CostStatisticsFilters {
+  const defaults =
+    scope === "own" && !search.has("started_after") && !search.has("started_before")
+      ? overviewWindow(Math.floor(Date.now() / 1000) * 1000, "7d")
+      : quickRangeFilters("today");
   return {
-    started_after: formatDateTimeLocalInput(startedAt.toISOString(), true),
-    started_before: formatDateTimeLocalInput(endedAt.toISOString(), true),
-    granularity: "hour",
-    user_id: "",
-    api_key_id: "",
-    channel_id: "",
+    started_after: dateTimeLocalToIso(search.get("started_after")) ?? defaults.started_after,
+    started_before: dateTimeLocalToIso(search.get("started_before")) ?? defaults.started_before,
+    granularity: search.get("granularity") === "day" ? "day" : "hour",
+    api_key_id: search.get("api_key_id") || undefined,
+    user_id: scope === "system" ? search.get("user_id") || undefined : undefined,
+    channel_id: scope === "system" ? search.get("channel_id") || undefined : undefined,
   };
 }
 
-export function draftFromSearchParams(
-  search: URLSearchParams,
-  scope: CostStatisticsScope,
-): CostFilterDraft {
-  const draft = defaultDraft();
-  if (scope === "own" && !search.has("started_after") && !search.has("started_before")) {
-    const bounds = overviewWindow(Math.floor(Date.now() / 1000) * 1000, "7d");
-    draft.started_after = formatDateTimeLocalInput(bounds.started_after, true);
-    draft.started_before = formatDateTimeLocalInput(bounds.started_before, true);
-  }
-  const startedAfter = search.get("started_after");
-  const startedBefore = search.get("started_before");
-  const granularity = search.get("granularity");
-  if (startedAfter && formatDateTimeLocalInput(startedAfter, true)) {
-    draft.started_after = formatDateTimeLocalInput(startedAfter, true);
-  }
-  if (startedBefore && formatDateTimeLocalInput(startedBefore, true)) {
-    draft.started_before = formatDateTimeLocalInput(startedBefore, true);
-  }
-  if (granularity === "hour" || granularity === "day") {
-    draft.granularity = granularity;
-  }
-  draft.api_key_id = search.get("api_key_id") ?? "";
-  if (scope === "system") {
-    draft.user_id = search.get("user_id") ?? "";
-    draft.channel_id = search.get("channel_id") ?? "";
-  }
-  return draft;
+export function filterDraft(filters: CostStatisticsFilters): CostFilterDraft {
+  return {
+    started_after: formatDateTimeLocalInput(filters.started_after, true),
+    started_before: formatDateTimeLocalInput(filters.started_before, true),
+    granularity: filters.granularity,
+    api_key_id: filters.api_key_id ?? "",
+    user_id: filters.user_id ?? "",
+    channel_id: filters.channel_id ?? "",
+  };
 }
 
-export function quickRangeDraft(
-  range: QuickRange,
-  current: CostFilterDraft,
-  now = new Date(),
-): CostFilterDraft {
-  const endedAt = new Date(now);
-  endedAt.setSeconds(0, 0);
+export function quickRangeFilters(range: QuickRange, now = new Date()): CostStatisticsFilters {
+  const endedAt = new Date(overviewEndTimestamp(now.getTime()));
   const startedAt = new Date(endedAt);
-  if (range === "today") {
-    startedAt.setHours(0, 0, 0, 0);
-  } else if (range === "this_week") {
+  if (range === "this_week") {
     const daysSinceMonday = (startedAt.getDay() + 6) % 7;
     startedAt.setDate(startedAt.getDate() - daysSinceMonday);
-    startedAt.setHours(0, 0, 0, 0);
-  } else {
+  } else if (range === "this_month") {
     startedAt.setDate(1);
-    startedAt.setHours(0, 0, 0, 0);
   }
+  startedAt.setHours(0, 0, 0, 0);
   return {
-    ...current,
-    started_after: formatDateTimeLocalInput(startedAt.toISOString(), true),
-    started_before: formatDateTimeLocalInput(endedAt.toISOString(), true),
+    started_after: startedAt.toISOString(),
+    started_before: endedAt.toISOString(),
     granularity: range === "today" ? "hour" : "day",
   };
 }
 
-export function toFilters(draft: CostFilterDraft): CostStatisticsFilters | null {
-  const startedAfter = dateTimeLocalToIso(draft.started_after);
-  const startedBefore = dateTimeLocalToIso(draft.started_before);
+export function entityFilters(draft: CostFilterDraft) {
+  return {
+    user_id: draft.user_id || undefined,
+    api_key_id: draft.api_key_id || undefined,
+    channel_id: draft.channel_id || undefined,
+  };
+}
+
+export function toFilters(
+  draft: CostFilterDraft,
+  applied: CostStatisticsFilters,
+): CostStatisticsFilters | null {
+  // A repeated local hour cannot identify the original instant on its own.
+  const instant = (key: "started_after" | "started_before") =>
+    draft[key] === formatDateTimeLocalInput(applied[key], true)
+      ? applied[key]
+      : dateTimeLocalToIso(draft[key]);
+  const startedAfter = instant("started_after");
+  const startedBefore = instant("started_before");
   if (!startedAfter || !startedBefore) return null;
   return {
     started_after: startedAfter,
     started_before: startedBefore,
     granularity: draft.granularity,
-    user_id: draft.user_id || undefined,
-    api_key_id: draft.api_key_id || undefined,
-    channel_id: draft.channel_id || undefined,
+    ...entityFilters(draft),
   };
 }
 
@@ -136,10 +122,6 @@ export function searchParamsForFilters(
 export function numericAmount(value: string): number {
   const amount = Number(value);
   return Number.isFinite(amount) ? amount : 0;
-}
-
-export function formatRate(value: number | null): string {
-  return formatPercentRatio(value);
 }
 
 export function cacheRate(inputTokens: number, cachedInputTokens: number): number | null {

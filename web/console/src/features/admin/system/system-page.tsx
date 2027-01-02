@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { z } from "zod";
 import { toast } from "sonner";
-import { RefreshCw, RotateCcw, Save } from "lucide-react";
+import { ChevronDown, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,12 +25,7 @@ import {
 import { useI18n } from "@/app/i18n";
 import { cn } from "@/lib/utils";
 import type { SystemSettingsSectionPatch } from "@/api/types";
-import {
-  healthSections,
-  maintenanceSections,
-  transportSections,
-  type SettingsSection,
-} from "./settings-sections";
+import { SETTINGS_NAV_GROUPS, type SettingsSection } from "./settings-sections";
 import {
   parseStatusCodes,
   sectionSettingsSchema,
@@ -38,13 +33,77 @@ import {
   type SystemSettingsValues,
   type SystemSettingsVersion,
 } from "./system-settings-schema";
-import { SettingsChanges, SystemSettingsFormSections } from "./system-settings-sections";
+import { SettingsChanges } from "./settings-changes";
+import {
+  ApiHostsSettings,
+  TransportSettings,
+  WebSocketSettings,
+  RequestLimitSettings,
+} from "./transport-settings";
+import { ReliabilitySettings, TestingSettings, DiagnosticsSettings } from "./health-settings";
+import { SessionAffinityCard } from "./session-affinity-card";
+import { ModelSyncSettings } from "./model-sync-settings";
 
-const SETTINGS_NAV_GROUPS = [
-  { label: "Connections and protocols", items: transportSections },
-  { label: "Routing and health", items: healthSections },
-  { label: "Maintenance", items: maintenanceSections },
-] as const;
+const sectionForms = {
+  general: ApiHostsSettings,
+  upstream: TransportSettings,
+  websocket: WebSocketSettings,
+  "request-limits": RequestLimitSettings,
+  reliability: ReliabilitySettings,
+  testing: TestingSettings,
+  diagnostics: DiagnosticsSettings,
+  affinity: SessionAffinityCard,
+  "models-sync": ModelSyncSettings,
+  maintenance: null,
+};
+
+function SettingsNavigation({ section }: { section: SettingsSection }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <nav aria-label={t("System settings navigation")} className="min-w-0 lg:sticky lg:top-6">
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full justify-between lg:hidden"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        {t("System settings")}
+        <ChevronDown data-icon="inline-end" className="group-aria-expanded/button:rotate-180" />
+      </Button>
+      <div
+        id={id}
+        className={cn("flex min-w-0 flex-col gap-4 max-lg:pt-4", !open && "max-lg:hidden")}
+      >
+        {SETTINGS_NAV_GROUPS.map((group) => (
+          <div key={group.label} className="flex min-w-0 flex-col gap-1.5">
+            <p className="px-2 text-xs font-medium text-muted-foreground">{t(group.label)}</p>
+            <div className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-0.5">
+              {group.items.map((item) => (
+                <Link
+                  key={item.id}
+                  to={`/admin/system/${item.id}`}
+                  aria-current={item.id === section ? "page" : undefined}
+                  className={cn(
+                    "inline-flex items-center rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors lg:w-full",
+                    item.id === section
+                      ? "bg-muted text-foreground"
+                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                  )}
+                >
+                  {t(item.label)}
+                </Link>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+}
 
 function buildSectionPatch(
   section: Exclude<SettingsSection, "maintenance">,
@@ -110,6 +169,7 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
     formState: { defaultValues, isDirty, isSubmitting },
   } = form;
   const hasSettings = Boolean(settings.data && defaultValues && Object.keys(defaultValues).length);
+  const SectionForm = hasSettings ? sectionForms[section] : null;
   const reloadRequired = conflict || Boolean(hasSettings && settings.error);
   const fieldsLocked = isSubmitting || reloadingLatest || resetSection.isPending;
   const writeBlocked =
@@ -167,8 +227,6 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
       setReloadingLatest(false);
     }
   };
-
-  const errorMessage = (message: string | undefined) => (message ? t(message) : undefined);
 
   const save = async (values: SystemSettingsValues) => {
     const activeBaseline = activeBaselineRef.current ?? settings.data;
@@ -243,59 +301,49 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-4 md:gap-6">
       {draft.navigationGuard}
       <PageHeader
         title={label}
         actions={
-          section !== "maintenance" &&
-          hasSettings && (
-            <Button type="submit" form={formId} disabled={fieldsLocked || writeBlocked}>
-              {patchSection.isPending ? (
-                <Spinner data-icon="inline-start" />
-              ) : (
-                <Save data-icon="inline-start" />
-              )}
-              {t("Save system settings")}
-            </Button>
+          SectionForm && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={fieldsLocked || writeBlocked}
+                onClick={() => setResetOpen(true)}
+              >
+                {resetSection.isPending ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <RotateCcw data-icon="inline-start" />
+                )}
+                {t("Restore defaults")}
+              </Button>
+              <Button
+                type="submit"
+                aria-label={t("Save system settings")}
+                form={formId}
+                disabled={fieldsLocked || writeBlocked}
+              >
+                {patchSection.isPending ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <Save data-icon="inline-start" />
+                )}
+                {t("Save")}
+              </Button>
+            </>
           )
         }
       />
-      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
-        <nav
-          aria-label={t("System settings navigation")}
-          className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6"
-        >
-          {SETTINGS_NAV_GROUPS.map((group) => (
-            <div key={group.label} className="flex min-w-0 flex-col gap-1.5">
-              <p className="px-2 text-xs font-medium text-muted-foreground">{t(group.label)}</p>
-              <div className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-0.5">
-                {group.items.map((item) => (
-                  <Link
-                    key={item.id}
-                    to={`/admin/system/${item.id}`}
-                    aria-current={item.id === section ? "page" : undefined}
-                    className={cn(
-                      "inline-flex items-center rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors lg:w-full",
-                      item.id === section
-                        ? "bg-muted text-foreground"
-                        : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                    )}
-                  >
-                    {t(item.label)}
-                  </Link>
-                ))}
-              </div>
-            </div>
-          ))}
-        </nav>
+      <div className="grid min-w-0 items-start gap-4 md:gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <SettingsNavigation section={section} />
 
         <div className="flex min-w-0 flex-col gap-6">
-          <AsyncResource
-            isLoading={settings.isLoading}
-            error={hasSettings && section !== "maintenance" ? null : settings.error}
-          >
-            {hasSettings && section !== "maintenance" ? (
+          <AsyncResource isLoading={settings.isLoading} error={SectionForm ? null : settings.error}>
+            {SectionForm ? (
               <form
                 id={formId}
                 noValidate
@@ -331,31 +379,11 @@ export function SystemPage({ section, label }: { section: SettingsSection; label
                     </Button>
                   </Alert>
                 ) : null}
-                <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(14rem,.35fr)]">
+                <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(14rem,.35fr)]">
                   <FieldSet disabled={fieldsLocked} className="min-w-0 gap-3">
-                    <SystemSettingsFormSections
-                      section={section}
-                      form={form}
-                      fieldsLocked={fieldsLocked}
-                      errorMessage={errorMessage}
-                    />
+                    <SectionForm form={form} fieldsLocked={fieldsLocked} />
                   </FieldSet>
                   {isDirty && <SettingsChanges control={form.control} />}
-                </div>
-                <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={fieldsLocked || writeBlocked}
-                    onClick={() => setResetOpen(true)}
-                  >
-                    {resetSection.isPending ? (
-                      <Spinner data-icon="inline-start" />
-                    ) : (
-                      <RotateCcw data-icon="inline-start" />
-                    )}
-                    {t("Restore defaults")}
-                  </Button>
                 </div>
               </form>
             ) : null}

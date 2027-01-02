@@ -1,4 +1,4 @@
-import { Braces, Trash2, WandSparkles } from "lucide-react";
+import { Braces, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/app/i18n";
 import {
   JSON_VALUE_TYPES,
+  newHeaderRule,
   patchNeedsIndex,
   patchNeedsValue,
   patchRequiresExistingTarget,
@@ -35,92 +36,115 @@ export function sectionEmpty(title: string, description: string) {
 }
 
 export function HeaderRulesEditor({
-  idPrefix,
   rules,
   scope,
   onChange,
 }: {
-  idPrefix: string;
   rules: HeaderRule[];
   scope: HeaderScope;
   onChange: (rules: HeaderRule[]) => void;
 }) {
   const { t } = useI18n();
+  const request = scope === "request";
+  const idPrefix = `${scope}-header`;
   const updateRule = (index: number, partial: Partial<HeaderRule>) => {
     onChange(
       rules.map((rule, ruleIndex) => (ruleIndex === index ? { ...rule, ...partial } : rule)),
     );
   };
 
-  if (rules.length === 0) {
-    return sectionEmpty(
-      scope === "request" ? t("No request-header rules") : t("No response-header rules"),
-      scope === "request"
-        ? t("Start with a header that identifies or adapts the upstream request.")
-        : t("Add a safe response header for the client."),
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      {rules.map((rule, index) => (
-        <div key={rule.id} className="flex flex-col gap-4">
-          {index > 0 ? <Separator /> : null}
-          <FieldGroup>
-            <Field orientation="responsive">
-              <FieldLabel>{t("Operation")}</FieldLabel>
-              <Select
-                value={rule.kind}
-                onValueChange={(value) => updateRule(index, { kind: value as HeaderRuleKind })}
-              >
-                <SelectTrigger aria-label={t("Header operation")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="set">{t("Set header")}</SelectItem>
-                    <SelectItem value="remove">{t("Remove header")}</SelectItem>
-                    <SelectItem value="rename">{t("Rename header")}</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field orientation="responsive">
-              <FieldLabel htmlFor={`${idPrefix}-${rule.id}-name`}>{t("Header name")}</FieldLabel>
-              <Input
-                id={`${idPrefix}-${rule.id}-name`}
-                value={rule.name}
-                onChange={(event) => updateRule(index, { name: event.target.value })}
-                placeholder="x-gateway-trace"
-              />
-            </Field>
-            {rule.kind !== "remove" ? (
+  const content =
+    rules.length === 0 ? (
+      sectionEmpty(
+        request ? t("No request-header rules") : t("No response-header rules"),
+        request
+          ? t("Start with a header that identifies or adapts the upstream request.")
+          : t("Add a safe response header for the client."),
+      )
+    ) : (
+      <div className="flex flex-col gap-4">
+        {rules.map((rule, index) => (
+          <div key={rule.id} className="flex flex-col gap-4">
+            {index > 0 ? <Separator /> : null}
+            <FieldGroup>
               <Field orientation="responsive">
-                <FieldLabel htmlFor={`${idPrefix}-${rule.id}-value`}>
-                  {rule.kind === "rename" ? t("New header name") : t("Header value")}
-                </FieldLabel>
+                <FieldLabel>{t("Operation")}</FieldLabel>
+                <Select
+                  value={rule.kind}
+                  onValueChange={(value) => updateRule(index, { kind: value as HeaderRuleKind })}
+                >
+                  <SelectTrigger aria-label={t("Header operation")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="set">{t("Set header")}</SelectItem>
+                      <SelectItem value="remove">{t("Remove header")}</SelectItem>
+                      <SelectItem value="rename">{t("Rename header")}</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field orientation="responsive">
+                <FieldLabel htmlFor={`${idPrefix}-${rule.id}-name`}>{t("Header name")}</FieldLabel>
                 <Input
-                  id={`${idPrefix}-${rule.id}-value`}
-                  value={rule.value}
-                  onChange={(event) => updateRule(index, { value: event.target.value })}
-                  placeholder={rule.kind === "rename" ? "x-client-trace" : "console"}
+                  id={`${idPrefix}-${rule.id}-name`}
+                  value={rule.name}
+                  onChange={(event) => updateRule(index, { name: event.target.value })}
+                  placeholder="x-gateway-trace"
                 />
               </Field>
-            ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="self-start"
-              onClick={() => onChange(rules.filter((_, ruleIndex) => ruleIndex !== index))}
-            >
-              <Trash2 data-icon="inline-start" />
-              {t("Delete rule")}
-            </Button>
-          </FieldGroup>
+              {rule.kind !== "remove" ? (
+                <Field orientation="responsive">
+                  <FieldLabel htmlFor={`${idPrefix}-${rule.id}-value`}>
+                    {rule.kind === "rename" ? t("New header name") : t("Header value")}
+                  </FieldLabel>
+                  <Input
+                    id={`${idPrefix}-${rule.id}-value`}
+                    value={rule.value}
+                    onChange={(event) => updateRule(index, { value: event.target.value })}
+                    placeholder={rule.kind === "rename" ? "x-client-trace" : "console"}
+                  />
+                </Field>
+              ) : null}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="self-start"
+                onClick={() => onChange(rules.filter((_, ruleIndex) => ruleIndex !== index))}
+              >
+                <Trash2 data-icon="inline-start" />
+                {t("Delete rule")}
+              </Button>
+            </FieldGroup>
+          </div>
+        ))}
+      </div>
+    );
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <CardTitle>{request ? t("Request headers") : t("Response headers")}</CardTitle>
+          <CardDescription>
+            {request
+              ? t("Set, remove, or rename safe headers before the request reaches the upstream.")
+              : t("Set, remove, or rename safe headers before the response is sent to the client.")}
+          </CardDescription>
         </div>
-      ))}
-    </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onChange([...rules, newHeaderRule()])}
+        >
+          <Plus data-icon="inline-start" />
+          {request ? t("Add request header rule") : t("Add response header rule")}
+        </Button>
+      </CardHeader>
+      <CardContent>{content}</CardContent>
+    </Card>
   );
 }
 
@@ -373,36 +397,5 @@ export function PatchRulesEditor({
         </div>
       ))}
     </div>
-  );
-}
-
-export function ReferenceExample({
-  title,
-  description,
-  document,
-  onApply,
-}: {
-  title: string;
-  description: string;
-  document: Record<string, unknown>;
-  onApply: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <pre className="overflow-x-auto rounded-lg border p-3 font-mono text-xs">
-          {JSON.stringify(document, null, 2)}
-        </pre>
-        <Button type="button" variant="outline" size="sm" className="self-start" onClick={onApply}>
-          <WandSparkles data-icon="inline-start" />
-          {t("Apply example")}
-        </Button>
-      </CardContent>
-    </Card>
   );
 }

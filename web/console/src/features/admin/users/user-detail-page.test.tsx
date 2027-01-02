@@ -7,7 +7,7 @@ import type { UserUpdateInput } from "@/api/types";
 import { AppProviders } from "@/app/providers";
 import { AppRouter } from "@/app/router";
 import { server, seedAuthenticatedSession } from "@/test/msw";
-import { CONTROL_PLANE_USER } from "@/test/fixtures";
+import { API_KEY_POLICY, CONTROL_PLANE_USER } from "@/test/fixtures";
 
 function renderAppAt(path: string) {
   window.history.replaceState({}, "", path);
@@ -21,6 +21,31 @@ function renderAppAt(path: string) {
 }
 
 describe("UserDetailPage", () => {
+  it("keeps the assigned disabled policy visible until the administrator chooses inheritance", async () => {
+    seedAuthenticatedSession();
+    let submitted: UserUpdateInput | undefined;
+    server.use(
+      http.get("/console/v1/api-key-policies", () =>
+        HttpResponse.json([{ ...API_KEY_POLICY, enabled: false }]),
+      ),
+      http.patch("/console/v1/users/:id", async ({ request }) => {
+        submitted = (await request.json()) as UserUpdateInput;
+        return HttpResponse.json({
+          id: CONTROL_PLANE_USER.id,
+          correlation_id: CONTROL_PLANE_USER.id,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderAppAt(`/admin/users/${CONTROL_PLANE_USER.id}`);
+    const policy = await screen.findByRole("combobox", { name: "API policy override" });
+    expect(policy).toHaveTextContent(API_KEY_POLICY.name);
+    await user.click(policy);
+    await user.click(await screen.findByRole("option", { name: "Inherit group policy" }));
+    await user.click(screen.getByRole("button", { name: "Save account details" }));
+    await waitFor(() => expect(submitted).toEqual({ default_api_key_policy_id: null }));
+  });
+
   it("updates only the balance without resubmitting account or status fields", async () => {
     seedAuthenticatedSession();
     const managedUser = {

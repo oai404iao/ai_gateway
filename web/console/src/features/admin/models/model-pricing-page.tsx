@@ -1,63 +1,32 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-  CalendarDays,
-  Calculator,
-  CheckCircle2,
-  ChevronDown,
-  Clock3,
-  Plus,
-  RotateCcw,
-  Trash2,
-  WandSparkles,
-} from "lucide-react";
+import { CheckCircle2, RotateCcw } from "lucide-react";
 import { useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field";
-import { EmptyState } from "@/components/shared/empty-state";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DecimalField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
 import { ApiError } from "@/api/errors";
-import type { BillingMode, BillingWeekday, ControlPlaneModel, ModelInput } from "@/api/types";
+import type { BillingMode, ControlPlaneModel, ModelInput } from "@/api/types";
 import { useI18n } from "@/app/i18n";
 import { safeAdminReturnPath } from "@/features/admin/model-setup/model-setup-navigation";
 import { useModel, useUpdateModel } from "@/features/admin/api";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
-import { multiplyDecimal } from "@/lib/decimal";
 import { formatDateTime } from "@/lib/dates";
 import { formatPricingTokens } from "./pricing-tokens";
 import { billingModeUnitLabel } from "@/lib/billing-mode";
 import { BillingModeField } from "./billing-mode-field";
-import { cn } from "@/lib/utils";
 import { ModelPriceComparison } from "./model-price-comparison";
 import { ServiceTiersCard } from "./service-tiers-card";
 import { ClientCapabilitiesCard } from "./client-capabilities-card";
 import { ServiceTierBadges } from "./service-tier-badges";
-
 import {
   ALL_WEEKDAYS,
   basePricesForModel,
@@ -70,17 +39,16 @@ import {
   hasClientCapabilityOverrides,
   PRICE_FIELDS,
   pricingFormForModel,
-  sameWeekdays,
   schema,
   serializeClientCapabilities,
   serializeServiceTiers,
   toLocalInput,
-  WEEKDAY_LABELS,
-  WEEKEND,
-  WORKDAYS,
   type CalculatorForm,
   type PricingForm,
 } from "./model-pricing-schema";
+import { PriceWindowsCard, WeekdaySummary } from "./price-windows-card";
+import { PriceCalculator } from "./price-calculator";
+
 export function ModelPricingPage({
   id: propId,
   embedded = false,
@@ -94,10 +62,7 @@ export function ModelPricingPage({
   const update = useUpdateModel(id);
   const { t } = useI18n();
   const pricingFormId = useId();
-  const calculatorPanelId = useId();
   const pricingForm = useRef<HTMLFormElement>(null);
-  const [baselineEtag, setBaselineEtag] = useState("");
-  const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [focusErrorCount, setFocusErrorCount] = useState(0);
   const [reloadRequired, setReloadRequired] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
@@ -145,15 +110,10 @@ export function ModelPricingPage({
     ],
   });
   const { reset: resetCalculator } = calculator;
-  const resetPricing = useCallback((model: ControlPlaneModel, version: string) => {
+  const resetPricing = (model: ControlPlaneModel, version: string) => {
     setSyncedPricing({ model, version });
-    setBaselineEtag(version);
     setReloadRequired(false);
-  }, []);
-  const windows = useFieldArray({
-    control: form.control,
-    name: "time_multipliers",
-  });
+  };
   const serviceTiers = useFieldArray({
     control: form.control,
     name: "service_tiers",
@@ -167,9 +127,7 @@ export function ModelPricingPage({
     !formIsDirty &&
     (syncedPricing?.model !== data.data || syncedPricing?.version !== etag)
   ) {
-    setSyncedPricing({ model: data.data, version: etag });
-    setBaselineEtag(etag);
-    setReloadRequired(false);
+    resetPricing(data.data, etag);
   }
 
   useEffect(() => {
@@ -198,57 +156,6 @@ export function ModelPricingPage({
     form.setValue("billing_mode", mode, { shouldDirty: true });
     form.setValue("flat_unit_price", prices.flat_unit_price, { shouldDirty: true });
     form.clearErrors("flat_unit_price");
-  };
-
-  const fillBasePrices = calculator.handleSubmit((values) => {
-    for (const field of PRICE_FIELDS) {
-      form.setValue(
-        field.key,
-        multiplyDecimal(values[field.referenceKey], values.calculator_multiplier),
-        { shouldDirty: true, shouldValidate: true },
-      );
-    }
-    toast.success(t("Calculated prices filled"), { position: "top-center" });
-  });
-
-  const copyBaseToReference = () => {
-    const values = form.getValues();
-    for (const field of PRICE_FIELDS) {
-      calculator.setValue(field.referenceKey, values[field.key], {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
-    }
-  };
-
-  const applyDeepSeekPreset = () => {
-    windows.replace([
-      {
-        label: t("DeepSeek peak 1"),
-        weekdays: [...ALL_WEEKDAYS],
-        start_time: "01:00",
-        end_time: "04:00",
-        multiplier: "2",
-      },
-      {
-        label: t("DeepSeek peak 2"),
-        weekdays: [...ALL_WEEKDAYS],
-        start_time: "06:00",
-        end_time: "10:00",
-        multiplier: "2",
-      },
-    ]);
-    toast.success(t("DeepSeek UTC peak windows filled"));
-  };
-
-  const addWindow = () => {
-    windows.append({
-      label: t("Price window {number}", { number: windows.fields.length + 1 }),
-      weekdays: [...ALL_WEEKDAYS],
-      start_time: "00:00",
-      end_time: "01:00",
-      multiplier: "1",
-    });
   };
 
   const reloadLatest = async () => {
@@ -302,7 +209,7 @@ export function ModelPricingPage({
         },
       };
       try {
-        await update.mutateAsync({ input, ifMatch: baselineEtag });
+        await update.mutateAsync({ input, ifMatch: syncedPricing?.version ?? "" });
         const refreshed = await refetch();
         if (refreshed.isSuccess && refreshed.data) {
           resetPricing(refreshed.data.data, refreshed.data.etag);
@@ -336,25 +243,10 @@ export function ModelPricingPage({
     () => setFocusErrorCount((count) => count + 1),
   );
 
-  const timeWindowErrors = form.formState.errors.time_multipliers as
-    | { message?: string; root?: { message?: string } }
-    | undefined;
-  const timeWindowCollectionError = timeWindowErrors?.message ?? timeWindowErrors?.root?.message;
   const formDisabled = isSubmitting || update.isPending || isReloading;
   const configuredWeekdays = ALL_WEEKDAYS.filter((weekday) =>
     watchedWindows.some((window) => window.weekdays.includes(weekday)),
   );
-  const weekdaySummary =
-    configuredWeekdays.length === 0
-      ? t("None")
-      : sameWeekdays(configuredWeekdays, ALL_WEEKDAYS)
-        ? t("Every day")
-        : sameWeekdays(configuredWeekdays, WORKDAYS)
-          ? t("Weekdays")
-          : sameWeekdays(configuredWeekdays, WEEKEND)
-            ? t("Weekend")
-            : configuredWeekdays.map((weekday) => t(WEEKDAY_LABELS[weekday].short)).join(", ");
-
   return (
     <AdminDetailShell
       embedded={embedded}
@@ -482,244 +374,7 @@ export function ModelPricingPage({
                     watchedServiceTiers={watchedServiceTiers}
                   />
 
-                  <Card variant="section" className="min-w-0 lg:col-start-1 lg:row-start-3">
-                    <CardHeader>
-                      <CardTitle>{t("UTC peak and off-peak windows")}</CardTitle>
-                      <CardDescription>
-                        {t(
-                          "Windows repeat on selected UTC weekdays. Outside all windows the multiplier is 1. Start is inclusive and end is exclusive.",
-                        )}
-                      </CardDescription>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={applyDeepSeekPreset}
-                        >
-                          <WandSparkles data-icon="inline-start" />
-                          {t("Use DeepSeek preset")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={windows.fields.length >= 32}
-                          onClick={addWindow}
-                        >
-                          <Plus data-icon="inline-start" />
-                          {t("Add window")}
-                        </Button>
-                      </div>
-                      {timeWindowCollectionError ? (
-                        <FieldError tabIndex={-1} data-window-error="">
-                          {t(timeWindowCollectionError)}
-                        </FieldError>
-                      ) : null}
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-4">
-                      <Alert>
-                        <Clock3 data-icon="inline-start" />
-                        <AlertTitle>{t("DeepSeek reference")}</AlertTitle>
-                        <AlertDescription>
-                          {t(
-                            "The preset treats stored base prices as off-peak prices and applies 2× during 01:00–04:00 and 06:00–10:00 UTC.",
-                          )}
-                        </AlertDescription>
-                      </Alert>
-                      {windows.fields.length === 0 ? (
-                        <EmptyState
-                          media={<CalendarDays />}
-                          title={t("No time-based pricing")}
-                          description={t("The base prices apply all week with multiplier 1.")}
-                          actions={
-                            <Button
-                              type="button"
-                              variant="outline"
-                              disabled={windows.fields.length >= 32}
-                              onClick={addWindow}
-                            >
-                              <Plus data-icon="inline-start" />
-                              {t("Add first price window")}
-                            </Button>
-                          }
-                        />
-                      ) : (
-                        windows.fields.map((window, index) => {
-                          const errors = form.formState.errors.time_multipliers?.[index];
-                          const selectedWeekdays = watchedWindows[index]?.weekdays ?? [];
-                          const selectedWeekdaySummary = sameWeekdays(
-                            selectedWeekdays,
-                            ALL_WEEKDAYS,
-                          )
-                            ? t("Every day")
-                            : sameWeekdays(selectedWeekdays, WORKDAYS)
-                              ? t("Weekdays")
-                              : sameWeekdays(selectedWeekdays, WEEKEND)
-                                ? t("Weekend")
-                                : selectedWeekdays
-                                    .map((weekday) => t(WEEKDAY_LABELS[weekday].short))
-                                    .join(", ");
-                          const windowLabel =
-                            watchedWindows[index]?.label ||
-                            t("Price window {number}", { number: index + 1 });
-                          return (
-                            <Card key={window.id} size="sm">
-                              <CardHeader>
-                                <CardTitle className="wrap-anywhere">{windowLabel}</CardTitle>
-                                <CardAction className="flex items-center gap-2">
-                                  <Badge variant="secondary">{selectedWeekdaySummary}</Badge>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={t("Remove {label}", { label: windowLabel })}
-                                    onClick={() => windows.remove(index)}
-                                  >
-                                    <Trash2 />
-                                  </Button>
-                                </CardAction>
-                              </CardHeader>
-                              <CardContent className="flex flex-col gap-5">
-                                <FieldGroup className="grid gap-5 md:grid-cols-2">
-                                  <Field data-invalid={Boolean(errors?.label)}>
-                                    <FieldLabel htmlFor={`time_window_${index}_label`}>
-                                      {t("Label")}
-                                    </FieldLabel>
-                                    <Input
-                                      id={`time_window_${index}_label`}
-                                      aria-invalid={Boolean(errors?.label)}
-                                      {...form.register(`time_multipliers.${index}.label`)}
-                                    />
-                                    {errors?.label ? (
-                                      <FieldError>{t(errors.label.message ?? "")}</FieldError>
-                                    ) : null}
-                                  </Field>
-                                  <Controller
-                                    control={form.control}
-                                    name={`time_multipliers.${index}.multiplier`}
-                                    render={({ field, fieldState }) => (
-                                      <DecimalField
-                                        label={t("Window multiplier")}
-                                        value={field.value}
-                                        onChange={field.onChange}
-                                        error={
-                                          fieldState.error
-                                            ? t(fieldState.error.message ?? "")
-                                            : undefined
-                                        }
-                                        required
-                                      />
-                                    )}
-                                  />
-                                  <Field data-invalid={Boolean(errors?.start_time)}>
-                                    <FieldLabel htmlFor={`time_window_${index}_start`}>
-                                      {t("Start time (UTC)")}
-                                    </FieldLabel>
-                                    <Input
-                                      id={`time_window_${index}_start`}
-                                      type="time"
-                                      step={60}
-                                      aria-invalid={Boolean(errors?.start_time)}
-                                      {...form.register(`time_multipliers.${index}.start_time`)}
-                                    />
-                                    {errors?.start_time ? (
-                                      <FieldError>{t(errors.start_time.message ?? "")}</FieldError>
-                                    ) : null}
-                                  </Field>
-                                  <Field data-invalid={Boolean(errors?.end_time)}>
-                                    <FieldLabel htmlFor={`time_window_${index}_end`}>
-                                      {t("End time (UTC)")}
-                                    </FieldLabel>
-                                    <Input
-                                      id={`time_window_${index}_end`}
-                                      type="time"
-                                      step={60}
-                                      aria-invalid={Boolean(errors?.end_time)}
-                                      {...form.register(`time_multipliers.${index}.end_time`)}
-                                    />
-                                    {errors?.end_time ? (
-                                      <FieldError>{t(errors.end_time.message ?? "")}</FieldError>
-                                    ) : null}
-                                  </Field>
-                                </FieldGroup>
-                                <Controller
-                                  control={form.control}
-                                  name={`time_multipliers.${index}.weekdays`}
-                                  render={({ field, fieldState }) => (
-                                    <FieldSet data-invalid={Boolean(fieldState.error)}>
-                                      <FieldLegend variant="label">
-                                        {t("Applicable UTC weekdays")}
-                                      </FieldLegend>
-                                      <FieldDescription>
-                                        {t(
-                                          "For an overnight window, weekdays identify the UTC day on which the window starts.",
-                                        )}
-                                      </FieldDescription>
-                                      <ToggleGroup
-                                        multiple
-                                        variant="outline"
-                                        size="sm"
-                                        value={field.value}
-                                        onValueChange={(value) =>
-                                          field.onChange(value as BillingWeekday[])
-                                        }
-                                        aria-label={t("Applicable UTC weekdays")}
-                                        aria-invalid={Boolean(fieldState.error)}
-                                        className="flex-wrap"
-                                      >
-                                        {ALL_WEEKDAYS.map((weekday) => (
-                                          <ToggleGroupItem
-                                            key={weekday}
-                                            value={weekday}
-                                            aria-label={t(WEEKDAY_LABELS[weekday].long)}
-                                          >
-                                            {t(WEEKDAY_LABELS[weekday].short)}
-                                          </ToggleGroupItem>
-                                        ))}
-                                      </ToggleGroup>
-                                      <div className="flex flex-wrap gap-1">
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="xs"
-                                          onClick={() => field.onChange([...ALL_WEEKDAYS])}
-                                        >
-                                          {t("Every day")}
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="xs"
-                                          onClick={() => field.onChange([...WORKDAYS])}
-                                        >
-                                          {t("Weekdays")}
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="xs"
-                                          onClick={() => field.onChange([...WEEKEND])}
-                                        >
-                                          {t("Weekend")}
-                                        </Button>
-                                      </div>
-                                      {fieldState.error ? (
-                                        <FieldError>{t(fieldState.error.message ?? "")}</FieldError>
-                                      ) : null}
-                                    </FieldSet>
-                                  )}
-                                />
-                                <FieldDescription>
-                                  {t("This multiplier applies to the entire base cost.")}
-                                </FieldDescription>
-                              </CardContent>
-                            </Card>
-                          );
-                        })
-                      )}
-                    </CardContent>
-                  </Card>
+                  <PriceWindowsCard form={form} watchedWindows={watchedWindows} />
 
                   <ClientCapabilitiesCard
                     key={data.data.id}
@@ -732,100 +387,12 @@ export function ModelPricingPage({
               </form>
 
               <div className="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-span-4 lg:row-start-1">
-                {billingMode === "token" && (
-                  <Card variant="section">
-                    <CardHeader>
-                      <CardTitle className="hidden lg:block">
-                        <h2>{t("Multiplier calculator")}</h2>
-                      </CardTitle>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="justify-between lg:hidden"
-                        aria-expanded={calculatorOpen}
-                        aria-controls={calculatorPanelId}
-                        onClick={() => setCalculatorOpen(!calculatorOpen)}
-                      >
-                        {t("Multiplier calculator")}
-                        <ChevronDown
-                          data-icon="inline-end"
-                          className="group-aria-expanded/button:rotate-180"
-                        />
-                      </Button>
-                    </CardHeader>
-                    <CardContent
-                      id={calculatorPanelId}
-                      className={cn(!calculatorOpen && "hidden lg:block")}
-                    >
-                      <form onSubmit={fillBasePrices}>
-                        <fieldset className="flex min-w-0 flex-col gap-5" disabled={formDisabled}>
-                          <p className="text-sm text-muted-foreground">
-                            {t(
-                              "Multiply four reference prices and fill the base-price fields. Calculation changes stay local until you save.",
-                            )}
-                          </p>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="self-start"
-                            onClick={copyBaseToReference}
-                          >
-                            {t("Copy base prices")}
-                          </Button>
-                          <FieldGroup>
-                            {PRICE_FIELDS.map((field) => (
-                              <Controller
-                                key={field.referenceKey}
-                                control={calculator.control}
-                                name={field.referenceKey}
-                                render={({ field: controlled, fieldState }) => (
-                                  <DecimalField
-                                    label={t(`Reference ${field.label.toLowerCase()}`)}
-                                    value={controlled.value}
-                                    onChange={controlled.onChange}
-                                    error={
-                                      fieldState.error
-                                        ? t(fieldState.error.message ?? "")
-                                        : undefined
-                                    }
-                                    required
-                                  />
-                                )}
-                              />
-                            ))}
-                            <Controller
-                              control={calculator.control}
-                              name="calculator_multiplier"
-                              render={({ field, fieldState }) => (
-                                <DecimalField
-                                  label={t("Calculator multiplier")}
-                                  value={field.value}
-                                  onChange={field.onChange}
-                                  error={
-                                    fieldState.error ? t(fieldState.error.message ?? "") : undefined
-                                  }
-                                  description={t(
-                                    "For example, 1.2 adds a 20% markup and 0.5 halves prices.",
-                                  )}
-                                  required
-                                />
-                              )}
-                            />
-                          </FieldGroup>
-                          <Button
-                            type="submit"
-                            variant="secondary"
-                            className="h-auto min-h-8 whitespace-normal"
-                          >
-                            <Calculator data-icon="inline-start" />
-                            {t("Calculate and fill base prices")}
-                          </Button>
-                        </fieldset>
-                      </form>
-                    </CardContent>
-                  </Card>
-                )}
+                <PriceCalculator
+                  visible={billingMode === "token"}
+                  form={form}
+                  calculator={calculator}
+                  formDisabled={formDisabled}
+                />
 
                 <Card variant="section">
                   <CardHeader>
@@ -846,7 +413,10 @@ export function ModelPricingPage({
                         />
                       )}
                       <DetailField label={t("Price windows")} value={watchedWindows.length} />
-                      <DetailField label={t("Window start weekdays")} value={weekdaySummary} />
+                      <DetailField
+                        label={t("Window start weekdays")}
+                        value={<WeekdaySummary days={configuredWeekdays} />}
+                      />
                       <DetailField
                         label={t("Service tiers")}
                         value={

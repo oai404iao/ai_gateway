@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Outlet, Link } from "react-router";
-import { Frame, FramePanel } from "@/components/ui/frame";
+import { FramePanel } from "@/components/ui/frame";
 import { Spinner } from "@/components/ui/spinner";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { Brand } from "@/components/shared/brand";
@@ -32,13 +32,11 @@ export function AuthLayout() {
         <LocaleToggle />
       </header>
       <main className="flex flex-1 items-center justify-center px-4 pt-6 pb-14 sm:pb-24">
-        <Frame className="w-full max-w-md">
-          <FramePanel className="p-6 sm:p-8">
-            <Suspense fallback={<AuthRouteFallback />}>
-              <Outlet />
-            </Suspense>
-          </FramePanel>
-        </Frame>
+        <FramePanel className="w-full max-w-md p-6 sm:p-8">
+          <Suspense fallback={<AuthRouteFallback />}>
+            <Outlet />
+          </Suspense>
+        </FramePanel>
       </main>
     </div>
   );

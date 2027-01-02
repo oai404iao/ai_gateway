@@ -2,20 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { toast } from "sonner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { ErrorAlert } from "@/components/shared/async-resource";
 import { DecimalField } from "@/components/shared/decimal-field";
-import { StringListField } from "@/components/shared/string-list-field";
-import { ChannelModelPickerDialog } from "@/features/admin/routing/channels/channel-model-picker-dialog";
 import { NavigationLink } from "@/components/shared/navigation-link";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { TransformDocumentEditor } from "@/features/admin/transforms/transform-document-editor";
 import {
@@ -32,9 +27,7 @@ import {
   useConfigTemplates,
   useCreateChannelCapability,
   useDeleteChannelCapability,
-  useDiscoverChannelModels,
   useLogicalChannels,
-  useModels,
   useRecoverCapability,
   useUpdateChannelCapability,
   useUpstreamAccesses,
@@ -47,72 +40,20 @@ import {
   REQUEST_COMPRESSIONS,
   apiOperationLabel,
 } from "@/lib/permissions";
-import type {
-  ApiOperation,
-  CapabilitySettings,
-  ChannelCapabilityInput,
-  RequestCompression,
-} from "@/api/types";
+import type { ApiOperation, RequestCompression } from "@/api/types";
 import { usePageOrigin, useReturnPath, withReturnTo } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { useProviders, allowsCredential } from "@/features/admin/providers/api";
-import { modelDiscoveryInput } from "./model-discovery-input";
-import { modelLabel } from "@/features/admin/models/model-label";
 import { resourceLabels } from "@/lib/resource-labels";
-
-const NONE = "__none__";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isJson(value: string): boolean {
-  try {
-    JSON.parse(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const schema = z.object({
-  channel_id: z.string().regex(UUID, "invalid"),
-  operation: z.enum([
-    "chat_completion",
-    "responses",
-    "responses-ws",
-    "web_search",
-    "images_generation",
-    "images_edit",
-    "anthropic_messages",
-    "gemini_generate_content",
-  ]),
-  enabled: z.boolean(),
-  available_models: z.array(z.string()),
-  responses_continuation: z.enum(["off", "observe", "auto"]),
-  request_compression: z.enum(["default", "zstd"]),
-  test_model: z.string(),
-  test_pricing_model_id: z.string().refine((value) => value === "" || UUID.test(value), "invalid"),
-  auto_disable_allowed: z.boolean(),
-  status_statistics_enabled: z.boolean(),
-  config_template_id: z.string().refine((value) => value === "" || UUID.test(value), "invalid"),
-  override_document: z.string().refine(isJson, "invalid JSON"),
-  billing_multiplier: z.string().regex(/^\d+(?:\.\d+)?$/),
-});
-type FormValues = z.infer<typeof schema>;
-
-const defaults: FormValues = {
-  channel_id: "",
-  operation: "responses",
-  enabled: true,
-  available_models: [],
-  request_compression: "default",
-  responses_continuation: "off",
-  test_model: "",
-  test_pricing_model_id: "",
-  auto_disable_allowed: false,
-  status_statistics_enabled: false,
-  config_template_id: "",
-  override_document: "{}",
-  billing_multiplier: "1",
-};
+import {
+  NONE,
+  defaults,
+  schema,
+  capabilityInput,
+  capabilityValues,
+  type FormValues,
+} from "./capability-form";
+import { AvailableModelsField, ProbeModelFields } from "./capability-model-fields";
 
 export function CapabilityDetailPage({
   capabilityId,
@@ -138,10 +79,7 @@ export function CapabilityDetailPage({
   const credentials = useUpstreamCredentials();
   const accesses = useUpstreamAccesses();
   const providers = useProviders();
-  const discover = useDiscoverChannelModels();
-  const [pickingModels, setPickingModels] = useState(false);
   const templates = useConfigTemplates();
-  const pricingModels = useModels();
   const create = useCreateChannelCapability();
   const update = useUpdateChannelCapability(id);
   const remove = useDeleteChannelCapability(id);
@@ -160,14 +98,12 @@ export function CapabilityDetailPage({
     watchedOperation,
     configTemplateId,
     overrideDocument,
-    availableModels,
     requestCompression,
     continuation,
     enabled,
     autoDisableAllowed,
     statusStatisticsEnabled,
     billingMultiplier,
-    probePriceId,
   ] = useWatch({
     control: form.control,
     name: [
@@ -175,14 +111,12 @@ export function CapabilityDetailPage({
       "operation",
       "config_template_id",
       "override_document",
-      "available_models",
       "request_compression",
       "responses_continuation",
       "enabled",
       "auto_disable_allowed",
       "status_statistics_enabled",
       "billing_multiplier",
-      "test_pricing_model_id",
     ],
   });
   const capability = query.data?.data;
@@ -212,29 +146,6 @@ export function CapabilityDetailPage({
     : returnTo;
   const channelNames = useMemo(() => resourceLabels(channels.data ?? []), [channels.data]);
 
-  const discoverModels = async () => {
-    if (!selectedChannel || !selectedAccess || transformError) return;
-    const values = form.getValues();
-    if (!isJson(values.override_document)) {
-      form.setError("override_document", { message: "invalid JSON" });
-      return;
-    }
-    try {
-      await discover.mutateAsync(
-        modelDiscoveryInput(
-          selectedChannel,
-          selectedAccess,
-          values.operation,
-          values.config_template_id || null,
-          JSON.parse(values.override_document),
-        ),
-      );
-      setPickingModels(true);
-    } catch (error) {
-      toast.error(t(controlPlaneMutationErrorMessage(error)));
-    }
-  };
-
   const baselineRef = useRef<typeof query.data>(undefined);
 
   useEffect(() => {
@@ -244,58 +155,23 @@ export function CapabilityDetailPage({
   useEffect(() => {
     if (query.data && query.data !== baselineRef.current && !form.formState.isDirty) {
       baselineRef.current = query.data;
-      const loaded = query.data.data;
-      const settings = loaded.settings;
-      form.reset({
-        channel_id: loaded.channel_id,
-        operation: settings.operation,
-        enabled: settings.enabled,
-        available_models: settings.available_models,
-        request_compression: settings.request_compression,
-        responses_continuation: settings.responses_continuation ?? "off",
-        test_model: settings.test_model ?? "",
-        test_pricing_model_id: settings.test_pricing_model_id ?? "",
-        auto_disable_allowed: settings.auto_disable_allowed,
-        status_statistics_enabled: loaded.status_statistics_enabled,
-        config_template_id: loaded.config_template_id ?? "",
-        override_document: JSON.stringify(loaded.override_document ?? {}, null, 2),
-        billing_multiplier: loaded.billing_multiplier,
-      });
+      form.reset(capabilityValues(query.data.data));
     }
   }, [query.data, form, form.formState.isDirty]);
 
   const submit = form.handleSubmit(async (values) => {
     if (!allowsCredential(provider, kind, values.operation)) return;
     if (transformError) return;
-    const settings: CapabilitySettings = {
-      operation: values.operation,
-      enabled: values.enabled,
-      available_models: values.available_models.map((model) => model.trim()).filter(Boolean),
-      request_compression: values.request_compression,
-      responses_continuation:
-        continuationSupported || !isNew ? values.responses_continuation : "off",
-      test_model: values.test_model.trim() === "" ? null : values.test_model.trim(),
-      test_pricing_model_id:
-        values.test_pricing_model_id === "" ? null : values.test_pricing_model_id,
-      auto_disable_allowed: values.auto_disable_allowed,
-    };
-    const input: ChannelCapabilityInput = {
-      channel_id: values.channel_id,
-      settings,
-      status_statistics_enabled: values.status_statistics_enabled,
-      config_template_id: values.config_template_id === "" ? null : values.config_template_id,
-      override_document: JSON.parse(values.override_document) as unknown,
-      billing_multiplier: values.billing_multiplier,
-    };
+    const input = capabilityInput(values, continuationSupported || !isNew);
     try {
-      if (isNew) {
-        const result = await create.mutateAsync(input);
-        draft.markSaved();
-        if (onDone) {
-          toast.success(t("Capability saved"));
-          onDone();
-          return;
-        }
+      const result = isNew
+        ? await create.mutateAsync(input)
+        : await update.mutateAsync({ input, ifMatch: query.etag });
+      form.reset(values);
+      draft.markSaved();
+      toast.success(t("Capability saved"));
+      if (onDone) onDone();
+      else if (isNew) {
         draft.navigate(
           withReturnTo(
             `/admin/routing/logical-channels/${values.channel_id}?view=capabilities&capability=${result.id}`,
@@ -303,19 +179,7 @@ export function CapabilityDetailPage({
           ),
           { replace: true },
         );
-      } else {
-        await update.mutateAsync({ input, ifMatch: query.etag });
-        if (onDone) {
-          form.reset(values);
-          draft.markSaved();
-          toast.success(t("Capability saved"));
-          onDone();
-          return;
-        }
       }
-      form.reset(values);
-      draft.markSaved();
-      toast.success(t("Capability saved"));
     } catch (error) {
       if (error instanceof ApiError && error.isConflict) {
         toast.error(t("This capability was changed elsewhere. Reloading."));
@@ -555,35 +419,14 @@ export function CapabilityDetailPage({
                     </FieldGroup>
                   </details>
                   {transformError && <FieldError>{transformError}</FieldError>}
-                  <StringListField
-                    id="capability-models"
-                    label={t("Available models")}
-                    description={t("Enter one upstream model ID per line.")}
-                    value={availableModels}
-                    onChange={(value) =>
-                      form.setValue("available_models", value, { shouldDirty: true })
-                    }
-                  />
-                  {selectedAccess &&
-                    provider?.capabilities.model_discovery &&
-                    operationSupported && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={discover.isPending || Boolean(transformError)}
-                        onClick={() => void discoverModels()}
-                      >
-                        {t("Fetch models")}
-                      </Button>
+                  <AvailableModelsField
+                    form={form}
+                    channel={selectedChannel}
+                    access={selectedAccess}
+                    canDiscover={Boolean(
+                      provider?.capabilities.model_discovery && operationSupported,
                     )}
-                  <ChannelModelPickerDialog
-                    open={pickingModels}
-                    onOpenChange={setPickingModels}
-                    models={discover.data?.models ?? []}
-                    currentModels={availableModels}
-                    onApply={(models) =>
-                      form.setValue("available_models", models, { shouldDirty: true })
-                    }
+                    invalidTransform={Boolean(transformError)}
                   />
                   <Field>
                     <FieldLabel htmlFor="capability-compression">
@@ -698,60 +541,7 @@ export function CapabilityDetailPage({
                     }
                     error={form.formState.errors.billing_multiplier?.message}
                   />
-                  <Field data-invalid={Boolean(form.formState.errors.test_model)}>
-                    <FieldLabel htmlFor="capability-test-model">{t("Probe test model")}</FieldLabel>
-                    <Input
-                      id="capability-test-model"
-                      {...form.register("test_model")}
-                      aria-invalid={Boolean(form.formState.errors.test_model)}
-                    />
-                  </Field>
-                  <Field data-invalid={Boolean(form.formState.errors.test_pricing_model_id)}>
-                    <FieldLabel htmlFor="capability-test-price">
-                      {t("Probe pricing model")}
-                    </FieldLabel>
-                    <Select
-                      value={probePriceId || NONE}
-                      disabled={!pricingModels.data}
-                      onValueChange={(value) =>
-                        form.setValue("test_pricing_model_id", value === NONE ? "" : value, {
-                          shouldDirty: true,
-                        })
-                      }
-                    >
-                      <SelectTrigger
-                        id="capability-test-price"
-                        aria-invalid={Boolean(form.formState.errors.test_pricing_model_id)}
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          <SelectItem value={NONE}>{t("None")}</SelectItem>
-                          {probePriceId &&
-                            !pricingModels.data?.some((model) => model.id === probePriceId) && (
-                              <SelectItem value={probePriceId} disabled>
-                                {pricingModels.isLoading
-                                  ? t("Loading…")
-                                  : `${t("Unavailable")} · ${probePriceId}`}
-                              </SelectItem>
-                            )}
-                          {pricingModels.data?.map((model) => (
-                            <SelectItem key={model.id} value={model.id}>
-                              {modelLabel(model.display_name, model.source_model_id)}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                    {pricingModels.error && <ErrorAlert error={pricingModels.error} />}
-                    <FieldDescription>
-                      {t(
-                        "Set or clear both probe fields together. Scheduled tests support Responses HTTP, Chat Completions, Anthropic Messages, and Gemini generateContent.",
-                      )}
-                    </FieldDescription>
-                    <FieldError errors={[form.formState.errors.test_pricing_model_id]} />
-                  </Field>
+                  <ProbeModelFields form={form} />
                 </FieldGroup>
                 <Button
                   type="submit"

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import { formatDateTime } from "@/lib/dates";
 import { STORAGE_KEY } from "@/app/i18n";
 import { AppProviders } from "@/app/providers";
 import { OWN_COST_STATISTICS_REPORT as report, REQUEST_LOG } from "@/test/fixtures";
@@ -71,6 +72,14 @@ describe("Gateway overview", () => {
       expect(logs).toHaveLength(0);
 
       const interval = screen.getByRole("link", { name: "Interval logs" });
+      const clock = new Intl.DateTimeFormat("en-US", {
+        hourCycle: "h23",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const selected = screen.getByText("Selected interval").parentElement!;
+      expect(selected).toHaveTextContent(clock.format(new Date("2026-07-21T00:00:00Z")));
+      expect(selected).toHaveTextContent(clock.format(new Date("2026-07-21T14:00:00Z")));
       expect(urlOf(interval).searchParams.get("started_after")).toBe("2026-07-21T00:00:00.000Z");
       expect(urlOf(interval).searchParams.get("started_before")).toBe(
         "2026-07-21T13:59:59.999999Z",
@@ -103,7 +112,11 @@ describe("Gateway overview", () => {
       expect(costs.every((q) => !q.has("user_id") && !q.has("channel_id"))).toBe(true);
       await user.click(screen.getByRole("tab", { name: "Failed requests" }));
       const failed = await screen.findByRole("tabpanel", { name: "Failed requests" });
-      const request = urlOf(await within(failed).findByRole("link"));
+      const request = urlOf(
+        await within(failed).findByRole("link", {
+          name: formatDateTime(REQUEST_LOG.started_at, true),
+        }),
+      );
       expect(request.pathname).toBe("/usage/request-logs");
       expect(request.searchParams.get("id")).toBe(REQUEST_LOG.id);
       expect(logs.at(-1)?.get("outcome")).toBe("failed");

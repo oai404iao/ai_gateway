@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
-import { Controller, useForm, useWatch } from "react-hook-form";
+import { Controller, useForm, FormProvider } from "react-hook-form";
+import { ApiKeyFields } from "./api-key-fields";
+import { editSchema, emptyKeyValues, type EditValues } from "./api-key-schema";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -30,11 +31,9 @@ import { useReturnPath } from "@/lib/page-navigation";
 import { useConfigurationDraft } from "@/hooks/use-configuration-draft";
 import { ApiKeyValue } from "@/components/shared/api-key-value";
 import {
-  RoutingTargetFields,
   type RoutingTargetChannel,
   type RoutingTargetGroup,
 } from "@/components/shared/routing-target-fields";
-import { DecimalField, NullableNumberField } from "@/components/shared/decimal-field";
 import { DetailField } from "@/components/shared/detail-field";
 import { formatInteger, formatList, formatUsd } from "@/lib/formatters";
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -58,43 +57,9 @@ import {
 import { API_KEY_STATUSES } from "@/lib/permissions";
 import { useI18n } from "@/app/i18n";
 
-const editSchema = z
-  .object({
-    name: z.string().min(1, "Name is required.").max(100),
-    status: z.enum(["active", "disabled"]),
-    expires_at: z.string().optional(),
-    allowed_group_ids: z.array(z.string()),
-    allowed_channel_ids: z.array(z.string()),
-    requests_per_minute: z.number().int().positive().nullable(),
-    max_concurrent_requests: z.number().int().positive().nullable(),
-    quota_limit_amount: z
-      .string()
-      .regex(/^\d+(?:\.\d+)?$/, "Enter a non-negative amount.")
-      .nullable(),
-  })
-  .superRefine((value, context) => {
-    if (value.allowed_group_ids.length === 0 && value.allowed_channel_ids.length === 0) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["allowed_group_ids"],
-        message: "Pick at least one channel group or channel.",
-      });
-    }
-  });
-
-type EditValues = z.infer<typeof editSchema>;
 type KeyVersion = { data: ApiKeyView; etag: string };
 
-const emptyEditValues: EditValues = {
-  name: "",
-  status: "active",
-  expires_at: "",
-  allowed_group_ids: [],
-  allowed_channel_ids: [],
-  requests_per_minute: null,
-  max_concurrent_requests: null,
-  quota_limit_amount: null,
-};
+const emptyEditValues: EditValues = { ...emptyKeyValues, status: "active" };
 
 export function ApiKeyDetailPage({
   id: propId,
@@ -135,22 +100,6 @@ function ApiKeyDetail({
   const form = useForm<EditValues>({
     resolver: zodResolver(editSchema),
     defaultValues: emptyEditValues,
-  });
-  const [
-    selectedGroupIds,
-    selectedChannelIds,
-    requestsPerMinute,
-    maxConcurrentRequests,
-    quotaLimitAmount,
-  ] = useWatch({
-    control: form.control,
-    name: [
-      "allowed_group_ids",
-      "allowed_channel_ids",
-      "requests_per_minute",
-      "max_concurrent_requests",
-      "quota_limit_amount",
-    ],
   });
   const {
     reset,
@@ -214,17 +163,11 @@ function ApiKeyDetail({
     try {
       await update.mutateAsync({
         input: {
-          name: values.name,
-          status: values.status,
+          ...values,
           expires_at:
             values.expires_at === formatDateTimeLocalInput(baseline.data.expires_at)
               ? baseline.data.expires_at
               : dateTimeLocalToIso(values.expires_at),
-          allowed_group_ids: values.allowed_group_ids,
-          allowed_channel_ids: values.allowed_channel_ids,
-          requests_per_minute: values.requests_per_minute,
-          max_concurrent_requests: values.max_concurrent_requests,
-          quota_limit_amount: values.quota_limit_amount,
         },
         ifMatch: baseline.etag,
       });
@@ -311,9 +254,6 @@ function ApiKeyDetail({
       })),
     ];
   }, [key?.allowed_channel_ids, options.data?.channels, t]);
-  const targetError =
-    form.formState.errors.allowed_group_ids?.message ??
-    form.formState.errors.allowed_channel_ids?.message;
   const allowedGroupNames = (key?.allowed_group_ids ?? []).map(
     (groupId) =>
       targetGroups.find((group) => group.id === groupId)?.name ?? t("Unavailable channel group"),
@@ -326,6 +266,85 @@ function ApiKeyDetail({
       targetGroups.find((group) => group.id === channel.channel_group_id)?.name;
     return groupName ? `${channel.name} (${groupName})` : channel.name;
   });
+
+  const editor = (
+    <>
+      {reloadRequired && (
+        <Alert variant="destructive">
+          <AlertTitle>{t("This version of the API key can no longer be saved.")}</AlertTitle>
+          <AlertDescription>
+            {error
+              ? t("The latest version could not be loaded. Your draft has been kept.")
+              : t("Load the latest version before editing again. This will discard your draft.")}
+          </AlertDescription>
+          <Button
+            type="button"
+            variant="outline"
+            className="justify-self-start"
+            disabled={isFetching}
+            onClick={() => (isDirty ? setDiscardOpen(true) : void reloadLatest())}
+          >
+            {isFetching ? <Spinner data-icon="inline-start" /> : null}
+            {t("Load latest version")}
+          </Button>
+        </Alert>
+      )}
+      <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} className="flex flex-col gap-4">
+        <FormProvider {...form}>
+          <FieldSet
+            disabled={writeBlocked}
+            className={embedded ? "grid gap-4 sm:grid-cols-2" : "grid gap-5 xl:grid-cols-2"}
+          >
+            <ApiKeyFields
+              groups={targetGroups}
+              channels={targetChannels}
+              policyEnabled={options.data?.policy_enabled}
+              optionsError={
+                options.error
+                  ? options.error instanceof Error
+                    ? options.error.message
+                    : t("Unable to load API key target options.")
+                  : undefined
+              }
+            >
+              <Controller
+                control={form.control}
+                name="status"
+                render={({ field, fieldState }) => (
+                  <Field data-invalid={fieldState.invalid}>
+                    <FieldLabel htmlFor="status">{t("Status")}</FieldLabel>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <SelectTrigger id="status" aria-invalid={fieldState.invalid}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {API_KEY_STATUSES.filter((status) => status !== "revoked").map(
+                            (status) => (
+                              <SelectItem key={status} value={status}>
+                                {status === "active" ? t("Active") : t("Disabled")}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    {fieldState.error ? (
+                      <FieldError>{t(fieldState.error.message ?? "")}</FieldError>
+                    ) : null}
+                  </Field>
+                )}
+              />
+            </ApiKeyFields>
+          </FieldSet>
+        </FormProvider>
+        <Button type="submit" className="self-start" disabled={writeBlocked}>
+          {submitting ? <Spinner data-icon="inline-start" /> : null}
+          {t("Save changes")}
+        </Button>
+      </form>
+    </>
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -400,169 +419,7 @@ function ApiKeyDetail({
                       {t("Renaming or disabling takes effect immediately.")}
                     </p>
                   </div>
-                  {reloadRequired && (
-                    <Alert variant="destructive">
-                      <AlertTitle>
-                        {t("This version of the API key can no longer be saved.")}
-                      </AlertTitle>
-                      <AlertDescription>
-                        {error
-                          ? t("The latest version could not be loaded. Your draft has been kept.")
-                          : t(
-                              "Load the latest version before editing again. This will discard your draft.",
-                            )}
-                      </AlertDescription>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="justify-self-start"
-                        disabled={isFetching}
-                        onClick={() => (isDirty ? setDiscardOpen(true) : void reloadLatest())}
-                      >
-                        {isFetching ? <Spinner data-icon="inline-start" /> : null}
-                        {t("Load latest version")}
-                      </Button>
-                    </Alert>
-                  )}
-                  <form
-                    onSubmit={form.handleSubmit(onSubmit, onInvalid)}
-                    className="flex flex-col gap-4"
-                  >
-                    <FieldSet disabled={writeBlocked} className="grid gap-4 sm:grid-cols-2">
-                      <Field data-invalid={Boolean(form.formState.errors.name)}>
-                        <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
-                        <Input
-                          id="name"
-                          aria-invalid={Boolean(form.formState.errors.name)}
-                          {...form.register("name")}
-                        />
-                        {form.formState.errors.name ? (
-                          <FieldError>{t(form.formState.errors.name.message ?? "")}</FieldError>
-                        ) : null}
-                      </Field>
-                      <Controller
-                        control={form.control}
-                        name="status"
-                        render={({ field, fieldState }) => (
-                          <Field data-invalid={fieldState.invalid}>
-                            <FieldLabel htmlFor="status">{t("Status")}</FieldLabel>
-                            <Select value={field.value} onValueChange={field.onChange}>
-                              <SelectTrigger id="status" aria-invalid={fieldState.invalid}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectGroup>
-                                  {API_KEY_STATUSES.filter((status) => status !== "revoked").map(
-                                    (status) => (
-                                      <SelectItem key={status} value={status}>
-                                        {status === "active" ? t("Active") : t("Disabled")}
-                                      </SelectItem>
-                                    ),
-                                  )}
-                                </SelectGroup>
-                              </SelectContent>
-                            </Select>
-                            {fieldState.error ? (
-                              <FieldError>{t(fieldState.error.message ?? "")}</FieldError>
-                            ) : null}
-                          </Field>
-                        )}
-                      />
-                      <Field>
-                        <FieldLabel htmlFor="expires_at">{t("Expires at (optional)")}</FieldLabel>
-                        <Input
-                          id="expires_at"
-                          type="datetime-local"
-                          {...form.register("expires_at")}
-                        />
-                      </Field>
-                      {options.error ? (
-                        <FieldError className="sm:col-span-2">
-                          {options.error instanceof Error
-                            ? options.error.message
-                            : t("Unable to load API key target options.")}
-                        </FieldError>
-                      ) : null}
-                      <div className="sm:col-span-2">
-                        <RoutingTargetFields
-                          groups={targetGroups}
-                          channels={targetChannels}
-                          selectedGroupIds={selectedGroupIds}
-                          selectedChannelIds={selectedChannelIds}
-                          onChange={(allowedGroupIds, allowedChannelIds) => {
-                            form.setValue("allowed_group_ids", allowedGroupIds, {
-                              shouldDirty: true,
-                              shouldValidate: true,
-                            });
-                            form.setValue("allowed_channel_ids", allowedChannelIds, {
-                              shouldDirty: true,
-                              shouldValidate: true,
-                            });
-                          }}
-                          legend={t("API Key Policy targets")}
-                          description={
-                            options.data?.policy_enabled === false
-                              ? t("Ask an administrator to assign an active API key policy.")
-                              : undefined
-                          }
-                          error={targetError ? t(targetError) : undefined}
-                        />
-                      </div>
-                      <NullableNumberField
-                        id="requests_per_minute"
-                        label={t("Requests / minute")}
-                        value={requestsPerMinute}
-                        onChange={(value) =>
-                          form.setValue("requests_per_minute", value, {
-                            shouldDirty: true,
-                            shouldValidate: true,
-                          })
-                        }
-                        error={
-                          form.formState.errors.requests_per_minute?.message
-                            ? t(form.formState.errors.requests_per_minute.message)
-                            : undefined
-                        }
-                      />
-                      <NullableNumberField
-                        id="max_concurrent_requests"
-                        label={t("Max concurrent requests")}
-                        value={maxConcurrentRequests}
-                        onChange={(value) =>
-                          form.setValue("max_concurrent_requests", value, {
-                            shouldDirty: true,
-                            shouldValidate: true,
-                          })
-                        }
-                        error={
-                          form.formState.errors.max_concurrent_requests?.message
-                            ? t(form.formState.errors.max_concurrent_requests.message)
-                            : undefined
-                        }
-                      />
-                      <DecimalField
-                        id="quota_limit_amount"
-                        label={t("Quota limit amount")}
-                        value={quotaLimitAmount}
-                        onChange={(value) =>
-                          form.setValue("quota_limit_amount", value || null, {
-                            shouldDirty: true,
-                            shouldValidate: true,
-                          })
-                        }
-                        error={
-                          form.formState.errors.quota_limit_amount?.message
-                            ? t(form.formState.errors.quota_limit_amount.message)
-                            : undefined
-                        }
-                        description={t("Leave blank for no per-key quota limit.")}
-                      />
-                    </FieldSet>
-                    <Button type="submit" className="self-start" disabled={writeBlocked}>
-                      {submitting ? <Spinner data-icon="inline-start" /> : null}
-                      {t("Save changes")}
-                    </Button>
-                  </form>
+                  {editor}
                 </div>
               </section>
             )}
@@ -582,171 +439,7 @@ function ApiKeyDetail({
                       {t("Renaming or disabling takes effect immediately.")}
                     </SheetDescription>
                   </SheetHeader>
-                  <div className="flex flex-col gap-4 px-4 pb-4">
-                    {reloadRequired && (
-                      <Alert variant="destructive">
-                        <AlertTitle>
-                          {t("This version of the API key can no longer be saved.")}
-                        </AlertTitle>
-                        <AlertDescription>
-                          {error
-                            ? t("The latest version could not be loaded. Your draft has been kept.")
-                            : t(
-                                "Load the latest version before editing again. This will discard your draft.",
-                              )}
-                        </AlertDescription>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="justify-self-start"
-                          disabled={isFetching}
-                          onClick={() => (isDirty ? setDiscardOpen(true) : void reloadLatest())}
-                        >
-                          {isFetching ? <Spinner data-icon="inline-start" /> : null}
-                          {t("Load latest version")}
-                        </Button>
-                      </Alert>
-                    )}
-                    <form
-                      onSubmit={form.handleSubmit(onSubmit, onInvalid)}
-                      className="flex flex-col gap-4"
-                    >
-                      <FieldSet disabled={writeBlocked} className="grid gap-5 xl:grid-cols-2">
-                        <Field data-invalid={Boolean(form.formState.errors.name)}>
-                          <FieldLabel htmlFor="name">{t("Name")}</FieldLabel>
-                          <Input
-                            id="name"
-                            aria-invalid={Boolean(form.formState.errors.name)}
-                            {...form.register("name")}
-                          />
-                          {form.formState.errors.name ? (
-                            <FieldError>{t(form.formState.errors.name.message ?? "")}</FieldError>
-                          ) : null}
-                        </Field>
-                        <Controller
-                          control={form.control}
-                          name="status"
-                          render={({ field, fieldState }) => (
-                            <Field data-invalid={fieldState.invalid}>
-                              <FieldLabel htmlFor="status">{t("Status")}</FieldLabel>
-                              <Select value={field.value} onValueChange={field.onChange}>
-                                <SelectTrigger id="status" aria-invalid={fieldState.invalid}>
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectGroup>
-                                    {API_KEY_STATUSES.filter((status) => status !== "revoked").map(
-                                      (status) => (
-                                        <SelectItem key={status} value={status}>
-                                          {status === "active" ? t("Active") : t("Disabled")}
-                                        </SelectItem>
-                                      ),
-                                    )}
-                                  </SelectGroup>
-                                </SelectContent>
-                              </Select>
-                              {fieldState.error ? (
-                                <FieldError>{t(fieldState.error.message ?? "")}</FieldError>
-                              ) : null}
-                            </Field>
-                          )}
-                        />
-                        <Field>
-                          <FieldLabel htmlFor="expires_at">{t("Expires at (optional)")}</FieldLabel>
-                          <Input
-                            id="expires_at"
-                            type="datetime-local"
-                            {...form.register("expires_at")}
-                          />
-                        </Field>
-                        {options.error ? (
-                          <FieldError className="xl:col-span-2">
-                            {options.error instanceof Error
-                              ? options.error.message
-                              : t("Unable to load API key target options.")}
-                          </FieldError>
-                        ) : null}
-                        <div className="xl:col-span-2">
-                          <RoutingTargetFields
-                            groups={targetGroups}
-                            channels={targetChannels}
-                            selectedGroupIds={selectedGroupIds}
-                            selectedChannelIds={selectedChannelIds}
-                            onChange={(allowedGroupIds, allowedChannelIds) => {
-                              form.setValue("allowed_group_ids", allowedGroupIds, {
-                                shouldDirty: true,
-                                shouldValidate: true,
-                              });
-                              form.setValue("allowed_channel_ids", allowedChannelIds, {
-                                shouldDirty: true,
-                                shouldValidate: true,
-                              });
-                            }}
-                            legend={t("API Key Policy targets")}
-                            description={
-                              options.data?.policy_enabled === false
-                                ? t("Ask an administrator to assign an active API key policy.")
-                                : undefined
-                            }
-                            error={targetError ? t(targetError) : undefined}
-                          />
-                        </div>
-                        <NullableNumberField
-                          id="requests_per_minute"
-                          label={t("Requests / minute")}
-                          value={requestsPerMinute}
-                          onChange={(value) =>
-                            form.setValue("requests_per_minute", value, {
-                              shouldDirty: true,
-                              shouldValidate: true,
-                            })
-                          }
-                          error={
-                            form.formState.errors.requests_per_minute?.message
-                              ? t(form.formState.errors.requests_per_minute.message)
-                              : undefined
-                          }
-                        />
-                        <NullableNumberField
-                          id="max_concurrent_requests"
-                          label={t("Max concurrent requests")}
-                          value={maxConcurrentRequests}
-                          onChange={(value) =>
-                            form.setValue("max_concurrent_requests", value, {
-                              shouldDirty: true,
-                              shouldValidate: true,
-                            })
-                          }
-                          error={
-                            form.formState.errors.max_concurrent_requests?.message
-                              ? t(form.formState.errors.max_concurrent_requests.message)
-                              : undefined
-                          }
-                        />
-                        <DecimalField
-                          id="quota_limit_amount"
-                          label={t("Quota limit amount")}
-                          value={quotaLimitAmount}
-                          onChange={(value) =>
-                            form.setValue("quota_limit_amount", value || null, {
-                              shouldDirty: true,
-                              shouldValidate: true,
-                            })
-                          }
-                          error={
-                            form.formState.errors.quota_limit_amount?.message
-                              ? t(form.formState.errors.quota_limit_amount.message)
-                              : undefined
-                          }
-                          description={t("Leave blank for no per-key quota limit.")}
-                        />
-                      </FieldSet>
-                      <Button type="submit" className="self-start" disabled={writeBlocked}>
-                        {submitting ? <Spinner data-icon="inline-start" /> : null}
-                        {t("Save changes")}
-                      </Button>
-                    </form>
-                  </div>
+                  <div className="flex flex-col gap-4 px-4 pb-4">{editor}</div>
                 </SheetContent>
               </Sheet>
             )}

@@ -337,13 +337,13 @@ test("nested capability editing has one parent link and no competing batch edito
   await page.getByRole("tab", { name: "Channel capabilities", exact: true }).click();
   await page.getByText("Chat Completions", { exact: true }).click();
   await expect(page.getByRole("button", { name: "Save capability" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Batch edit capabilities/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Batch edit/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Delete channel" })).toHaveCount(0);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
     .toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.getByRole("button", { name: /Batch edit capabilities/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Batch edit", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Back to channels" }).click();
   await expect(page).toHaveURL(new RegExp(`${origin.replace("?", "\\?")}$`));
 });

@@ -8,7 +8,7 @@ import { Calculator, Copy } from "lucide-react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -16,11 +16,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
 import { AdminDetailShell } from "@/features/admin/components/admin-detail-shell";
-import { formatInteger } from "@/lib/formatters";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DecimalField } from "@/components/shared/decimal-field";
-import { DetailField } from "@/components/shared/detail-field";
-import { StatusBadge } from "@/components/shared/status-badge";
 import {
   useCreateModel,
   useDeleteModel,
@@ -31,25 +28,23 @@ import {
 import { ApiError } from "@/api/errors";
 import { parseModelJson } from "@/api/model-json";
 import type { ModelInput } from "@/api/types";
-import { formatDateTime } from "@/lib/dates";
 import { useI18n } from "@/app/i18n";
 import {
   adminPath,
   safeAdminReturnPath,
   validResourceId,
 } from "@/features/admin/model-setup/model-setup-navigation";
-import { ServiceTierBadges } from "./service-tier-badges";
-import { billingModeUnitLabel, normalizeBillingMode } from "@/lib/billing-mode";
+import { billingModeUnitLabel } from "@/lib/billing-mode";
 import { BillingModeField } from "./billing-mode-field";
-import { formatPricingTokens } from "./pricing-tokens";
 import {
   AUTO_TIER_ERROR,
   basePriceSchema,
   basePricesForModel,
   copyAdvancedBilling,
-  formatUnitPrice,
+  fromLocalInput,
   PRICE_FIELDS,
 } from "./model-pricing-schema";
+import { ModelSummary } from "./model-summary";
 
 const schema = basePriceSchema.extend({
   source_model_id: z.string().min(1, "Client model id is required."),
@@ -87,39 +82,19 @@ function toLocalInput(iso: string): string {
   )}:${pad(date.getMinutes())}`;
 }
 
-function fromLocalInput(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toISOString();
-}
-
-export function ModelDetailPage({
-  id: propId,
-  copyFromId,
-  embedded = false,
-  inDrawer = false,
-  onDone,
-  onCopy,
-}: {
+type ModelDetailProps = {
   id?: string;
   copyFromId?: string | null;
   embedded?: boolean;
   inDrawer?: boolean;
   onDone?: () => void;
   onCopy?: (id: string) => void;
-} = {}) {
+};
+
+export function ModelDetailPage(props: ModelDetailProps = {}) {
   const params = useParams();
-  const id = propId ?? params.id ?? "";
-  return (
-    <ModelEditor
-      key={`${id}:${copyFromId ?? ""}`}
-      id={id}
-      copyFromId={copyFromId}
-      embedded={embedded}
-      inDrawer={inDrawer}
-      onDone={onDone}
-      onCopy={onCopy}
-    />
-  );
+  const id = props.id ?? params.id ?? "";
+  return <ModelEditor key={`${id}:${props.copyFromId ?? ""}`} {...props} id={id} />;
 }
 
 function ModelEditor({
@@ -129,14 +104,7 @@ function ModelEditor({
   inDrawer = false,
   onDone,
   onCopy,
-}: {
-  id: string;
-  copyFromId?: string | null;
-  embedded?: boolean;
-  inDrawer?: boolean;
-  onDone?: () => void;
-  onCopy?: (id: string) => void;
-}) {
+}: ModelDetailProps & { id: string }) {
   const isNew = id === "new";
   const [searchParams] = useSearchParams();
   const copyFrom = isNew ? (copyFromId ?? validResourceId(searchParams.get("copyFrom"))) : null;
@@ -165,8 +133,6 @@ function ModelEditor({
   const clientModelIdLocked =
     !isNew && modelRules.data?.some((rule) => rule.model_id === id) !== false;
   const copyInitialized = !copyFrom || initializedCopyFrom === copyFrom;
-  const savedMode = normalizeBillingMode(data?.data.billing_mode);
-
   const canSync = Boolean(data && !dirty && !conflict);
   if (canSync && data && (data !== prevSyncedData || !prevCanSync)) {
     setPrevSyncedData(data);
@@ -413,94 +379,7 @@ function ModelEditor({
             )
           ) : null
         }
-        detailCard={
-          !isNew && data ? (
-            <Card>
-              <CardHeader className="wrap-anywhere">
-                <CardTitle>{data.data.display_name}</CardTitle>
-                {data.data.source_model_id !== data.data.display_name && (
-                  <CardDescription className="font-mono">
-                    {data.data.source_model_id}
-                  </CardDescription>
-                )}
-              </CardHeader>
-              <CardContent>
-                <dl className="grid grid-cols-1 gap-4">
-                  <DetailField
-                    label={t("Enabled")}
-                    value={<StatusBadge value={data.data.enabled} />}
-                  />
-                  <DetailField label={t("Provider")} value={data.data.provider_name ?? "—"} />
-                  {savedMode === "token" ? (
-                    <>
-                      <DetailField
-                        label={t("Base prices")}
-                        value={t("{currency} / {tokens} tokens", {
-                          currency: "USD",
-                          tokens: formatPricingTokens(data.data.price_unit_tokens),
-                        })}
-                      />
-                      {PRICE_FIELDS.map(({ key, label }) => (
-                        <DetailField
-                          key={key}
-                          label={t(label)}
-                          value={
-                            <span className="tabular-nums">{formatUnitPrice(data.data[key])}</span>
-                          }
-                        />
-                      ))}
-                    </>
-                  ) : (
-                    <DetailField
-                      label={t(billingModeUnitLabel(savedMode))}
-                      value={formatUnitPrice(data.data.flat_unit_price)}
-                    />
-                  )}
-                  <DetailField
-                    label={t("Effective")}
-                    value={formatDateTime(data.data.price_effective_at)}
-                  />
-                  {savedMode === "token" && (
-                    <DetailField
-                      label={t("Long-context tiers")}
-                      value={
-                        <span className="tabular-nums">
-                          {formatInteger(data.data.advanced_billing.long_context_tiers.length)}
-                        </span>
-                      }
-                    />
-                  )}
-                  <DetailField
-                    label={t("Request multipliers")}
-                    value={
-                      <span className="tabular-nums">
-                        {formatInteger(data.data.advanced_billing.request_multipliers.length)}
-                      </span>
-                    }
-                  />
-                  <DetailField
-                    label={t("UTC price windows")}
-                    value={
-                      <span className="tabular-nums">
-                        {formatInteger(data.data.advanced_billing.time_multipliers?.length ?? 0)}
-                      </span>
-                    }
-                  />
-                  <DetailField
-                    label={t("Service tiers")}
-                    value={
-                      <ServiceTierBadges
-                        tiers={data.data.advanced_billing.service_tiers}
-                        compact
-                        empty="—"
-                      />
-                    }
-                  />
-                </dl>
-              </CardContent>
-            </Card>
-          ) : null
-        }
+        detailCard={!isNew && data ? <ModelSummary model={data.data} /> : null}
         editCard={
           <Card>
             <CardHeader>

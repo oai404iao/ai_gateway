@@ -77,6 +77,7 @@ export const adminProvidersOAuthZhCN = {
   account: "账户",
   workspace: "工作区",
   rolling: "滚动周期",
+  "{duration} rolling window": "{duration} 滚动周期",
   calendar: "自然周期",
   "billing cycle": "账单周期",
   fixed: "固定周期",

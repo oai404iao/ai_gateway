@@ -108,6 +108,7 @@ export const adminModelsRoutingZhCN = {
   "Enter a new name. Only the saved channel settings are copied, not capabilities or session bindings.":
     "请填写新名称。仅复制已保存的渠道设置，不复制接口能力和会话绑定。",
   "Clients and sessions": "客户端与会话",
+  "Default policy": "默认策略",
   "Unrestricted clients": "客户端不限",
   "Lock on entry": "进入后锁定",
   "No new locks": "不新增锁定",
@@ -175,6 +176,9 @@ export const adminModelsRoutingZhCN = {
   "Capabilities updated": "接口能力已更新",
   "Could not update capabilities.": "无法更新接口能力。",
   "Batch edit capabilities": "批量编辑接口能力",
+  "Batch edit": "批量编辑",
+  "Batch edit ({count} selected)": "批量编辑（已选 {count} 项）",
+  "Select up to 100 capabilities.": "最多选择 100 项接口能力。",
   "Apply the selected changes to all {count} capabilities together.":
     "将所选更改一次应用到全部 {count} 项接口能力。",
   "One or more capabilities changed elsewhere. Refresh and try again.":
@@ -717,8 +721,14 @@ export const adminModelsRoutingZhCN = {
   "Models & routing coverage": "模型与路由覆盖",
   "Logical channel chains": "逻辑渠道链路",
   "No routes configured": "未配置路由",
+  "Enabled, no routes configured": "已启用，未配置路由",
   "Filter topology…": "筛选拓扑…",
-  "{profiles} profiles · {rules} rules": "{profiles} 个路由档案 · {rules} 条规则",
+  "{count} profile": "{count} 个路由档案",
+  "{count} profiles": "{count} 个路由档案",
+  "{count} rule": "{count} 条规则",
+  "{count} rules": "{count} 条规则",
+  "{count} capability": "{count} 项接口能力",
+  "{count} credential": "{count} 个凭证",
   "{count} capabilities": "{count} 项接口能力",
   "{count} credentials": "{count} 个凭证",
   "{enabled} / {total} active": "{enabled} / {total} 活跃",
